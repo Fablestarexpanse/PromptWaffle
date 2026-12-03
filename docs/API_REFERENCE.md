@@ -1,4 +1,4 @@
-# 📚 PROMPTWAFLE API REFERENCE
+# 📚 PROMPTWAFFLE API REFERENCE
 **Version:** 1.3.1 | **Last Updated:** 2024-12-19 | **Status:** ACTIVE DEVELOPMENT
 
 ## 📋 TABLE OF CONTENTS
@@ -979,7 +979,7 @@ try {
 ---
 
 **🔗 Related Documentation:**
-- [MASTER_INDEX.md](../MASTER_INDEX.md) - Central navigation hub
+- [README.md](../README.md) - Project overview
 - [ARCHITECTURE.md](./ARCHITECTURE.md) - Technical architecture
 - [DEVELOPMENT.md](./DEVELOPMENT.md) - Development guide
 

@@ -1,4 +1,4 @@
-# 🏗️ PROMPTWAFLE ARCHITECTURE DOCUMENTATION
+# 🏗️ PROMPTWAFFLE ARCHITECTURE DOCUMENTATION
 **Version:** 1.3.1 | **Last Updated:** 2024-12-19 | **Status:** ACTIVE DEVELOPMENT
 
 ## 📋 TABLE OF CONTENTS
@@ -637,7 +637,7 @@ class FileSystemSecurity {
 ---
 
 **🔗 Related Documentation:**
-- [MASTER_INDEX.md](../MASTER_INDEX.md) - Central navigation hub
+- [README.md](../README.md) - Project overview
 - [DEVELOPMENT.md](./DEVELOPMENT.md) - Development guide
 - [API_REFERENCE.md](./API_REFERENCE.md) - API documentation
 

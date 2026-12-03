@@ -8,7 +8,7 @@ PromptWaffle uses `electron-updater` for automatic application updates with a du
 
 ### 1. Primary: electron-updater (Recommended)
 
-**Configuration:** [`main.js:26-71`](file:///f:/Promptwaffle%20google/PromptWaffle/main.js#L26-L71)
+**Configuration:** [`main.js`](../main.js) (search for `autoUpdater`)
 
 ```javascript
 autoUpdater.autoDownload = false; // User must approve downloads
@@ -34,7 +34,7 @@ autoUpdater.logger = require('electron-log');
 
 **Purpose:** Provides version info when electron-updater unavailable
 
-**Handler:** [`main.js:922-985`](file:///f:/Promptwaffle%20google/PromptWaffle/main.js#L922-L985)
+**Handler:** [`main.js`](../main.js) (search for `fetchLatestRelease`)
 
 ```javascript
 ipcMain.handle('fetchLatestRelease', async (event, repoOwner, repoName) => {
@@ -48,13 +48,14 @@ ipcMain.handle('fetchLatestRelease', async (event, repoOwner, repoName) => {
 
 ### Update Dialog
 
-**File:** [`update-dialog.html`](file:///f:/Promptwaffle%20google/PromptWaffle/update-dialog.html)
+Built in JavaScript by `showUpdateAvailableModal` in
+[`src/utils/auto-updater-ui.js`](../src/utils/auto-updater-ui.js); there is no separate HTML file.
 
 Displays update information and download progress
 
 ### Renderer Integration
 
-**File:** [`src/utils/auto-updater-ui.js`](file:///f:/Promptwaffle%20google/PromptWaffle/src/utils/auto-updater-ui.js)
+**File:** [`src/utils/auto-updater-ui.js`](../src/utils/auto-updater-ui.js)
 
 Handles UI for update notifications:
 - Shows modal when update available
