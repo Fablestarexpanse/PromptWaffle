@@ -38,6 +38,12 @@ function initAutoUpdater() {
     });
 
     autoUpdater.on('error', err => {
+      // The newest release has no latest.yml: it predates the installer build
+      // (portable releases ship none). Nothing to update to, so no error toast.
+      if (err.code === 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND') {
+        console.warn('[Main] No installer update published yet:', err.message);
+        return;
+      }
       console.error('Auto-updater error:', err);
       if (appWindows.main) {
         appWindows.main.webContents.send('update-error', err.message);

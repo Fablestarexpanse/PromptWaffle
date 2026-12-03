@@ -77,8 +77,11 @@
       "buildResources": "src/assets"
     },
     "win": {
-      "target": "portable",
+      "target": "nsis",
       "signAndEditExecutable": false
+    },
+    "nsis": {
+      "artifactName": "${productName}-Setup-${version}.${ext}"
     },
     "icon": "src/assets/800x800 logo prompt waffel.png",
     "mac": {
