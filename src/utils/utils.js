@@ -137,6 +137,7 @@ async function listAllSnippetFiles(dir = 'snippets') {
               Array.isArray(parsed.cards) &&
               Array.isArray(parsed.tags)
             ) {
+              // A board file, not a snippet: leave it out
             } else if (
               parsed &&
               typeof parsed === 'object' &&
@@ -145,7 +146,6 @@ async function listAllSnippetFiles(dir = 'snippets') {
             ) {
               // This is a valid JSON snippet file
               allFiles.push(fullPath.replace('snippets/', ''));
-            } else {
             }
           } catch (parseError) {
             // Ignore parse errors for board files

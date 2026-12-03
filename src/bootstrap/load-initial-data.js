@@ -74,7 +74,6 @@ export async function migrateTextSnippetsToJson() {
     }
     if (migratedCount > 0) {
       showToast(`Migrated ${migratedCount} snippets to JSON format`, 'success');
-    } else {
     }
   } catch (error) {
     console.error('Error during text to JSON migration:', error);

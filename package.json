@@ -17,7 +17,7 @@
     "build:installer": "electron-builder --win nsis",
     "build:all": "electron-builder -mwl",
     "release": "node scripts/release.js",
-    "test": "npm run smoke",
+    "test": "npm run lint && npm run smoke",
     "smoke": "node scripts/smoke.js",
     "lint": "eslint . --ext .js",
     "lint:fix": "eslint . --ext .js --fix",

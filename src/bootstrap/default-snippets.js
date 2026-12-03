@@ -92,8 +92,6 @@ export async function createMissingDefaultSnippets() {
         console.error(`Failed to create default snippet ${snippet.id}:`, error);
       }
     }
-    if (createdCount > 0) {
-    }
     return createdCount;
   } catch (error) {
     console.error('Error creating default snippets:', error);

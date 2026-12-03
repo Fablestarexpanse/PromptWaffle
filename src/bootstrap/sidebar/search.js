@@ -45,15 +45,11 @@ function snippetMatchesSearch(snippet) {
     // Search in tags safely
     const tagsMatch =
       Array.isArray(snippet.tags) &&
-      snippet.tags.some(tag => {
-        const tagMatch =
+      snippet.tags.some(
+        tag =>
           typeof tag === 'string' &&
-          tag.toLowerCase().includes(currentSearchTerm);
-
-        if (tagMatch) {
-        }
-        return tagMatch;
-      });
+          tag.toLowerCase().includes(currentSearchTerm)
+      );
     // Also search in snippet text for better usability
     const textMatch =
       typeof snippet.text === 'string' &&

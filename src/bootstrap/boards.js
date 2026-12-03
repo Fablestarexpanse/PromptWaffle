@@ -275,15 +275,6 @@ export async function renderBoard() {
           e.stopPropagation(); // Stop event from bubbling to parent
           // Don't prevent default - allow text selection
         };
-        // Add mouseup event to help with text selection
-        content.onmouseup = e => {
-          // Small delay to ensure selection is complete
-          setTimeout(() => {
-            const selection = window.getSelection();
-            if (selection && selection.toString().trim()) {
-            }
-          }, 10);
-        };
         content.onclick = e => {
           // Allow text selection and editing
         };

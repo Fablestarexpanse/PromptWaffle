@@ -271,7 +271,6 @@ async function splitSelectedText() {
       } catch (reloadErr) {
         console.error('Failed to reload snippet from disk:', reloadErr);
       }
-    } else {
     }
     // Add new snippet to sidebar tree
     if (!window.sidebarTree) window.sidebarTree = [];
@@ -309,7 +308,6 @@ async function splitSelectedText() {
         console.error('Error creating Cut Snippets folder on disk:', err);
         // Continue anyway - the folder might already exist
       }
-    } else {
     }
     // Ensure the folder has a children array
     if (!cutSnippetsFolderEntry.children) {
@@ -413,9 +411,7 @@ async function splitSelectedText() {
     // Clean up any orphaned cards before rendering
     try {
       const { cleanupOrphanedCards } = await import('../bootstrap/boards.js');
-      const cleanedCount = cleanupOrphanedCards();
-      if (cleanedCount > 0) {
-      }
+      cleanupOrphanedCards();
     } catch (err) {
       console.error('Error cleaning up orphaned cards:', err);
     }
