@@ -1,9 +1,10 @@
 # Rust port log
 
-NEXT: M1 in progress (branch `rust-port`). Done: store writes (M1a), snippet
-and folder actions (M1b), search, sort, toggle-all, sidebar state saved to
-app-state.json (M1c). Left for M1: sidebar drag-and-drop (read
-src/bootstrap/sidebar/drop-handlers.js first). Check every step with
+NEXT: M1 done (branch `rust-port`): store writes (M1a), snippet and folder
+actions (M1b), search/sort/toggle/state (M1c), sidebar drag-and-drop (M1d).
+M2 = boards (now also "split": it cuts selected text out of a board card).
+Start from src/bootstrap/boards.js and board/*.js; boards also need the
+board trash-drop and the card added by createSnippet, both deferred here. Check every step with
 `node scripts/compare-sidebar.js`, `node scripts/compare-actions.js` and
 `cargo test`.
 
@@ -70,6 +71,26 @@ node scripts/compare-actions.js [dataFolder]   # same clicks in both, compare di
 - Kept for parity: the Sort menu's time choices sort by name (only the
   direction applies), as in Electron. Fix later with real dates.
 
+## M1d (2026-12-03): sidebar drag-and-drop
+
+- `rust/core`: `move_snippet`, `move_board`, `move_folder`. Moving a snippet
+  or folder also rewrites board card `snippetPath`s in board files,
+  app-state.json `boards` and boards.json, in place (only changed files are
+  written), as Electron did through its board autosave. Moves refuse to
+  overwrite an existing file or folder (Electron's rename replaced a file
+  silently) and refuse a folder into itself. 5 tests, 26 in all.
+- `rust/app`: folder headers, `#rootDropZone` and the Trash tool are drop
+  targets with Electron's `drag-over` highlight; snippets, boards and
+  folder headers drag. Board onto Trash: default board refused as in
+  Electron, others wait for M2. Needs `with_disable_drag_drop_handler`:
+  wry's file-drop handler swallows HTML drag events on Windows.
+- compare-actions.js session 4: snippet to root, folder into itself
+  (refused), snippet into a subfolder and onto its own folder (no-op),
+  board out and back, snippet to Trash; 6 more snapshots. Proof:
+  `ACTIONS IDENTICAL` (54 steps, 13 snapshots, 18 files),
+  `SIDEBAR IDENTICAL`. One real mouse drag (snippet onto a folder) in the
+  Rust window on a data copy: moved, toast shown.
+
 ## Electron bugs the Rust app does not copy
 
 Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
@@ -97,6 +118,11 @@ Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
   saved search is put back in the box but not applied until the next
   redraw; Rust applies it and shows the clear button.
 - Toggle-all changes its title but its icon never flips; Rust flips both.
+- Folder drag-and-drop always fails ("Error moving folder"): the rename
+  IPC only accepts paths with a file extension. Rust moves folders.
+- A drop on the Trash button runs the delete twice (button, then its
+  parent) and toasts twice; compare-actions drops on the parent.
+- Board onto Trash deletes under `boards/` and misses the file.
 
 ## Deferred to M2 (boards)
 

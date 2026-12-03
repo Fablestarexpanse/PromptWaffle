@@ -349,6 +349,150 @@ impl Store {
     }
 }
 
+impl Store {
+    /// Move a snippet file into `target` ("" = top level), as a sidebar drop
+    /// does (`handleSnippetDrop`), and point board cards at its new path.
+    /// `Ok(None)` when it is already there. Refuses to overwrite a file of
+    /// the same name (Electron's rename replaced it silently).
+    pub fn move_snippet(&self, rel: &str, target: &str) -> Result<Option<String>> {
+        let Some(new_rel) = self.move_file(rel, target)? else {
+            return Ok(None);
+        };
+        let old = norm(rel);
+        self.rewrite_card_paths(|p| (p == old).then(|| new_rel.clone()))?;
+        Ok(Some(new_rel))
+    }
+
+    /// Move a board file into `target` (`handleBoardDrop`). Electron finds
+    /// each board's file again from the tree on load, so nothing else moves.
+    pub fn move_board(&self, rel: &str, target: &str) -> Result<Option<String>> {
+        self.move_file(rel, target)
+    }
+
+    fn move_file(&self, rel: &str, target: &str) -> Result<Option<String>> {
+        let from = self.resolve(rel)?;
+        if from == self.snippets_dir() || !from.is_file() {
+            return Err(invalid(format!("no such file: {rel}")));
+        }
+        let name = norm(rel).rsplit('/').next().unwrap_or_default().to_string();
+        let new_rel = join_rel(target, &name);
+        let to = self.resolve(&new_rel)?;
+        if to == from {
+            return Ok(None);
+        }
+        if to.exists() {
+            return Err(invalid(format!("{new_rel} already exists")));
+        }
+        fs::create_dir_all(to.parent().ok_or_else(|| invalid("no folder"))?)?;
+        fs::rename(from, to)?;
+        Ok(Some(new_rel))
+    }
+
+    /// Move folder `src` into `target` ("" = top level), `handleFolderDrop`,
+    /// and point board cards inside it at the new paths. `Ok(None)` when it
+    /// is already there. Refuses a move into itself or below itself, and
+    /// onto an existing folder of the same name.
+    pub fn move_folder(&self, src: &str, target: &str) -> Result<Option<String>> {
+        let (src, target) = (norm(src), norm(target));
+        let from = self.resolve(&src)?;
+        if from == self.snippets_dir() || !from.is_dir() {
+            return Err(invalid(format!("no such folder: {src}")));
+        }
+        if target == src || target.starts_with(&format!("{src}/")) {
+            return Err(invalid(
+                "Cannot move a folder into itself or its subfolders",
+            ));
+        }
+        let name = src.rsplit('/').next().unwrap_or_default();
+        let new_rel = join_rel(&target, name);
+        let to = self.resolve(&new_rel)?;
+        if to == from {
+            return Ok(None);
+        }
+        if to.exists() {
+            return Err(invalid(format!("{new_rel} already exists")));
+        }
+        fs::create_dir_all(to.parent().ok_or_else(|| invalid("no folder"))?)?;
+        fs::rename(from, to)?;
+        let prefix = format!("{src}/");
+        self.rewrite_card_paths(|p| {
+            p.strip_prefix(&prefix)
+                .map(|rest| format!("{new_rel}/{rest}"))
+        })?;
+        Ok(Some(new_rel))
+    }
+
+    /// Change board card `snippetPath`s wherever Electron keeps boards:
+    /// board files under snippets/, `boards` in boards/app-state.json, and
+    /// boards/boards.json. `f` gets each path with '/' separators and
+    /// returns the new one, or None to leave it. Files with no change are
+    /// not rewritten.
+    fn rewrite_card_paths(&self, f: impl Fn(&str) -> Option<String>) -> Result<()> {
+        fn cards(board: &mut Value, f: &dyn Fn(&str) -> Option<String>) -> bool {
+            let mut changed = false;
+            if let Some(list) = board.get_mut("cards").and_then(Value::as_array_mut) {
+                for card in list {
+                    let new = card
+                        .get("snippetPath")
+                        .and_then(Value::as_str)
+                        .and_then(|p| f(&norm(p)));
+                    if let Some(new) = new {
+                        card["snippetPath"] = json!(new);
+                        changed = true;
+                    }
+                }
+            }
+            changed
+        }
+        fn boards(list: Option<&mut Value>, f: &dyn Fn(&str) -> Option<String>) -> bool {
+            let mut changed = false;
+            for b in list.and_then(Value::as_array_mut).into_iter().flatten() {
+                changed |= cards(b, f);
+            }
+            changed
+        }
+        fn walk(dir: &Path, f: &dyn Fn(&str) -> Option<String>) -> Result<()> {
+            for e in fs::read_dir(dir)? {
+                let path = e?.path();
+                if path.is_dir() {
+                    walk(&path, f)?;
+                } else if path.extension().is_some_and(|x| x == "json") {
+                    let Ok(map) = Store::read_object(&path) else {
+                        continue;
+                    };
+                    let mut v = Value::Object(map);
+                    if crate::model::Board::looks_like_board(&v) && cards(&mut v, f) {
+                        Store::write_json(&path, &v)?;
+                    }
+                }
+            }
+            Ok(())
+        }
+        walk(&self.snippets_dir(), &f)?;
+        let state = self.data.join("boards").join("app-state.json");
+        if let Ok(map) = Self::read_object(&state) {
+            let mut v = Value::Object(map);
+            if boards(v.get_mut("boards"), &f) {
+                Self::write_json(&state, &v)?;
+            }
+        }
+        let list = self.data.join("boards").join("boards.json");
+        if let Ok(text) = fs::read_to_string(&list) {
+            if let Ok(mut v) = serde_json::from_str::<Value>(&text) {
+                if boards(Some(&mut v), &f) {
+                    Self::write_json(&list, &v)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A path with '/' separators and no leading or trailing '/'.
+fn norm(p: &str) -> String {
+    p.replace('\\', "/").trim_matches('/').to_string()
+}
+
 fn join_rel(folder: &str, name: &str) -> String {
     let folder = folder.replace('\\', "/");
     let folder = folder.trim_matches('/');

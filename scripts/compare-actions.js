@@ -9,9 +9,9 @@
 // Needs the Rust app built first (cargo build --manifest-path rust/Cargo.toml).
 // Exits 1 on any difference.
 //
-// Each app runs four times on its folder: session 1 creates; session 2
-// edits and deletes; session 3 searches, sorts and toggles; session 4 only
-// reads the sidebar. Electron keeps a "snippets/"
+// Each app runs five times on its folder: session 1 creates; session 2
+// edits and deletes; session 3 searches, sorts and toggles; session 4
+// drags and drops; session 5 only reads the sidebar. Electron keeps a "snippets/"
 // prefix on paths it created this session, so its edit and delete miss the
 // file until a restart; the Rust app does not have that bug (see
 // docs/RUST_PORT_LOG.md), and the restart compares the two fairly.
@@ -94,6 +94,28 @@ const HELPERS = `(() => {
         bubbles: true, cancelable: true, clientX: r.left + 5, clientY: r.top + 5
       }));
       (await wait(byText('.context-menu-item', null, label))).click();
+    },
+    // HTML drag and drop, as the browser fires it. Electron reads the
+    // DataTransfer; the Rust app tracks the drag itself. Hidden elements
+    // (in closed folders) can still be dragged, as a real drag cannot, but
+    // the handlers do not care.
+    snippet: text => byText('.snippet-item', '.snippet-text', text)(),
+    header: folderPath =>
+      document.querySelector('.folder[data-path="' + folderPath + '"] > .folder-header'),
+    drag: async (src, dst) => {
+      if (typeof src === 'string') src = document.querySelector(src);
+      if (typeof dst === 'string') dst = document.querySelector(dst);
+      if (!src || !dst) throw new Error('drag: missing ' + (src ? 'target' : 'source'));
+      const dt = new DataTransfer();
+      const fire = (el, type) =>
+        el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }));
+      fire(src, 'dragstart');
+      await pause(50);
+      fire(dst, 'dragenter');
+      fire(dst, 'dragover');
+      await pause(50);
+      fire(dst, 'drop');
+      fire(src, 'dragend');
     }
   };
   return true;
@@ -172,6 +194,56 @@ const SESSION_3 = [
   ['@toggled once'],
   ['toggle all', `__pw.click('#collapseAllBtn')`],
   ['@toggled twice']
+];
+// Sidebar drag and drop, after a restart (Electron's paths are only right
+// for files it read from disk). Snapshots after each drop.
+const SNIPPET = `__pw.snippet('parity folder snippet, edited')`;
+const SESSION_4 = [
+  ['snippet to root', `__pw.drag(${SNIPPET}, '#rootDropZone')`],
+  ['@snippet at root'],
+  // No folder moves here: Electron's rename IPC only takes paths with a
+  // file extension, so every folder drop fails there ("Error moving
+  // folder"). The Rust move is covered by rust/core/tests/moves.rs.
+  [
+    'Parity Folder into its own Sub (refused)',
+    `__pw.drag(__pw.header('Parity Folder'), __pw.header('Parity Folder/Sub'))`
+  ],
+  ['@folder into itself'],
+  [
+    'snippet into Sub',
+    `__pw.drag(${SNIPPET}, __pw.header('Parity Folder/Sub'))`
+  ],
+  ['@snippet in Sub'],
+  [
+    'snippet onto its own folder (no-op)',
+    `__pw.drag(${SNIPPET}, __pw.header('Parity Folder/Sub'))`
+  ],
+  [
+    'board into Parity Folder',
+    `(() => {
+      const b = document.querySelector('.board-item');
+      const p = b.dataset.path.replace(/\\\\/g, '/');
+      window.__boardName = b.querySelector('.board-name').textContent.trim();
+      window.__boardHome = p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
+      return __pw.drag(b, __pw.header('Parity Folder'));
+    })()`
+  ],
+  ['@board moved'],
+  [
+    'board back home',
+    `__pw.drag(
+      [...document.querySelectorAll('.board-item')].find(b => b.querySelector('.board-name').textContent.trim() === __boardName),
+      __boardHome ? __pw.header(__boardHome) : '#rootDropZone'
+    )`
+  ],
+  ['@board back'],
+  // Onto the Trash tool around the button: a drop on the button itself
+  // runs Electron's handler twice (button, then its parent) and toasts twice.
+  [
+    'snippet to Trash',
+    `__pw.drag(${SNIPPET}, document.querySelector('#deleteDropZone').parentElement)`
+  ],
+  ['@snippet trashed']
 ];
 
 // Header bits a snapshot compares besides the sidebar. Not the sort menu's
@@ -296,8 +368,9 @@ async function run(which, data, before) {
   try {
     const s2 = await session(which, data, { userData }, SESSION_2);
     const s3 = await session(which, data, { userData }, SESSION_3);
+    const s4 = await session(which, data, { userData }, SESSION_4);
     // The sidebar as a fresh launch shows it.
-    const s4 = await session(which, data, { userData }, []);
+    const s5 = await session(which, data, { userData }, []);
     return {
       files: readSnippets(s2.app.dataDir, before),
       toasts: [
@@ -305,10 +378,12 @@ async function run(which, data, before) {
         '(restart)',
         ...s2.toasts,
         '(restart)',
-        ...s3.toasts
+        ...s3.toasts,
+        '(restart)',
+        ...s4.toasts
       ],
-      sidebar: s4.sidebar,
-      snaps: s3.snaps
+      sidebar: s5.sidebar,
+      snaps: { ...s3.snaps, ...s4.snaps }
     };
   } finally {
     removeDir(userData);
@@ -347,7 +422,7 @@ async function run(which, data, before) {
   }
   diff(e.sidebar, r.sidebar, '#foldersContainer', out);
   console.log(
-    `${SESSION_1.length + SESSION_2.length + SESSION_3.length} steps (${Object.keys(r.snaps).length} snapshots); ${keys.length} files; toasts: ${JSON.stringify(r.toasts)}`
+    `${SESSION_1.length + SESSION_2.length + SESSION_3.length + SESSION_4.length} steps (${Object.keys(r.snaps).length} snapshots); ${keys.length} files; toasts: ${JSON.stringify(r.toasts)}`
   );
   if (out.length) {
     console.error(`ACTIONS DIFFER (${out.length}):\n  ${out.join('\n  ')}`);

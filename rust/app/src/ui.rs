@@ -55,6 +55,24 @@ pub struct Menu {
     pub promptkit: bool,
 }
 
+/// What a sidebar drag is carrying (Electron's `snippet-drag`,
+/// `board-drag`, `folder-drag`). Paths are relative to snippets/.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Drag {
+    Snippet(String),
+    Board {
+        path: String,
+        id: String,
+        name: String,
+    },
+    Folder(String),
+}
+
+/// Drop target keys for the `drag-over` highlight, besides folder paths.
+/// `<` cannot appear in a Windows folder name, so these never clash.
+pub const ROOT_TARGET: &str = "<root>";
+pub const TRASH_TARGET: &str = "<trash>";
+
 #[derive(Clone, PartialEq, Debug)]
 pub struct Toast {
     pub id: u64,
@@ -84,6 +102,9 @@ pub struct Ui {
     pub active_board_id: Signal<String>,
     /// Snippet hover text: (x, y, text).
     pub tooltip: Signal<Option<(f64, f64, String)>>,
+    pub drag: Signal<Option<Drag>>,
+    /// The drop target under the pointer, highlighted with `drag-over`.
+    pub drag_over: Signal<Option<String>>,
     next_toast: Signal<u64>,
 }
 
@@ -104,6 +125,8 @@ impl Ui {
             all_expanded: Signal::new(false),
             active_board_id: Signal::new(startup.active_board_id.clone()),
             tooltip: Signal::new(None),
+            drag: Signal::new(None),
+            drag_over: Signal::new(None),
             next_toast: Signal::new(0),
         }
     }
@@ -209,6 +232,76 @@ impl Ui {
             search_term: self.search.read().clone(),
             sort_field: self.sort_field.read().clone(),
             sort_ascending: *self.sort_ascending.read(),
+        }
+    }
+
+    /// End of a drag, dropped or not.
+    pub fn drag_end(&mut self) {
+        self.drag.set(None);
+        self.drag_over.set(None);
+    }
+
+    /// Drop the dragged item into folder `target` ("" = top level), as
+    /// drop-handlers.js does, with its toasts.
+    pub fn drop_into(&mut self, target: &str) {
+        let Some(drag) = self.drag.peek().clone() else {
+            return;
+        };
+        self.drag_end();
+        let (moved, ok, failed) = match &drag {
+            Drag::Snippet(p) => (
+                self.try_write(|s| s.move_snippet(p, target)),
+                "Snippet moved successfully!".to_string(),
+                "Failed to move snippet",
+            ),
+            Drag::Board { path, name, .. } => (
+                self.try_write(|s| s.move_board(path, target)),
+                format!("Board \"{name}\" moved successfully"),
+                "Error moving board",
+            ),
+            Drag::Folder(p) => {
+                if same_path(p, target) {
+                    return;
+                }
+                let (p, t) = (p.replace('\\', "/"), target.replace('\\', "/"));
+                if t.starts_with(&format!("{p}/")) {
+                    self.toast(
+                        "error",
+                        "Cannot move a folder into itself or its subfolders",
+                    );
+                    return;
+                }
+                (
+                    self.try_write(|s| s.move_folder(&p, &t)),
+                    "Folder moved successfully".to_string(),
+                    "Error moving folder",
+                )
+            }
+        };
+        match moved {
+            Some(Some(_)) => self.toast("success", ok),
+            Some(None) => {}
+            // try_write has already shown the reason; Electron showed this.
+            None => self.toast("error", failed),
+        }
+    }
+
+    /// Drop on the Trash header tool: a snippet is deleted at once, with no
+    /// confirmation, as in Electron. Boards wait for M2.
+    pub fn drop_on_trash(&mut self) {
+        let Some(drag) = self.drag.peek().clone() else {
+            return;
+        };
+        self.drag_end();
+        match drag {
+            Drag::Snippet(p) => {
+                self.write("Snippet deleted successfully", |s| s.delete_file(&p));
+            }
+            Drag::Board { id, name, .. } if name == "Default Board" || id == "board-default" => {
+                self.toast("error", "Cannot delete the default board");
+            }
+            Drag::Board { .. } => self.toast("info", "Boards are not in the Rust app yet"),
+            Drag::Folder(_) => {}
         }
     }
 

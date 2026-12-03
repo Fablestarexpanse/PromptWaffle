@@ -101,6 +101,8 @@ fn main() {
             Config::new()
                 .with_window(window)
                 .with_menu(None)
+                // Off, or WebView2 never delivers HTML drag-and-drop events.
+                .with_disable_drag_drop_handler(true)
                 .with_custom_head(format!("<style>{STYLE}</style><style>{NOTYF_CSS}</style>")),
         )
         .with_context(app)
@@ -127,6 +129,7 @@ fn App() -> Element {
         }
     });
     let searching = !ui.search.read().trim().is_empty();
+    let root_over = ui.drag_over.read().as_deref() == Some(ui::ROOT_TARGET);
     // Electron changes the title but its icon never flips (feather has
     // already replaced the <i> it looks for); the Rust app flips both.
     let (toggle_title, toggle_icon) = match *ui.all_expanded.read() {
@@ -165,7 +168,7 @@ fn App() -> Element {
                                 onclick: move |_| ui.toggle_all(),
                             }
                             div { class: "vr" }
-                            HeaderTool { id: "deleteDropZone", title: "Drag snippets here to delete", icon: "trash-2", label: "Trash" }
+                            TrashTool {}
                         }
                     }
                     div { class: "search-container",
@@ -186,7 +189,25 @@ fn App() -> Element {
                         }
                     }
                 }
-                div { id: "rootDropZone", class: "root-drop-zone", title: "Drop here to move to root level", style: "display: flex;",
+                div {
+                    id: "rootDropZone",
+                    class: if root_over { "root-drop-zone drag-over" } else { "root-drop-zone" },
+                    ondragover: move |e| {
+                        e.prevent_default();
+                        if !root_over {
+                            ui.drag_over.set(Some(ui::ROOT_TARGET.to_string()));
+                        }
+                    },
+                    ondragleave: move |_| {
+                        if root_over {
+                            ui.drag_over.set(None);
+                        }
+                    },
+                    ondrop: move |e| {
+                        e.prevent_default();
+                        e.stop_propagation();
+                        ui.drop_into("");
+                    }, title: "Drop here to move to root level", style: "display: flex;",
                     div { class: "root-drop-content",
                         Icon { name: "folder" }
                         span { "Drop here to move to root" }
@@ -292,6 +313,48 @@ fn SortTool() -> Element {
                 }
             }
             span { class: "header-tool-label", "Sort" }
+        }
+    }
+}
+
+/// Trash header tool (#deleteDropZone): both the button and its
+/// `.header-tool` take drops and light up together, as in Electron.
+#[component]
+fn TrashTool() -> Element {
+    let mut ui = use_context::<ui::Ui>();
+    let over = ui.drag_over.read().as_deref() == Some(ui::TRASH_TARGET);
+    let on = |base: &str| {
+        if over {
+            format!("{base} drag-over")
+        } else {
+            base.to_string()
+        }
+    };
+    rsx! {
+        div {
+            class: on("header-tool"),
+            ondragover: move |e| {
+                e.prevent_default();
+                if !over {
+                    ui.drag_over.set(Some(ui::TRASH_TARGET.to_string()));
+                }
+            },
+            ondragleave: move |_| {
+                if over {
+                    ui.drag_over.set(None);
+                }
+            },
+            ondrop: move |e| {
+                e.prevent_default();
+                ui.drop_on_trash();
+            },
+            button {
+                class: on("action-button"),
+                id: "deleteDropZone",
+                title: "Drag snippets here to delete",
+                Icon { name: "trash-2" }
+            }
+            span { class: "header-tool-label", "Trash" }
         }
     }
 }

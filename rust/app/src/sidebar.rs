@@ -5,7 +5,7 @@
 
 use crate::dialogs::delete_confirmation;
 use crate::icons::Icon;
-use crate::ui::{Menu, MenuKind, Modal, Pending, Ui};
+use crate::ui::{Drag, Menu, MenuKind, Modal, Pending, Ui};
 use dioxus::prelude::*;
 use pw_core::model::{Board, Snippet};
 use pw_core::tree::{sort_children, sort_root, Entry};
@@ -107,6 +107,8 @@ fn Folder(
         full_path.clone(),
         full_path.clone(),
     );
+    let (p_drag, p_over, p_drop) = (full_path.clone(), full_path.clone(), full_path.clone());
+    let over = ui.drag_over.read().as_deref() == Some(full_path.as_str());
     let class = if open { "folder" } else { "folder collapsed" };
     let chevron = if open {
         "chevron-down"
@@ -122,9 +124,33 @@ fn Folder(
             style: "position: relative;",
             TreeIndicator { depth, is_last }
             div {
-                class: "folder-header",
+                class: if over { "folder-header drag-over" } else { "folder-header" },
                 draggable: "true",
                 style: "position: relative; padding-left: {depth * DEPTH + 8}px;",
+                // Folder.js: the header is the drag source and drop target.
+                ondragstart: move |e| {
+                    e.stop_propagation();
+                    ui.tooltip.set(None);
+                    ui.drag.set(Some(Drag::Folder(p_drag.clone())));
+                },
+                ondragend: move |_| ui.drag_end(),
+                ondragover: move |e| {
+                    e.prevent_default();
+                    e.stop_propagation();
+                    if !over {
+                        ui.drag_over.set(Some(p_over.clone()));
+                    }
+                },
+                ondragleave: move |_| {
+                    if over {
+                        ui.drag_over.set(None);
+                    }
+                },
+                ondrop: move |e| {
+                    e.prevent_default();
+                    e.stop_propagation();
+                    ui.drop_into(&p_drop);
+                },
                 div {
                     class: "folder-header-left",
                     // Only this part toggles, as in Folder.js.
@@ -203,7 +229,7 @@ fn SnippetItem(path: String, snippet: Snippet, depth: usize, is_last: bool) -> E
     let tip = (text.chars().count() > 80 || (character && !text.is_empty())).then_some(text);
     let (tip_enter, tip_move) = (tip.clone(), tip);
     let promptkit = snippet.extra.get("promptkit").is_some_and(|v| !v.is_null());
-    let (p_ctx, p_quick) = (path.clone(), path.clone());
+    let (p_ctx, p_quick, p_drag) = (path.clone(), path.clone(), path.clone());
     rsx! {
         div {
             class: if character { "snippet-item character-snippet" } else { "snippet-item" },
@@ -224,7 +250,11 @@ fn SnippetItem(path: String, snippet: Snippet, depth: usize, is_last: bool) -> E
                 }
             },
             onmouseleave: move |_| ui.tooltip.set(None),
-            ondragstart: move |_| ui.tooltip.set(None),
+            ondragstart: move |_| {
+                ui.tooltip.set(None);
+                ui.drag.set(Some(Drag::Snippet(p_drag.clone())));
+            },
+            ondragend: move |_| ui.drag_end(),
             oncontextmenu: move |e| {
                 e.prevent_default();
                 e.stop_propagation();
@@ -277,6 +307,11 @@ fn board_info(b: &Board) -> String {
 fn BoardItem(path: String, board: Board, depth: usize, is_last: bool) -> Element {
     let mut ui = use_context::<Ui>();
     let active = board.id == *ui.active_board_id.read();
+    let drag = Drag::Board {
+        path: path.clone(),
+        id: board.id.clone(),
+        name: board.name.clone(),
+    };
     let (rgb, bg) = if active {
         ("46, 204, 113", "0.2")
     } else {
@@ -304,6 +339,8 @@ fn BoardItem(path: String, board: Board, depth: usize, is_last: bool) -> Element
             id: "board-{css_id(&path)}",
             "data-path": "{path}",
             draggable: "true",
+            ondragstart: move |_| ui.drag.set(Some(drag.clone())),
+            ondragend: move |_| ui.drag_end(),
             style: "position: relative; display: flex; align-items: flex-start; min-height: 50px; padding: 8px 8px 8px {depth * DEPTH + 8}px; margin: 2px 0px; cursor: pointer; border-radius: 4px; border-left: 3px solid rgb({rgb}); background: rgba({rgb}, {bg});",
             div {
                 class: "tree-indicator",
