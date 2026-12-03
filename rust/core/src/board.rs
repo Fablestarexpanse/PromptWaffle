@@ -773,3 +773,149 @@ pub fn export_markdown(
         "---\ntitle: \"{board_name}\"\ncreated: \"{created_iso}\"\ntags: {tag_list}\n---\n\n# \u{1F3A8} {board_name}\n\n> [!info] Export Info\n> **Created:** {local}\n> **Source:** PromptWaffle\n> **Type:** AI Image Generation Prompt\n\n{tag_line}\n## \u{1F4DD} Compiled Prompt\n\n> [!quote] Generated Prompt\n> {prompt}\n\n\n\n\n\n---\n\n"
     )
 }
+
+/// JS `substring` on UTF-16 offsets.
+fn js_substring(s: &[u16], from: usize, to: usize) -> String {
+    String::from_utf16_lossy(&s[from.min(s.len())..to.min(s.len())])
+}
+
+impl Boards {
+    /// splitSelectedText: the UTF-16 range `start..end` of a card's text
+    /// becomes `Cut Snippets/snippet_<ms>.json` and a new card 20 px down
+    /// and right; the rest stays as the card's custom text, or the card
+    /// goes if nothing is left. Returns the new snippet's path; the error
+    /// is Electron's toast. The new card's colour is the first palette
+    /// colour unlike the card's (Electron picks one at random).
+    pub fn split_card(
+        &mut self,
+        data: &Path,
+        board_id: &str,
+        card_id: &str,
+        (start, end): (usize, usize),
+        ms: i64,
+        new_card_id: String,
+    ) -> Result<String, &'static str> {
+        let board = self
+            .boards
+            .iter()
+            .find(|b| b["id"] == board_id)
+            .ok_or("No active board found")?;
+        let card = board["cards"]
+            .as_array()
+            .and_then(|cs| cs.iter().find(|c| c["id"] == card_id))
+            .and_then(|c| c.as_object())
+            .cloned()
+            .ok_or("Card not found in board")?;
+        let path = card
+            .get("snippetPath")
+            .and_then(|p| p.as_str())
+            .unwrap_or("");
+        let snippet = self
+            .snippets
+            .get(path)
+            .map(|s| serde_json::to_value(s).unwrap_or(Value::Null));
+        let truthy = |v: Option<&Value>| {
+            v.and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+        };
+        let text = truthy(card.get("customText"))
+            .or_else(|| truthy(snippet.as_ref().and_then(|s| s.get("text"))))
+            .ok_or("No text content found in card")?;
+        let units: Vec<u16> = text.encode_utf16().collect();
+        if end <= start || end > units.len() {
+            return Err("Invalid text selection range");
+        }
+        let selected = js_substring(&units, start, end);
+        let rest = format!(
+            "{}{}",
+            js_substring(&units, 0, start),
+            js_substring(&units, end, units.len())
+        );
+        let rest = rest.trim();
+        if selected.trim().is_empty() {
+            return Err("Selected text is empty");
+        }
+        // `[...(snippet.tags || [])]`: a string spreads into characters.
+        let tags: Vec<Value> = match snippet.as_ref().and_then(|s| s.get("tags")) {
+            Some(Value::Array(a)) => a.clone(),
+            Some(Value::String(s)) => s.chars().map(|c| json!(c.to_string())).collect(),
+            _ => Vec::new(),
+        };
+        let category = truthy(snippet.as_ref().and_then(|s| s.get("category"))).unwrap_or_default();
+        let title_end = units.len().min(start + 50).min(end);
+        let rel = format!("Cut Snippets/snippet_{ms}.json");
+        let file = json!({
+            "id": format!("snippet_{ms}"), "text": selected, "tags": tags,
+            "created": ms, "modified": ms,
+            "title": js_substring(&units, start, title_end),
+            "description": "", "category": category, "version": "1.0",
+        });
+        let store = crate::store::Store::new(data);
+        store
+            .resolve(&rel)
+            .and_then(|p| crate::store::Store::write_json(&p, &file))
+            .map_err(|_| "Error creating new snippet file")?;
+
+        let old = card.get("color").and_then(|c| c.as_str()).unwrap_or("");
+        let color = if PALETTE.contains(&old) {
+            PALETTE
+                .iter()
+                .copied()
+                .find(|c| *c != old)
+                .unwrap_or(PALETTE[0])
+        } else {
+            PALETTE[0]
+        };
+        let plus20 = |k: &str| {
+            card.get(k)
+                .and_then(|v| v.as_f64())
+                .map_or(Value::Null, |v| js_num(v + 20.0))
+        };
+        let mut new_card = Map::new();
+        new_card.insert("id".into(), json!(new_card_id));
+        new_card.insert("snippetPath".into(), json!(rel));
+        new_card.insert("x".into(), plus20("x"));
+        new_card.insert("y".into(), plus20("y"));
+        for k in ["width", "height"] {
+            if let Some(v) = card.get(k) {
+                new_card.insert(k.into(), v.clone());
+            }
+        }
+        new_card.insert("color".into(), json!(color));
+        new_card.insert("locked".into(), json!(false));
+        new_card.insert("customText".into(), json!(selected));
+
+        let board = self
+            .boards
+            .iter_mut()
+            .find(|b| b["id"] == board_id)
+            .expect("found above");
+        let cards = board
+            .get_mut("cards")
+            .and_then(|c| c.as_array_mut())
+            .expect("found above");
+        if rest.is_empty() {
+            cards.retain(|c| c["id"] != card_id);
+        } else if let Some(c) = cards
+            .iter_mut()
+            .find(|c| c["id"] == card_id)
+            .and_then(|c| c.as_object_mut())
+        {
+            c.insert("customText".into(), json!(rest));
+        }
+        cards.push(Value::Object(new_card));
+        Ok(rel)
+    }
+
+    /// deleteBoardFileImmediate: the board leaves the list. None for the
+    /// default board.
+    pub fn remove_board(&mut self, id: &str) -> Option<Map<String, Value>> {
+        let i = self.boards.iter().position(|b| b["id"] == id)?;
+        let b = &self.boards[i];
+        if b["name"] == "Default Board" || b["id"] == "board-default" {
+            return None;
+        }
+        Some(self.boards.remove(i))
+    }
+}

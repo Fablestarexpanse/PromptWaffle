@@ -4,7 +4,9 @@
 //! board/*.js so style.css applies unchanged.
 
 use crate::icons::Icon;
-use crate::ui::{Gesture, Menu, MenuKind, Modal, Pending, Picker, Ui};
+use crate::ui::{
+    Drag, Gesture, Menu, MenuKind, Modal, Pending, Picker, Selection, Ui, BOARD_TARGET,
+};
 use dioxus::prelude::*;
 use pw_core::board::{board_tags, card_tags, js_num, Card};
 use pw_core::color::{is_hex6, pointer_for, wheel_pick};
@@ -163,9 +165,45 @@ pub fn PromptBoard() -> Element {
             (c, card_tags(s).to_vec(), s.text.clone(), promptkit)
         })
         .collect();
+    let over = ui.drag_over.read().as_deref() == Some(BOARD_TARGET);
     rsx! {
-        div { id: "promptBoard", class: "prompt-board", style,
+        div { id: "promptBoard",
+            class: if over { "prompt-board drag-over-board" } else { "prompt-board" },
+            style,
             onmounted: move |e| ui.board_el.set(Some(e.data())),
+            ondragover: move |e| {
+                e.prevent_default();
+                if !over {
+                    ui.drag_over.set(Some(BOARD_TARGET.to_string()));
+                }
+            },
+            ondragleave: move |_| {
+                if over {
+                    ui.drag_over.set(None);
+                }
+            },
+            ondrop: move |e| {
+                e.prevent_default();
+                e.stop_propagation();
+                let at = e.client_coordinates();
+                let drag = ui.drag.peek().clone();
+                ui.drag_end();
+                // As onBoardDrop: the highlight (scale 1.02, its transition
+                // in the same class) comes off, then the rect is read, so
+                // it is unscaled. Done in the page, before the next render.
+                spawn(async move {
+                    let r = document::eval(
+                        "const b = document.getElementById('promptBoard'); b.classList.remove('drag-over-board'); const r = b.getBoundingClientRect(); return [r.left, r.top];",
+                    )
+                    .await;
+                    let Some((left, top)) = r.ok().and_then(|v| Some((v[0].as_f64()?, v[1].as_f64()?))) else {
+                        return;
+                    };
+                    if let Some(drag) = drag {
+                        drop_on_board(ui, drag, (at.x - left, at.y - top));
+                    }
+                });
+            },
             if board.is_some() {
                 div { class: "board-name-display",
                     div { class: "board-name-content",
@@ -670,6 +708,175 @@ pub fn clear_board(mut ui: Ui, id: &str) {
     };
     if save(ui) {
         ui.toast("success", format!("Cleared {n} card(s) from board"));
+    }
+}
+
+/// onBoardDrop: a snippet becomes a card at (x, y) on the board; a board
+/// becomes the active one.
+fn drop_on_board(mut ui: Ui, drag: Drag, (x, y): (f64, f64)) {
+    match drag {
+        Drag::Snippet(path) => add_card(ui, &path.replace(char::from(92), "/"), x, y),
+        Drag::Board { id, .. } => {
+            let name = ui
+                .boards
+                .peek()
+                .get(&id)
+                .map(|b| b["name"].as_str().unwrap_or("").to_string());
+            match name {
+                Some(name) => {
+                    ui.active_board_id.set(id);
+                    ui.toast("success", format!("Switched to board: {name}"));
+                }
+                None => ui.toast("error", "Dropped board not found"),
+            }
+        }
+        Drag::Folder(_) => {}
+    }
+}
+
+/// deleteBoardFileImmediate. Electron removes `boards/<path>` (so the file
+/// stays) and saves nothing; this deletes the file and saves.
+pub fn delete_board(mut ui: Ui, path: &str, id: &str) {
+    if ui.try_write(|s| s.delete_file(path)).is_none() {
+        return;
+    }
+    let first = {
+        let mut boards = ui.boards.write();
+        boards.remove_board(id);
+        boards.first_id()
+    };
+    if *ui.active_board_id.peek() == id {
+        ui.active_board_id.set(first);
+    }
+    if save(ui) {
+        ui.toast("success", "Board deleted successfully");
+    }
+}
+
+/// splitSelectedText.
+fn split_selection(mut ui: Ui) {
+    let sel = ui.selection.peek().clone();
+    hide_selection_toolbar(ui);
+    let Some(sel) = sel else {
+        ui.toast("error", "No text selected for splitting");
+        return;
+    };
+    if sel.start < 0 {
+        ui.toast("error", "Invalid text selection range");
+        return;
+    }
+    let ms = pw_core::store::now_ms();
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
+    let new_id = format!("card_{ms}_{}", base36(nanos as u64 ^ ms as u64));
+    let data = ui.data.peek().clone();
+    let active = ui.active_board_id.peek().clone();
+    let result = ui.boards.write().split_card(
+        &data,
+        &active,
+        &sel.card_id,
+        (sel.start as usize, sel.end.max(0) as usize),
+        ms,
+        new_id,
+    );
+    match result {
+        Ok(_) => {
+            ui.reload();
+            let tree = ui.tree.peek().clone();
+            ui.boards.write().refresh_snippets(&tree);
+            if save(ui) {
+                ui.toast("success", "Created new snippet from selected text");
+            }
+        }
+        Err(msg) => ui.toast("error", msg),
+    }
+}
+
+fn base36(mut n: u64) -> String {
+    let digits = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    let mut out = Vec::new();
+    while out.len() < 9 {
+        out.push(digits[(n % 36) as usize]);
+        n /= 36;
+    }
+    String::from_utf8(out).unwrap_or_default()
+}
+
+fn hide_selection_toolbar(mut ui: Ui) {
+    ui.selection.set(None);
+    document::eval("const t = document.getElementById('textSelectionToolbar'); if (t) t.style.display = 'none';");
+}
+
+/// handleTextSelection / showSelectionToolbar, run in the page (they need
+/// window.getSelection and the toolbar's size); the selection is posted
+/// back here. A mousedown outside the toolbar hides it, except inside card
+/// text (Electron's card content stops that mousedown).
+const SELECTION_JS: &str = r#"
+const tb = () => document.getElementById('textSelectionToolbar');
+const hide = () => { const t = tb(); if (t) t.style.display = 'none'; dioxus.send(null); };
+document.addEventListener('mouseup', ev => {
+  const sel = window.getSelection();
+  if (!sel || !sel.toString().trim()) return hide();
+  let node = sel.anchorNode;
+  while (node && node.nodeType !== Node.ELEMENT_NODE) node = node.parentNode;
+  const content = node ? node.closest('.board-card .card-content') : null;
+  const card = content ? content.closest('.board-card') : null;
+  if (!card) return hide();
+  const full = content.textContent || '';
+  const text = sel.toString() || '';
+  const start = full.indexOf(text);
+  dioxus.send({ card: card.id, start, end: start >= 0 ? start + text.length : 0 });
+  const t = tb(), x = ev.pageX, y = ev.pageY;
+  if (!t) return;
+  t.style.left = `${x - 100}px`;
+  t.style.top = `${y - 50}px`;
+  t.style.display = 'flex';
+  const r = t.getBoundingClientRect();
+  if (r && r.width > 0) {
+    if (r.right > window.innerWidth) t.style.left = `${window.innerWidth - r.width - 10}px`;
+    if (r.left < 0) t.style.left = '10px';
+    if (r.top < 0) t.style.top = `${y + 20}px`;
+  }
+});
+document.addEventListener('mousedown', e => {
+  const t = tb();
+  if (t && !t.contains(e.target) && !(e.target.closest && e.target.closest('.board-card .card-content'))) hide();
+});
+await new Promise(() => {});
+"#;
+
+/// #textSelectionToolbar (index.html); its position and display are set
+/// by SELECTION_JS, as Electron sets them.
+#[component]
+pub fn SelectionToolbar() -> Element {
+    let mut ui = use_context::<Ui>();
+    use_hook(move || {
+        spawn(async move {
+            let mut ev = document::eval(SELECTION_JS);
+            while let Ok(v) = ev.recv::<serde_json::Value>().await {
+                let sel = v["card"].as_str().map(|card| Selection {
+                    card_id: card.to_string(),
+                    start: v["start"].as_i64().unwrap_or(-1),
+                    end: v["end"].as_i64().unwrap_or(0),
+                });
+                ui.selection.set(sel);
+            }
+        });
+    });
+    rsx! {
+        div { id: "textSelectionToolbar", class: "text-selection-toolbar",
+            button {
+                id: "splitTextBtn",
+                onclick: move |e: MouseEvent| {
+                    e.prevent_default();
+                    e.stop_propagation();
+                    split_selection(ui);
+                },
+                Icon { name: "scissors" }
+                " Split into new snippet"
+            }
+        }
     }
 }
 

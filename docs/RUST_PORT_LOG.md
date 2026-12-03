@@ -1,13 +1,10 @@
 # Rust port log
 
-NEXT: M2c1 done (branch `rust-port`): compiled prompt buttons (copy,
-toggle colours, save as snippet, export Markdown, Send to ComfyUI), new
-board (modal and sidebar "New board in folder"), switch board from the
-sidebar, clear board, board background colour, and the card a new snippet
-adds at 100,100. M2c2 next: split selected text into a new snippet, a
-sidebar snippet dropped on the board becomes a card, a board dropped on
-the board switches to it, a board dropped on Trash is deleted. Check
-with compare-m2c (extend it), compare-cards, compare-board,
+NEXT: M2 done (branch `rust-port`; M2c2 last): split selected card text
+into a new snippet, a sidebar snippet or board dropped on the board, a
+board dropped on Trash. M3 next (images: reference images, thumbnails,
+image viewer window, live preview folder watch, metadata panel). Check
+every step with compare-m2c, compare-cards, compare-board,
 compare-actions, compare-sidebar and `cargo test`.
 
 ## How to run
@@ -189,6 +186,37 @@ node scripts/html-to-rsx.js   # regenerate rust/app/src/board_markup.rs from ind
   unit-tested) and the clipboard contents after Copy (only the toast is
   compared).
 
+## M2c2 (2026-12-03): split, drops on the board, board Trash-drop
+
+- `rust/core`: `Boards::split_card` (UTF-16 offsets as JS; snippet file
+  in `Cut Snippets/` with Electron's keys and order, a string of tags
+  spread into characters as `[...tags]` does; the card keeps the rest or
+  goes; new card 20 px down/right), `remove_board` (never the default).
+  2 more tests, 40 in all.
+- `rust/app`: #promptBoard takes drops (`drag-over-board` while over):
+  a snippet becomes a card at the drop point, a board becomes active
+  ("Switched to board: ..."). The drop point is measured in the page
+  after the highlight class is removed, as onBoardDrop does. Electron's
+  injected drag styles (`.drag-over-board` scale 1.02 etc.) are now in the
+  Rust head too. A board dropped on Trash deletes its file, leaves the
+  list, switches to the first board if it was active, saves. Text
+  selection: a document listener in the page (`SELECTION_JS`, Electron's
+  handleTextSelection/showSelectionToolbar) posts the card, start and end
+  to Rust; #textSelectionToolbar / #splitTextBtn split it.
+- compare-m2c.js: 7 more steps (24): snippet dropped on the board, board
+  dropped on the board both ways, a real mouse text selection in card-a,
+  split, Trash-drop of the default board (refused) and of Parity Board.
+  The toolbar is in every snapshot. Proof: `M2C IDENTICAL` four runs in a
+  row; CARDS, BOARD, ACTIONS, SIDEBAR IDENTICAL; 40 tests; clippy clean.
+- Harness notes: each step waits 500 ms more (Electron's sidebar redraw
+  is debounced); drops turn CSS transitions off in both apps (mid-
+  transition the board's rect depends on whether a frame was painted);
+  Math.random is pinned to 0 for split (see below); the text selection
+  scrolls the page to the top first.
+- Known gap: after the compiled prompt buttons are scrolled into view the
+  page is scrolled 113 px in Electron and 114 px in Rust, so somewhere
+  the page is 1 px taller. Not found yet.
+
 ## Electron bugs the Rust app does not copy
 
 Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
@@ -249,6 +277,21 @@ Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
 - New board: app-state.json is only written by a later save; Rust saves
   at once. The modal's folder button opens the sidebar's inline row (kept,
   harmless).
+- Split keeps the new snippet at "snippets/Cut Snippets/..." in memory
+  and in the new card (an orphan at the next refresh), writes the board
+  file to `<data>/<filePath>` (outside snippets/) and saves no app-state.
+  Rust uses the real paths and saves. Its new card gets a random palette
+  colour unlike the card's; Rust takes the first one (compare-m2c pins
+  Math.random to 0 so Electron picks the same).
+- Board Trash-drop removes `boards/<path>` (so the file stays and the board
+  is back after a restart), saves nothing, and never refills #boardSelect
+  (the deleted board stays listed). Rust deletes the file, saves, and
+  drops it from the list; compare-m2c allows those two differences only.
+- Toasts render their text as HTML: "Switched to board: Fixture & <Board>"
+  shows "Fixture &". Rust shows the text; compare-m2c compares toasts
+  without tags.
+- Sidebar board hover shading is lost whenever the sidebar redraws under a
+  still mouse; compare-m2c ignores the hover alpha.
 - The board dropdown switches boards from its click handler and resets to
   "Select Board..." after 100 ms; Rust switches on change. (Not compared.)
 

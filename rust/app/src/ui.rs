@@ -127,6 +127,16 @@ pub enum Drag {
 /// `<` cannot appear in a Windows folder name, so these never clash.
 pub const ROOT_TARGET: &str = "<root>";
 pub const TRASH_TARGET: &str = "<trash>";
+pub const BOARD_TARGET: &str = "<board>";
+
+/// Text selected inside a card, as Electron's handleTextSelection keeps it:
+/// UTF-16 offsets into the card's text (start is -1 if not found).
+#[derive(Clone, PartialEq, Debug)]
+pub struct Selection {
+    pub card_id: String,
+    pub start: i64,
+    pub end: i64,
+}
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Toast {
@@ -175,6 +185,7 @@ pub struct Ui {
     /// The sidebar board item under the mouse (its path); kept here so a
     /// redraw of the item does not lose it.
     pub hovered_board: Signal<Option<String>>,
+    pub selection: Signal<Option<Selection>>,
     next_toast: Signal<u64>,
 }
 
@@ -210,6 +221,7 @@ impl Ui {
             drag: Signal::new(None),
             drag_over: Signal::new(None),
             hovered_board: Signal::new(None),
+            selection: Signal::new(None),
             next_toast: Signal::new(0),
         }
     }
@@ -383,7 +395,7 @@ impl Ui {
             Drag::Board { id, name, .. } if name == "Default Board" || id == "board-default" => {
                 self.toast("error", "Cannot delete the default board");
             }
-            Drag::Board { .. } => self.toast("info", "Boards are not in the Rust app yet"),
+            Drag::Board { path, id, .. } => crate::board::delete_board(*self, &path, &id),
             Drag::Folder(_) => {}
         }
     }

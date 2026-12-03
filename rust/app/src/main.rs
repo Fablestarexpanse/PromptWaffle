@@ -24,6 +24,13 @@ use pw_core::tree::{build_tree, Entry};
 use std::path::{Path, PathBuf};
 
 const STYLE: &str = include_str!("../../../src/style.css");
+/// The rules Electron's setupEventListeners adds to <head> at startup.
+const DRAG_CSS: &str = "
+.drag-over-board { background: rgba(74, 144, 226, 0.1) !important; border: 2px dashed #4a90e2 !important; transform: scale(1.02); transition: all 0.2s ease; }
+.drag-over-folder { background: rgba(52, 152, 219, 0.15) !important; border-left: 4px solid #3498db !important; transform: translateX(4px); }
+.drag-over-delete { background: rgba(231, 76, 60, 0.2) !important; color: #e74c3c !important; transform: scale(1.1); }
+.drop-zone-hint { position: fixed; background: rgba(0,0,0,0.8); color: white; padding: 8px 12px; border-radius: 4px; font-size: 12px; pointer-events: none; z-index: 1000; transition: opacity 0.2s ease; }
+";
 const NOTYF_CSS: &str = include_str!("../assets/notyf.min.css");
 const LOGO_SVG: &[u8] = include_bytes!("../../../src/assets/logo.svg");
 
@@ -115,7 +122,9 @@ fn main() {
                 .with_menu(None)
                 // Off, or WebView2 never delivers HTML drag-and-drop events.
                 .with_disable_drag_drop_handler(true)
-                .with_custom_head(format!("<style>{STYLE}</style><style>{NOTYF_CSS}</style>")),
+                .with_custom_head(format!(
+                    "<style>{STYLE}</style><style>{NOTYF_CSS}</style><style>{DRAG_CSS}</style>"
+                )),
         )
         .with_context(app)
         .launch(App);
@@ -234,6 +243,7 @@ fn App() -> Element {
         menus::Menus {}
         board::ColorPicker {}
         board::GestureLayer {}
+        board::SelectionToolbar {}
         dialogs::Toasts {}
     }
 }
