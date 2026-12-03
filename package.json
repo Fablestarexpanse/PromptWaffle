@@ -94,7 +94,6 @@
     "electron-updater": "^6.6.2",
     "exifreader": "^4.21.0",
     "feather-icons": "^4.29.2",
-    "notyf": "^3.10.0",
-    "ws": "^8.18.3"
+    "notyf": "^3.10.0"
   }
 }
