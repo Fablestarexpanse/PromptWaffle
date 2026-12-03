@@ -43,6 +43,7 @@ exports/
 
 # Local tooling
 /graft/
+.ignore
 .eslintcache
 
 # Private notes and audits, kept out of the repo
