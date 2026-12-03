@@ -44,6 +44,36 @@ pub enum MenuKind {
     Context,
     /// Left-click quick actions under a snippet.
     Quick,
+    /// Right-click menu on a board card (card id; `path` is its snippet).
+    Card(String),
+}
+
+/// A card being moved or resized with the mouse (board/card-drag.js).
+/// Rects are client px: (left, top, width, height).
+#[derive(Clone, PartialEq, Debug)]
+pub struct Gesture {
+    pub resize: bool,
+    pub card_id: String,
+    pub mouse: (f64, f64),
+    /// Move: pointer offset inside the card. Unused for resize.
+    pub offset: (f64, f64),
+    pub board: (f64, f64, f64, f64),
+    /// Card x, y, width, height when the gesture started (data values).
+    pub start: (f64, f64, f64, f64),
+    /// The card's rendered size (Electron's offsetWidth/Height).
+    pub size: (f64, f64),
+}
+
+/// The colour picker modal (ui/menus/color.js), open for a card.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Picker {
+    pub card_id: String,
+    /// currentColorPickerColor: what Apply writes.
+    pub color: String,
+    /// What the hex box shows (typed text is left as typed).
+    pub input: String,
+    pub pointer: Option<(f64, f64)>,
+    pub preset: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -104,6 +134,11 @@ pub struct Ui {
     pub boards: Signal<pw_core::board::Boards>,
     /// `.compiled-prompt.expanded`.
     pub compiled_expanded: Signal<bool>,
+    pub gesture: Signal<Option<Gesture>>,
+    pub picker: Signal<Option<Picker>>,
+    /// Mounted #promptBoard and cards, for their on-screen rects.
+    pub board_el: Signal<Option<std::rc::Rc<MountedData>>>,
+    pub card_els: Signal<std::collections::HashMap<String, std::rc::Rc<MountedData>>>,
     /// Snippet hover text: (x, y, text).
     pub tooltip: Signal<Option<(f64, f64, String)>>,
     pub drag: Signal<Option<Drag>>,
@@ -135,6 +170,10 @@ impl Ui {
             active_board_id: Signal::new(boards.first_id()),
             compiled_expanded: Signal::new(boards.settings.compiled_expanded),
             boards: Signal::new(boards),
+            gesture: Signal::new(None),
+            picker: Signal::new(None),
+            board_el: Signal::new(None),
+            card_els: Signal::new(Default::default()),
             tooltip: Signal::new(None),
             drag: Signal::new(None),
             drag_over: Signal::new(None),

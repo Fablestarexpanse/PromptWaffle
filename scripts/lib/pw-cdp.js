@@ -173,7 +173,7 @@ async function boot(which, data = DEFAULT_DATA, opts = {}) {
         });
         ws.send(JSON.stringify({ id, method, params }));
       });
-    return { eval: evaluate, send, dataDir, userData, close, log };
+    return { which, eval: evaluate, send, dataDir, userData, close, log };
   } catch (err) {
     await close();
     throw err;

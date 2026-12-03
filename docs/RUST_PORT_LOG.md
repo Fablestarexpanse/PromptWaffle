@@ -1,13 +1,14 @@
 # Rust port log
 
-NEXT: M2a done (branch `rust-port`): boards load as in Electron and the
-board view renders identically (`node scripts/compare-board.js`). Its
-buttons only toast "not in the Rust app yet". M2b next: card drag, resize,
-lock, colour, delete, with saves (Electron: board/cards.js, card-drag.js,
-ui/menus/color.js, state.js saveApplicationState). Then M2c: compiled
-prompt actions, board create/switch/delete, split, createSnippet's card,
-board trash-drop. Check every step with compare-sidebar, compare-actions,
-compare-board and `cargo test`.
+NEXT: M2b done (branch `rust-port`): cards move, resize, lock, unlock,
+remove and change colour (button, menu, picker presets/wheel/hex/reset),
+card colours toggle; every change saves boards.json, app-state.json and
+the board files as Electron does. M2c next: compiled prompt buttons (copy,
+toggle colours, save as snippet, export Markdown, Send to ComfyUI), board
+create/switch/delete/clear, background colour (reuses the picker), split,
+createSnippet's card at 100,100, board trash-drop, sidebar snippet dropped
+on the board. Check every step with compare-sidebar, compare-actions,
+compare-board, compare-cards and `cargo test`.
 
 ## How to run
 
@@ -18,6 +19,7 @@ PW_TEST_DATA=<data folder> cargo test --manifest-path rust/Cargo.toml
 node scripts/compare-sidebar.js [dataFolder]   # Electron vs Rust, copies only
 node scripts/compare-actions.js [dataFolder]   # same clicks in both, compare disk
 node scripts/compare-board.js [dataFolder] [--shots dir]  # fixture board, main content
+node scripts/compare-cards.js [dataFolder]     # card actions, real mouse input
 node scripts/html-to-rsx.js   # regenerate rust/app/src/board_markup.rs from index.html
 ```
 
@@ -117,6 +119,35 @@ node scripts/html-to-rsx.js   # regenerate rust/app/src/board_markup.rs from ind
   are set in the generator; `#currentBoardInfo` stays empty because
   Electron never calls updateCurrentBoardInfo.
 
+## M2b (2026-12-03): card actions
+
+- `rust/core`: `Boards::card_mut`, `remove_card`, `save` (boards.json =
+  the board list; app-state.json edited in place: timestamp, boards, card
+  colour/compiled colour/background settings, currentBoardId,
+  compiledPromptExpanded; each board with a `filePath` written with
+  Electron's eight keys, undefined ones left out). `js_num` keeps whole
+  numbers as JSON integers. `color.rs`: the picker's maths, checked
+  against values node printed from color.js. 34 tests.
+- `rust/app`: card header drag and resize handle through a full-window
+  layer while the mouse is down (Electron listens on document); same
+  clamps, rounding (move: Math.round; resize: parseInt, min 220x140),
+  `dragging`/`resizing` classes. Lock/remove/colour buttons, the card
+  right-click menu, the colour picker modal, card colours toggle; same
+  toasts.
+- compare-cards.js: 14 steps with CDP mouse events in both apps at
+  1800x1000 (at 1400 the metadata panel covers cards), DOM and toasts
+  after each, then the five board files. Every step must change the board
+  except the three refused ones, so a step both apps skip cannot pass.
+  Proof: `CARDS IDENTICAL` three runs in a row; BOARD, SIDEBAR, ACTIONS
+  IDENTICAL still.
+- Harness note: Electron applies drag moves in requestAnimationFrame and
+  cancels the pending frame on mouseup, so a release right after the last
+  move loses it (1 run in 5 before the script waited 300 ms). Rust applies
+  every move.
+- Known gap: a move/resize starts once the webview returns the card and
+  board rects (async); a press-and-release faster than that starts the
+  gesture after the release, and the next click ends it.
+
 ## Electron bugs the Rust app does not copy
 
 Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
@@ -158,6 +189,13 @@ Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
   and the expanded compiled prompt are saved but never put back at
   startup. Rust restores both; compare-board sets them to "nothing to
   restore" so the two renders compare like for like.
+- The colour picker binds its Apply callback on first open only. Opened
+  first from the card menu (no callback), Apply does nothing for the rest
+  of the session; opened first for a card, a later board background Apply
+  would call the card callback. Rust applies to what the picker was
+  opened for.
+- The card colours toggle is not saved until some later board save.
+  Rust saves it at once.
 
 ## Deferred to M2 (boards)
 
@@ -167,6 +205,10 @@ Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
 
 ## Electron behaviour kept for parity (fix later, on purpose)
 
+- A click on a card's resize handle with no move still applies the
+  220x140 minimum and saves (stopResize reads the size back).
+- The picker's pointer sits on the rim for any colour with saturation of
+  1% or more (saturation 0..100 times the radius, clamped).
 - Startup board: Electron shows the first board in app-state.json and ignores
   `uiState.currentBoardId`, so the last-open board is never restored. (M2)
 - Board items never cut their last tree line: the "last line" query in

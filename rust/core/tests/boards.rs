@@ -131,3 +131,75 @@ fn compiled_prompt_orders_rows_then_columns() {
     // y 100/120/125 are one row (within 30 px of each other pairwise), x order.
     assert_eq!(texts, ["c", "b", "a", "custom"]);
 }
+
+#[test]
+fn save_writes_what_electron_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    write(d, "snippets/a.json", &snippet("alpha", &[]));
+    write(
+        d,
+        "boards/app-state.json",
+        &json!({"version": "1.0.0", "timestamp": 1, "boards": [
+            {"id": "b1", "name": "One", "tags": [], "cards": []}
+        ], "settings": {"sortConfig": {"field": "name", "direction": "asc"}, "showCardColors": true, "mine": 1},
+           "uiState": {"expandedFolders": ["X"]}, "extra": true}),
+    );
+    write(
+        d,
+        "snippets/F/one.json",
+        &json!({"name": "One", "id": "b1", "tags": [], "cards": [card("c1", "a.json", 10, 10)], "createdAt": "t0"}),
+    );
+    let mut b = load(d);
+    let c = b.card_mut("b1", "c1").unwrap();
+    c.insert("x".into(), pw_core::board::js_num(42.0));
+    c.insert("locked".into(), json!(true));
+    b.settings.show_card_colors = false;
+    b.save(d, "b1", true).unwrap();
+
+    let read = |rel: &str| -> Value {
+        serde_json::from_str(&fs::read_to_string(d.join(rel)).unwrap()).unwrap()
+    };
+    let list = read("boards/boards.json");
+    assert_eq!(list[0]["cards"][0]["x"], json!(42));
+    // Tree paths keep the OS separator, as Electron stores them.
+    assert_eq!(
+        list[0]["filePath"].as_str().unwrap().replace('\\', "/"),
+        "F/one.json"
+    );
+    let raw = fs::read_to_string(d.join("boards/boards.json")).unwrap();
+    assert!(raw.contains("\"x\": 42,"), "integers stay integers: {raw}");
+
+    let st = read("boards/app-state.json");
+    let keys: Vec<_> = st.as_object().unwrap().keys().cloned().collect();
+    assert_eq!(
+        keys,
+        [
+            "version",
+            "timestamp",
+            "boards",
+            "settings",
+            "uiState",
+            "extra"
+        ]
+    );
+    assert!(st["timestamp"].as_i64().unwrap() > 1);
+    assert_eq!(st["settings"]["mine"], 1);
+    assert_eq!(st["settings"]["showCardColors"], false);
+    assert_eq!(st["settings"]["boardBackgroundColor"], "#2F3136");
+    assert_eq!(st["uiState"]["expandedFolders"], json!(["X"]));
+    assert_eq!(st["uiState"]["currentBoardId"], "b1");
+    assert_eq!(st["uiState"]["compiledPromptExpanded"], true);
+
+    let file = read("snippets/F/one.json");
+    let keys: Vec<_> = file.as_object().unwrap().keys().cloned().collect();
+    // Electron's order. createdAt/modifiedAt come from the app-state board
+    // (the file only lends cards/groups/tags/images); undefined there, so
+    // left out, as JSON.stringify does. No groups -> [].
+    assert_eq!(keys, ["id", "name", "tags", "cards", "groups", "images"]);
+    assert_eq!(file["groups"], json!([]));
+    assert_eq!(file["cards"][0]["locked"], true);
+
+    assert!(b.remove_card("b1", "c1"));
+    assert!(!b.remove_card("b1", "c1"));
+}

@@ -232,6 +232,8 @@ fn App() -> Element {
         }
         dialogs::Dialogs {}
         menus::Menus {}
+        board::ColorPicker {}
+        board::GestureLayer {}
         dialogs::Toasts {}
     }
 }

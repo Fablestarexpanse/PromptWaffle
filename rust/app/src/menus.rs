@@ -16,6 +16,7 @@ pub fn Menus() -> Element {
             match menu.kind {
                 MenuKind::Context => rsx! { ContextMenu { menu } },
                 MenuKind::Quick => rsx! { QuickMenu { menu } },
+                MenuKind::Card(_) => rsx! { crate::board::CardMenu { menu } },
             }
         }
         if let Some((x, y, text)) = tooltip {
@@ -32,7 +33,7 @@ fn not_ported(mut ui: Ui) {
     ui.toast("info", "Wildcard Studio is not in the Rust app yet");
 }
 
-fn edit(mut ui: Ui, path: &str) {
+pub fn edit(mut ui: Ui, path: &str) {
     if let Some(s) = ui.find_snippet(path) {
         ui.modal.set(Modal::EditSnippet {
             path: path.to_string(),

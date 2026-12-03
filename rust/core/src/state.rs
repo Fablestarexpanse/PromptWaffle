@@ -27,7 +27,7 @@ pub struct SidebarState {
     pub sort_ascending: bool,
 }
 
-fn app_state_path(data: &Path) -> PathBuf {
+pub(crate) fn app_state_path(data: &Path) -> PathBuf {
     data.join("boards").join("app-state.json")
 }
 

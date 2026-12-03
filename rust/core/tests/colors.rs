@@ -1,0 +1,49 @@
+//! Colour picker maths against values printed by the JS in
+//! src/ui/menus/color.js (run through node).
+
+use pw_core::color::{hex_to_rgb, is_hex6, pointer_for, rgb_to_hex, wheel_pick};
+
+#[test]
+fn wheel_picks_match_js() {
+    let cases = [
+        ((120.0, 120.0), "#808080"),
+        ((240.0, 120.0), "#FF0000"),
+        ((0.0, 0.0), "#0040FF"),
+        ((200.0, 60.0), "#EA1598"),
+        ((37.0, 201.0), "#04FB45"),
+        ((119.5, 3.0), "#7E03FC"),
+    ];
+    for ((x, y), hex) in cases {
+        let (got, px, py) = wheel_pick(x, y, 240.0, 240.0);
+        assert_eq!(got, hex, "at {x},{y}");
+        assert_eq!((px, py), (x, y));
+    }
+}
+
+#[test]
+fn pointer_positions_match_js() {
+    let cases = [
+        ("#40444b", 25.673628630865508, 45.820921653527364),
+        ("#E74C3C", 239.42441596356076, 131.73920234779246),
+        ("#FFFFFF", 120.0, 120.0),
+        ("#2F3136", 32.03377538042079, 38.379271467489744),
+        ("#808080", 120.0, 120.0),
+        ("#123456", 16.076951545867374, 59.999999999999986),
+    ];
+    for (hex, x, y) in cases {
+        let (px, py) = pointer_for(hex).unwrap();
+        assert!(
+            (px - x).abs() < 1e-9 && (py - y).abs() < 1e-9,
+            "{hex}: {px},{py}"
+        );
+    }
+    assert_eq!(pointer_for("#12345"), None);
+}
+
+#[test]
+fn hex_helpers() {
+    assert!(is_hex6("#aBcDeF"));
+    assert!(!is_hex6("aBcDeF1"));
+    assert_eq!(hex_to_rgb("40444b"), Some((0x40, 0x44, 0x4b)));
+    assert_eq!(rgb_to_hex(255.4, 0.5, 300.0), "#FF01FF");
+}

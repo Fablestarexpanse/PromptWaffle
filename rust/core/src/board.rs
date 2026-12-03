@@ -374,3 +374,165 @@ fn settings(state: &Value) -> BoardSettings {
         compiled_expanded: state["uiState"]["compiledPromptExpanded"] == true,
     }
 }
+
+/// A number as JS would store it: integral values become JSON integers, so
+/// `JSON.stringify` and this app print the same digits.
+pub fn js_num(n: f64) -> Value {
+    if n.fract() == 0.0 && n.abs() < 9_007_199_254_740_992.0 {
+        json!(n as i64)
+    } else {
+        json!(n)
+    }
+}
+
+impl Boards {
+    /// A card object of a board, for editing in place.
+    pub fn card_mut(&mut self, board_id: &str, card_id: &str) -> Option<&mut Map<String, Value>> {
+        self.boards
+            .iter_mut()
+            .find(|b| b["id"] == board_id)?
+            .get_mut("cards")?
+            .as_array_mut()?
+            .iter_mut()
+            .find(|c| c["id"] == card_id)?
+            .as_object_mut()
+    }
+
+    /// removeCardFromBoard's filter; false if no such card.
+    pub fn remove_card(&mut self, board_id: &str, card_id: &str) -> bool {
+        let Some(Value::Array(cards)) = self
+            .boards
+            .iter_mut()
+            .find(|b| b["id"] == board_id)
+            .and_then(|b| b.get_mut("cards"))
+        else {
+            return false;
+        };
+        let before = cards.len();
+        cards.retain(|c| c["id"] != card_id);
+        cards.len() != before
+    }
+
+    /// saveApplicationState: boards/boards.json (the board list),
+    /// boards/app-state.json, and every board that has a `filePath`, with
+    /// Electron's eight board-file keys. app-state.json is edited in place
+    /// (Electron rebuilt it), so fields this app does not know survive;
+    /// the sidebar fields are saved on their own (state.rs).
+    pub fn save(
+        &self,
+        data: &Path,
+        current_board_id: &str,
+        compiled_expanded: bool,
+    ) -> std::io::Result<()> {
+        use crate::store::Store;
+        let list = Value::Array(self.boards.iter().cloned().map(Value::Object).collect());
+        Store::write_json(&data.join("boards").join("boards.json"), &list)?;
+
+        let path = crate::state::app_state_path(data);
+        let mut root = match Store::read_object(&path) {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => app_state_template(),
+            Err(e) => return Err(e),
+        };
+        root.insert("timestamp".into(), json!(now_ms()));
+        root.insert("boards".into(), list);
+        let s = &self.settings;
+        let section = |root: &mut Map<String, Value>, k: &str| -> std::io::Result<()> {
+            let v = root.entry(k.to_string()).or_insert_with(|| json!({}));
+            if v.is_object() {
+                Ok(())
+            } else {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!("app-state.json: {k} is not an object"),
+                ))
+            }
+        };
+        section(&mut root, "settings")?;
+        section(&mut root, "uiState")?;
+        let settings = root["settings"].as_object_mut().expect("checked");
+        settings.insert("showCompiledColors".into(), json!(s.show_compiled_colors));
+        settings.insert("showCardColors".into(), json!(s.show_card_colors));
+        settings.insert("boardBackgroundColor".into(), json!(s.background));
+        let ui = root["uiState"].as_object_mut().expect("checked");
+        ui.insert("currentBoardId".into(), json!(current_board_id));
+        ui.insert("compiledPromptExpanded".into(), json!(compiled_expanded));
+        Store::write_json(&path, &Value::Object(root))?;
+
+        let store = Store::new(data);
+        for b in &self.boards {
+            let Some(fp) = b
+                .get("filePath")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+            else {
+                continue;
+            };
+            let rel = fp.replace(char::from(92), "/");
+            let rel = rel.strip_prefix("snippets/").unwrap_or(&rel);
+            let or_empty = |k: &str| match b.get(k) {
+                Some(v) if truthy(v) => v.clone(),
+                _ => json!([]),
+            };
+            let mut file = Map::new();
+            for k in ["id", "name"] {
+                if let Some(v) = b.get(k) {
+                    file.insert(k.into(), v.clone());
+                }
+            }
+            for k in ["tags", "cards", "groups", "images"] {
+                file.insert(k.into(), or_empty(k));
+            }
+            for k in ["createdAt", "modifiedAt"] {
+                if let Some(v) = b.get(k) {
+                    file.insert(k.into(), v.clone());
+                }
+            }
+            Store::write_json(&store.resolve(rel)?, &Value::Object(file))?;
+        }
+        Ok(())
+    }
+}
+
+fn truthy(v: &Value) -> bool {
+    match v {
+        Value::Null | Value::Bool(false) => false,
+        Value::String(s) => !s.is_empty(),
+        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
+        _ => true,
+    }
+}
+
+/// captureApplicationState's shape, for a data folder with no app-state.json.
+fn app_state_template() -> Map<String, Value> {
+    let Value::Object(m) = json!({
+        "version": "1.0.0",
+        "timestamp": 0,
+        "boards": [],
+        "settings": {
+            "sortConfig": {"field": "name", "direction": "asc"},
+            "showCompiledColors": true,
+            "showCardColors": true,
+            "autosaveEnabled": true,
+            "autosaveInterval": 30000,
+            "monitoredFolder": null,
+            "boardBackgroundColor": "#2F3136"
+        },
+        "uiState": {
+            "expandedFolders": [],
+            "currentBoardId": null,
+            "searchTerm": "",
+            "compiledPromptExpanded": false
+        },
+        "tutorial": {"tutorialShown": false, "currentTutorialStep": 0},
+        "performance": {
+            "enableImageLazyLoading": true,
+            "enableDOMPooling": true,
+            "enableSearchDebouncing": true,
+            "cacheSize": 50
+        }
+    }) else {
+        unreachable!()
+    };
+    m
+}

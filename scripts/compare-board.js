@@ -98,7 +98,13 @@ const FIXTURE_BOARD = {
   modifiedAt: '2026-12-03T00:00:00.000Z'
 };
 
-function makeFixture(src) {
+/**
+ * A copy of `src` with the fixture board first in app-state.json. With
+ * `file`, the board also gets a board file (so saves write one); with
+ * `orphan: false`, no card points at a missing snippet (Electron deletes
+ * those at startup, Rust keeps them, so saved files would differ).
+ */
+function makeFixture(src, { file = false, orphan = true } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-fixture-'));
   fs.cpSync(src, dir, { recursive: true });
   for (const [rel, s] of Object.entries(SNIPPETS)) {
@@ -109,9 +115,18 @@ function makeFixture(src) {
       JSON.stringify({ id: rel, created: 0, modified: 0, ...s }, null, 2)
     );
   }
+  const board = {
+    ...FIXTURE_BOARD,
+    cards: FIXTURE_BOARD.cards.filter(c => orphan || c.id !== 'card-g')
+  };
+  if (file)
+    fs.writeFileSync(
+      path.join(dir, 'snippets', 'Fixture', 'fixture_board.json'),
+      JSON.stringify(board, null, 2)
+    );
   const statePath = path.join(dir, 'boards', 'app-state.json');
   const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
-  state.boards = [FIXTURE_BOARD, ...(state.boards || [])];
+  state.boards = [board, ...(state.boards || [])];
   state.settings = {
     ...state.settings,
     showCardColors: true,
@@ -140,6 +155,9 @@ async function dump(which, data, shots) {
     await app.close();
   }
 }
+
+module.exports = { makeFixture, KEEP };
+if (require.main !== module) return;
 
 (async () => {
   const args = process.argv.slice(2);
