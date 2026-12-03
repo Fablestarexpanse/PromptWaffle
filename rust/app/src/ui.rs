@@ -190,6 +190,8 @@ pub struct Ui {
     pub warning: Signal<Option<String>>,
     /// The sidebar board image hover preview.
     pub image_preview: Signal<Option<crate::images::Preview>>,
+    /// The reference image open in the full-size viewer.
+    pub viewer: Signal<Option<serde_json::Map<String, serde_json::Value>>>,
     next_toast: Signal<u64>,
 }
 
@@ -228,6 +230,7 @@ impl Ui {
             selection: Signal::new(None),
             warning: Signal::new(None),
             image_preview: Signal::new(None),
+            viewer: Signal::new(None),
             next_toast: Signal::new(0),
         }
     }

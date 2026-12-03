@@ -1,10 +1,11 @@
 # Rust port log
 
-NEXT: M3a done (branch `rust-port`): board reference images (strip under
-the board, remove, missing-file cleanup, 6-image limit warning, sidebar
-image indicator and hover preview). M3b next: the image viewer window
-(Expand button, preview click), then M3c live preview folder watch, M3d
-metadata panel. Check every step with compare-m3, compare-m2c,
+NEXT: M3b done (branch `rust-port`): the full-size reference image viewer
+(Expand on a thumbnail, a click in the sidebar hover preview). M3c next:
+live preview folder watch (Monitor button, newest-generation thumbnail)
+together with the floating image viewer window it opens
+(electron/image-viewer.js, src/image-viewer.html), then M3d metadata
+panel. Check every step with compare-m3b, compare-m3, compare-m2c,
 compare-cards, compare-board, compare-actions, compare-sidebar and
 `cargo test`.
 
@@ -20,6 +21,7 @@ node scripts/compare-board.js [dataFolder] [--shots dir]  # fixture board, main 
 node scripts/compare-cards.js [dataFolder]     # card actions, real mouse input
 node scripts/compare-m2c.js [dataFolder]       # compiled prompt + board actions
 node scripts/compare-m3.js [dataFolder]        # board reference images
+node scripts/compare-m3b.js [dataFolder]       # reference image viewer
 node scripts/html-to-rsx.js   # regenerate rust/app/src/board_markup.rs from index.html
 ```
 
@@ -248,6 +250,27 @@ node scripts/html-to-rsx.js   # regenerate rust/app/src/board_markup.rs from ind
   the native file dialog first; CDP cannot answer it). Covered by the
   core tests and the warning markup copied from showCenteredWarning.
 
+## M3b (2026-12-03): reference image viewer
+
+- `rust/app/src/images.rs`: `ImageViewer` (viewFullImage): overlay with
+  the file name, a close X, the picture (data: URL, at most 70vh, never
+  scaled up) and "Path: ...". Closes on X or a click outside the box.
+  Opened by a thumbnail's Expand button and by a click in the sidebar
+  hover preview (`Ui::viewer`).
+- The floating image viewer window (electron/image-viewer.js) is opened
+  only by the live preview thumbnail, so it moves to M3c with its caller.
+- compare-m3b.js (fixture of compare-m3): open picture 2, close with X,
+  open picture 5, close by clicking outside. Main content, viewer markup
+  and toasts compared; what fills the picture slot is checked per app
+  (Electron "Image not found", Rust a decoded picture). Proof: `M3B
+  IDENTICAL` three runs; M3A, M2C IDENTICAL; 45 tests; clippy clean.
+- Electron's thumbnails never load, so its Expand button is never shown;
+  the script calls viewFullImage directly there. The sidebar preview
+  click cannot be compared: Electron never shows the preview, and the
+  tooltip's CSS has `pointer-events: none`, so in both apps the mouse
+  leaves the board item (hiding it) before it reaches a picture. Kept
+  as Electron's CSS; the handler is there for when that is fixed.
+
 ## Electron bugs the Rust app does not copy
 
 Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
@@ -342,6 +365,9 @@ Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
   checks Rust's preview on its own.
 - The Remove button toasts "Removed image: ..." twice (the button and
   removeReferenceImage both do). Rust toasts once.
+- The image viewer always shows "Image not found" (same Buffer/Array
+  mismatch as the thumbnails) and puts the file name in as HTML. Rust
+  shows the picture and the name as text; compare-m3b checks each.
 
 ## Deferred to M2 (boards)
 

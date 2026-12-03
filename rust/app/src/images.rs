@@ -112,10 +112,13 @@ fn Thumb(image: Map<String, Value>) -> Element {
                 div { class: "controls-overlay",
                     button {
                         title: "Expand image",
-                        onclick: move |e: MouseEvent| {
-                            e.stop_propagation();
-                            let mut ui = ui;
-                            ui.toast("info", "The image viewer is not in the Rust app yet");
+                        onclick: {
+                            let image = image.clone();
+                            move |e: MouseEvent| {
+                                e.stop_propagation();
+                                let mut ui = ui;
+                                ui.viewer.set(Some(image.clone()));
+                            }
                         },
                         Icon { name: "maximize-2" }
                     }
@@ -303,10 +306,13 @@ pub fn ImagePreview() -> Element {
                             title: "{text(&image, \"filename\")} - Click to view full size",
                             style: "cursor: pointer;",
                             src: data_url(ui, &image).unwrap_or_else(|| NOT_FOUND.to_string()),
-                            onclick: move |e: MouseEvent| {
-                                e.stop_propagation();
-                                ui.image_preview.set(None);
-                                ui.toast("info", "The image viewer is not in the Rust app yet");
+                            onclick: {
+                                let image = image.clone();
+                                move |e: MouseEvent| {
+                                    e.stop_propagation();
+                                    ui.image_preview.set(None);
+                                    ui.viewer.set(Some(image.clone()));
+                                }
                             },
                         }
                     }
@@ -314,6 +320,57 @@ pub fn ImagePreview() -> Element {
             }
             div { class: "preview-image-info horizontal-info",
                 div { class: "preview-count-info", "{plural(n, \"image\")}" }
+            }
+        }
+    }
+}
+
+/// viewFullImage: the picture over the whole window; closes on its X or a
+/// click outside the box. Electron's always shows "Image not found" (the
+/// same Buffer/Array mismatch as the thumbnails) and puts the file name in
+/// as HTML; here the picture shows and the name is text.
+#[component]
+pub fn ImageViewer() -> Element {
+    let mut ui = use_context::<Ui>();
+    let Some(image) = ui.viewer.read().clone() else {
+        return rsx! {};
+    };
+    let name = text(&image, "filename");
+    let src = data_url(ui, &image);
+    rsx! {
+        div {
+            class: "image-viewer-overlay",
+            onclick: move |_| ui.viewer.set(None),
+            div {
+                class: "image-viewer-content",
+                onclick: move |e: MouseEvent| e.stop_propagation(),
+                div { class: "image-viewer-header",
+                    h3 { "{name}" }
+                    button {
+                        "data-action": "close",
+                        title: "Close",
+                        onclick: move |_| ui.viewer.set(None),
+                        Icon { name: "x" }
+                    }
+                }
+                div { class: "image-viewer-loading",
+                    if let Some(src) = src {
+                        img {
+                            src,
+                            alt: "{name}",
+                            style: "max-width: 100%; max-height: 70vh; object-fit: contain;",
+                        }
+                    } else {
+                        div { style: "display: flex; align-items: center; justify-content: center; height: 200px; color: rgb(136, 136, 136); font-size: 16px;",
+                            div { style: "text-align: center;",
+                                div { style: "margin-bottom: 10px;", "⚠️" }
+                                div { "Image not found" }
+                                div { style: "font-size: 12px; margin-top: 5px;", "{name}" }
+                            }
+                        }
+                    }
+                }
+                div { class: "image-viewer-info", "Path: {text(&image, \"path\")}" }
             }
         }
     }

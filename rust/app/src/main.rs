@@ -247,6 +247,7 @@ fn App() -> Element {
         board::SelectionToolbar {}
         images::CenteredWarning {}
         images::ImagePreview {}
+        images::ImageViewer {}
         dialogs::Toasts {}
     }
 }
