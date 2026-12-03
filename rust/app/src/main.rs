@@ -9,6 +9,7 @@ mod board;
 mod board_markup;
 mod dialogs;
 mod icons;
+mod images;
 mod menus;
 mod sidebar;
 mod ui;
@@ -244,6 +245,8 @@ fn App() -> Element {
         board::ColorPicker {}
         board::GestureLayer {}
         board::SelectionToolbar {}
+        images::CenteredWarning {}
+        images::ImagePreview {}
         dialogs::Toasts {}
     }
 }

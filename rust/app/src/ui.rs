@@ -186,6 +186,10 @@ pub struct Ui {
     /// redraw of the item does not lose it.
     pub hovered_board: Signal<Option<String>>,
     pub selection: Signal<Option<Selection>>,
+    /// The "Image Limit Reached" warning's message while shown.
+    pub warning: Signal<Option<String>>,
+    /// The sidebar board image hover preview.
+    pub image_preview: Signal<Option<crate::images::Preview>>,
     next_toast: Signal<u64>,
 }
 
@@ -222,6 +226,8 @@ impl Ui {
             drag_over: Signal::new(None),
             hovered_board: Signal::new(None),
             selection: Signal::new(None),
+            warning: Signal::new(None),
+            image_preview: Signal::new(None),
             next_toast: Signal::new(0),
         }
     }

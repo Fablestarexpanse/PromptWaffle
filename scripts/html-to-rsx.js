@@ -19,6 +19,7 @@ const SLOTS = {
   '#toggleSnippetColorsBtn': 'board::CardColorsButton {}',
   '#boardTagsDisplay': 'board::BoardTags {}',
   '#promptBoard': 'board::PromptBoard {}',
+  '#referenceImagesContainer': 'crate::images::ReferenceImages {}',
   '.compiled-prompt': 'board::CompiledPrompt {}'
 };
 // Inline styles Electron's scripts put on static elements at startup

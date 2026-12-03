@@ -4,6 +4,7 @@
 
 pub mod board;
 pub mod color;
+pub mod images;
 pub mod model;
 pub mod paths;
 pub mod state;

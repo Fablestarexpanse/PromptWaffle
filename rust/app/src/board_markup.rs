@@ -184,10 +184,7 @@ pub fn MainContent() -> Element {
                             "Reference Images"
                         }
                         " "
-                        div {
-                            id: "referenceImagesContainer",
-                            class: "reference-images-container",
-                        }
+                        crate::images::ReferenceImages {}
                         " "
                         " "
                         div {

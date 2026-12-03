@@ -331,6 +331,17 @@ fn BoardItem(path: String, board: Board, depth: usize, is_last: bool) -> Element
         name: board.name.clone(),
     };
     let hover = ui.hovered_board.read().as_deref() == Some(path.as_str());
+    let mut item_el = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    let images: Vec<serde_json::Map<String, serde_json::Value>> = board
+        .images
+        .clone()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|v| match v {
+            serde_json::Value::Object(m) => Some(m),
+            _ => None,
+        })
+        .collect();
     let (rgb, bg) = match (active, hover) {
         (true, false) => ("46, 204, 113", "0.2"),
         (true, true) => ("46, 204, 113", "0.3"),
@@ -361,11 +372,21 @@ fn BoardItem(path: String, board: Board, depth: usize, is_last: bool) -> Element
             draggable: "true",
             ondragstart: move |_| ui.drag.set(Some(drag.clone())),
             ondragend: move |_| ui.drag_end(),
+            onmounted: move |e| item_el.set(Some(e.data())),
             onmouseenter: {
                 let p = path.clone();
-                move |_| ui.hovered_board.set(Some(p.clone()))
+                let images = images.clone();
+                move |_| {
+                    ui.hovered_board.set(Some(p.clone()));
+                    if let (false, Some(el)) = (images.is_empty(), item_el.peek().clone()) {
+                        crate::images::show_preview(ui, el, images.clone());
+                    }
+                }
             },
-            onmouseleave: move |_| ui.hovered_board.set(None),
+            onmouseleave: move |_| {
+                ui.hovered_board.set(None);
+                ui.image_preview.set(None);
+            },
             // setCurrentBoard with the id of the loaded board of that name
             // (Electron's fullBoardData), else the file's own id.
             onclick: {
@@ -430,6 +451,9 @@ fn BoardItem(path: String, board: Board, depth: usize, is_last: bool) -> Element
                             }
                         }
                     }
+                }
+                if !images.is_empty() {
+                    crate::images::BoardImageIndicator { count: images.len() }
                 }
             }
         }

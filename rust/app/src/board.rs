@@ -18,6 +18,7 @@ pub fn click(id: &'static str) {
     match id {
         "toggleSnippetColorsBtn" => toggle_card_colors(ui),
         "copyCompiledBtn" => copy_compiled(ui),
+        "addImageBtn" => crate::images::upload(ui),
         "toggleColorBtn" => toggle_compiled_colors(ui),
         "saveCompiledBtn" => save_compiled(ui),
         "exportToObsidianBtn" => export_markdown(ui),
@@ -793,7 +794,7 @@ fn split_selection(mut ui: Ui) {
     }
 }
 
-fn base36(mut n: u64) -> String {
+pub fn base36(mut n: u64) -> String {
     let digits = b"0123456789abcdefghijklmnopqrstuvwxyz";
     let mut out = Vec::new();
     while out.len() < 9 {

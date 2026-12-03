@@ -1,11 +1,12 @@
 # Rust port log
 
-NEXT: M2 done (branch `rust-port`; M2c2 last): split selected card text
-into a new snippet, a sidebar snippet or board dropped on the board, a
-board dropped on Trash. M3 next (images: reference images, thumbnails,
-image viewer window, live preview folder watch, metadata panel). Check
-every step with compare-m2c, compare-cards, compare-board,
-compare-actions, compare-sidebar and `cargo test`.
+NEXT: M3a done (branch `rust-port`): board reference images (strip under
+the board, remove, missing-file cleanup, 6-image limit warning, sidebar
+image indicator and hover preview). M3b next: the image viewer window
+(Expand button, preview click), then M3c live preview folder watch, M3d
+metadata panel. Check every step with compare-m3, compare-m2c,
+compare-cards, compare-board, compare-actions, compare-sidebar and
+`cargo test`.
 
 ## How to run
 
@@ -18,6 +19,7 @@ node scripts/compare-actions.js [dataFolder]   # same clicks in both, compare di
 node scripts/compare-board.js [dataFolder] [--shots dir]  # fixture board, main content
 node scripts/compare-cards.js [dataFolder]     # card actions, real mouse input
 node scripts/compare-m2c.js [dataFolder]       # compiled prompt + board actions
+node scripts/compare-m3.js [dataFolder]        # board reference images
 node scripts/html-to-rsx.js   # regenerate rust/app/src/board_markup.rs from index.html
 ```
 
@@ -217,6 +219,35 @@ node scripts/html-to-rsx.js   # regenerate rust/app/src/board_markup.rs from ind
   page is scrolled 113 px in Electron and 114 px in Rust, so somewhere
   the page is 1 px taller. Not found yet.
 
+## M3a (2026-12-03): board reference images
+
+- `rust/core/src/images.rs`: `image_file` (relative paths stay inside the
+  data folder; absolute ones as given), `drop_missing`
+  (validateAndCleanupImages: an image whose `path` is not a file leaves
+  the board, legacy `imagePath`-only entries too), `add_image` (copies to
+  `snippets/boards/images/<board>/<image id>.<ext>`, Electron's entry
+  keys; refuses board ids with a slash, a backslash or a leading dot, and
+  copies nothing when the board does not exist), `remove_image` (deletes
+  the file and the folder once empty; never the picked source).
+  `core/tests/images.rs`: 5 tests, 45 in all.
+- `rust/app/src/images.rs`: #referenceImagesContainer (up to six 120 px
+  thumbnails as data: URLs, Expand and Remove buttons on hover), cleanup
+  on start and on every board switch ("Removed N missing image(s)"),
+  Images button upload (native dialog, then the 6-image limit with
+  Electron's centered "Image Limit Reached" warning and texts, then per
+  file "Processing/Saving/Added reference image" toasts), sidebar
+  `.board-image-indicator` and the hover preview (#imagePreviewTooltip,
+  right of the board item). Expand and a preview click toast "The image
+  viewer is not in the Rust app yet" until M3b.
+- compare-m3.js: the fixture board gets six coloured PNGs, one entry whose
+  file is missing and one legacy entry. Checks start-up render, sidebar
+  hover, leaving it, removing an image; board/snippet files and which
+  image files remain. Proof: `M3A IDENTICAL` five runs; M2C, CARDS, BOARD,
+  ACTIONS, SIDEBAR IDENTICAL; 45 tests; clippy clean.
+- Not driven by the script: upload and the limit warning (both apps open
+  the native file dialog first; CDP cannot answer it). Covered by the
+  core tests and the warning markup copied from showCenteredWarning.
+
 ## Electron bugs the Rust app does not copy
 
 Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
@@ -294,6 +325,23 @@ Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
   still mouse; compare-m2c ignores the hover alpha.
 - The board dropdown switches boards from its click handler and resets to
   "Select Board..." after 100 ms; Rust switches on change. (Not compared.)
+- Reference images never show: `load-image` returns a Buffer, the
+  renderer only accepts an Array, and its `file:///<relative path>`
+  fallback fails, so every thumbnail turns into "Missing Image" without
+  its Expand/Remove buttons, and no image can be removed from the UI.
+  Rust shows them; compare-m3 compares the thumbnails' own markup only
+  and calls Electron's removeReferenceImage directly.
+- The reference images grid is rendered twice (overlapping
+  renderBoardImages calls each clear, await, then append). Rust renders
+  one; compare-m3 keeps Electron's first.
+- The sidebar image hover preview never appears: Board.js is handed a
+  no-op showImagePreview, and addImagePreviewToSidebar looks for
+  `.board-element`, which nothing renders. Even if shown, it only knows
+  the legacy imagePath/thumbnail fields, so new images would be "Image
+  Not Found". Rust shows the preview with the pictures; compare-m3
+  checks Rust's preview on its own.
+- The Remove button toasts "Removed image: ..." twice (the button and
+  removeReferenceImage both do). Rust toasts once.
 
 ## Deferred to M2 (boards)
 
