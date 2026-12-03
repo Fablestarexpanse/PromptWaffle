@@ -1,4 +1,4 @@
-# 🚀 PROMPTWAFLE DEVELOPMENT GUIDE
+# 🚀 PROMPTWAFFLE DEVELOPMENT GUIDE
 **Version:** 1.3.1 | **Last Updated:** 2024-12-19 | **Status:** ACTIVE DEVELOPMENT
 
 ## 📋 TABLE OF CONTENTS
@@ -824,7 +824,7 @@ class FileOperationBatcher {
 ---
 
 **🔗 Related Documentation:**
-- [MASTER_INDEX.md](../MASTER_INDEX.md) - Central navigation hub
+- [README.md](../README.md) - Project overview
 - [ARCHITECTURE.md](./ARCHITECTURE.md) - Technical architecture
 - [API_REFERENCE.md](./API_REFERENCE.md) - API documentation
 
