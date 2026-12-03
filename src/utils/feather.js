@@ -21,7 +21,6 @@ export function replaceFeatherIcons(container = document) {
     if (!elements || elements.length === 0) {
       return; // No icons to replace
     }
-    let replacedCount = 0;
     elements.forEach((element, index) => {
       try {
         if (!element || !element.getAttribute) {
@@ -38,7 +37,6 @@ export function replaceFeatherIcons(container = document) {
             const svgString = feather.icons[iconName].toSvg();
             if (svgString && typeof svgString === 'string') {
               element.innerHTML = svgString;
-              replacedCount++;
             } else {
               console.warn(`Invalid SVG generated for icon: ${iconName}`);
             }
@@ -58,8 +56,6 @@ export function replaceFeatherIcons(container = document) {
         );
       }
     });
-    if (replacedCount > 0) {
-    }
   } catch (error) {
     console.error('Error replacing feather icons:', error);
   }

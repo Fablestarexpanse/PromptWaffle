@@ -221,7 +221,6 @@ export function filterByTag(tag) {
     if (clearBtn) {
       clearBtn.style.display = 'block';
     }
-  } else {
   }
 }
 // After loading initial data, run a migration to fix old board card snippetPaths
