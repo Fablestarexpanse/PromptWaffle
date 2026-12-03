@@ -15,6 +15,10 @@ logs/
 !.env.example
 *.pem
 *.key
+*.pfx
+*.p12
+.npmrc
+electron-builder.env
 *.p12
 *.pfx
 
