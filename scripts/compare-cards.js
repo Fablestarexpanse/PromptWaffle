@@ -34,11 +34,12 @@ const TOASTS = `(() => {
 })()`;
 
 // Centre of the first element matching `sel` (optionally whose text is
-// `text`), plus (dx, dy); null if none is shown.
+// `text`), plus (dx, dy), scrolled into view first; null if none is shown.
 const point = (sel, text = null, dx = 0, dy = 0, edge = 'center') => `(() => {
   const el = [...document.querySelectorAll(${JSON.stringify(sel)})]
     .find(e => e.getClientRects().length > 0 && (${JSON.stringify(text)} === null || e.textContent.trim() === ${JSON.stringify(text)}));
   if (!el) return null;
+  el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   const r = el.getBoundingClientRect();
   const x = ${JSON.stringify(edge)} === 'right' ? r.right - 8 : r.left + r.width / 2;
   return { x: x + ${dx}, y: r.top + r.height / 2 + ${dy} };
@@ -147,7 +148,7 @@ function readFiles(dataDir) {
   return out;
 }
 
-async function run(which, fixture) {
+async function run(which, fixture, { steps = STEPS, files = readFiles, snap = async () => ({}) } = {}) {
   const app = await boot(which, fixture, { keep: true });
   try {
     await app.send('Emulation.setDeviceMetricsOverride', {
@@ -163,22 +164,26 @@ async function run(which, fixture) {
     await app.eval(TOASTS);
     const start = await dom(app, 'main.main-content', KEEP);
     const snaps = [];
-    for (const [name, step] of STEPS) {
+    for (const [name, step] of steps) {
       await app.eval('window.__toasts.length = 0');
       await step(app);
       snaps.push({
         name,
         main: await dom(app, 'main.main-content', KEEP),
-        toasts: await app.eval('window.__toasts.slice()')
+        toasts: await app.eval('window.__toasts.slice()'),
+        ...(await snap(app))
       });
     }
     await sleep(3000); // Electron's autosave fires 2 s after a change
-    return { start, snaps, files: readFiles(app.dataDir), userData: app.userData, close: app.close };
+    return { start, snaps, files: files(app.dataDir), userData: app.userData, close: app.close };
   } catch (e) {
     await app.close();
     throw e;
   }
 }
+
+module.exports = { TOASTS, mouse, at, click, drag, readFiles, run };
+if (require.main !== module) return;
 
 (async () => {
   const fixture = makeFixture(process.argv[2] || DEFAULT_DATA, {

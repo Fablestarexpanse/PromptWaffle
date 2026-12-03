@@ -169,7 +169,7 @@ fn App() -> Element {
                             HeaderTool { id: "newFolderBtn", title: "Create new folder", icon: "folder-plus", label: "Folder",
                                 onclick: move |_| ui.modal.set(ui::Modal::NewFolder) }
                             HeaderTool { id: "newSnippetBtn", title: "Create new snippet", icon: "file-plus", label: "Snippet",
-                                onclick: move |_| ui.modal.set(ui::Modal::NewSnippet { folder: String::new() }) }
+                                onclick: move |_| ui.modal.set(ui::Modal::new_snippet("")) }
                             HeaderTool { id: "promptKitBtn", title: "Wildcard Studio - Build prompts with wildcards", icon: "smile", label: "Wildcard Studio" }
                             SortTool {}
                             HeaderTool {

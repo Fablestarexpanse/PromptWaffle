@@ -536,3 +536,240 @@ fn app_state_template() -> Map<String, Value> {
     };
     m
 }
+
+/// UI_CONSTANTS.CARD_COLOR_PALETTE.
+pub const PALETTE: [&str; 15] = [
+    "#E74C3C", "#3498DB", "#2ECC71", "#F39C12", "#9B59B6", "#1ABC9C", "#F1C40F", "#E91E63",
+    "#FF5722", "#607D8B", "#8BC34A", "#FF9800", "#795548", "#9C27B0", "#00BCD4",
+];
+
+/// JS string length (UTF-16 code units).
+fn js_len(s: &str) -> usize {
+    s.encode_utf16().count()
+}
+
+/// calculateOptimalCardSize: a size from the text's longest line and line
+/// count, 220x140 to 800x600.
+pub fn optimal_card_size(text: &str) -> (i64, i64) {
+    let (min_w, min_h, max_w, max_h) = (220.0_f64, 140.0_f64, 800.0_f64, 600.0_f64);
+    if text.trim().is_empty() {
+        return (min_w as i64, min_h as i64);
+    }
+    let (char_w, line_h, pad) = (7.5_f64, 17.0, 24.0);
+    let lines: Vec<&str> = text.split('\n').collect();
+    let longest = lines.iter().map(|l| js_len(l)).max().unwrap_or(0) as f64;
+    let target = 70.0 * char_w + pad + 20.0;
+    let width = max_w.min(min_w.max(target.max(longest * char_w + pad + 30.0)));
+    let per_line = ((width - pad - 20.0) / char_w).floor();
+    let total: f64 = lines
+        .iter()
+        .map(|l| {
+            let n = js_len(l) as f64;
+            if n <= per_line {
+                1.0
+            } else {
+                (n / per_line).ceil()
+            }
+        })
+        .sum();
+    let height = max_h.min(min_h.max(36.0 + total * line_h + 20.0 + 32.0));
+    ((width + 0.5).floor() as i64, (height + 0.5).floor() as i64)
+}
+
+impl Boards {
+    /// Re-read the snippets from a fresh tree (after a sidebar write); the
+    /// boards are left as they are.
+    pub fn refresh_snippets(&mut self, tree: &[Entry]) {
+        self.snippets.clear();
+        self.snippet_order.clear();
+        walk_snippets(tree, &mut self.snippets, &mut self.snippet_order);
+    }
+
+    /// addCardToBoard: a new card at (x, y), sized for its text, in the
+    /// first palette colour the board does not use yet. None if the
+    /// snippet or board is unknown.
+    pub fn add_card(
+        &mut self,
+        board_id: &str,
+        snippet_path: &str,
+        x: f64,
+        y: f64,
+        id: String,
+    ) -> Option<Value> {
+        let text = {
+            let s = self.snippets.get(snippet_path)?;
+            s.text.clone().unwrap_or_default()
+        };
+        let board = self.boards.iter_mut().find(|b| b["id"] == board_id)?;
+        let cards = board.entry("cards").or_insert_with(|| json!([]));
+        if !cards.is_array() {
+            *cards = json!([]);
+        }
+        let cards = cards.as_array_mut().expect("just made an array");
+        let used: std::collections::HashSet<&str> = cards
+            .iter()
+            .filter_map(|c| c["color"].as_str())
+            .filter(|c| !c.is_empty())
+            .collect();
+        let color = if used.len() >= PALETTE.len() {
+            PALETTE[cards.len() % PALETTE.len()]
+        } else {
+            PALETTE
+                .iter()
+                .copied()
+                .find(|c| !used.contains(c))
+                .unwrap_or(PALETTE[0])
+        };
+        let (w, h) = optimal_card_size(&text);
+        let card = json!({
+            "id": id, "snippetPath": snippet_path, "x": js_num(x), "y": js_num(y),
+            "width": w, "height": h, "locked": false, "color": color,
+        });
+        cards.push(card.clone());
+        Some(card)
+    }
+}
+
+fn walk_snippets(entries: &[Entry], map: &mut HashMap<String, Snippet>, order: &mut Vec<String>) {
+    for e in entries {
+        match e {
+            Entry::Snippet { path, snippet, .. } => {
+                let key = path.replace('\\', "/");
+                if map.insert(key.clone(), snippet.clone()).is_none() {
+                    order.push(key);
+                }
+            }
+            Entry::Folder { children, .. } => walk_snippets(children, map, order),
+            Entry::Board { .. } => {}
+        }
+    }
+}
+
+/// createNewBoard: check the name and tags as Electron does, write
+/// `snippets/<folder>/<safe name>_<ms>.json`, and return the board with its
+/// `filePath` (tree style: the folder path and the OS separator).
+pub fn create_board_file(
+    data: &Path,
+    folder: &str,
+    name: &str,
+    tags_text: &str,
+) -> std::io::Result<Map<String, Value>> {
+    let bad = |m: &str| std::io::Error::new(std::io::ErrorKind::InvalidInput, m.to_string());
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(bad("Please enter a board name"));
+    }
+    if js_len(name) > 100 {
+        return Err(bad("Board name is too long (max 100 characters)"));
+    }
+    let tags: Vec<String> = tags_text
+        .trim()
+        .split(',')
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty() && js_len(t) <= 50)
+        .collect();
+    if tags.len() > 20 {
+        return Err(bad("Too many tags (max 20)"));
+    }
+    let ms = now_ms();
+    let now = iso_time(ms);
+    let safe: String = name
+        .chars()
+        .flat_map(|c| {
+            if c.is_ascii_alphanumeric() {
+                vec![c.to_ascii_lowercase()]
+            } else {
+                vec!['_'; c.len_utf16()]
+            }
+        })
+        .collect();
+    let file = format!("{safe}_{ms}.json");
+    let Value::Object(mut board) = json!({
+        "id": format!("board-{ms}"), "name": name, "tags": tags, "cards": [], "groups": [],
+        "images": [], "createdAt": now, "modifiedAt": now,
+    }) else {
+        unreachable!()
+    };
+    let folder = folder.trim();
+    let rel = if folder.is_empty() {
+        file.clone()
+    } else {
+        format!("{folder}/{file}")
+    };
+    let store = crate::store::Store::new(data);
+    let path = store.resolve(&rel)?;
+    crate::store::Store::write_json(&path, &Value::Object(board.clone()))?;
+    let tree_path = if folder.is_empty() {
+        file
+    } else {
+        format!("{folder}{}{file}", std::path::MAIN_SEPARATOR)
+    };
+    board.insert("filePath".into(), json!(tree_path));
+    Ok(board)
+}
+
+/// The compiled prompt as text (the element's textContent): parts joined by ",".
+pub fn compiled_text(parts: &[(String, String)]) -> String {
+    parts
+        .iter()
+        .map(|(t, _)| t.as_str())
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// getPlainTextPrompt: whitespace runs to one space, trimmed.
+pub fn plain_prompt(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// saveExportToFile's default name: letters, digits, spaces and '-' kept.
+pub fn export_file_name(board_name: &str) -> String {
+    let kept: String = board_name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || c.is_whitespace() || *c == '-')
+        .collect();
+    let kept = kept.trim();
+    format!("{}.md", if kept.is_empty() { "Untitled" } else { kept })
+}
+
+/// formatForObsidian, without generation parameters (the metadata panel is
+/// not ported; with every field empty Electron leaves that section out too).
+/// `local` is `new Date(created).toLocaleString()`.
+pub fn export_markdown(
+    board_name: &str,
+    tags: &[String],
+    compiled: &str,
+    created_iso: &str,
+    local: &str,
+) -> String {
+    let tag_list = if tags.is_empty() {
+        "[]".to_string()
+    } else {
+        format!(
+            "[{}]",
+            tags.iter()
+                .map(|t| format!("\"{t}\""))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
+    let tag_line = if tags.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "**Tags:** {}\n\n",
+            tags.iter()
+                .map(|t| format!("#{t}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        )
+    };
+    let prompt = if compiled.is_empty() {
+        "*No prompt compiled*"
+    } else {
+        compiled
+    };
+    format!(
+        "---\ntitle: \"{board_name}\"\ncreated: \"{created_iso}\"\ntags: {tag_list}\n---\n\n# \u{1F3A8} {board_name}\n\n> [!info] Export Info\n> **Created:** {local}\n> **Source:** PromptWaffle\n> **Type:** AI Image Generation Prompt\n\n{tag_line}\n## \u{1F4DD} Compiled Prompt\n\n> [!quote] Generated Prompt\n> {prompt}\n\n\n\n\n\n---\n\n"
+    )
+}

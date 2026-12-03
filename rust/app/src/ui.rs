@@ -15,6 +15,14 @@ pub enum Modal {
     /// Create Snippet, with the folder preselected (a tree path, "" = root).
     NewSnippet {
         folder: String,
+        text: String,
+        tags: String,
+        /// Opened by "Save as Snippet": its title and button text.
+        compiled: bool,
+    },
+    /// Create Board, with the folder preselected.
+    NewBoard {
+        folder: String,
     },
     /// Edit Snippet: path relative to snippets/, current text and tags.
     EditSnippet {
@@ -28,14 +36,30 @@ pub enum Modal {
     Confirm {
         title: String,
         message: String,
+        /// The confirm button's text.
+        confirm: String,
         action: Pending,
     },
+}
+
+impl Modal {
+    /// Plain Create Snippet in `folder`.
+    pub fn new_snippet(folder: impl Into<String>) -> Modal {
+        Modal::NewSnippet {
+            folder: folder.into(),
+            text: String::new(),
+            tags: String::new(),
+            compiled: false,
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Pending {
     DeleteSnippet(String),
     DeleteFolder(String),
+    /// Clear every card of this board.
+    ClearBoard(String),
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -64,10 +88,11 @@ pub struct Gesture {
     pub size: (f64, f64),
 }
 
-/// The colour picker modal (ui/menus/color.js), open for a card.
+/// The colour picker modal (ui/menus/color.js), open for a card, or for
+/// the board background when `card_id` is None.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Picker {
-    pub card_id: String,
+    pub card_id: Option<String>,
     /// currentColorPickerColor: what Apply writes.
     pub color: String,
     /// What the hex box shows (typed text is left as typed).
@@ -134,6 +159,9 @@ pub struct Ui {
     pub boards: Signal<pw_core::board::Boards>,
     /// `.compiled-prompt.expanded`.
     pub compiled_expanded: Signal<bool>,
+    /// The compiled colours button was clicked this session (until then
+    /// Electron's button reads "Toggle Colors" whatever the setting).
+    pub compiled_colors_toggled: Signal<bool>,
     pub gesture: Signal<Option<Gesture>>,
     pub picker: Signal<Option<Picker>>,
     /// Mounted #promptBoard and cards, for their on-screen rects.
@@ -144,6 +172,9 @@ pub struct Ui {
     pub drag: Signal<Option<Drag>>,
     /// The drop target under the pointer, highlighted with `drag-over`.
     pub drag_over: Signal<Option<String>>,
+    /// The sidebar board item under the mouse (its path); kept here so a
+    /// redraw of the item does not lose it.
+    pub hovered_board: Signal<Option<String>>,
     next_toast: Signal<u64>,
 }
 
@@ -169,6 +200,7 @@ impl Ui {
             all_expanded: Signal::new(false),
             active_board_id: Signal::new(boards.first_id()),
             compiled_expanded: Signal::new(boards.settings.compiled_expanded),
+            compiled_colors_toggled: Signal::new(false),
             boards: Signal::new(boards),
             gesture: Signal::new(None),
             picker: Signal::new(None),
@@ -177,6 +209,7 @@ impl Ui {
             tooltip: Signal::new(None),
             drag: Signal::new(None),
             drag_over: Signal::new(None),
+            hovered_board: Signal::new(None),
             next_toast: Signal::new(0),
         }
     }

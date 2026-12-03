@@ -11,14 +11,21 @@ pub fn Dialogs() -> Element {
     let modal = ui.modal.read().clone();
     match modal {
         Modal::None => rsx! {},
-        Modal::NewSnippet { folder } => rsx! { SnippetModal { folder } },
+        Modal::NewSnippet {
+            folder,
+            text,
+            tags,
+            compiled,
+        } => rsx! { SnippetModal { folder, text, tags, compiled } },
+        Modal::NewBoard { folder } => rsx! { BoardModal { folder } },
         Modal::EditSnippet { path, text, tags } => rsx! { EditSnippetModal { path, text, tags } },
         Modal::NewFolder => rsx! { FolderModal {} },
         Modal::Confirm {
             title,
             message,
+            confirm,
             action,
-        } => rsx! { ConfirmModal { title, message, action } },
+        } => rsx! { ConfirmModal { title, message, confirm, action } },
     }
 }
 
@@ -39,7 +46,9 @@ fn FolderOptions(selected: String) -> Element {
                 selected: !selected.is_empty() && same_path(&path, &selected),
                 {
                     let indent = "  ".repeat(depth);
-                    match path.replace('\\', "/").rsplit('/').nth(1) {
+                    // Only a "/" counts, so Windows tree paths never get
+                    // the parent, as in Electron.
+                    match path.rsplit('/').nth(1) {
                         Some(parent) => format!("{indent}📁 {name} (in {parent})"),
                         None => format!("{indent}📁 {name}"),
                     }
@@ -50,10 +59,10 @@ fn FolderOptions(selected: String) -> Element {
 }
 
 #[component]
-fn SnippetModal(folder: String) -> Element {
+fn SnippetModal(folder: String, text: String, tags: String, compiled: bool) -> Element {
     let mut ui = use_context::<Ui>();
-    let mut text = use_signal(String::new);
-    let mut tags = use_signal(String::new);
+    let mut text = use_signal(move || text);
+    let mut tags = use_signal(move || tags);
     let mut folder = use_signal(move || folder);
     let mut new_folder: Signal<Option<String>> = use_signal(|| None);
     let mut create = move || {
@@ -66,8 +75,10 @@ fn SnippetModal(folder: String) -> Element {
                 .unwrap_or(&rel)
                 .trim_end_matches(".json")
                 .to_string();
-            ui.toast("success", format!("Created snippet: {name}"));
             ui.modal.set(Modal::None);
+            // Electron adds the card before its "Created snippet" toast.
+            crate::board::add_card(ui, &rel, 100.0, 100.0);
+            ui.toast("success", format!("Created snippet: {name}"));
         }
     };
     let mut add_folder = move || {
@@ -91,7 +102,9 @@ fn SnippetModal(folder: String) -> Element {
     rsx! {
         div { id: "snippetModal", class: "modal", style: "display: flex;",
             div { class: "modal-content",
-                h3 { id: "snippetModalTitle", "Create Snippet" }
+                h3 { id: "snippetModalTitle",
+                    if compiled { "Save Compiled Prompt as Snippet" } else { "Create Snippet" }
+                }
                 label { r#for: "snippetTextInput", "Snippet Text:" }
                 textarea {
                     id: "snippetTextInput",
@@ -124,8 +137,13 @@ fn SnippetModal(folder: String) -> Element {
                         Icon { name: "folder-plus" }
                     }
                 }
-                if let Some(name) = new_folder() {
-                    div { id: "inlineFolderCreation", class: "inline-folder-creation", style: "display: block;",
+                // Always in the page (index.html), hidden until opened.
+                {
+                    let shown = new_folder().is_some();
+                    let name = new_folder().unwrap_or_default();
+                    rsx! {
+                    div { id: "inlineFolderCreation", class: "inline-folder-creation",
+                        style: if shown { "display: block;" } else { "display: none;" },
                         label { r#for: "newFolderNameInput", "New Folder Name:" }
                         div { class: "inline-folder-input-container",
                             input {
@@ -147,10 +165,84 @@ fn SnippetModal(folder: String) -> Element {
                             }
                         }
                     }
+                    }
                 }
                 div { class: "modal-buttons",
-                    button { id: "createSnippetConfirmBtn", onclick: move |_| create(), "Create" }
+                    button { id: "createSnippetConfirmBtn", onclick: move |_| create(),
+                        if compiled { "Save Snippet" } else { "Create" }
+                    }
                     button { id: "cancelSnippetBtn", onclick: move |_| ui.modal.set(Modal::None), "Cancel" }
+                }
+            }
+        }
+    }
+}
+
+/// #boardModal (createNewBoard). The board is written, joins the list and
+/// is saved; Electron leaves app-state for a later save. The folder button
+/// opens the sidebar's inline folder row, as Electron's does.
+#[component]
+fn BoardModal(folder: String) -> Element {
+    let mut ui = use_context::<Ui>();
+    let mut name = use_signal(String::new);
+    let mut tags = use_signal(String::new);
+    let mut folder = use_signal(move || folder);
+    let create = move |_| {
+        let (n, t, f) = (
+            name.peek().clone(),
+            tags.peek().clone(),
+            folder.peek().clone(),
+        );
+        let data = ui.data.peek().clone();
+        match pw_core::board::create_board_file(&data, &f, &n, &t) {
+            Ok(board) => {
+                ui.modal.set(Modal::None);
+                ui.boards.write().boards.push(board);
+                ui.reload();
+                crate::board::save(ui);
+                ui.toast("success", format!("Created new board: \"{}\"", n.trim()));
+            }
+            Err(e) => ui.toast("error", e.to_string()),
+        }
+    };
+    rsx! {
+        div { id: "boardModal", class: "modal", style: "display: flex;",
+            div { class: "modal-content",
+                h3 { id: "boardModalTitle", "Create Board" }
+                label { r#for: "boardNameInput", "Board Name:" }
+                input {
+                    id: "boardNameInput",
+                    placeholder: "Enter board name...",
+                    value: "{name}",
+                    oninput: move |e| name.set(e.value()),
+                    onmounted: focus,
+                }
+                label { r#for: "boardTagsInput", "Tags:" }
+                input {
+                    id: "boardTagsInput",
+                    placeholder: "comma, separated, tags",
+                    value: "{tags}",
+                    oninput: move |e| tags.set(e.value()),
+                }
+                label { r#for: "boardFolderSelect", "Folder:" }
+                div { class: "folder-selector-container",
+                    select {
+                        id: "boardFolderSelect",
+                        onchange: move |e| folder.set(e.value()),
+                        FolderOptions { selected: folder() }
+                    }
+                    button {
+                        r#type: "button",
+                        id: "newFolderFromBoardBtn",
+                        class: "small-button",
+                        title: "Create new folder",
+                        onclick: move |_| ui.inline_folder.set(Some(String::new())),
+                        Icon { name: "folder-plus" }
+                    }
+                }
+                div { class: "modal-buttons",
+                    button { id: "createBoardConfirmBtn", onclick: create, "Create" }
+                    button { id: "cancelBoardBtn", onclick: move |_| ui.modal.set(Modal::None), "Cancel" }
                 }
             }
         }
@@ -235,8 +327,9 @@ fn FolderModal() -> Element {
 }
 
 #[component]
-fn ConfirmModal(title: String, message: String, action: Pending) -> Element {
+fn ConfirmModal(title: String, message: String, confirm: String, action: Pending) -> Element {
     let mut ui = use_context::<Ui>();
+    let label = confirm;
     let confirm = move |_| {
         ui.modal.set(Modal::None);
         match &action {
@@ -246,6 +339,7 @@ fn ConfirmModal(title: String, message: String, action: Pending) -> Element {
             Pending::DeleteFolder(path) => {
                 ui.write("Folder and all contents deleted", |s| s.delete_folder(path));
             }
+            Pending::ClearBoard(id) => crate::board::clear_board(ui, id),
         }
     };
     rsx! {
@@ -268,7 +362,7 @@ fn ConfirmModal(title: String, message: String, action: Pending) -> Element {
                         onclick: move |_| ui.modal.set(Modal::None),
                         "Cancel"
                     }
-                    button { id: "confirmationConfirm", class: "character-builder-btn character-builder-btn-danger", onclick: confirm, "Delete" }
+                    button { id: "confirmationConfirm", class: "character-builder-btn character-builder-btn-danger", onclick: confirm, "{label}" }
                 }
             }
         }
@@ -287,6 +381,7 @@ pub fn delete_confirmation(item_name: &str, item_type: &str, action: Pending) ->
         message: format!(
             "Are you sure you want to delete \"{item_name}\"? This action cannot be undone."
         ),
+        confirm: "Delete".into(),
         action,
     }
 }

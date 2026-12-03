@@ -11,3 +11,4 @@ serde_json.workspace = true
 dioxus = { version = "0.7", features = ["desktop"] }
 base64 = "0.22"
 tokio = { version = "1", features = ["time"] }
+rfd = "0.17"

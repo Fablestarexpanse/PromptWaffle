@@ -4,7 +4,7 @@
 //! board/*.js so style.css applies unchanged.
 
 use crate::icons::Icon;
-use crate::ui::{Gesture, Menu, MenuKind, Picker, Ui};
+use crate::ui::{Gesture, Menu, MenuKind, Modal, Pending, Picker, Ui};
 use dioxus::prelude::*;
 use pw_core::board::{board_tags, card_tags, js_num, Card};
 use pw_core::color::{is_hex6, pointer_for, wheel_pick};
@@ -15,7 +15,27 @@ pub fn click(id: &'static str) {
     let mut ui = consume_context::<Ui>();
     match id {
         "toggleSnippetColorsBtn" => toggle_card_colors(ui),
-        // M2c routes the rest.
+        "copyCompiledBtn" => copy_compiled(ui),
+        "toggleColorBtn" => toggle_compiled_colors(ui),
+        "saveCompiledBtn" => save_compiled(ui),
+        "exportToObsidianBtn" => export_markdown(ui),
+        "sendToComfyUIBtn" => send_to_comfyui(ui),
+        "newBoardBtn" => ui.modal.set(Modal::NewBoard {
+            folder: String::new(),
+        }),
+        "clearBoardBtn" => ask_clear_board(ui),
+        "backgroundColorBtn" => {
+            let current = ui
+                .boards
+                .peek()
+                .settings
+                .background
+                .clone()
+                .map(|c| c.to_lowercase())
+                // getComputedStyle(--bg-app) when no colour is set.
+                .unwrap_or_else(|| "#0f1115".into());
+            open_picker(ui, None, &current);
+        }
         _ => ui.toast("info", format!("{id}: not in the Rust app yet")),
     }
 }
@@ -302,7 +322,7 @@ fn BoardCard(props: BoardCardProps) -> Element {
                         if locked {
                             ui.toast("warning", "Cannot change color - card is locked");
                         } else {
-                            open_picker(ui, &id_c, &color);
+                            open_picker(ui, Some(&id_c), &color);
                         }
                     },
                     Icon { name: "droplet" }
@@ -338,7 +358,7 @@ fn BoardCard(props: BoardCardProps) -> Element {
 }
 
 /// Write the boards (saveBoards); a failure is shown, not lost.
-fn save(mut ui: Ui) -> bool {
+pub fn save(mut ui: Ui) -> bool {
     let data = ui.data.peek().clone();
     let active = ui.active_board_id.peek().clone();
     let expanded = *ui.compiled_expanded.peek();
@@ -429,6 +449,228 @@ fn toggle_card_colors(mut ui: Ui) {
             "Card colors disabled"
         },
     );
+}
+
+/// The active board's compiled prompt, as #compiledPrompt's textContent.
+fn compiled_text(ui: Ui) -> String {
+    let boards = ui.boards.peek();
+    let parts = boards
+        .get(&ui.active_board_id.peek())
+        .map(|b| boards.compiled(b))
+        .unwrap_or_default();
+    pw_core::board::compiled_text(&parts)
+}
+
+/// navigator.clipboard.writeText in the webview.
+fn write_clipboard(text: &str) {
+    let js = format!(
+        "navigator.clipboard.writeText({})",
+        serde_json::to_string(text).unwrap_or_default()
+    );
+    document::eval(&js);
+}
+
+/// copyCompiledPrompt.
+fn copy_compiled(mut ui: Ui) {
+    let text = compiled_text(ui);
+    if text.is_empty() {
+        ui.toast("error", "No compiled prompt to copy");
+        return;
+    }
+    write_clipboard(&text);
+    ui.toast("success", "Compiled prompt copied to clipboard");
+}
+
+/// toggleCompiledColors. Electron does not save the setting; this does.
+fn toggle_compiled_colors(mut ui: Ui) {
+    let on = {
+        let mut b = ui.boards.write();
+        b.settings.show_compiled_colors = !b.settings.show_compiled_colors;
+        b.settings.show_compiled_colors
+    };
+    ui.compiled_colors_toggled.set(true);
+    save(ui);
+    ui.toast(
+        "success",
+        if on {
+            "Colors enabled"
+        } else {
+            "Colors disabled"
+        },
+    );
+}
+
+/// saveCompiledSnippet: the snippet modal, filled with the prompt and the
+/// tags of every card's snippet (first seen first).
+fn save_compiled(mut ui: Ui) {
+    let text = compiled_text(ui);
+    if text.trim().is_empty() {
+        ui.toast("error", "No compiled prompt to save");
+        return;
+    }
+    let tags = {
+        let boards = ui.boards.peek();
+        let mut tags: Vec<String> = Vec::new();
+        if let Some(b) = boards.get(&ui.active_board_id.peek()) {
+            // Array tags only: a "a, b" string is skipped, as in Electron.
+            for (_, s) in boards.renderable(b) {
+                let Some(pw_core::model::Tags::List(list)) = &s.tags else {
+                    continue;
+                };
+                for t in list {
+                    let t = t.trim().to_string();
+                    if !t.is_empty() && !tags.contains(&t) {
+                        tags.push(t);
+                    }
+                }
+            }
+        }
+        tags.join(", ")
+    };
+    ui.modal.set(Modal::NewSnippet {
+        folder: String::new(),
+        text,
+        tags,
+        compiled: true,
+    });
+    ui.toast("info", "Ready to save compiled prompt as snippet");
+}
+
+/// exportToObsidian. Electron's write is always refused (its guard strips
+/// the drive colon and only allows .md under exports/); this writes where
+/// the save dialog says, then copies the text as Electron also does.
+fn export_markdown(ui: Ui) {
+    let (name, tags) = {
+        let boards = ui.boards.peek();
+        match boards.get(&ui.active_board_id.peek()) {
+            Some(b) => (
+                b["name"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("Untitled Board")
+                    .to_string(),
+                board_tags(b).to_vec(),
+            ),
+            None => ("Untitled Board".to_string(), Vec::new()),
+        }
+    };
+    let compiled = compiled_text(ui);
+    let mut ui = ui;
+    spawn(async move {
+        let iso = pw_core::store::iso_time(pw_core::store::now_ms());
+        let local = document::eval(&format!("return new Date({iso:?}).toLocaleString();"))
+            .await
+            .ok()
+            .and_then(|v| v.as_str().map(String::from))
+            .unwrap_or_else(|| iso.clone());
+        let md = pw_core::board::export_markdown(&name, &tags, &compiled, &iso, &local);
+        let Some(file) = rfd::AsyncFileDialog::new()
+            .set_title("Export Markdown File")
+            .set_file_name(pw_core::board::export_file_name(&name))
+            .add_filter("Markdown", &["md"])
+            .add_filter("All Files", &["*"])
+            .save_file()
+            .await
+        else {
+            return;
+        };
+        let path = file.path().to_path_buf();
+        match std::fs::write(&path, &md) {
+            Ok(()) => {
+                write_clipboard(&md);
+                ui.toast("success", format!("Exported to file: {}", path.display()));
+            }
+            Err(e) => ui.toast("error", format!("Failed to export: {e}")),
+        }
+    });
+}
+
+/// sendToComfyUI: the prompt on one line in <data>/comfyui/promptwaffle_prompt.txt.
+fn send_to_comfyui(mut ui: Ui) {
+    let prompt = pw_core::board::plain_prompt(&compiled_text(ui));
+    if prompt.is_empty() {
+        ui.toast("error", "No compiled prompt to save");
+        return;
+    }
+    ui.toast("info", "Saving prompt to file...");
+    let dir = ui.data.peek().join("comfyui");
+    let result = std::fs::create_dir_all(&dir)
+        .and_then(|_| std::fs::write(dir.join("promptwaffle_prompt.txt"), &prompt));
+    match result {
+        Ok(()) => ui.toast("success", "Prompt saved to promptwaffle_prompt.txt"),
+        Err(e) => ui.toast("error", format!("Failed to save: {e}")),
+    }
+}
+
+/// addCardToBoard on the active board, after a snippet was written.
+pub fn add_card(mut ui: Ui, snippet_path: &str, x: f64, y: f64) {
+    let active = ui.active_board_id.peek().clone();
+    let id = format!("card-{}", pw_core::store::now_ms());
+    let added = {
+        let tree = ui.tree.peek().clone();
+        let mut boards = ui.boards.write();
+        boards.refresh_snippets(&tree);
+        boards.add_card(&active, snippet_path, x, y, id).is_some()
+    };
+    if !added {
+        ui.toast("error", "Snippet not found");
+        return;
+    }
+    if save(ui) {
+        ui.toast("success", "Card added to board successfully");
+    }
+}
+
+/// clearBoard: refused while any card is locked, else confirmed first.
+fn ask_clear_board(mut ui: Ui) {
+    let active = ui.active_board_id.peek().clone();
+    let (name, n, locked) = {
+        let boards = ui.boards.peek();
+        let Some(b) = boards.get(&active) else {
+            drop(boards);
+            ui.toast("error", "No active board found");
+            return;
+        };
+        let cards = pw_core::board::cards(b);
+        (
+            b["name"].as_str().unwrap_or("").to_string(),
+            b["cards"].as_array().map_or(0, |c| c.len()),
+            cards.iter().filter(|c| c.locked).count(),
+        )
+    };
+    if locked > 0 {
+        ui.toast(
+            "warning",
+            format!("Cannot clear board: {locked} card(s) are locked. Unlock them first."),
+        );
+        return;
+    }
+    ui.modal.set(Modal::Confirm {
+        title: "Clear Board".into(),
+        message: format!(
+            "Are you sure you want to clear \"{name}\"? This will remove all {n} card(s) from the board. This action cannot be undone."
+        ),
+        confirm: "Clear Board".into(),
+        action: Pending::ClearBoard(active),
+    });
+}
+
+pub fn clear_board(mut ui: Ui, id: &str) {
+    let n = {
+        let mut boards = ui.boards.write();
+        let Some(b) = boards.boards.iter_mut().find(|b| b["id"] == id) else {
+            return;
+        };
+        let n = b
+            .get("cards")
+            .and_then(|c| c.as_array())
+            .map_or(0, |c| c.len());
+        b.insert("cards".into(), json!([]));
+        n
+    };
+    if save(ui) {
+        ui.toast("success", format!("Cleared {n} card(s) from board"));
+    }
 }
 
 /// startDrag / startResize: needs the card's and the board's rects, which
@@ -556,7 +798,7 @@ pub fn CardMenu(menu: Menu) -> Element {
                 class: "context-menu-item",
                 onclick: move |_| {
                     ui.menu.set(None);
-                    open_picker(ui, &id_c, &color);
+                    open_picker(ui, Some(&id_c), &color);
                 },
                 Icon { name: "droplet" }
                 "Change Color"
@@ -583,15 +825,15 @@ pub fn CardMenu(menu: Menu) -> Element {
     }
 }
 
-/// showColorPicker for a card.
-fn open_picker(mut ui: Ui, id: &str, current: &str) {
+/// showColorPicker for a card, or the board background (None).
+fn open_picker(mut ui: Ui, id: Option<&str>, current: &str) {
     let color = if is_hex6(current) {
         current.to_string()
     } else {
         "#ff0000".to_string()
     };
     ui.picker.set(Some(Picker {
-        card_id: id.to_string(),
+        card_id: id.map(String::from),
         input: color.to_uppercase(),
         pointer: pointer_for(&color),
         color,
@@ -656,6 +898,10 @@ pub fn ColorPicker() -> Element {
     let Some(p) = ui.picker.read().clone() else {
         return rsx! {};
     };
+    let (title, reset) = match p.card_id {
+        Some(_) => ("Choose Card Color", "#40444b"),
+        None => ("Choose Board Background Color", "#2F3136"),
+    };
     let pointer = p
         .pointer
         .map(|(x, y)| format!("left: {x}px; top: {y}px;"))
@@ -691,7 +937,7 @@ pub fn ColorPicker() -> Element {
                 ui.picker.set(None);
             },
             div { class: "color-picker-content", onclick: move |e: MouseEvent| e.stop_propagation(),
-                h3 { "Choose Card Color" }
+                h3 { {title} }
                 div { class: "preset-colors-section",
                     h4 { "Eye-Friendly Background Colors" }
                     div { class: "preset-colors-grid",
@@ -753,7 +999,7 @@ pub fn ColorPicker() -> Element {
                 " "
                 div { class: "color-picker-buttons",
                     button { class: "reset-btn", id: "colorPickerReset",
-                        onclick: move |_| picker_set_hex(ui, "#40444b", None),
+                        onclick: move |_| picker_set_hex(ui, reset, None),
                         "Reset to Default"
                     }
                     " "
@@ -767,11 +1013,21 @@ pub fn ColorPicker() -> Element {
                             let Some(p) = ui.picker.peek().clone() else { return };
                             ui.picker.set(None);
                             let color = p.color.clone();
-                            if edit_card(ui, &p.card_id, |c| {
-                                c.insert("color".into(), json!(color));
-                            }) && save(ui)
-                            {
-                                ui.toast("success", "Card color updated");
+                            match &p.card_id {
+                                Some(id) => {
+                                    if edit_card(ui, id, |c| {
+                                        c.insert("color".into(), json!(color));
+                                    }) && save(ui)
+                                    {
+                                        ui.toast("success", "Card color updated");
+                                    }
+                                }
+                                None => {
+                                    ui.boards.write().settings.background = Some(color.clone());
+                                    if save(ui) {
+                                        ui.toast("success", format!("Background color applied: {color}"));
+                                    }
+                                }
                             }
                         },
                         "Apply"
@@ -792,6 +1048,12 @@ pub fn CompiledPrompt() -> Element {
         .map(|b| boards.compiled(b))
         .unwrap_or_default();
     let colors = boards.settings.show_compiled_colors;
+    // Electron's button keeps its HTML text until first clicked.
+    let colors_label = if colors && *ui.compiled_colors_toggled.read() {
+        "Hide Colors"
+    } else {
+        "Toggle Colors"
+    };
     let expanded = *ui.compiled_expanded.read();
     let chevron = if expanded {
         "chevron-down"
@@ -827,7 +1089,7 @@ pub fn CompiledPrompt() -> Element {
                 button { id: "copyCompiledBtn", title: "Copy compiled prompt to clipboard",
                     onclick: move |_| click("copyCompiledBtn"), "Copy to Clipboard" }
                 button { id: "toggleColorBtn", class: if colors { "active" } else { "" }, title: "Show/hide card colors in compiled prompt",
-                    onclick: move |_| click("toggleColorBtn"), "Toggle Colors" }
+                    onclick: move |_| click("toggleColorBtn"), "{colors_label}" }
                 button { id: "saveCompiledBtn", title: "Save compiled prompt as a new snippet",
                     onclick: move |_| click("saveCompiledBtn"), "Save as Snippet" }
                 button { id: "exportToObsidianBtn", title: "Export to Markdown file for Obsidian",

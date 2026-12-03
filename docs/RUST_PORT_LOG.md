@@ -1,14 +1,14 @@
 # Rust port log
 
-NEXT: M2b done (branch `rust-port`): cards move, resize, lock, unlock,
-remove and change colour (button, menu, picker presets/wheel/hex/reset),
-card colours toggle; every change saves boards.json, app-state.json and
-the board files as Electron does. M2c next: compiled prompt buttons (copy,
-toggle colours, save as snippet, export Markdown, Send to ComfyUI), board
-create/switch/delete/clear, background colour (reuses the picker), split,
-createSnippet's card at 100,100, board trash-drop, sidebar snippet dropped
-on the board. Check every step with compare-sidebar, compare-actions,
-compare-board, compare-cards and `cargo test`.
+NEXT: M2c1 done (branch `rust-port`): compiled prompt buttons (copy,
+toggle colours, save as snippet, export Markdown, Send to ComfyUI), new
+board (modal and sidebar "New board in folder"), switch board from the
+sidebar, clear board, board background colour, and the card a new snippet
+adds at 100,100. M2c2 next: split selected text into a new snippet, a
+sidebar snippet dropped on the board becomes a card, a board dropped on
+the board switches to it, a board dropped on Trash is deleted. Check
+with compare-m2c (extend it), compare-cards, compare-board,
+compare-actions, compare-sidebar and `cargo test`.
 
 ## How to run
 
@@ -20,6 +20,7 @@ node scripts/compare-sidebar.js [dataFolder]   # Electron vs Rust, copies only
 node scripts/compare-actions.js [dataFolder]   # same clicks in both, compare disk
 node scripts/compare-board.js [dataFolder] [--shots dir]  # fixture board, main content
 node scripts/compare-cards.js [dataFolder]     # card actions, real mouse input
+node scripts/compare-m2c.js [dataFolder]       # compiled prompt + board actions
 node scripts/html-to-rsx.js   # regenerate rust/app/src/board_markup.rs from index.html
 ```
 
@@ -148,6 +149,46 @@ node scripts/html-to-rsx.js   # regenerate rust/app/src/board_markup.rs from ind
   board rects (async); a press-and-release faster than that starts the
   gesture after the release, and the next click ends it.
 
+## M2c1 (2026-12-03): compiled prompt and board actions
+
+- `rust/core` (board.rs): `optimal_card_size` (calculateOptimalCardSize,
+  checked against Electron's own function run in node), `PALETTE`,
+  `Boards::add_card` (first unused palette colour, else by card count),
+  `refresh_snippets`, `create_board_file` (Electron's name/tag checks and
+  file name), `compiled_text`, `plain_prompt`, `export_file_name`,
+  `export_markdown` (formatForObsidian's text). tests/board_actions.rs:
+  4 tests; 38 in all.
+- `rust/app`: the five compiled prompt buttons; #boardModal; sidebar board
+  click switches (to the loaded board of that name, as Electron's
+  fullBoardData); clear board with its locked-card refusal and confirm
+  modal (the confirm button text is now per modal); the colour picker
+  serves the board background (title, reset #2F3136, current colour or
+  --bg-app). Every snippet create adds a card at 100,100 and saves; the
+  toast order is Electron's ("Card added..." before "Created snippet").
+  Export uses a native save dialog (rfd) and the webview's
+  toLocaleString.
+- Sidebar fixes the new fixture exposed (compare-sidebar never saw a
+  board with tags or a snippet with string tags): board tags container
+  style, string tags hidden for non-character snippets, board counts from
+  the loaded board, board hover background, folder dropdown "(in parent)"
+  only for "/" paths (so never on Windows, as Electron), the snippet
+  modal's hidden inline-folder row always in the page.
+- compare-m2c.js: 17 steps with real mouse and key input: compiled
+  colours off/on, copy, ComfyUI, save as snippet, background preset, new
+  board, switch both ways, clear refused, unlock, clear. Compares main
+  content, sidebar, open modals and toasts after each step and every file
+  under boards/, snippets/ and comfyui/ at the end (Date.now() masked).
+  Proof: `M2C IDENTICAL` four runs in a row; BOARD, ACTIONS, SIDEBAR
+  IDENTICAL; CARDS IDENTICAL 3 of 4 (the miss was a card x after a drag,
+  the Electron requestAnimationFrame race noted under M2b).
+- Harness: compare-cards' `at()` scrolls the target into view first (the
+  compiled prompt buttons sit below a 1000 px viewport); compare-cards
+  exports its helpers and `run` takes steps, a file reader and extra
+  snapshots.
+- Not checked in the app: Export to Markdown (native dialog; the text is
+  unit-tested) and the clipboard contents after Copy (only the toast is
+  compared).
+
 ## Electron bugs the Rust app does not copy
 
 Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
@@ -196,17 +237,33 @@ Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
   opened for.
 - The card colours toggle is not saved until some later board save.
   Rust saves it at once.
+- Export to Markdown always fails: the writeFile guard strips the drive
+  colon and refuses .md outside exports/. Rust writes where the save dialog
+  says and copies the text.
+- createSnippet keeps the new snippet at "snippets/<folder>/<file>" in the
+  tree and in the card it adds, so that card is dropped as an orphan at
+  the next refresh ("Cleaned up 1 orphaned card") and after a restart.
+  Rust uses the real path and keeps the card. compare-m2c removes the card
+  right after checking it, and masks the tree path.
+- The compiled colours toggle is never saved; Rust saves it.
+- New board: app-state.json is only written by a later save; Rust saves
+  at once. The modal's folder button opens the sidebar's inline row (kept,
+  harmless).
+- The board dropdown switches boards from its click handler and resets to
+  "Select Board..." after 100 ms; Rust switches on change. (Not compared.)
 
 ## Deferred to M2 (boards)
 
-- Electron's createSnippet also adds a card to the active board at 100,100
-  ("Card added to board successfully"); compare-actions skips board files
-  and that toast until boards are ported.
+- Done in M2c1: createSnippet's card at 100,100. compare-actions still
+  masks board counts and skips board files, since Electron loses that card
+  at its restarts (see above); compare-m2c covers it.
 
 ## Electron behaviour kept for parity (fix later, on purpose)
 
 - A click on a card's resize handle with no move still applies the
   220x140 minimum and saves (stopResize reads the size back).
+- The compiled colours button reads "Toggle Colors" until first clicked,
+  whatever the setting; then "Hide Colors"/"Toggle Colors".
 - The picker's pointer sits on the rim for any colour with saturation of
   1% or more (saturation 0..100 times the radius, clamped).
 - Startup board: Electron shows the first board in app-state.json and ignores

@@ -108,6 +108,7 @@ fn Folder(
         full_path.clone(),
     );
     let (p_drag, p_over, p_drop) = (full_path.clone(), full_path.clone(), full_path.clone());
+    let p_board = full_path.clone();
     let over = ui.drag_over.read().as_deref() == Some(full_path.as_str());
     let class = if open { "folder" } else { "folder collapsed" };
     let chevron = if open {
@@ -171,11 +172,11 @@ fn Folder(
                         Icon { name: "folder-plus" }
                     }
                     button { class: "action-button", title: "New snippet in folder",
-                        onclick: move |e| { e.stop_propagation(); ui.modal.set(Modal::NewSnippet { folder: p_new.clone() }); },
+                        onclick: move |e| { e.stop_propagation(); ui.modal.set(Modal::new_snippet(p_new.clone())); },
                         Icon { name: "file-plus" }
                     }
                     button { class: "action-button", title: "New board in folder",
-                        onclick: move |e| { e.stop_propagation(); ui.toast("info", "Boards are not in the Rust app yet"); },
+                        onclick: move |e| { e.stop_propagation(); ui.modal.set(Modal::NewBoard { folder: p_board.clone() }); },
                         Icon { name: "grid" }
                     }
                     button { class: "action-button", title: "Delete folder",
@@ -287,7 +288,10 @@ fn SnippetItem(path: String, snippet: Snippet, depth: usize, is_last: bool) -> E
                 div {
                     class: "snippet-tags",
                     style: "font-size: 11px; opacity: 0.7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;",
-                    "{snippet.tags_display()}"
+                    // Electron shows string tags for characters only.
+                    if snippet.is_character() || matches!(snippet.tags, Some(pw_core::model::Tags::List(_))) {
+                        "{snippet.tags_display()}"
+                    }
                 }
             }
         }
@@ -306,16 +310,32 @@ fn board_info(b: &Board) -> String {
 #[component]
 fn BoardItem(path: String, board: Board, depth: usize, is_last: bool) -> Element {
     let mut ui = use_context::<Ui>();
+    // Electron draws the loaded board of that name (fullBoardData), so the
+    // counts and tags follow unsaved changes.
+    let mut board = board;
+    if let Some(live) = ui
+        .boards
+        .read()
+        .boards
+        .iter()
+        .find(|b| b["name"] == board.name.as_str())
+    {
+        if let Ok(b) = serde_json::from_value::<Board>(serde_json::Value::Object(live.clone())) {
+            board = b;
+        }
+    }
     let active = board.id == *ui.active_board_id.read();
     let drag = Drag::Board {
         path: path.clone(),
         id: board.id.clone(),
         name: board.name.clone(),
     };
-    let (rgb, bg) = if active {
-        ("46, 204, 113", "0.2")
-    } else {
-        ("243, 156, 18", "0.1")
+    let hover = ui.hovered_board.read().as_deref() == Some(path.as_str());
+    let (rgb, bg) = match (active, hover) {
+        (true, false) => ("46, 204, 113", "0.2"),
+        (true, true) => ("46, 204, 113", "0.3"),
+        (false, false) => ("243, 156, 18", "0.1"),
+        (false, true) => ("243, 156, 18", "0.2"),
     };
     let name = if board.name.is_empty() {
         "Untitled Board".to_string()
@@ -341,6 +361,22 @@ fn BoardItem(path: String, board: Board, depth: usize, is_last: bool) -> Element
             draggable: "true",
             ondragstart: move |_| ui.drag.set(Some(drag.clone())),
             ondragend: move |_| ui.drag_end(),
+            onmouseenter: {
+                let p = path.clone();
+                move |_| ui.hovered_board.set(Some(p.clone()))
+            },
+            onmouseleave: move |_| ui.hovered_board.set(None),
+            // setCurrentBoard with the id of the loaded board of that name
+            // (Electron's fullBoardData), else the file's own id.
+            onclick: {
+                let (name, id) = (board.name.clone(), board.id.clone());
+                move |_| {
+                    let found = ui.boards.peek().boards.iter()
+                        .find(|b| b["name"] == name.as_str())
+                        .and_then(|b| b["id"].as_str().map(String::from));
+                    ui.active_board_id.set(found.unwrap_or_else(|| id.clone()));
+                }
+            },
             style: "position: relative; display: flex; align-items: flex-start; min-height: 50px; padding: 8px 8px 8px {depth * DEPTH + 8}px; margin: 2px 0px; cursor: pointer; border-radius: 4px; border-left: 3px solid rgb({rgb}); background: rgba({rgb}, {bg});",
             div {
                 class: "tree-indicator",
@@ -376,6 +412,7 @@ fn BoardItem(path: String, board: Board, depth: usize, is_last: bool) -> Element
                 }
                 if !tags.is_empty() {
                     div { class: "board-tags",
+                        style: "display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; line-height: 1.2;",
                         for tag in tags {
                             span {
                                 class: "tag",
