@@ -150,7 +150,9 @@ async function init() {
       await characterBuilder.init();
 
       // Setup character builder event listeners
-      const openCharacterBuilderBtn = document.getElementById('openCharacterBuilderBtn');
+      const openCharacterBuilderBtn = document.getElementById(
+        'openCharacterBuilderBtn'
+      );
 
       if (openCharacterBuilderBtn) {
         openCharacterBuilderBtn.addEventListener('click', () => {
@@ -159,7 +161,9 @@ async function init() {
       }
 
       // Setup wildcard studio event listeners
-      const openWildcardStudioBtn = document.getElementById('openWildcardStudioBtn');
+      const openWildcardStudioBtn = document.getElementById(
+        'openWildcardStudioBtn'
+      );
 
       if (openWildcardStudioBtn) {
         openWildcardStudioBtn.addEventListener('click', async () => {
@@ -189,7 +193,9 @@ async function init() {
       const testContainer = document.getElementById('characterImagesContainer');
 
       if (testDisplay && testContainer) {
-        const { characterDisplay } = await import('./utils/characterDisplay.js');
+        const { characterDisplay } = await import(
+          './utils/characterDisplay.js'
+        );
         console.log('Character Display module imported successfully');
       } else {
         console.error('Character Display DOM elements not found!');
@@ -211,7 +217,9 @@ async function init() {
     // Check for image migration on startup (after a delay)
     setTimeout(async () => {
       try {
-        const { promptImageMigration } = await import('./utils/image-migration.js');
+        const { promptImageMigration } = await import(
+          './utils/image-migration.js'
+        );
         await promptImageMigration();
       } catch (error) {
         console.warn('Image migration check failed:', error);
@@ -244,9 +252,11 @@ async function init() {
     setTimeout(() => {
       loadingScreen.hide();
     }, 1000);
-
   } catch (error) {
-    console.error('[Renderer] Fatal error during application initialization:', error);
+    console.error(
+      '[Renderer] Fatal error during application initialization:',
+      error
+    );
     console.error('[Renderer] Error stack:', error.stack);
     // Hide loading screen even on error
     loadingScreen.hide();

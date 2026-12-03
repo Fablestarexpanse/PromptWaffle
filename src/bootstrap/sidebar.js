@@ -509,7 +509,7 @@ async function openBoardModalInFolder(path) {
 }
 async function deleteFolder(path) {
   const confirmed = await showDeleteConfirmation(path, 'folder');
-  
+
   if (!confirmed) {
     return;
   }
@@ -525,7 +525,7 @@ async function deleteFolder(path) {
       showToast('Filesystem API not available', 'error');
       return;
     }
-    
+
     // Remove from sidebar tree in memory
     function removeFolder(tree, path) {
       for (let i = 0; i < tree.length; i++) {
@@ -539,7 +539,7 @@ async function deleteFolder(path) {
       return null;
     }
     removeFolder(window.sidebarTree, path);
-    
+
     // Refresh sidebar
     const foldersContainer = document.getElementById('foldersContainer');
     if (foldersContainer) {
@@ -716,7 +716,7 @@ async function createSnippet() {
       tags: tags ? tags.split(',').map(tag => tag.trim()) : [],
       created: Date.now(),
       modified: Date.now(),
-              title: snippetText.substring(0, 50),
+      title: snippetText.substring(0, 50),
       description: '',
       category: selectedFolder || '',
       version: '1.0'

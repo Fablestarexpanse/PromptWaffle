@@ -64,28 +64,31 @@ export function createSnippetElement({
     }
     // Check if this is a character snippet and add special styling
     const isCharacterSnippet = snippet.type === 'character';
-    
+
     // Use textContent instead of innerHTML for better security
     const indicator = document.createElement('span');
     indicator.className = 'snippet-indicator';
-    
+
     if (isCharacterSnippet) {
       // Add character icon and styling
-      indicator.innerHTML = '<i data-feather="user" style="width: 12px; height: 12px;"></i>';
+      indicator.innerHTML =
+        '<i data-feather="user" style="width: 12px; height: 12px;"></i>';
       indicator.className += ' character-indicator';
       snippetElement.className += ' character-snippet';
     } else {
       indicator.textContent = '•';
     }
-    
+
     // For character snippets, show only name and tags
     let displayText, displayTags;
     if (isCharacterSnippet) {
       // Use character name or fallback to first part of text
-      displayText = snippet.name || (snippet.text ? snippet.text.split(',')[0] : 'Unnamed Character');
-      displayTags = Array.isArray(snippet.tags) 
-        ? snippet.tags.join(', ') 
-        : (snippet.tags || '');
+      displayText =
+        snippet.name ||
+        (snippet.text ? snippet.text.split(',')[0] : 'Unnamed Character');
+      displayTags = Array.isArray(snippet.tags)
+        ? snippet.tags.join(', ')
+        : snippet.tags || '';
     } else {
       // Regular snippet display
       const maxLength = 80;
@@ -111,13 +114,16 @@ export function createSnippetElement({
     snippetElement.appendChild(content);
     // Insert tree indicator before content
     snippetElement.insertBefore(treeIndicator, snippetElement.firstChild);
-    
+
     // Initialize feather icons for character snippets
     if (isCharacterSnippet && typeof feather !== 'undefined') {
       try {
         feather.replace();
       } catch (error) {
-        console.warn('Error initializing feather icons for character snippet:', error);
+        console.warn(
+          'Error initializing feather icons for character snippet:',
+          error
+        );
       }
     }
     // Apply styling for compact 3-line layout using Utils
@@ -176,10 +182,10 @@ export function createSnippetElement({
       try {
         // For character snippets, always show tooltip with full description
         // For regular snippets, only show if text is truncated
-        const shouldShowTooltip = isCharacterSnippet 
-          ? (snippet.text && snippet.text.trim())
-          : (snippet.text && snippet.text.length > 80);
-          
+        const shouldShowTooltip = isCharacterSnippet
+          ? snippet.text && snippet.text.trim()
+          : snippet.text && snippet.text.length > 80;
+
         if (shouldShowTooltip) {
           tooltip = document.createElement('div');
           tooltip.className = 'snippet-tooltip';
@@ -201,7 +207,9 @@ export function createSnippetElement({
           };
           applyStyles(tooltip, tooltipStyles);
           // Show full character description for character snippets, or full text for regular snippets
-          tooltip.textContent = isCharacterSnippet ? snippet.text : snippet.text;
+          tooltip.textContent = isCharacterSnippet
+            ? snippet.text
+            : snippet.text;
           document.body.appendChild(tooltip);
           // Position tooltip near cursor with bounds checking
           const tooltipRect = tooltip.getBoundingClientRect();
@@ -337,7 +345,8 @@ export function createSnippetElement({
           color: white;
           transition: background-color 0.2s;
         `;
-        createProfileOption.innerHTML = '<i data-feather="smile" style="margin-right: 8px; width: 16px; height: 16px;"></i>Create Wildcard Studio Profile';
+        createProfileOption.innerHTML =
+          '<i data-feather="smile" style="margin-right: 8px; width: 16px; height: 16px;"></i>Create Wildcard Studio Profile';
         createProfileOption.onmouseenter = () => {
           createProfileOption.style.backgroundColor = '#34495e';
         };
@@ -369,7 +378,8 @@ export function createSnippetElement({
           color: white;
           transition: background-color 0.2s;
         `;
-        editOption.innerHTML = '<i data-feather="edit-3" style="margin-right: 8px; width: 16px; height: 16px;"></i>Edit Snippet';
+        editOption.innerHTML =
+          '<i data-feather="edit-3" style="margin-right: 8px; width: 16px; height: 16px;"></i>Edit Snippet';
         editOption.onmouseenter = () => {
           editOption.style.backgroundColor = '#34495e';
         };
@@ -408,7 +418,12 @@ export function createSnippetElement({
         // Close menu when clicking elsewhere
         const closeMenu = event => {
           try {
-            if (event && quickMenu && !quickMenu.contains(event.target) && !snippetElement.contains(event.target)) {
+            if (
+              event &&
+              quickMenu &&
+              !quickMenu.contains(event.target) &&
+              !snippetElement.contains(event.target)
+            ) {
               quickMenu.remove();
               document.removeEventListener('click', closeMenu);
             }
@@ -425,7 +440,6 @@ export function createSnippetElement({
             console.error('Error adding quick menu close listener:', error);
           }
         }, 10);
-
       } catch (error) {
         console.error('Error showing quick action menu:', error);
       }

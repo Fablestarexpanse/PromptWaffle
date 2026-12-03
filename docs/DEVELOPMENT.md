@@ -1,7 +1,9 @@
 # 🚀 PROMPTWAFFLE DEVELOPMENT GUIDE
+
 **Version:** 1.3.1 | **Last Updated:** 2024-12-19 | **Status:** ACTIVE DEVELOPMENT
 
 ## 📋 TABLE OF CONTENTS
+
 - [🛠️ DEVELOPMENT SETUP](#️-development-setup)
 - [📚 CODING STANDARDS](#-coding-standards)
 - [🔧 DEVELOPMENT WORKFLOW](#-development-workflow)
@@ -18,6 +20,7 @@
 ## 🛠️ DEVELOPMENT SETUP
 
 ### **PREREQUISITES**
+
 ```bash
 # Required software
 - Node.js 18.x or higher
@@ -34,6 +37,7 @@
 ```
 
 ### **INITIAL SETUP**
+
 ```bash
 # 1. Clone the repository
 git clone https://github.com/Fablestarexpanse/PromptWaffle.git
@@ -50,6 +54,7 @@ npm run dev
 ```
 
 ### **ENVIRONMENT CONFIGURATION**
+
 ```bash
 # Create .env.local for local development
 cp .env.example .env.local
@@ -61,6 +66,7 @@ ELECTRON_ENABLE_STACK_DUMPING=true
 ```
 
 ### **DEVELOPMENT TOOLS**
+
 ```bash
 # Available npm scripts
 npm run dev          # Start Electron with DevTools
@@ -76,6 +82,7 @@ npm run lint:format  # Run both lint and format
 ## 📚 CODING STANDARDS
 
 ### **JAVASCRIPT STANDARDS**
+
 ```javascript
 // Use ES6+ features
 const { destructuring } = object;
@@ -101,6 +108,7 @@ async function fetchData() {
 ```
 
 ### **NAMING CONVENTIONS**
+
 ```javascript
 // Variables and functions: camelCase
 const userName = 'john';
@@ -120,6 +128,7 @@ class PromptBuilder {}
 ```
 
 ### **CODE ORGANIZATION**
+
 ```javascript
 // File structure
 // 1. Imports
@@ -131,10 +140,10 @@ const DEFAULT_CONFIG = {};
 // 3. Classes/Functions
 class MyClass {
   constructor() {}
-  
+
   // Public methods first
   publicMethod() {}
-  
+
   // Private methods last
   #privateMethod() {}
 }
@@ -144,6 +153,7 @@ export { MyClass };
 ```
 
 ### **COMMENTING STANDARDS**
+
 ```javascript
 /**
  * Creates a new snippet with the given parameters
@@ -158,7 +168,7 @@ async function createSnippet(name, content, tags = []) {
   if (!name || !content) {
     throw new Error('Name and content are required');
   }
-  
+
   // Implementation...
 }
 ```
@@ -168,6 +178,7 @@ async function createSnippet(name, content, tags = []) {
 ## 🔧 DEVELOPMENT WORKFLOW
 
 ### **FEATURE DEVELOPMENT WORKFLOW**
+
 ```bash
 # 1. Create feature branch
 git checkout -b feature/new-feature-name
@@ -184,6 +195,7 @@ git push origin feature/new-feature-name
 ```
 
 ### **COMMIT MESSAGE CONVENTIONS**
+
 ```bash
 # Format: type(scope): description
 feat(snippets): add drag and drop reordering
@@ -196,6 +208,7 @@ chore(deps): update electron to v37.4.0
 ```
 
 ### **BRANCH NAMING CONVENTIONS**
+
 ```bash
 # Feature branches
 feature/user-authentication
@@ -215,6 +228,7 @@ release/v2.0.0
 ```
 
 ### **CODE REVIEW CHECKLIST**
+
 - [ ] Code follows project standards
 - [ ] Functions are properly documented
 - [ ] Error handling is implemented
@@ -228,12 +242,13 @@ release/v2.0.0
 ## 🐛 DEBUGGING & TROUBLESHOOTING
 
 ### **DEVELOPMENT DEBUGGING**
+
 ```javascript
 // Console logging levels
-console.log('Info message');           // General information
-console.warn('Warning message');       // Warnings
-console.error('Error message');        // Errors
-console.debug('Debug message');        // Debug info (only in dev)
+console.log('Info message'); // General information
+console.warn('Warning message'); // Warnings
+console.error('Error message'); // Errors
+console.debug('Debug message'); // Debug info (only in dev)
 
 // Performance timing
 console.time('operation-name');
@@ -246,6 +261,7 @@ console.dir(object, { depth: null });
 ```
 
 ### **ELECTRON DEBUGGING**
+
 ```javascript
 // Main process debugging
 console.log('Main process:', process.type);
@@ -270,6 +286,7 @@ try {
 ### **COMMON DEBUGGING SCENARIOS**
 
 #### **UI Not Updating**
+
 ```javascript
 // Check if state change triggered
 console.log('State before:', AppState.getPrompts());
@@ -281,6 +298,7 @@ console.log('Event listeners:', document.querySelectorAll('[data-action]'));
 ```
 
 #### **File Operations Failing**
+
 ```javascript
 // Check file permissions
 try {
@@ -300,6 +318,7 @@ try {
 ```
 
 #### **Performance Issues**
+
 ```javascript
 // Monitor render performance
 let frameCount = 0;
@@ -308,13 +327,13 @@ let lastTime = performance.now();
 function monitorPerformance() {
   frameCount++;
   const currentTime = performance.now();
-  
+
   if (currentTime - lastTime >= 1000) {
     console.log('FPS:', frameCount);
     frameCount = 0;
     lastTime = currentTime;
   }
-  
+
   requestAnimationFrame(monitorPerformance);
 }
 
@@ -322,6 +341,7 @@ monitorPerformance();
 ```
 
 ### **DEBUGGING TOOLS**
+
 ```bash
 # Chrome DevTools (in Electron)
 # Press F12 or Ctrl+Shift+I
@@ -341,6 +361,7 @@ electron --inspect-brk=5858 .
 ## 🧪 TESTING STRATEGY
 
 ### **TESTING PYRAMID**
+
 ```
         /\
        /  \     E2E Tests (Few)
@@ -350,40 +371,42 @@ electron --inspect-brk=5858 .
 ```
 
 ### **UNIT TESTING**
+
 ```javascript
 // Example unit test structure
 describe('SnippetManager', () => {
   let snippetManager;
-  
+
   beforeEach(() => {
     snippetManager = new SnippetManager();
   });
-  
+
   afterEach(() => {
     snippetManager = null;
   });
-  
+
   describe('createSnippet', () => {
     it('should create a snippet with valid data', async () => {
       const snippet = await snippetManager.createSnippet({
         name: 'Test Snippet',
         content: 'Test content'
       });
-      
+
       expect(snippet.name).toBe('Test Snippet');
       expect(snippet.content).toBe('Test content');
     });
-    
+
     it('should throw error for invalid data', async () => {
-      await expect(
-        snippetManager.createSnippet({})
-      ).rejects.toThrow('Name and content are required');
+      await expect(snippetManager.createSnippet({})).rejects.toThrow(
+        'Name and content are required'
+      );
     });
   });
 });
 ```
 
 ### **INTEGRATION TESTING**
+
 ```javascript
 // Test component interactions
 describe('Sidebar Integration', () => {
@@ -391,13 +414,13 @@ describe('Sidebar Integration', () => {
     // Setup
     const sidebar = new Sidebar();
     const snippetManager = new SnippetManager();
-    
+
     // Action
     const snippet = await snippetManager.createSnippet({
       name: 'Test',
       content: 'Content'
     });
-    
+
     // Assert
     expect(sidebar.getSnippetCount()).toBe(1);
     expect(sidebar.hasSnippet(snippet.id)).toBe(true);
@@ -406,23 +429,24 @@ describe('Sidebar Integration', () => {
 ```
 
 ### **E2E TESTING**
+
 ```javascript
 // Test user workflows
 describe('Snippet Creation Workflow', () => {
   it('should create snippet through UI', async () => {
     // Navigate to snippets page
     await page.goto('/snippets');
-    
+
     // Click create button
     await page.click('[data-action="create-snippet"]');
-    
+
     // Fill form
     await page.fill('[data-field="name"]', 'Test Snippet');
     await page.fill('[data-field="content"]', 'Test content');
-    
+
     // Submit
     await page.click('[data-action="save-snippet"]');
-    
+
     // Verify
     await expect(page.locator('.snippet-item')).toHaveText('Test Snippet');
   });
@@ -434,6 +458,7 @@ describe('Snippet Creation Workflow', () => {
 ## 📦 BUILD & DEPLOYMENT
 
 ### **BUILD CONFIGURATION**
+
 ```json
 {
   "build": {
@@ -443,17 +468,13 @@ describe('Snippet Creation Workflow', () => {
       "output": "dist",
       "buildResources": "src/assets"
     },
-    "files": [
-      "src/**/*",
-      "main.js",
-      "preload.js",
-      "package.json"
-    ]
+    "files": ["src/**/*", "main.js", "preload.js", "package.json"]
   }
 }
 ```
 
 ### **BUILD COMMANDS**
+
 ```bash
 # Development build
 npm run build
@@ -471,6 +492,7 @@ npm run build:portable
 ```
 
 ### **DEPLOYMENT CHECKLIST**
+
 - [ ] All tests pass
 - [ ] Code is linted and formatted
 - [ ] Documentation is updated
@@ -484,6 +506,7 @@ npm run build:portable
 ## 🔍 CODE REVIEW PROCESS
 
 ### **REVIEW CRITERIA**
+
 1. **Functionality** - Does the code work as intended?
 2. **Code Quality** - Is the code clean and maintainable?
 3. **Performance** - Are there performance implications?
@@ -492,13 +515,14 @@ npm run build:portable
 6. **Documentation** - Is documentation updated?
 
 ### **REVIEW COMMENTS**
+
 ```javascript
 // Good review comment
 // Consider using a Map instead of an object for better performance
 // when dealing with large numbers of key-value pairs
 
 // Better review comment
-// Performance: This object lookup has O(n) complexity. 
+// Performance: This object lookup has O(n) complexity.
 // Consider using Map.set() and Map.get() for O(1) access.
 // Example: const userMap = new Map(users.map(u => [u.id, u]));
 
@@ -508,6 +532,7 @@ npm run build:portable
 ```
 
 ### **REVIEW WORKFLOW**
+
 ```bash
 # 1. Create PR
 # 2. Request review from team members
@@ -522,15 +547,16 @@ npm run build:portable
 ## 📝 DOCUMENTATION STANDARDS
 
 ### **CODE DOCUMENTATION**
+
 ```javascript
 /**
  * Manages the lifecycle of prompt snippets
- * 
+ *
  * @class SnippetManager
  * @description Handles CRUD operations for prompt snippets including
  * creation, reading, updating, and deletion. Also manages snippet
  * metadata and relationships.
- * 
+ *
  * @example
  * const manager = new SnippetManager();
  * const snippet = await manager.createSnippet({
@@ -541,7 +567,7 @@ npm run build:portable
 class SnippetManager {
   /**
    * Creates a new snippet
-   * 
+   *
    * @param {Object} snippetData - The snippet data
    * @param {string} snippetData.name - The snippet name
    * @param {string} snippetData.content - The snippet content
@@ -556,24 +582,25 @@ class SnippetManager {
 ```
 
 ### **API DOCUMENTATION**
+
 ```javascript
 /**
  * @api {post} /api/snippets Create Snippet
  * @apiName CreateSnippet
  * @apiGroup Snippets
  * @apiVersion 1.0.0
- * 
+ *
  * @apiParam {String} name Snippet name
  * @apiParam {String} content Snippet content
  * @apiParam {String[]} [tags] Optional tags
- * 
+ *
  * @apiSuccess {Object} snippet Created snippet object
  * @apiSuccess {String} snippet.id Unique identifier
  * @apiSuccess {String} snippet.name Snippet name
  * @apiSuccess {String} snippet.content Snippet content
  * @apiSuccess {String[]} snippet.tags Snippet tags
  * @apiSuccess {Date} snippet.createdAt Creation timestamp
- * 
+ *
  * @apiError {String} error Error message
  * @apiError {String} error.code Error code
  */
@@ -586,6 +613,7 @@ class SnippetManager {
 ### **ELECTRON ISSUES**
 
 #### **App Won't Start**
+
 ```bash
 # Check Node.js version
 node --version  # Should be 18.x or higher
@@ -602,6 +630,7 @@ netstat -an | grep 3000
 ```
 
 #### **IPC Communication Failing**
+
 ```javascript
 // Check preload script is loaded
 console.log('electronAPI available:', !!window.electronAPI);
@@ -614,6 +643,7 @@ console.log('Context isolated:', process.contextIsolated);
 ```
 
 #### **File System Access Issues**
+
 ```javascript
 // Check file permissions
 try {
@@ -637,6 +667,7 @@ const isValidPath = path => {
 ### **UI ISSUES**
 
 #### **Components Not Rendering**
+
 ```javascript
 // Check if DOM is ready
 if (document.readyState === 'loading') {
@@ -646,17 +677,18 @@ if (document.readyState === 'loading') {
 }
 
 // Check for JavaScript errors
-window.addEventListener('error', (event) => {
+window.addEventListener('error', event => {
   console.error('JavaScript error:', event.error);
 });
 
 // Check for unhandled promise rejections
-window.addEventListener('unhandledrejection', (event) => {
+window.addEventListener('unhandledrejection', event => {
   console.error('Unhandled promise rejection:', event.reason);
 });
 ```
 
 #### **Drag and Drop Not Working**
+
 ```javascript
 // Check event listeners
 console.log('Drag events:', document.querySelectorAll('[draggable="true"]'));
@@ -665,7 +697,7 @@ console.log('Drag events:', document.querySelectorAll('[draggable="true"]'));
 console.log('Drop zones:', document.querySelectorAll('[data-drop-zone]'));
 
 // Check event propagation
-element.addEventListener('dragover', (e) => {
+element.addEventListener('dragover', e => {
   e.preventDefault(); // Required for drop to work
   console.log('Drag over event fired');
 });
@@ -676,6 +708,7 @@ element.addEventListener('dragover', (e) => {
 ## 🎯 PERFORMANCE OPTIMIZATION
 
 ### **RENDERING OPTIMIZATIONS**
+
 ```javascript
 // Use requestAnimationFrame for smooth animations
 function smoothScroll(target) {
@@ -711,32 +744,33 @@ function debounce(func, wait) {
 // Throttle scroll events
 function throttle(func, limit) {
   let inThrottle;
-  return function() {
+  return function () {
     const args = arguments;
     const context = this;
     if (!inThrottle) {
       func.apply(context, args);
       inThrottle = true;
-      setTimeout(() => inThrottle = false, limit);
+      setTimeout(() => (inThrottle = false), limit);
     }
-  }
+  };
 }
 ```
 
 ### **MEMORY OPTIMIZATION**
+
 ```javascript
 // Clean up event listeners
 class Component {
   constructor() {
     this.boundHandlers = new Map();
   }
-  
+
   addEventListener(element, event, handler) {
     const boundHandler = handler.bind(this);
     this.boundHandlers.set(handler, boundHandler);
     element.addEventListener(event, boundHandler);
   }
-  
+
   removeEventListener(element, event, handler) {
     const boundHandler = this.boundHandlers.get(handler);
     if (boundHandler) {
@@ -744,7 +778,7 @@ class Component {
       this.boundHandlers.delete(handler);
     }
   }
-  
+
   destroy() {
     // Clean up all bound handlers
     this.boundHandlers.clear();
@@ -762,6 +796,7 @@ function cacheResult(obj, key, result) {
 ```
 
 ### **FILE I/O OPTIMIZATION**
+
 ```javascript
 // Batch file operations
 class FileOperationBatcher {
@@ -769,32 +804,29 @@ class FileOperationBatcher {
     this.pendingOperations = new Map();
     this.batchTimeout = null;
   }
-  
+
   scheduleOperation(path, operation, data) {
     this.pendingOperations.set(path, { operation, data });
-    
+
     if (this.batchTimeout) {
       clearTimeout(this.batchTimeout);
     }
-    
+
     this.batchTimeout = setTimeout(() => {
       this.executeBatch();
     }, 100); // 100ms batch window
   }
-  
+
   async executeBatch() {
     const operations = Array.from(this.pendingOperations.entries());
     this.pendingOperations.clear();
-    
+
     // Group by operation type
     const reads = operations.filter(([_, op]) => op.operation === 'read');
     const writes = operations.filter(([_, op]) => op.operation === 'write');
-    
+
     // Execute in parallel
-    await Promise.all([
-      this.batchReads(reads),
-      this.batchWrites(writes)
-    ]);
+    await Promise.all([this.batchReads(reads), this.batchWrites(writes)]);
   }
 }
 ```
@@ -804,18 +836,21 @@ class FileOperationBatcher {
 ## 📊 DEVELOPMENT METRICS
 
 ### **CODE QUALITY METRICS**
+
 - **Lines of Code:** ~15,000
 - **Cyclomatic Complexity:** Target < 10 per function
 - **Code Coverage:** Target > 80%
 - **Technical Debt:** Target < 5%
 
 ### **PERFORMANCE METRICS**
+
 - **Startup Time:** Target < 2 seconds
 - **Memory Usage:** Target < 100MB
 - **UI Responsiveness:** Target 60fps
 - **File I/O:** Target < 100ms per operation
 
 ### **DEVELOPMENT VELOCITY**
+
 - **Features per Sprint:** 3-5
 - **Bug Fixes per Sprint:** 5-10
 - **Code Review Time:** < 24 hours
@@ -824,9 +859,9 @@ class FileOperationBatcher {
 ---
 
 **🔗 Related Documentation:**
+
 - [README.md](../README.md) - Project overview
 - [ARCHITECTURE.md](./ARCHITECTURE.md) - Technical architecture
 - [API_REFERENCE.md](./API_REFERENCE.md) - API documentation
 
 **📧 Contact:** PromptWaffle Team | **🏷️ Version:** 1.3.1 | **📅 Last Updated:** 2024-12-19
-

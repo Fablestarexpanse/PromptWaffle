@@ -151,14 +151,14 @@ class AutoUpdaterUI {
    */
   updateDownloadProgress(progressObj) {
     this.downloadProgress = progressObj.percent || 0;
-    
+
     const progressBar = document.getElementById('autoUpdateProgressBar');
     const progressText = document.getElementById('autoUpdateProgressText');
-    
+
     if (progressBar) {
       progressBar.style.width = `${this.downloadProgress}%`;
     }
-    
+
     if (progressText) {
       progressText.textContent = `Downloading... ${Math.round(this.downloadProgress)}%`;
     }
@@ -172,7 +172,7 @@ class AutoUpdaterUI {
     modal.id = 'autoUpdateModal';
     modal.className = 'modal';
     modal.style.display = 'none';
-    
+
     modal.innerHTML = `
       <div class="modal-content update-modal-content">
         <div class="update-header">
@@ -197,7 +197,7 @@ class AutoUpdaterUI {
         </div>
       </div>
     `;
-    
+
     document.body.appendChild(modal);
   }
 
@@ -209,7 +209,7 @@ class AutoUpdaterUI {
     modal.id = 'autoUpdateDownloadModal';
     modal.className = 'modal';
     modal.style.display = 'none';
-    
+
     modal.innerHTML = `
       <div class="modal-content update-modal-content">
         <div class="update-header">
@@ -226,7 +226,7 @@ class AutoUpdaterUI {
         </div>
       </div>
     `;
-    
+
     document.body.appendChild(modal);
   }
 
@@ -238,7 +238,7 @@ class AutoUpdaterUI {
     modal.id = 'autoUpdateInstallModal';
     modal.className = 'modal';
     modal.style.display = 'none';
-    
+
     modal.innerHTML = `
       <div class="modal-content update-modal-content">
         <div class="update-header">
@@ -263,7 +263,7 @@ class AutoUpdaterUI {
         </div>
       </div>
     `;
-    
+
     document.body.appendChild(modal);
   }
 
@@ -275,7 +275,7 @@ class AutoUpdaterUI {
     if (!modal) {
       this.createDownloadProgressModal();
     }
-    
+
     const modalElement = document.getElementById('autoUpdateDownloadModal');
     modalElement.style.display = 'flex';
   }
@@ -325,4 +325,4 @@ class AutoUpdaterUI {
   }
 }
 
-export const autoUpdaterUI = new AutoUpdaterUI(); 
+export const autoUpdaterUI = new AutoUpdaterUI();

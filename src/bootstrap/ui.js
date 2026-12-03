@@ -207,7 +207,7 @@ export async function handleReferenceImageUpload() {
     try {
       const imageId = `img-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
       const originalFilename = filePath.split(/[/\\]/).pop();
-      
+
       // Show loading indicator in the UI
       const container = document.getElementById('referenceImagesContainer');
       if (container) {
@@ -233,7 +233,7 @@ export async function handleReferenceImageUpload() {
             <div style="font-size: 10px; color: var(--text-muted); margin-top: 4px; max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${originalFilename}</div>
           </div>
         `;
-        
+
         // Add to grid if it exists, otherwise append directly
         const imagesGrid = container.querySelector('.reference-images-grid');
         if (imagesGrid) {
@@ -246,7 +246,7 @@ export async function handleReferenceImageUpload() {
           container.appendChild(grid);
         }
       }
-      
+
       // Read the image file
       showToast(`Processing image: ${originalFilename}...`, 'info');
       const imageBuffer = await window.electronAPI.loadImageFile(filePath);
@@ -255,11 +255,11 @@ export async function handleReferenceImageUpload() {
         showToast(`Failed to read image: ${originalFilename}`, 'error');
         continue;
       }
-      
+
       // Get file extension
       const extension = originalFilename.split('.').pop() || 'png';
       const newFilename = `${imageId}.${extension}`;
-      
+
       // Copy image to app directory for portability
       showToast(`Saving image: ${originalFilename}...`, 'info');
       const saveResult = await window.electronAPI.saveBoardImage(
@@ -267,13 +267,13 @@ export async function handleReferenceImageUpload() {
         Array.from(new Uint8Array(imageBuffer)),
         newFilename
       );
-      
+
       if (!saveResult || !saveResult.success) {
         if (loadingThumb) loadingThumb.remove();
         showToast(`Failed to save image: ${originalFilename}`, 'error');
         continue;
       }
-      
+
       // Create image object with relative path
       const imageObj = {
         id: imageId,
@@ -281,9 +281,9 @@ export async function handleReferenceImageUpload() {
         path: saveResult.relativePath, // Relative path for portability
         addedAt: new Date().toISOString()
       };
-      
+
       activeBoard.images.push(imageObj);
-      
+
       // Remove loading indicator - the image will appear when renderBoardImages is called
       if (loadingThumb) loadingThumb.remove();
       showToast(`Added reference image: ${originalFilename}`, 'success');
@@ -308,12 +308,12 @@ export async function renderBoardImages() {
   const container = document.getElementById('referenceImagesContainer');
   if (!container) return;
   container.innerHTML = '';
-  
+
   // Validate and cleanup missing images before rendering
   if (activeBoard && activeBoard.images && activeBoard.images.length > 0) {
     await validateAndCleanupImages(activeBoard);
   }
-  
+
   // Show board images if any exist
   if (
     activeBoard &&
@@ -323,7 +323,7 @@ export async function renderBoardImages() {
     // Create grid container for images
     const imagesGrid = document.createElement('div');
     imagesGrid.className = 'reference-images-grid';
-    
+
     // Show up to 6 images
     for (const imageObj of activeBoard.images.slice(0, 6)) {
       const thumbDiv = document.createElement('div');
@@ -338,7 +338,7 @@ export async function renderBoardImages() {
       thumbDiv.style.maxHeight = '120px';
       thumbDiv.style.overflow = 'hidden';
       thumbDiv.style.borderRadius = '8px';
-      
+
       const img = document.createElement('img');
       // Handle both relative (new) and absolute (legacy) paths
       let imageSrc = '';
@@ -350,14 +350,15 @@ export async function renderBoardImages() {
             // Convert array to Uint8Array
             const uint8Array = new Uint8Array(imageData);
             // Determine MIME type from filename
-            const ext = imageObj.filename.split('.').pop()?.toLowerCase() || 'png';
+            const ext =
+              imageObj.filename.split('.').pop()?.toLowerCase() || 'png';
             const mimeTypes = {
-              'png': 'image/png',
-              'jpg': 'image/jpeg',
-              'jpeg': 'image/jpeg',
-              'gif': 'image/gif',
-              'webp': 'image/webp',
-              'bmp': 'image/bmp'
+              png: 'image/png',
+              jpg: 'image/jpeg',
+              jpeg: 'image/jpeg',
+              gif: 'image/gif',
+              webp: 'image/webp',
+              bmp: 'image/bmp'
             };
             const mimeType = mimeTypes[ext] || 'image/png';
             const blob = new Blob([uint8Array], { type: mimeType });
@@ -367,7 +368,10 @@ export async function renderBoardImages() {
             imageSrc = `file:///${imageObj.path.replace(/\\/g, '/')}`;
           }
         } catch (e) {
-          console.warn('Error loading relative path image, trying fallback:', e);
+          console.warn(
+            'Error loading relative path image, trying fallback:',
+            e
+          );
           // Fallback: try file:// protocol
           imageSrc = `file:///${imageObj.path.replace(/\\/g, '/')}`;
         }
@@ -422,7 +426,7 @@ export async function renderBoardImages() {
       thumbDiv.appendChild(controlsOverlay);
       imagesGrid.appendChild(thumbDiv);
     }
-    
+
     // Add the grid to the container
     container.appendChild(imagesGrid);
   }
@@ -431,15 +435,19 @@ export async function renderBoardImages() {
     // Remove any existing live preview thumbnails first
     const existingLiveThumbs = document.querySelectorAll('.live-preview-thumb');
     existingLiveThumbs.forEach(thumb => thumb.remove());
-    
+
     // Render live preview in the dedicated container
-    const livePreviewContainer = document.getElementById('livePreviewContainer');
+    const livePreviewContainer = document.getElementById(
+      'livePreviewContainer'
+    );
     if (livePreviewContainer) {
       await renderLivePreviewThumbnail(livePreviewContainer);
     }
   } else {
     // Clear live preview container if not monitoring
-    const livePreviewContainer = document.getElementById('livePreviewContainer');
+    const livePreviewContainer = document.getElementById(
+      'livePreviewContainer'
+    );
     if (livePreviewContainer) {
       livePreviewContainer.innerHTML = '';
     }
@@ -580,7 +588,7 @@ async function renderLivePreviewThumbnail(container) {
       controlsOverlay.style.zIndex = '10';
       controlsOverlay.style.opacity = '0';
       controlsOverlay.style.transition = 'opacity 0.2s ease';
-      
+
       // Expand button - opens in modal like other thumbnails
       const expandBtn = document.createElement('button');
       expandBtn.innerHTML = '<i data-feather="maximize-2"></i>';
@@ -615,7 +623,7 @@ async function renderLivePreviewThumbnail(container) {
         expandBtn.style.transform = 'scale(1)';
       };
       controlsOverlay.appendChild(expandBtn);
-      
+
       // Show controls on hover
       liveThumbDiv.onmouseenter = () => {
         controlsOverlay.style.opacity = '1';
@@ -623,7 +631,7 @@ async function renderLivePreviewThumbnail(container) {
       liveThumbDiv.onmouseleave = () => {
         controlsOverlay.style.opacity = '0';
       };
-      
+
       liveThumbDiv.appendChild(controlsOverlay);
       container.appendChild(liveThumbDiv);
       // Initialize Feather icons for the new buttons
@@ -953,8 +961,12 @@ export async function viewFullImage(imageId) {
           const uint8Array = new Uint8Array(imageData);
           const ext = image.filename.split('.').pop()?.toLowerCase() || 'png';
           const mimeTypes = {
-            'png': 'image/png', 'jpg': 'image/jpeg', 'jpeg': 'image/jpeg',
-            'gif': 'image/gif', 'webp': 'image/webp', 'bmp': 'image/bmp'
+            png: 'image/png',
+            jpg: 'image/jpeg',
+            jpeg: 'image/jpeg',
+            gif: 'image/gif',
+            webp: 'image/webp',
+            bmp: 'image/bmp'
           };
           const mimeType = mimeTypes[ext] || 'image/png';
           const blob = new Blob([uint8Array], { type: mimeType });
@@ -1004,7 +1016,7 @@ export async function viewFullImage(imageId) {
       loadingDiv.innerHTML = `<img src="${imageSrc}" alt="${image.filename}" style="max-width: 100%; max-height: 70vh; object-fit: contain;">`;
     };
     testImg.src = imageSrc;
-    
+
     // Clean up blob URL when overlay is removed
     overlay.addEventListener('remove', () => {
       if (blobUrl) {
@@ -1049,7 +1061,7 @@ export async function removeReferenceImage(imageId) {
   }
 
   const image = activeBoard.images[imageIndex];
-  
+
   // Delete image file from app directory if it's a relative path (new format)
   if (image.path && image.path.startsWith('snippets/')) {
     try {
@@ -1080,7 +1092,7 @@ export function addImagePreviewToSidebar() {
   // This will be called during sidebar rendering
   document.querySelectorAll('.board-element').forEach(boardElement => {
     const boardId = boardElement.dataset.boardId;
-    const board = boards.find(b => b.id === boardId);
+    const board = AppState.getBoards().find(b => b.id === boardId);
     if (board && board.images && board.images.length > 0) {
       // Add image indicator
       const imageIndicator = document.createElement('span');

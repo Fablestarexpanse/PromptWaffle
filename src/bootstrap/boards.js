@@ -33,7 +33,7 @@ function startDrag(e, cardId) {
     console.error('Card element or board not found for cardId:', cardId);
     return;
   }
-  
+
   // Get card data from model to ensure we have the correct position
   const currentBoard = getActiveBoard();
   if (!currentBoard) {
@@ -45,7 +45,7 @@ function startDrag(e, cardId) {
     console.error('Card data not found for cardId:', cardId);
     return;
   }
-  
+
   activeCard = {
     id: cardId,
     element: cardElement,
@@ -56,7 +56,7 @@ function startDrag(e, cardId) {
     activeCard = null;
     return;
   }
-  
+
   // Cache board rect and card dimensions once at start
   cachedBoardRect = board.getBoundingClientRect();
   const cardRect = cardElement.getBoundingClientRect();
@@ -64,73 +64,79 @@ function startDrag(e, cardId) {
     width: cardElement.offsetWidth,
     height: cardElement.offsetHeight
   };
-  
+
   // Store original position from card data model (more reliable than style attribute)
   originalCardPosition = {
     left: cardData.x || parseInt(cardElement.style.left) || 0,
     top: cardData.y || parseInt(cardElement.style.top) || 0
   };
-  
+
   offsetX = e.clientX - cardRect.left;
   offsetY = e.clientY - cardRect.top;
-  
+
   // Add dragging class for visual feedback and disable transitions
   cardElement.classList.add('dragging');
-  
+
   // Force a reflow to ensure dragging class is applied before we start dragging
   cardElement.offsetHeight;
-  
+
   // Use passive: false to allow preventDefault if needed
   // Capture phase for faster response
-  document.addEventListener('mousemove', drag, { passive: false, capture: true });
+  document.addEventListener('mousemove', drag, {
+    passive: false,
+    capture: true
+  });
   document.addEventListener('mouseup', stopDrag, { capture: true });
 }
 
 function drag(e) {
   if (!activeCard) return;
   e.preventDefault(); // Prevent text selection during drag
-  
+
   // Store the current mouse position for use in RAF
   const mouseX = e.clientX;
   const mouseY = e.clientY;
-  
+
   // Cancel any pending animation frame
   if (dragAnimationFrame) {
     cancelAnimationFrame(dragAnimationFrame);
   }
-  
+
   // Use requestAnimationFrame for smooth updates
   dragAnimationFrame = requestAnimationFrame(() => {
     if (!activeCard) return;
-    
+
     // Use cached board rect - only recalculate if absolutely necessary
     let boardRect = cachedBoardRect;
     const board = document.getElementById('promptBoard');
     if (!board) return;
-    
+
     // Only recalculate if board size actually changed (rare during drag)
     if (!boardRect) {
       boardRect = board.getBoundingClientRect();
       cachedBoardRect = boardRect;
     }
-    
+
     let x = mouseX - boardRect.left - offsetX;
     let y = mouseY - boardRect.top - offsetY;
-    
+
     // Constrain to board boundaries using cached dimensions
     x = Math.max(0, Math.min(x, boardRect.width - cachedCardDimensions.width));
-    y = Math.max(0, Math.min(y, boardRect.height - cachedCardDimensions.height));
-    
+    y = Math.max(
+      0,
+      Math.min(y, boardRect.height - cachedCardDimensions.height)
+    );
+
     // Use CSS transform for better performance (GPU accelerated)
     // Calculate transform relative to original position
     const deltaX = x - originalCardPosition.left;
     const deltaY = y - originalCardPosition.top;
     activeCard.element.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0)`;
-    
+
     // Store the current position for final save (always update, not throttled)
     activeCard.currentX = x;
     activeCard.currentY = y;
-    
+
     // Update data model position immediately for accurate sorting
     // But throttle the expensive compiled prompt update
     const currentBoard = getActiveBoard();
@@ -140,15 +146,18 @@ function drag(e) {
         // Update position immediately (no throttling for position)
         card.x = x;
         card.y = y;
-        
+
         // Throttle only the compiled prompt update (expensive operation)
         const now = Date.now();
         if (now - lastCompiledUpdate > COMPILED_UPDATE_THROTTLE) {
           // Use requestIdleCallback if available, otherwise just update
           if (window.requestIdleCallback) {
-            requestIdleCallback(() => {
-              updateCompiledPrompt(true);
-            }, { timeout: 50 });
+            requestIdleCallback(
+              () => {
+                updateCompiledPrompt(true);
+              },
+              { timeout: 50 }
+            );
           } else {
             // Fallback: update in next frame
             requestAnimationFrame(() => {
@@ -164,18 +173,24 @@ function drag(e) {
 
 async function stopDrag() {
   if (!activeCard) return;
-  
+
   // Cancel any pending animation frame
   if (dragAnimationFrame) {
     cancelAnimationFrame(dragAnimationFrame);
     dragAnimationFrame = null;
   }
-  
+
   // Use the stored current position (most accurate)
   // Fallback to calculating from transform if current position not available
-  let finalX = activeCard.currentX !== undefined ? activeCard.currentX : originalCardPosition.left;
-  let finalY = activeCard.currentY !== undefined ? activeCard.currentY : originalCardPosition.top;
-  
+  let finalX =
+    activeCard.currentX !== undefined
+      ? activeCard.currentX
+      : originalCardPosition.left;
+  let finalY =
+    activeCard.currentY !== undefined
+      ? activeCard.currentY
+      : originalCardPosition.top;
+
   // If we don't have current position, try to get it from transform
   if (activeCard.currentX === undefined || activeCard.currentY === undefined) {
     const transform = activeCard.element.style.transform;
@@ -188,17 +203,17 @@ async function stopDrag() {
       }
     }
   }
-  
+
   // Ensure we have valid numbers
   finalX = isNaN(finalX) ? originalCardPosition.left : Math.round(finalX);
   finalY = isNaN(finalY) ? originalCardPosition.top : Math.round(finalY);
-  
+
   // Convert transform back to left/top for persistence
   activeCard.element.style.left = `${finalX}px`;
   activeCard.element.style.top = `${finalY}px`;
   activeCard.element.style.transform = '';
   activeCard.element.classList.remove('dragging');
-  
+
   // Update data model with final position - ensure it's saved
   const currentBoard = getActiveBoard();
   if (currentBoard) {
@@ -209,18 +224,18 @@ async function stopDrag() {
       card.y = finalY;
     }
   }
-  
+
   // Remove event listeners first to prevent any race conditions
   document.removeEventListener('mousemove', drag, { capture: true });
   document.removeEventListener('mouseup', stopDrag, { capture: true });
-  
+
   // Save the position before updating UI to prevent snap-back
   await saveBoards();
-  
+
   // Update compiled prompt with final position (after save)
   updateCompiledPrompt();
   triggerAutosave();
-  
+
   // Clear caches
   cachedBoardRect = null;
   cachedCardDimensions = null;
@@ -237,16 +252,16 @@ function startResize(e, cardId) {
   e.stopPropagation();
   const cardElement = document.getElementById(cardId);
   if (!cardElement) return;
-  
+
   // Get card data from model
   const currentBoard = getActiveBoard();
   if (!currentBoard) return;
   const card = currentBoard.cards.find(c => c.id === cardId);
   if (!card || card.locked) return;
-  
+
   // Cache initial values
   const rect = cardElement.getBoundingClientRect();
-  
+
   resizeData = {
     id: cardId,
     element: cardElement,
@@ -255,13 +270,13 @@ function startResize(e, cardId) {
     originalMouseX: e.clientX,
     originalMouseY: e.clientY,
     minWidth: 220, // Minimum card width
-    minHeight: 140  // Minimum card height
+    minHeight: 140 // Minimum card height
   };
-  
+
   // Add resizing class to disable transitions
   cardElement.classList.add('resizing');
   cardElement.style.willChange = 'width, height';
-  
+
   // Use passive: false to allow preventDefault if needed
   document.addEventListener('mousemove', handleResizeMove, { passive: false });
   document.addEventListener('mouseup', stopResize, { passive: true });
@@ -270,7 +285,7 @@ function startResize(e, cardId) {
 function handleResizeMove(e) {
   if (!resizeData) return;
   e.preventDefault();
-  
+
   // Throttle updates using requestAnimationFrame
   const now = performance.now();
   if (now - lastResizeUpdate < RESIZE_UPDATE_THROTTLE) {
@@ -281,25 +296,31 @@ function handleResizeMove(e) {
     });
     return;
   }
-  
+
   lastResizeUpdate = now;
   performResize(e);
 }
 
 function performResize(e) {
   if (!resizeData) return;
-  
+
   // Calculate new dimensions
   const deltaX = e.clientX - resizeData.originalMouseX;
   const deltaY = e.clientY - resizeData.originalMouseY;
-  
-  const newWidth = Math.max(resizeData.minWidth, resizeData.originalWidth + deltaX);
-  const newHeight = Math.max(resizeData.minHeight, resizeData.originalHeight + deltaY);
-  
+
+  const newWidth = Math.max(
+    resizeData.minWidth,
+    resizeData.originalWidth + deltaX
+  );
+  const newHeight = Math.max(
+    resizeData.minHeight,
+    resizeData.originalHeight + deltaY
+  );
+
   // Update element size directly (no transform needed for resize)
   resizeData.element.style.width = `${newWidth}px`;
   resizeData.element.style.height = `${newHeight}px`;
-  
+
   // Update min-width class
   if (newWidth <= resizeData.minWidth) {
     resizeData.element.classList.add('min-width');
@@ -310,33 +331,37 @@ function performResize(e) {
 
 async function stopResize() {
   if (!resizeData) return;
-  
+
   // Cancel any pending animation frame
   if (resizeAnimationFrame) {
     cancelAnimationFrame(resizeAnimationFrame);
     resizeAnimationFrame = null;
   }
-  
+
   const currentBoard = getActiveBoard();
   if (currentBoard) {
     const card = currentBoard.cards.find(c => c.id === resizeData.id);
     if (card) {
       // Get final dimensions from element
-      const finalWidth = parseInt(resizeData.element.style.width, 10) || resizeData.originalWidth;
-      const finalHeight = parseInt(resizeData.element.style.height, 10) || resizeData.originalHeight;
-      
+      const finalWidth =
+        parseInt(resizeData.element.style.width, 10) ||
+        resizeData.originalWidth;
+      const finalHeight =
+        parseInt(resizeData.element.style.height, 10) ||
+        resizeData.originalHeight;
+
       card.width = Math.max(resizeData.minWidth, finalWidth);
       card.height = Math.max(resizeData.minHeight, finalHeight);
-      
+
       await saveBoards();
       triggerAutosave();
     }
   }
-  
+
   // Remove resizing class and restore transitions
   resizeData.element.classList.remove('resizing');
   resizeData.element.style.willChange = '';
-  
+
   document.removeEventListener('mousemove', handleResizeMove);
   document.removeEventListener('mouseup', stopResize);
   resizeData = null;
@@ -368,11 +393,11 @@ function generateCompiledPrompt(activeBoard) {
   // Use a tolerance of 30px for "same row" detection
   const sortedCards = activeBoard.cards.slice().sort((a, b) => {
     // Ensure we have valid positions
-    const aY = (a.y !== undefined && a.y !== null) ? a.y : 0;
-    const bY = (b.y !== undefined && b.y !== null) ? b.y : 0;
-    const aX = (a.x !== undefined && a.x !== null) ? a.x : 0;
-    const bX = (b.x !== undefined && b.x !== null) ? b.x : 0;
-    
+    const aY = a.y !== undefined && a.y !== null ? a.y : 0;
+    const bY = b.y !== undefined && b.y !== null ? b.y : 0;
+    const aX = a.x !== undefined && a.x !== null ? a.x : 0;
+    const bX = b.x !== undefined && b.x !== null ? b.x : 0;
+
     const yDifference = aY - bY;
     // If cards are within 30px vertically, sort by x position (left to right)
     if (Math.abs(yDifference) < 30) {
@@ -406,17 +431,16 @@ export function updateCompiledPrompt(forceUpdate = false) {
   if (!activeBoard || !activeBoard.cards) {
     container.innerHTML = '';
     return;
-
   }
   const showCompiledColors = AppState.getShowCompiledColors();
   const cacheKey = generateCacheKey(activeBoard, showCompiledColors);
-  
+
   // If forceUpdate is true, skip cache and regenerate
   if (!forceUpdate && compiledCache.has(cacheKey)) {
     container.innerHTML = compiledCache.get(cacheKey);
     return;
   }
-  
+
   const compiledHtml = generateCompiledPrompt(activeBoard);
   if (compiledCache.size > 50) {
     const oldestKey = compiledCache.keys().next().value;
@@ -463,20 +487,20 @@ export function populateBoardSelectDropdown() {
     console.warn('Board select dropdown not found');
     return;
   }
-  
+
   // Clear existing options except the first placeholder
   while (boardSelect.children.length > 1) {
     boardSelect.removeChild(boardSelect.lastChild);
   }
-  
+
   const boards = AppState.getBoards();
   if (!boards || boards.length === 0) {
     console.warn('No boards available to populate dropdown');
     return;
   }
-  
+
   const activeBoardId = AppState.getActiveBoardId();
-  
+
   // Add all boards to the dropdown
   boards.forEach(board => {
     if (board && board.id) {
@@ -489,7 +513,7 @@ export function populateBoardSelectDropdown() {
       boardSelect.appendChild(option);
     }
   });
-  
+
   console.log(`Populated board dropdown with ${boards.length} board(s)`);
 }
 export function updateBoardTagsDisplay() {
@@ -775,9 +799,9 @@ export function updateCurrentBoardInfo() {
   let html =
     '<span class="current-board-label">Current Board:</span> <span class="current-board-icon"><i data-feather="layout"></i></span>';
   if (board.tags && board.tags.length > 0) {
-    html += ` <span class="current-board-tags">${board.tags.map(tag => `<span class=\"board-tag\">${tag}</span>`).join('')}</span>`;
+    html += ` <span class="current-board-tags">${board.tags.map(tag => `<span class="board-tag">${escapeHtml(tag)}</span>`).join('')}</span>`;
   }
-  html += ` <span class="current-board-name">${board.name || 'Untitled'}</span>`;
+  html += ` <span class="current-board-name">${escapeHtml(board.name || 'Untitled')}</span>`;
   infoDiv.innerHTML = html;
   if (window.feather) window.feather.replace();
 }
@@ -834,7 +858,7 @@ export async function setCurrentBoard(boardId) {
     } catch (sidebarError) {
       console.error('Error updating sidebar:', sidebarError);
     }
-    
+
     // Update metadata panel for new board
     try {
       const { metadataPanel } = await import('../utils/metadata-panel.js');
@@ -902,13 +926,13 @@ function calculateOptimalCardSize(snippet) {
   const minHeight = 140;
   const maxWidth = 800;
   const maxHeight = 600;
-  
+
   // Get the text content
   const text = snippet.text || snippet.customText || '';
   if (!text || text.trim().length === 0) {
     return { width: minWidth, height: minHeight };
   }
-  
+
   // Estimate text dimensions based on actual card styling
   // Card content uses: font-size ~13px, line-height ~1.3, padding ~12px
   // Average character width: ~7.5px at 13px font size (monospace-ish estimate)
@@ -919,25 +943,33 @@ function calculateOptimalCardSize(snippet) {
   const headerHeight = 36; // Card header height (tags area)
   const actionsHeight = 32; // Card actions bar height
   const contentVerticalPadding = 20; // Content area padding (top + bottom, ~10px each)
-  
+
   // Calculate text width (estimate based on longest line)
   const lines = text.split('\n');
-  const longestLine = lines.reduce((longest, line) => 
-    line.length > longest.length ? line : longest, '');
+  const longestLine = lines.reduce(
+    (longest, line) => (line.length > longest.length ? line : longest),
+    ''
+  );
   const estimatedTextWidth = longestLine.length * avgCharWidth;
-  
+
   // Calculate optimal width (with padding and some margin for readability)
   // Aim for ~60-80 characters per line for good readability
   const targetCharsPerLine = 70;
-  const targetWidth = targetCharsPerLine * avgCharWidth + horizontalPadding + 20;
+  const targetWidth =
+    targetCharsPerLine * avgCharWidth + horizontalPadding + 20;
   const optimalWidth = Math.min(
     maxWidth,
-    Math.max(minWidth, Math.max(targetWidth, estimatedTextWidth + horizontalPadding + 30))
+    Math.max(
+      minWidth,
+      Math.max(targetWidth, estimatedTextWidth + horizontalPadding + 30)
+    )
   );
-  
+
   // Calculate optimal height based on number of lines
   // Account for word wrapping at the calculated width
-  const charsPerLine = Math.floor((optimalWidth - horizontalPadding - 20) / avgCharWidth);
+  const charsPerLine = Math.floor(
+    (optimalWidth - horizontalPadding - 20) / avgCharWidth
+  );
   let totalLines = 0;
   for (const line of lines) {
     if (line.length <= charsPerLine) {
@@ -947,13 +979,19 @@ function calculateOptimalCardSize(snippet) {
       totalLines += Math.ceil(line.length / charsPerLine);
     }
   }
-  
+
   const estimatedTextHeight = totalLines * lineHeight;
   const optimalHeight = Math.min(
     maxHeight,
-    Math.max(minHeight, headerHeight + estimatedTextHeight + contentVerticalPadding + actionsHeight)
+    Math.max(
+      minHeight,
+      headerHeight +
+        estimatedTextHeight +
+        contentVerticalPadding +
+        actionsHeight
+    )
   );
-  
+
   return {
     width: Math.round(optimalWidth),
     height: Math.round(optimalHeight)
@@ -1007,10 +1045,10 @@ export async function addCardToBoard(snippetPath, x, y) {
           board.cards.length % UI_CONSTANTS.CARD_COLOR_PALETTE.length
         ];
     }
-    
+
     // Calculate optimal size based on snippet content
     const optimalSize = calculateOptimalCardSize(snippet);
-    
+
     const card = {
       id: `card-${Date.now()}`,
       snippetPath,
@@ -1159,7 +1197,9 @@ export async function renderBoard() {
     if (!boardContainer) return;
     const activeBoard = getActiveBoard();
     // Clear existing cards but not the placeholder
-    boardContainer.querySelectorAll('.board-card').forEach(card => card.remove());
+    boardContainer
+      .querySelectorAll('.board-card')
+      .forEach(card => card.remove());
     // Show/hide placeholder
     const placeholder = boardContainer.querySelector('.board-placeholder');
     if (placeholder) {
@@ -1168,283 +1208,291 @@ export async function renderBoard() {
     }
     // Render cards
     if (activeBoard && activeBoard.cards) {
-    // Only render cards that have valid snippets, but don't remove them from the board
-    // This prevents temporary cache misses from removing cards permanently
-    // Get fresh snippets reference for each render
-    const getSnippets = () => AppState.getSnippets();
-    const snippets = getSnippets();
-    const renderableCards = activeBoard.cards.filter(card => {
-      const currentSnippets = getSnippets(); // Get fresh snippets
-      const snippet = currentSnippets[card.snippetPath];
-      if (!snippet) {
-        console.warn(
-          `Skipping render for card with missing snippet: ${card.snippetPath} (card not removed from board)`
-        );
-        console.warn(
-          'Available snippet paths in cache:',
-          Object.keys(currentSnippets)
-        );
-        return false;
-      }
-      return true;
-    });
-    renderableCards.forEach(card => {
-      // Get fresh snippet from cache for each card (ensures we have latest data)
-      const currentSnippets = getSnippets();
-      const snippet = currentSnippets[card.snippetPath];
-      
-      // Skip cards with missing snippets
-      if (!snippet) {
-        console.warn(`Snippet not found for card ${card.id} at path: ${card.snippetPath}`);
-        return;
-      }
-      
-      // Create card element
-      const cardDiv = document.createElement('div');
-      cardDiv.id = card.id;
-      cardDiv.className = 'board-card';
-      if (card.locked) cardDiv.classList.add('locked');
-      cardDiv.style.left = `${card.x || 50}px`;
-      cardDiv.style.top = `${card.y || 50}px`;
-      cardDiv.style.width = `${card.width || 220}px`;
-      cardDiv.style.height = `${card.height || 120}px`;
-      const showCardColors = AppState.getShowCardColors();
-      cardDiv.style.backgroundColor = showCardColors
-        ? card.color || '#40444b'
-        : '#36393f';
-      // Add min-width class if card is at minimum width
-      if ((card.width || 220) <= 220) {
-        cardDiv.classList.add('min-width');
-      }
-      // Card header
-      const header = document.createElement('div');
-      header.className = 'card-header';
-      header.title = 'Drag to move card';
-      if (snippet.tags && Array.isArray(snippet.tags) && snippet.tags.length > 0) {
-        // Create individual tag elements
-        snippet.tags.forEach((tag, index) => {
-          const tagSpan = document.createElement('span');
-          tagSpan.className = 'tag-item';
-          tagSpan.textContent = tag;
-          tagSpan.title = `Click to filter by tag: ${tag}`;
-          // Add click handler to filter by this tag
-          tagSpan.addEventListener('click', e => {
-            e.stopPropagation(); // Prevent card dragging
-            e.preventDefault(); // Prevent any default behavior
-            filterByTag(tag);
+      // Only render cards that have valid snippets, but don't remove them from the board
+      // This prevents temporary cache misses from removing cards permanently
+      // Get fresh snippets reference for each render
+      const getSnippets = () => AppState.getSnippets();
+      const snippets = getSnippets();
+      const renderableCards = activeBoard.cards.filter(card => {
+        const currentSnippets = getSnippets(); // Get fresh snippets
+        const snippet = currentSnippets[card.snippetPath];
+        if (!snippet) {
+          console.warn(
+            `Skipping render for card with missing snippet: ${card.snippetPath} (card not removed from board)`
+          );
+          console.warn(
+            'Available snippet paths in cache:',
+            Object.keys(currentSnippets)
+          );
+          return false;
+        }
+        return true;
+      });
+      renderableCards.forEach(card => {
+        // Get fresh snippet from cache for each card (ensures we have latest data)
+        const currentSnippets = getSnippets();
+        const snippet = currentSnippets[card.snippetPath];
+
+        // Skip cards with missing snippets
+        if (!snippet) {
+          console.warn(
+            `Snippet not found for card ${card.id} at path: ${card.snippetPath}`
+          );
+          return;
+        }
+
+        // Create card element
+        const cardDiv = document.createElement('div');
+        cardDiv.id = card.id;
+        cardDiv.className = 'board-card';
+        if (card.locked) cardDiv.classList.add('locked');
+        cardDiv.style.left = `${card.x || 50}px`;
+        cardDiv.style.top = `${card.y || 50}px`;
+        cardDiv.style.width = `${card.width || 220}px`;
+        cardDiv.style.height = `${card.height || 120}px`;
+        const showCardColors = AppState.getShowCardColors();
+        cardDiv.style.backgroundColor = showCardColors
+          ? card.color || '#40444b'
+          : '#36393f';
+        // Add min-width class if card is at minimum width
+        if ((card.width || 220) <= 220) {
+          cardDiv.classList.add('min-width');
+        }
+        // Card header
+        const header = document.createElement('div');
+        header.className = 'card-header';
+        header.title = 'Drag to move card';
+        if (
+          snippet.tags &&
+          Array.isArray(snippet.tags) &&
+          snippet.tags.length > 0
+        ) {
+          // Create individual tag elements
+          snippet.tags.forEach((tag, index) => {
+            const tagSpan = document.createElement('span');
+            tagSpan.className = 'tag-item';
+            tagSpan.textContent = tag;
+            tagSpan.title = `Click to filter by tag: ${tag}`;
+            // Add click handler to filter by this tag
+            tagSpan.addEventListener('click', e => {
+              e.stopPropagation(); // Prevent card dragging
+              e.preventDefault(); // Prevent any default behavior
+              filterByTag(tag);
+            });
+            // Prevent drag events on tags
+            tagSpan.addEventListener('mousedown', e => {
+              e.stopPropagation();
+              e.preventDefault();
+            });
+            // Ensure tags are clickable and not draggable
+            tagSpan.style.pointerEvents = 'auto';
+            tagSpan.style.zIndex = '10';
+            tagSpan.draggable = false;
+            header.appendChild(tagSpan);
+            // Add comma separator if not the last tag
+            if (index < snippet.tags.length - 1) {
+              const separator = document.createElement('span');
+              separator.className = 'tag-separator';
+              separator.textContent = ', ';
+              header.appendChild(separator);
+            }
           });
-          // Prevent drag events on tags
-          tagSpan.addEventListener('mousedown', e => {
-            e.stopPropagation();
+        } else {
+          header.textContent = 'Snippet';
+        }
+        // Card content
+        const content = document.createElement('div');
+        content.className = 'card-content';
+        content.title = 'Right-click to edit snippet or select text to split';
+        const displayText =
+          card.customText || snippet.text || 'No text available';
+        // Create a text node to ensure proper text selection
+        content.textContent = displayText;
+        content.style.userSelect = 'text';
+        content.style.webkitUserSelect = 'text';
+        content.style.mozUserSelect = 'text';
+        content.style.msUserSelect = 'text';
+        content.style.cursor = 'text';
+        content.style.pointerEvents = 'auto';
+        content.style.whiteSpace = 'pre-wrap';
+        content.style.wordWrap = 'break-word';
+        content.setAttribute('data-text', displayText);
+        content.setAttribute('contenteditable', 'false');
+        content.setAttribute('spellcheck', 'false');
+        // Card actions
+        const actions = document.createElement('div');
+        actions.className = 'card-actions';
+        // Color button
+        const colorBtn = document.createElement('button');
+        colorBtn.innerHTML = '<i data-feather="droplet"></i>';
+        colorBtn.title = card.locked
+          ? 'Cannot change color - card is locked'
+          : 'Open color picker';
+        colorBtn.onclick = e => {
+          e.stopPropagation();
+          // Prevent color change if card is locked
+          if (card.locked) {
+            showToast('Cannot change color - card is locked', 'warning');
+            return;
+          }
+          // Open color picker with current card color
+          const currentColor = card.color || '#40444b';
+          showColorPicker(card.id, currentColor, changeCardColor);
+        };
+        // Lock button
+        const lockBtn = document.createElement('button');
+        lockBtn.innerHTML = card.locked
+          ? '<i data-feather="lock"></i>'
+          : '<i data-feather="unlock"></i>';
+        lockBtn.title = card.locked
+          ? 'Unlock card (allow moving and resizing)'
+          : 'Lock card (prevent moving and resizing)';
+        lockBtn.onclick = e => {
+          e.stopPropagation();
+          toggleCardLock(card.id);
+        };
+        // Delete button
+        const deleteBtn = document.createElement('button');
+        deleteBtn.innerHTML = '<i data-feather="trash-2"></i>';
+        deleteBtn.title = 'Remove card from board';
+        deleteBtn.onclick = e => {
+          e.stopPropagation();
+          removeCardFromBoard(card.id);
+        };
+        actions.appendChild(colorBtn);
+        actions.appendChild(lockBtn);
+        actions.appendChild(deleteBtn);
+        // Resize handle
+        const resizeHandle = document.createElement('div');
+        resizeHandle.className = 'resize-handle';
+        resizeHandle.title = 'Drag to resize card';
+        resizeHandle.onmousedown = e => startResize(e, card.id);
+        // Assemble card
+        cardDiv.appendChild(header);
+        cardDiv.appendChild(content);
+        cardDiv.appendChild(actions);
+        cardDiv.appendChild(resizeHandle);
+        // Enable card dragging between boards - only from header
+        cardDiv.draggable = false; // Disable dragging from the entire card
+        header.draggable = true; // Enable dragging only from header
+        // Handle HTML5 drag and drop for moving cards between boards
+        let currentDragImage = null;
+        header.addEventListener('dragstart', e => {
+          // Check if the drag is starting from a tag element
+          if (e.target.classList.contains('tag-item')) {
             e.preventDefault();
-          });
-          // Ensure tags are clickable and not draggable
-          tagSpan.style.pointerEvents = 'auto';
-          tagSpan.style.zIndex = '10';
-          tagSpan.draggable = false;
-          header.appendChild(tagSpan);
-          // Add comma separator if not the last tag
-          if (index < snippet.tags.length - 1) {
-            const separator = document.createElement('span');
-            separator.className = 'tag-separator';
-            separator.textContent = ', ';
-            header.appendChild(separator);
+            e.stopPropagation();
+            return;
+          }
+          if (card.locked) {
+            e.preventDefault();
+            return;
+          }
+          // Only allow HTML5 drag for cross-board movement
+          // For same-board movement, we'll use mouse-based dragging
+          // Create drag data for card transfer
+          const dragData = {
+            type: 'card-drag',
+            cardId: card.id,
+            sourceBoard: activeBoard.id,
+            snippetPath: card.snippetPath,
+            cardData: {
+              width: card.width,
+              height: card.height,
+              color: card.color
+            }
+          };
+          e.dataTransfer.setData('application/json', JSON.stringify(dragData));
+          e.dataTransfer.effectAllowed = 'move';
+          // Create drag image for card
+          try {
+            const dragImageData = createDragImage(
+              (snippet && snippet.text) || 'Card',
+              'snippet'
+            );
+            if (dragImageData && dragImageData.element) {
+              e.dataTransfer.setDragImage(dragImageData.element, 10, 10);
+              currentDragImage = dragImageData;
+            }
+          } catch (error) {
+            console.error('Error creating drag image:', error);
+          }
+          // Add visual feedback
+          cardDiv.style.opacity = '0.5';
+          setTimeout(() => {
+            if (cardDiv.style.opacity === '0.5') {
+              cardDiv.style.opacity = '1';
+            }
+          }, 100);
+        });
+        header.addEventListener('dragend', () => {
+          cardDiv.style.opacity = '1';
+          // Clean up drag image
+          if (currentDragImage && currentDragImage.cleanup) {
+            currentDragImage.cleanup();
+            currentDragImage = null;
           }
         });
-      } else {
-        header.textContent = 'Snippet';
-      }
-      // Card content
-      const content = document.createElement('div');
-      content.className = 'card-content';
-      content.title = 'Right-click to edit snippet or select text to split';
-      const displayText =
-        card.customText || (snippet.text || 'No text available');
-      // Create a text node to ensure proper text selection
-      content.textContent = displayText;
-      content.style.userSelect = 'text';
-      content.style.webkitUserSelect = 'text';
-      content.style.mozUserSelect = 'text';
-      content.style.msUserSelect = 'text';
-      content.style.cursor = 'text';
-      content.style.pointerEvents = 'auto';
-      content.style.whiteSpace = 'pre-wrap';
-      content.style.wordWrap = 'break-word';
-      content.setAttribute('data-text', displayText);
-      content.setAttribute('contenteditable', 'false');
-      content.setAttribute('spellcheck', 'false');
-      // Card actions
-      const actions = document.createElement('div');
-      actions.className = 'card-actions';
-      // Color button
-      const colorBtn = document.createElement('button');
-      colorBtn.innerHTML = '<i data-feather="droplet"></i>';
-      colorBtn.title = card.locked
-        ? 'Cannot change color - card is locked'
-        : 'Open color picker';
-      colorBtn.onclick = e => {
-        e.stopPropagation();
-        // Prevent color change if card is locked
-        if (card.locked) {
-          showToast('Cannot change color - card is locked', 'warning');
-          return;
-        }
-        // Open color picker with current card color
-        const currentColor = card.color || '#40444b';
-        showColorPicker(card.id, currentColor, changeCardColor);
-      };
-      // Lock button
-      const lockBtn = document.createElement('button');
-      lockBtn.innerHTML = card.locked
-        ? '<i data-feather="lock"></i>'
-        : '<i data-feather="unlock"></i>';
-      lockBtn.title = card.locked
-        ? 'Unlock card (allow moving and resizing)'
-        : 'Lock card (prevent moving and resizing)';
-      lockBtn.onclick = e => {
-        e.stopPropagation();
-        toggleCardLock(card.id);
-      };
-      // Delete button
-      const deleteBtn = document.createElement('button');
-      deleteBtn.innerHTML = '<i data-feather="trash-2"></i>';
-      deleteBtn.title = 'Remove card from board';
-      deleteBtn.onclick = e => {
-        e.stopPropagation();
-        removeCardFromBoard(card.id);
-      };
-      actions.appendChild(colorBtn);
-      actions.appendChild(lockBtn);
-      actions.appendChild(deleteBtn);
-      // Resize handle
-      const resizeHandle = document.createElement('div');
-      resizeHandle.className = 'resize-handle';
-      resizeHandle.title = 'Drag to resize card';
-      resizeHandle.onmousedown = e => startResize(e, card.id);
-      // Assemble card
-      cardDiv.appendChild(header);
-      cardDiv.appendChild(content);
-      cardDiv.appendChild(actions);
-      cardDiv.appendChild(resizeHandle);
-      // Enable card dragging between boards - only from header
-      cardDiv.draggable = false; // Disable dragging from the entire card
-      header.draggable = true; // Enable dragging only from header
-      // Handle HTML5 drag and drop for moving cards between boards
-      let currentDragImage = null;
-      header.addEventListener('dragstart', e => {
-        // Check if the drag is starting from a tag element
-        if (e.target.classList.contains('tag-item')) {
+        // Enable mouse-based dragging for moving cards within the same board
+        header.onmousedown = e => {
+          // Check if the click is on a tag element
+          if (e.target.classList.contains('tag-item')) {
+            e.stopPropagation();
+            e.preventDefault();
+            return; // Don't start drag if clicking on a tag
+          }
+          e.preventDefault(); // Prevent text selection on header
+          startDrag(e, card.id);
+        };
+        // Allow text selection on content area
+        content.onmousedown = e => {
+          e.stopPropagation(); // Stop event from bubbling to parent
+          // Don't prevent default - allow text selection
+        };
+        // Add mouseup event to help with text selection
+        content.onmouseup = e => {
+          // Small delay to ensure selection is complete
+          setTimeout(() => {
+            const selection = window.getSelection();
+            if (selection && selection.toString().trim()) {
+            }
+          }, 10);
+        };
+        content.onclick = e => {
+          // Allow text selection and editing
+        };
+        // Prevent drag events on content area
+        content.ondragstart = e => {
           e.preventDefault();
           e.stopPropagation();
-          return;
-        }
-        if (card.locked) {
-          e.preventDefault();
-          return;
-        }
-        // Only allow HTML5 drag for cross-board movement
-        // For same-board movement, we'll use mouse-based dragging
-        // Create drag data for card transfer
-        const dragData = {
-          type: 'card-drag',
-          cardId: card.id,
-          sourceBoard: activeBoard.id,
-          snippetPath: card.snippetPath,
-          cardData: {
-            width: card.width,
-            height: card.height,
-            color: card.color
-          }
         };
-        e.dataTransfer.setData('application/json', JSON.stringify(dragData));
-        e.dataTransfer.effectAllowed = 'move';
-        // Create drag image for card
-        try {
-          const dragImageData = createDragImage(
-            (snippet && snippet.text) || 'Card',
-            'snippet'
+        // Add click event for the color swatch
+        const colorSwatch = cardDiv.querySelector('.card-color-swatch');
+        if (colorSwatch) {
+          colorSwatch.onclick = () => {
+            showColorPicker(card.id, card.color || '#40444b', changeCardColor);
+          };
+        }
+        // Add context menu for right-click on the card
+        cardDiv.oncontextmenu = async e => {
+          const { showCardContextMenu } = await import(
+            '../ui/menus/context.js'
           );
-          if (dragImageData && dragImageData.element) {
-            e.dataTransfer.setDragImage(dragImageData.element, 10, 10);
-            currentDragImage = dragImageData;
-          }
-        } catch (error) {
-          console.error('Error creating drag image:', error);
-        }
-        // Add visual feedback
-        cardDiv.style.opacity = '0.5';
-        setTimeout(() => {
-          if (cardDiv.style.opacity === '0.5') {
-            cardDiv.style.opacity = '1';
-          }
-        }, 100);
-      });
-      header.addEventListener('dragend', () => {
-        cardDiv.style.opacity = '1';
-        // Clean up drag image
-        if (currentDragImage && currentDragImage.cleanup) {
-          currentDragImage.cleanup();
-          currentDragImage = null;
-        }
-      });
-      // Enable mouse-based dragging for moving cards within the same board
-      header.onmousedown = e => {
-        // Check if the click is on a tag element
-        if (e.target.classList.contains('tag-item')) {
-          e.stopPropagation();
-          e.preventDefault();
-          return; // Don't start drag if clicking on a tag
-        }
-        e.preventDefault(); // Prevent text selection on header
-        startDrag(e, card.id);
-      };
-      // Allow text selection on content area
-      content.onmousedown = e => {
-        e.stopPropagation(); // Stop event from bubbling to parent
-        // Don't prevent default - allow text selection
-      };
-      // Add mouseup event to help with text selection
-      content.onmouseup = e => {
-        // Small delay to ensure selection is complete
-        setTimeout(() => {
-          const selection = window.getSelection();
-          if (selection && selection.toString().trim()) {
-          }
-        }, 10);
-      };
-      content.onclick = e => {
-        // Allow text selection and editing
-      };
-      // Prevent drag events on content area
-      content.ondragstart = e => {
-        e.preventDefault();
-        e.stopPropagation();
-      };
-      // Add click event for the color swatch
-      const colorSwatch = cardDiv.querySelector('.card-color-swatch');
-      if (colorSwatch) {
-        colorSwatch.onclick = () => {
-          showColorPicker(card.id, card.color || '#40444b', changeCardColor);
+          showCardContextMenu(e, card.id, card.snippetPath);
         };
-      }
-      // Add context menu for right-click on the card
-      cardDiv.oncontextmenu = async e => {
-        const { showCardContextMenu } = await import('../ui/menus/context.js');
-        showCardContextMenu(e, card.id, card.snippetPath);
-      };
-      boardContainer.appendChild(cardDiv);
-    });
-    // Only replace icons in the board container for better performance
-    replaceFeatherIcons(boardContainer);
-  }
-  updateCompiledPrompt();
-  await renderBoardImages();
-  
-  // Display board name on the canvas
-  displayBoardNameOnCanvas();
-  
-  // Populate the board select dropdown
-  populateBoardSelectDropdown();
+        boardContainer.appendChild(cardDiv);
+      });
+      // Only replace icons in the board container for better performance
+      replaceFeatherIcons(boardContainer);
+    }
+    updateCompiledPrompt();
+    await renderBoardImages();
+
+    // Display board name on the canvas
+    displayBoardNameOnCanvas();
+
+    // Populate the board select dropdown
+    populateBoardSelectDropdown();
   } catch (error) {
     console.error('Error rendering board:', error);
     showToast('Error rendering board', 'error');
@@ -1928,13 +1976,13 @@ function displayBoardNameOnCanvas() {
   const board = getActiveBoard();
   const boardContainer = document.getElementById('promptBoard');
   if (!boardContainer || !board) return;
-  
+
   // Remove existing board name display if it exists
   const existingName = boardContainer.querySelector('.board-name-display');
   if (existingName) {
     existingName.remove();
   }
-  
+
   // Create board name display element
   const nameDisplay = document.createElement('div');
   nameDisplay.className = 'board-name-display';
@@ -1944,10 +1992,10 @@ function displayBoardNameOnCanvas() {
       <span class="board-name-text">${escapeHtml(board.name || 'Untitled Board')}</span>
     </div>
   `;
-  
+
   // Insert at the beginning of the board container
   boardContainer.insertBefore(nameDisplay, boardContainer.firstChild);
-  
+
   // Replace Feather icons
   if (window.feather) {
     window.feather.replace();

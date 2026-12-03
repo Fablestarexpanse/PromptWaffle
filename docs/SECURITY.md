@@ -22,6 +22,7 @@ This document outlines the security measures implemented in PromptWaffle to prot
 ### 1. Input Validation & Sanitization
 
 #### Path Validation
+
 ```javascript
 import { validateAndSanitizePath } from './src/utils/security.js';
 
@@ -33,6 +34,7 @@ if (!sanitizedPath) {
 ```
 
 #### HTML Sanitization
+
 ```javascript
 import { setSecureHTML, sanitizeHTML } from './src/utils/secure-html.js';
 
@@ -44,6 +46,7 @@ const cleanHTML = sanitizeHTML(dangerousHTML);
 ```
 
 #### File Content Validation
+
 ```javascript
 import { validateFileSize } from './src/utils/security.js';
 
@@ -56,6 +59,7 @@ if (!validateFileSize(content)) {
 ### 2. IPC Security
 
 All IPC handlers now include:
+
 - Input validation
 - Path sanitization
 - Content size limits
@@ -66,7 +70,10 @@ ipcMain.handle('fs-readFile', async (event, filePath) => {
   // Security validation
   const sanitizedPath = validateAndSanitizePath(filePath);
   if (!sanitizedPath) {
-    logSecurityEvent('invalid_file_path', { filePath, operation: 'fs-readFile' });
+    logSecurityEvent('invalid_file_path', {
+      filePath,
+      operation: 'fs-readFile'
+    });
     throw new Error('Invalid file path');
   }
   // ... rest of handler
@@ -76,8 +83,9 @@ ipcMain.handle('fs-readFile', async (event, filePath) => {
 ### 3. Content Security Policy
 
 ```html
-<meta http-equiv="Content-Security-Policy" 
-      content="default-src 'self'; 
+<meta
+  http-equiv="Content-Security-Policy"
+  content="default-src 'self'; 
                script-src 'self' https://unpkg.com 'sha256-mMIugR+peXO12tiny2EW/7g/mVsVBQzEnFBT3lXmfw4='; 
                style-src 'self'; 
                img-src 'self' data: file: blob:;
@@ -85,10 +93,12 @@ ipcMain.handle('fs-readFile', async (event, filePath) => {
                base-uri 'self';
                form-action 'self';
                frame-ancestors 'none';
-               upgrade-insecure-requests;">
+               upgrade-insecure-requests;"
+/>
 ```
 
 **Key Changes:**
+
 - Removed `unsafe-inline` from style-src
 - Added `object-src 'none'` to prevent object/embed attacks
 - Added `frame-ancestors 'none'` to prevent clickjacking
@@ -97,6 +107,7 @@ ipcMain.handle('fs-readFile', async (event, filePath) => {
 ### 4. Security Monitoring
 
 #### Real-time Security Monitoring
+
 ```javascript
 import securityMonitor from './src/utils/security-monitor.js';
 
@@ -108,6 +119,7 @@ const report = securityMonitor.getReport();
 ```
 
 #### Security Event Logging
+
 ```javascript
 import { logSecurityEvent } from './src/utils/security.js';
 
@@ -124,6 +136,7 @@ logSecurityEvent('suspicious_activity', {
 ### Security Module (`src/utils/security.js`)
 
 #### Core Functions
+
 - `validateAndSanitizePath(filePath, allowedExtensions)` - Path validation
 - `validateFileSize(content)` - Content size validation
 - `sanitizeHTML(html)` - HTML sanitization
@@ -131,6 +144,7 @@ logSecurityEvent('suspicious_activity', {
 - `logSecurityEvent(event, details)` - Security event logging
 
 #### Configuration
+
 ```javascript
 const ALLOWED_EXTENSIONS = {
   snippets: ['.txt', '.json'],
@@ -145,6 +159,7 @@ const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB file size limit
 ### Secure HTML Module (`src/utils/secure-html.js`)
 
 #### Safe Alternatives to innerHTML
+
 ```javascript
 // Instead of: element.innerHTML = userContent;
 setSecureHTML(element, userContent, true);
@@ -157,6 +172,7 @@ setSecureHTML(element, userContent, false);
 ```
 
 #### Element Creation
+
 ```javascript
 // Safely create elements from HTML strings
 const element = createSecureElement(htmlString);
@@ -230,7 +246,7 @@ The security monitor provides real-time insights:
 const stats = getSecurityStats();
 
 // Monitor security events
-window.addEventListener('security-status-update', (event) => {
+window.addEventListener('security-status-update', event => {
   const { riskLevel, totalEvents, recommendations } = event.detail;
   console.log(`Security Risk Level: ${riskLevel}`);
   console.log(`Total Security Events: ${totalEvents}`);
@@ -301,7 +317,11 @@ if (!validateFileSize(content)) {
 **Mitigation**: URL protocol validation
 
 ```javascript
-if (url.startsWith('data:') || url.startsWith('javascript:') || url.startsWith('file:')) {
+if (
+  url.startsWith('data:') ||
+  url.startsWith('javascript:') ||
+  url.startsWith('file:')
+) {
   throw new Error('Dangerous URL protocol not allowed');
 }
 ```
@@ -324,18 +344,21 @@ vulnerabilities.forEach(check => {
 ### Manual Security Testing
 
 1. **Path Traversal Test**
+
    ```
    Try: ../../../etc/passwd
    Expected: "Invalid file path" error
    ```
 
 2. **XSS Test**
+
    ```
    Try: <script>alert('xss')</script>
    Expected: Script tags removed or content sanitized
    ```
 
 3. **File Size Test**
+
    ```
    Try: Upload file > 10MB
    Expected: "File content too large" error
@@ -439,6 +462,7 @@ console.log('Attack frequency:', attackTypes);
 ### Security Issues
 
 For security vulnerabilities or concerns:
+
 - **Email**: security@promptwaffle.com
 - **GitHub Issues**: [Security Label](https://github.com/Fablestarexpanse/PromptWaffle/issues?q=label%3Asecurity)
 - **Responsible Disclosure**: Please report security issues privately

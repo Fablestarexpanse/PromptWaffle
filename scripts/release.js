@@ -23,29 +23,32 @@ try {
   // Read package.json
   const packagePath = path.join(__dirname, '..', 'package.json');
   const packageJson = JSON.parse(fs.readFileSync(packagePath, 'utf8'));
-  
+
   // Update version
   const oldVersion = packageJson.version;
   packageJson.version = newVersion;
-  
+
   // Write back to package.json
   fs.writeFileSync(packagePath, JSON.stringify(packageJson, null, 2) + '\n');
-  
+
   console.log(`✅ Updated version from ${oldVersion} to ${newVersion}`);
-  
+
   // Commit changes
   execSync('git add package.json', { stdio: 'inherit' });
-  execSync(`git commit -m "Bump version to ${newVersion}"`, { stdio: 'inherit' });
-  
+  execSync(`git commit -m "Bump version to ${newVersion}"`, {
+    stdio: 'inherit'
+  });
+
   // Create and push tag
   execSync(`git tag v${newVersion}`, { stdio: 'inherit' });
   execSync('git push origin main', { stdio: 'inherit' });
   execSync(`git push origin v${newVersion}`, { stdio: 'inherit' });
-  
+
   console.log(`🎉 Successfully released version ${newVersion}!`);
-  console.log('GitHub Actions will automatically build and publish the release.');
-  
+  console.log(
+    'GitHub Actions will automatically build and publish the release.'
+  );
 } catch (error) {
   console.error('❌ Error during release:', error.message);
   process.exit(1);
-} 
+}

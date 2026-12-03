@@ -19,7 +19,7 @@ class PromptKit {
   async loadWildcardCategories() {
     try {
       const wildcardsPath = 'wildcards';
-      
+
       // Check if wildcards folder exists
       const folderExists = await window.electronAPI.exists(wildcardsPath);
       if (!folderExists) {
@@ -29,7 +29,10 @@ class PromptKit {
 
       // Get all subfolders in the wildcards directory
       const items = await window.electronAPI.readdir(wildcardsPath);
-      console.log('Found items in wildcards folder:', items.map(item => ({ name: item.name, isDirectory: item.isDirectory })));
+      console.log(
+        'Found items in wildcards folder:',
+        items.map(item => ({ name: item.name, isDirectory: item.isDirectory }))
+      );
       this.wildcardCategories = [];
 
       for (const item of items) {
@@ -48,8 +51,9 @@ class PromptKit {
           for (const wildcardItem of categoryItems) {
             if (wildcardItem.isFile && wildcardItem.name.endsWith('.txt')) {
               const wildcardPath = `${categoryPath}/${wildcardItem.name}`;
-              const wildcardContent = await window.electronAPI.readFile(wildcardPath);
-              
+              const wildcardContent =
+                await window.electronAPI.readFile(wildcardPath);
+
               // Parse wildcard content (one item per line)
               const items = wildcardContent
                 .split('\n')
@@ -70,11 +74,15 @@ class PromptKit {
 
           // Always add the category, even if it has no wildcards yet
           this.wildcardCategories.push(category);
-          console.log(`Added category: ${category.name} with ${category.wildcards.length} wildcards`);
+          console.log(
+            `Added category: ${category.name} with ${category.wildcards.length} wildcards`
+          );
         }
       }
 
-      console.log(`Loaded ${this.wildcardCategories.length} wildcard categories`);
+      console.log(
+        `Loaded ${this.wildcardCategories.length} wildcard categories`
+      );
       return true;
     } catch (error) {
       console.error('Error loading wildcard categories:', error);
@@ -98,8 +106,10 @@ class PromptKit {
             'gender.txt': 'male\nfemale\nnon-binary',
             'age.txt': 'young\nadult\nelderly',
             'hair_color.txt': 'blonde\nbrown\nblack\nred\ngray',
-            'hair_style.txt': 'long hair\nshort hair\ncurly hair\nstraight hair\nwavy hair',
-            'eye_color.txt': 'blue eyes\nbrown eyes\ngreen eyes\ngray eyes\nhazel eyes'
+            'hair_style.txt':
+              'long hair\nshort hair\ncurly hair\nstraight hair\nwavy hair',
+            'eye_color.txt':
+              'blue eyes\nbrown eyes\ngreen eyes\ngray eyes\nhazel eyes'
           }
         },
         {
@@ -112,15 +122,19 @@ class PromptKit {
         {
           name: 'scene',
           files: {
-            'setting.txt': 'urban\nnature\nindoor\nfantasy world\nspace\nunderwater',
-            'lighting.txt': 'natural light\ndramatic light\nsoft light\ngolden hour\nnight\nartificial light'
+            'setting.txt':
+              'urban\nnature\nindoor\nfantasy world\nspace\nunderwater',
+            'lighting.txt':
+              'natural light\ndramatic light\nsoft light\ngolden hour\nnight\nartificial light'
           }
         },
         {
           name: 'art_style',
           files: {
-            'style.txt': 'photorealistic\nanime\npainterly\ndigital art\nsketch\nwatercolor',
-            'quality.txt': 'masterpiece\nbest quality\nhighly detailed\nprofessional\nbeautiful'
+            'style.txt':
+              'photorealistic\nanime\npainterly\ndigital art\nsketch\nwatercolor',
+            'quality.txt':
+              'masterpiece\nbest quality\nhighly detailed\nprofessional\nbeautiful'
           }
         }
       ];
@@ -168,32 +182,38 @@ class PromptKit {
   async refreshWildcardCategories() {
     try {
       console.log('Refreshing wildcard categories...');
-      
+
       // Store previous categories for comparison
       const previousCategories = this.wildcardCategories.map(cat => cat.id);
       console.log('Previous categories:', previousCategories);
-      
+
       // Reload all categories from filesystem
       await this.loadWildcardCategories();
-      
+
       // Compare with previous categories
       const currentCategories = this.wildcardCategories.map(cat => cat.id);
-      const newCategories = currentCategories.filter(cat => !previousCategories.includes(cat));
-      const removedCategories = previousCategories.filter(cat => !currentCategories.includes(cat));
-      
-      console.log(`Refreshed ${this.wildcardCategories.length} wildcard categories`);
-      
+      const newCategories = currentCategories.filter(
+        cat => !previousCategories.includes(cat)
+      );
+      const removedCategories = previousCategories.filter(
+        cat => !currentCategories.includes(cat)
+      );
+
+      console.log(
+        `Refreshed ${this.wildcardCategories.length} wildcard categories`
+      );
+
       if (newCategories.length > 0) {
         console.log('New categories detected:', newCategories);
       }
-      
+
       if (removedCategories.length > 0) {
         console.log('Removed categories:', removedCategories);
       }
-      
+
       // Log all current categories
       console.log('Current categories:', currentCategories);
-      
+
       return {
         success: true,
         totalCategories: this.wildcardCategories.length,
@@ -213,7 +233,7 @@ class PromptKit {
   async loadProfiles() {
     try {
       const profilesPath = 'profiles';
-      
+
       // Check if profiles folder exists
       const folderExists = await window.electronAPI.exists(profilesPath);
       if (!folderExists) {
@@ -227,10 +247,13 @@ class PromptKit {
       this.profiles = [];
 
       for (const item of items) {
-        if (item.isFile && (item.name.endsWith('.json') || item.name.endsWith('.txt'))) {
+        if (
+          item.isFile &&
+          (item.name.endsWith('.json') || item.name.endsWith('.txt'))
+        ) {
           const filePath = `${profilesPath}/${item.name}`;
           const fileContent = await window.electronAPI.readFile(filePath);
-          
+
           let profile;
           if (item.name.endsWith('.json')) {
             // Parse JSON profile
@@ -259,8 +282,11 @@ class PromptKit {
    */
   parseTextProfile(content, filename) {
     try {
-      const lines = content.split('\n').map(line => line.trim()).filter(line => line);
-      
+      const lines = content
+        .split('\n')
+        .map(line => line.trim())
+        .filter(line => line);
+
       if (lines.length < 3) {
         console.warn(`Invalid text profile format in ${filename}`);
         return null;
@@ -268,16 +294,24 @@ class PromptKit {
 
       const name = lines[0];
       const description = lines[1];
-      
+
       let positive = [];
       let negative = [];
-      
+
       for (let i = 2; i < lines.length; i++) {
         const line = lines[i];
         if (line.toLowerCase().startsWith('positive:')) {
-          positive = line.substring(9).split(',').map(item => item.trim()).filter(item => item);
+          positive = line
+            .substring(9)
+            .split(',')
+            .map(item => item.trim())
+            .filter(item => item);
         } else if (line.toLowerCase().startsWith('negative:')) {
-          negative = line.substring(9).split(',').map(item => item.trim()).filter(item => item);
+          negative = line
+            .substring(9)
+            .split(',')
+            .map(item => item.trim())
+            .filter(item => item);
         }
       }
 
@@ -353,8 +387,6 @@ class PromptKit {
     return this.profiles.find(profile => profile.id === this.selectedProfile);
   }
 
-
-
   /**
    * Set a selection for a wildcard category
    */
@@ -380,21 +412,21 @@ class PromptKit {
     this.currentSelections = {};
   }
 
-
-
   /**
    * Get all selected wildcard items
    */
   getSelectedWildcardItems() {
     const selectedItems = [];
-    
+
     // Get wildcard selections from the UI
     if (window.promptKitUI && window.promptKitUI.wildcardSelections) {
-      for (const [wildcardId, selectedItem] of Object.entries(window.promptKitUI.wildcardSelections)) {
+      for (const [wildcardId, selectedItem] of Object.entries(
+        window.promptKitUI.wildcardSelections
+      )) {
         selectedItems.push(selectedItem);
       }
     }
-    
+
     return selectedItems;
   }
 
@@ -403,14 +435,14 @@ class PromptKit {
    */
   getSelectedMacroItems() {
     const selectedItems = [];
-    
+
     for (const macroId of this.selectedMacros) {
       const macro = this.macros.find(m => m.id === macroId);
       if (macro) {
         selectedItems.push(macro.replace);
       }
     }
-    
+
     return selectedItems;
   }
 
@@ -427,7 +459,7 @@ class PromptKit {
    */
   applyMacros(prompt) {
     let result = prompt;
-    
+
     for (const macro of this.macros) {
       if (this.selectedMacros.includes(macro.id)) {
         if (macro.find) {
@@ -438,7 +470,7 @@ class PromptKit {
         }
       }
     }
-    
+
     return result;
   }
 
@@ -447,24 +479,24 @@ class PromptKit {
    */
   cleanPrompt(prompt) {
     if (!prompt) return '';
-    
+
     // Split by commas, clean each item, and deduplicate
     const items = prompt
       .split(',')
       .map(item => item.trim())
       .filter(item => item && item.length > 0);
-    
+
     // Remove duplicates while preserving order
     const uniqueItems = [];
     const seen = new Set();
-    
+
     for (const item of items) {
       if (!seen.has(item.toLowerCase())) {
         seen.add(item.toLowerCase());
         uniqueItems.push(item);
       }
     }
-    
+
     return uniqueItems.join(', ');
   }
 
@@ -474,27 +506,29 @@ class PromptKit {
   assemblePrompts() {
     const selectedItems = this.getSelectedWildcardItems();
     const selectedProfile = this.getSelectedProfile();
-    
+
     // Build sections
     let topSection = '';
     let middleSection = '';
     let bottomSection = '';
-    
+
     // Add profile positive prompts to top section
     if (selectedProfile && selectedProfile.positive) {
       topSection = selectedProfile.positive.join(', ');
     }
-    
+
     // Add selected wildcard items to their assigned sections
     if (selectedItems.length > 0) {
       const topItems = [];
       const middleItems = [];
       const bottomItems = [];
-      
+
       // Get section assignments from UI
       const sectionAssignments = window.promptKitUI?.wildcardSections || {};
-      
-      for (const [wildcardId, selectedItem] of Object.entries(window.promptKitUI?.wildcardSelections || {})) {
+
+      for (const [wildcardId, selectedItem] of Object.entries(
+        window.promptKitUI?.wildcardSelections || {}
+      )) {
         const section = sectionAssignments[wildcardId] || 'middle'; // Default to middle
         switch (section) {
           case 'top':
@@ -508,9 +542,11 @@ class PromptKit {
             break;
         }
       }
-      
+
       if (topItems.length > 0) {
-        topSection = topSection ? topSection + ', ' + topItems.join(', ') : topItems.join(', ');
+        topSection = topSection
+          ? topSection + ', ' + topItems.join(', ')
+          : topItems.join(', ');
       }
       if (middleItems.length > 0) {
         middleSection = middleItems.join(', ');
@@ -519,23 +555,25 @@ class PromptKit {
         bottomSection = bottomItems.join(', ');
       }
     }
-    
+
     // Combine all sections into final prompt
-    const sections = [topSection, middleSection, bottomSection].filter(section => section.trim());
+    const sections = [topSection, middleSection, bottomSection].filter(
+      section => section.trim()
+    );
     const positivePrompt = sections.join(', ');
-    
+
     // Clean the prompt
     const cleanedPositive = this.cleanPrompt(positivePrompt);
-    
+
     // Build negative prompt
     let negativePrompt = '';
-    
+
     if (selectedProfile && selectedProfile.negative) {
       negativePrompt += selectedProfile.negative.join(', ');
     }
-    
+
     negativePrompt = this.cleanPrompt(negativePrompt);
-    
+
     return {
       topSection: topSection,
       middleSection: middleSection,
@@ -552,7 +590,7 @@ class PromptKit {
     const selectedItems = this.getSelectedWildcardItems();
     const selectedMacroItems = this.getSelectedMacroItems();
     const defaultsProfile = this.getSelectedDefaultsProfile();
-    
+
     return {
       defaultsProfile: defaultsProfile ? defaultsProfile.name : 'None',
       selectedTags: selectedItems,
@@ -567,7 +605,7 @@ class PromptKit {
    */
   exportAsSnippet() {
     const prompts = this.assemblePrompts();
-    
+
     return {
       text: prompts.positive,
       negativeText: prompts.negative,
@@ -586,14 +624,14 @@ class PromptKit {
    */
   importFromSnippet(snippet) {
     if (!snippet.promptkit) return false;
-    
+
     try {
       this.currentSelections = snippet.promptkit.selections || {};
       this.selectedMacros = snippet.promptkit.selectedMacros || [];
       this.selectedDefaults = snippet.promptkit.selectedDefaults || null;
       this.extraPositive = snippet.promptkit.extraPositive || '';
       this.extraNegative = snippet.promptkit.extraNegative || '';
-      
+
       return true;
     } catch (error) {
       console.error('Error importing from snippet:', error);

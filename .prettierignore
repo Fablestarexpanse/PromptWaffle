@@ -1,0 +1,11 @@
+node_modules/
+dist/
+out/
+graft/
+package-lock.json
+
+# Bundled user data: keep as the app writes it
+boards/
+snippets/
+profiles/
+wildcards/

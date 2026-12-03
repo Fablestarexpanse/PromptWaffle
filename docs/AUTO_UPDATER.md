@@ -16,6 +16,7 @@ autoUpdater.logger = require('electron-log');
 ```
 
 **Update Flow:**
+
 1. App checks for updates via GitHub releases API
 2. If update found, shows notification to user
 3. User can choose to download or skip
@@ -23,6 +24,7 @@ autoUpdater.logger = require('electron-log');
 5. App quits and installs update
 
 **Events:**
+
 - `checking-for-update` - Sent when check starts
 - `update-available` - New version found
 - `update-not-available` - Already on latest
@@ -58,6 +60,7 @@ Displays update information and download progress
 **File:** [`src/utils/auto-updater-ui.js`](../src/utils/auto-updater-ui.js)
 
 Handles UI for update notifications:
+
 - Shows modal when update available
 - Displays download progress
 - Provides install/skip options
@@ -83,6 +86,7 @@ Full update mechanism enabled
 ### Manual Update Check
 
 From renderer process:
+
 ```javascript
 await window.autoUpdaterAPI.checkForUpdates();
 ```
@@ -90,11 +94,13 @@ await window.autoUpdaterAPI.checkForUpdates();
 ## Security Considerations
 
 ✅ **Good Practices:**
+
 - Auto-download disabled (user consent required)
 - HTTPS-only from GitHub
 - Signed releases (when configured)
 
 ⚠️ **Recommendations:**
+
 - Enable code signing for Windows/Mac builds
 - Set up private GitHub token for higher rate limits
 - Implement update signature verification
@@ -102,6 +108,7 @@ await window.autoUpdaterAPI.checkForUpdates();
 ## Configuration
 
 **package.json:**
+
 ```json
 "build": {
   "publish": {

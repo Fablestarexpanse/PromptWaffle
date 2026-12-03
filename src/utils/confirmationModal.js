@@ -22,14 +22,20 @@ export async function showConfirmationModal(title, message, options = {}) {
     cancelClass = 'character-builder-btn-secondary'
   } = options;
 
-  return new Promise((resolve) => {
+  return new Promise(resolve => {
     const modal = document.getElementById('confirmationModal');
     const titleElement = document.getElementById('confirmationTitle');
     const messageElement = document.getElementById('confirmationMessage');
     const cancelBtn = document.getElementById('confirmationCancel');
     const confirmBtn = document.getElementById('confirmationConfirm');
 
-    if (!modal || !titleElement || !messageElement || !cancelBtn || !confirmBtn) {
+    if (
+      !modal ||
+      !titleElement ||
+      !messageElement ||
+      !cancelBtn ||
+      !confirmBtn
+    ) {
       console.error('Confirmation modal elements not found');
       resolve(false);
       return;
@@ -42,7 +48,7 @@ export async function showConfirmationModal(title, message, options = {}) {
     // Update button text and classes
     confirmBtn.textContent = confirmText;
     cancelBtn.textContent = cancelText;
-    
+
     // Update button classes
     confirmBtn.className = `character-builder-btn ${confirmClass}`;
     cancelBtn.className = `character-builder-btn ${cancelClass}`;
@@ -71,7 +77,7 @@ export async function showConfirmationModal(title, message, options = {}) {
     confirmBtn.addEventListener('click', handleConfirm);
 
     // Handle escape key
-    const handleEscape = (e) => {
+    const handleEscape = e => {
       if (e.key === 'Escape') {
         handleCancel();
         document.removeEventListener('keydown', handleEscape);
@@ -80,7 +86,7 @@ export async function showConfirmationModal(title, message, options = {}) {
     document.addEventListener('keydown', handleEscape);
 
     // Handle clicking outside modal
-    const handleBackdropClick = (e) => {
+    const handleBackdropClick = e => {
       if (e.target === modal) {
         handleCancel();
         modal.removeEventListener('click', handleBackdropClick);
@@ -99,7 +105,7 @@ export async function showConfirmationModal(title, message, options = {}) {
 export async function showDeleteConfirmation(itemName, itemType = 'item') {
   const title = `Delete ${itemType.charAt(0).toUpperCase() + itemType.slice(1)}`;
   const message = `Are you sure you want to delete "${itemName}"? This action cannot be undone.`;
-  
+
   return showConfirmationModal(title, message, {
     confirmText: 'Delete',
     confirmClass: 'character-builder-btn-danger'

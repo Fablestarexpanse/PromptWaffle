@@ -4,7 +4,10 @@
  */
 
 import { AppState } from '../state/appState.js';
-import { showConfirmationModal, showDeleteConfirmation } from './confirmationModal.js';
+import {
+  showConfirmationModal,
+  showDeleteConfirmation
+} from './confirmationModal.js';
 
 class CharacterBuilder {
   constructor() {
@@ -28,7 +31,7 @@ class CharacterBuilder {
 
     try {
       console.log('Initializing Character Builder...');
-      
+
       // Get modal elements
       this.modal = document.getElementById('characterBuilderModal');
       this.characterLibrary = document.getElementById('characterLibrary');
@@ -68,9 +71,11 @@ class CharacterBuilder {
   setupDraggable() {
     if (!this.modal) return;
 
-    const modalContent = this.modal.querySelector('.character-builder-modal-content');
+    const modalContent = this.modal.querySelector(
+      '.character-builder-modal-content'
+    );
     const header = this.modal.querySelector('.character-builder-header');
-    
+
     if (!modalContent || !header) return;
 
     let isDragging = false;
@@ -81,9 +86,9 @@ class CharacterBuilder {
     let xOffset = 0;
     let yOffset = 0;
 
-    header.addEventListener('mousedown', (e) => {
+    header.addEventListener('mousedown', e => {
       if (e.target.classList.contains('close-btn')) return;
-      
+
       initialX = e.clientX - xOffset;
       initialY = e.clientY - yOffset;
 
@@ -93,7 +98,7 @@ class CharacterBuilder {
       }
     });
 
-    document.addEventListener('mousemove', (e) => {
+    document.addEventListener('mousemove', e => {
       if (isDragging) {
         e.preventDefault();
         currentX = e.clientX - initialX;
@@ -116,7 +121,7 @@ class CharacterBuilder {
     });
 
     // Reset position when modal is closed
-    this.modal.addEventListener('click', (e) => {
+    this.modal.addEventListener('click', e => {
       if (e.target === this.modal) {
         modalContent.style.transform = 'translate(0px, 0px)';
         xOffset = 0;
@@ -133,20 +138,19 @@ class CharacterBuilder {
     const closeBtn = document.getElementById('closeCharacterBuilder');
     if (closeBtn) {
       closeBtn.addEventListener('click', () => {
-      this.closeModal();
-    });
+        this.closeModal();
+      });
     } else {
       console.warn('Character Builder: closeCharacterBuilder button not found');
     }
-
 
     // Character editor controls
     const saveCharacterBtn = document.getElementById('saveCharacterBtn');
     if (saveCharacterBtn) {
       saveCharacterBtn.addEventListener('click', () => {
         console.log('Add Character button clicked');
-      this.saveCharacter();
-    });
+        this.saveCharacter();
+      });
     } else {
       console.warn('Character Builder: saveCharacterBtn button not found');
     }
@@ -165,8 +169,8 @@ class CharacterBuilder {
     if (addToBoardBtn) {
       addToBoardBtn.addEventListener('click', () => {
         console.log('Add to Board button clicked');
-      this.addCharacterToBoard();
-    });
+        this.addCharacterToBoard();
+      });
     } else {
       console.warn('Character Builder: addToBoardBtn button not found');
     }
@@ -206,7 +210,7 @@ class CharacterBuilder {
         imageInput1.click();
       });
 
-      imageInput1.addEventListener('change', (e) => {
+      imageInput1.addEventListener('change', e => {
         this.handleImageUpload(e.target.files[0], 1);
       });
     }
@@ -216,7 +220,7 @@ class CharacterBuilder {
         imageInput2.click();
       });
 
-      imageInput2.addEventListener('change', (e) => {
+      imageInput2.addEventListener('change', e => {
         this.handleImageUpload(e.target.files[0], 2);
       });
     }
@@ -236,17 +240,25 @@ class CharacterBuilder {
     if (updateImageBtn1) {
       updateImageBtn1.addEventListener('click', async () => {
         console.log('Update button 1 clicked - refreshing character library');
-        
+
         // Check if character is saved (has filePath) before allowing image updates
         if (!this.currentCharacter || !this.currentCharacter.filePath) {
           const { showToast } = await import('./index.js');
-          showToast('Please save the character first before updating images', 'warning');
+          showToast(
+            'Please save the character first before updating images',
+            'warning'
+          );
           return;
         }
-        
+
         // If there's a current character with images, update it first
-        if (this.currentCharacter && (this.currentCharacterImage1 || this.currentCharacterImage2)) {
-          console.log('Updating current character images before refreshing library');
+        if (
+          this.currentCharacter &&
+          (this.currentCharacterImage1 || this.currentCharacterImage2)
+        ) {
+          console.log(
+            'Updating current character images before refreshing library'
+          );
           await this.updateCharacter();
           // Small delay to ensure file operations complete
           await new Promise(resolve => setTimeout(resolve, 200));
@@ -259,17 +271,25 @@ class CharacterBuilder {
     if (updateImageBtn2) {
       updateImageBtn2.addEventListener('click', async () => {
         console.log('Update button 2 clicked - refreshing character library');
-        
+
         // Check if character is saved (has filePath) before allowing image updates
         if (!this.currentCharacter || !this.currentCharacter.filePath) {
           const { showToast } = await import('./index.js');
-          showToast('Please save the character first before updating images', 'warning');
+          showToast(
+            'Please save the character first before updating images',
+            'warning'
+          );
           return;
         }
-        
+
         // If there's a current character with images, update it first
-        if (this.currentCharacter && (this.currentCharacterImage1 || this.currentCharacterImage2)) {
-          console.log('Updating current character images before refreshing library');
+        if (
+          this.currentCharacter &&
+          (this.currentCharacterImage1 || this.currentCharacterImage2)
+        ) {
+          console.log(
+            'Updating current character images before refreshing library'
+          );
           await this.updateCharacter();
           // Small delay to ensure file operations complete
           await new Promise(resolve => setTimeout(resolve, 200));
@@ -309,7 +329,7 @@ class CharacterBuilder {
     }
 
     // Close modal when clicking outside
-    this.modal.addEventListener('click', (e) => {
+    this.modal.addEventListener('click', e => {
       if (e.target === this.modal) {
         this.closeModal();
       }
@@ -327,16 +347,16 @@ class CharacterBuilder {
       // Read characters directory
       const charactersPath = 'snippets/characters';
       const files = await window.electronAPI.readdir(charactersPath);
-      
+
       this.characters = [];
-      
+
       for (const file of files) {
         if (file.isFile && file.name.endsWith('.json')) {
           try {
             const filePath = `${charactersPath}/${file.name}`;
             const content = await window.electronAPI.readFile(filePath);
             const data = JSON.parse(content);
-            
+
             // Handle both old format (raw character data) and new format (snippet format)
             let character;
             if (data.type === 'character' && data.characterData) {
@@ -346,7 +366,7 @@ class CharacterBuilder {
               // Old format - use data directly
               character = data;
             }
-            
+
             // Add file path for saving
             character.filePath = filePath;
             this.characters.push(character);
@@ -414,7 +434,8 @@ class CharacterBuilder {
         // Use a placeholder that will be replaced with the actual image
         characterImage = `<img src="" alt="${character.name}" class="character-library-image" data-image-path="${character.imagePath1}">`;
       } else {
-        characterImage = '<div class="character-library-image-placeholder"><i data-feather="user"></i></div>';
+        characterImage =
+          '<div class="character-library-image-placeholder"><i data-feather="user"></i></div>';
       }
 
       characterItem.innerHTML = `
@@ -431,20 +452,22 @@ class CharacterBuilder {
         </div>
       `;
 
-      characterItem.addEventListener('click', (e) => {
+      characterItem.addEventListener('click', e => {
         if (!e.target.classList.contains('character-action-btn')) {
           this.selectCharacter(character.id);
         }
       });
 
       // Add event listeners for action buttons
-      const actionButtons = characterItem.querySelectorAll('.character-action-btn');
+      const actionButtons = characterItem.querySelectorAll(
+        '.character-action-btn'
+      );
       actionButtons.forEach(button => {
-        button.addEventListener('click', (e) => {
+        button.addEventListener('click', e => {
           e.stopPropagation();
           const action = button.dataset.action;
           const characterId = button.dataset.characterId;
-          
+
           if (action === 'delete') {
             this.deleteCharacter(characterId);
           } else if (action === 'duplicate') {
@@ -454,16 +477,23 @@ class CharacterBuilder {
       });
 
       // Add error handler for character images and load the image
-      const characterImg = characterItem.querySelector('.character-library-image');
+      const characterImg = characterItem.querySelector(
+        '.character-library-image'
+      );
       if (characterImg) {
         characterImg.addEventListener('error', () => {
           characterImg.style.display = 'none';
         });
-        
+
         // Load the character image if it has a path
         const imagePath = characterImg.dataset.imagePath;
         if (imagePath) {
-          console.log('Loading character image for:', character.name, 'Path:', imagePath);
+          console.log(
+            'Loading character image for:',
+            character.name,
+            'Path:',
+            imagePath
+          );
           this.loadCharacterImage(characterImg, imagePath);
         } else {
           console.log('No image path for character:', character.name);
@@ -480,7 +510,7 @@ class CharacterBuilder {
   async loadCharacterImage(imgElement, imagePath) {
     try {
       console.log('Loading character image from path:', imagePath);
-      
+
       // Check if image exists
       const exists = await window.electronAPI.imageExists(imagePath);
       if (!exists) {
@@ -499,13 +529,18 @@ class CharacterBuilder {
         else if (extension === 'gif') mimeType = 'image/gif';
         else if (extension === 'webp') mimeType = 'image/webp';
         else if (extension === 'bmp') mimeType = 'image/bmp';
-        
+
         // Create blob URL from buffer
         const blob = new Blob([imageBuffer], { type: mimeType });
         const imageUrl = URL.createObjectURL(blob);
         imgElement.src = imageUrl;
         imgElement.style.display = 'block';
-        console.log('Character image loaded successfully with type:', mimeType, 'URL:', imageUrl);
+        console.log(
+          'Character image loaded successfully with type:',
+          mimeType,
+          'URL:',
+          imageUrl
+        );
       } else {
         console.warn('Failed to load character image buffer:', imagePath);
         imgElement.style.display = 'none';
@@ -524,7 +559,7 @@ class CharacterBuilder {
     if (character.gender) parts.push(character.gender);
     if (character.age) parts.push(character.age);
     if (character.style) parts.push(character.style);
-    
+
     return parts.length > 0 ? parts.join(', ') : 'No details set';
   }
 
@@ -589,7 +624,9 @@ class CharacterBuilder {
   updateButtonVisibility(isEditing) {
     // Both buttons are now always visible - no need to hide/show them
     console.log('updateButtonVisibility called with isEditing:', isEditing);
-    console.log('Both Add Character and Update Character buttons are always visible');
+    console.log(
+      'Both Add Character and Update Character buttons are always visible'
+    );
   }
 
   /**
@@ -605,11 +642,14 @@ class CharacterBuilder {
       // Get form data
       const formData = this.getCharacterFromForm();
       console.log('Form data retrieved:', formData);
-      
+
       // Validate that character has a name
       if (!formData.name || formData.name.trim() === '') {
         const { showToast } = await import('./index.js');
-        showToast('Please enter a character name before updating the character', 'warning');
+        showToast(
+          'Please enter a character name before updating the character',
+          'warning'
+        );
         return;
       }
 
@@ -625,7 +665,9 @@ class CharacterBuilder {
 
       // Force clear compiled prompt cache to ensure updated content is shown
       try {
-        const { clearCompiledPromptCache } = await import('../bootstrap/boards.js');
+        const { clearCompiledPromptCache } = await import(
+          '../bootstrap/boards.js'
+        );
         if (clearCompiledPromptCache) {
           clearCompiledPromptCache();
         }
@@ -635,7 +677,9 @@ class CharacterBuilder {
 
       // Re-render the board to update any cards using this character
       try {
-        const { renderBoard, updateCompiledPrompt } = await import('../bootstrap/boards.js');
+        const { renderBoard, updateCompiledPrompt } = await import(
+          '../bootstrap/boards.js'
+        );
         await renderBoard();
         // Also update the compiled prompt to reflect changes
         updateCompiledPrompt(true); // Force update
@@ -646,7 +690,10 @@ class CharacterBuilder {
 
       // Show success notification
       const { showToast } = await import('./index.js');
-      showToast(`Character "${this.currentCharacter.name || 'Unnamed'}" updated successfully!`, 'success');
+      showToast(
+        `Character "${this.currentCharacter.name || 'Unnamed'}" updated successfully!`,
+        'success'
+      );
 
       console.log('Character updated successfully');
     } catch (error) {
@@ -668,8 +715,16 @@ class CharacterBuilder {
     console.log('Populating editor with character:', this.currentCharacter);
 
     const fields = [
-      'characterName', 'characterGender', 'characterAge', 'characterHair',
-      'characterEyes', 'characterClothing', 'characterStyle', 'characterPersonality', 'characterGenitals', 'characterTags'
+      'characterName',
+      'characterGender',
+      'characterAge',
+      'characterHair',
+      'characterEyes',
+      'characterClothing',
+      'characterStyle',
+      'characterPersonality',
+      'characterGenitals',
+      'characterTags'
     ];
 
     fields.forEach(fieldId => {
@@ -686,7 +741,7 @@ class CharacterBuilder {
 
     // Clear image previews first
     this.clearImagePreviews();
-    
+
     // Handle character images
     if (this.currentCharacter.imagePath1) {
       this.loadCharacterImageForEditor(this.currentCharacter.imagePath1, 1);
@@ -704,7 +759,7 @@ class CharacterBuilder {
 
     const character = this.getCharacterFromForm();
     const description = this.generateCharacterPrompt(character);
-    
+
     this.characterPreview.textContent = description;
   }
 
@@ -733,26 +788,29 @@ class CharacterBuilder {
    */
   generateCharacterPrompt(character) {
     const parts = [];
-    
+
     // Physical attributes (exclude name - it's just a reference)
     if (character.gender) parts.push(character.gender);
     if (character.age) parts.push(character.age);
     if (character.hair) parts.push(character.hair);
     if (character.eyes) parts.push(character.eyes);
-    
+
     // Style and clothing
     if (character.clothing) parts.push(character.clothing);
     if (character.style) parts.push(character.style);
-    
+
     // Personality
     if (character.personality) parts.push(character.personality);
-    
+
     // Genitals
     if (character.genitals) parts.push(character.genitals);
-    
+
     // Tags
     if (character.tags) {
-      const tagList = character.tags.split(',').map(tag => tag.trim()).filter(tag => tag);
+      const tagList = character.tags
+        .split(',')
+        .map(tag => tag.trim())
+        .filter(tag => tag);
       if (tagList.length > 0) {
         parts.push(...tagList);
       }
@@ -765,7 +823,10 @@ class CharacterBuilder {
    * Save the current character
    */
   async saveCharacter() {
-    console.log('saveCharacter called, currentCharacter:', this.currentCharacter);
+    console.log(
+      'saveCharacter called, currentCharacter:',
+      this.currentCharacter
+    );
     if (!this.currentCharacter) {
       console.warn('No current character to save');
       return;
@@ -773,35 +834,44 @@ class CharacterBuilder {
 
     try {
       const characterData = this.getCharacterFromForm();
-      
+
       // Validate that character has a name
       if (!characterData.name || characterData.name.trim() === '') {
         const { showToast } = await import('./index.js');
-        showToast('Please enter a character name before adding the character', 'warning');
+        showToast(
+          'Please enter a character name before adding the character',
+          'warning'
+        );
         return;
       }
-      
+
       // Check if character with same name already exists in sidebar (unless it's the same character being updated)
       const characterName = characterData.name.trim();
-      const existingCharacter = this.characters.find(c => 
-        c.name === characterName && 
-        c.id !== this.currentCharacter.id && 
-        c.filePath // Only check characters that are actually saved
+      const existingCharacter = this.characters.find(
+        c =>
+          c.name === characterName &&
+          c.id !== this.currentCharacter.id &&
+          c.filePath // Only check characters that are actually saved
       );
-      
+
       if (existingCharacter) {
         const { showToast } = await import('./index.js');
-        showToast(`Character "${characterName}" already exists! Use "Update Character" to modify it, or choose a different name.`, 'warning');
+        showToast(
+          `Character "${characterName}" already exists! Use "Update Character" to modify it, or choose a different name.`,
+          'warning'
+        );
         return;
       }
-      
+
       // Update current character with form data
       Object.assign(this.currentCharacter, characterData);
       this.currentCharacter.modified = Date.now();
 
       // Generate file path if new character
       if (!this.currentCharacter.filePath) {
-        const safeName = this.currentCharacter.name.replace(/[^a-zA-Z0-9\s-]/g, '').trim() || 'character';
+        const safeName =
+          this.currentCharacter.name.replace(/[^a-zA-Z0-9\s-]/g, '').trim() ||
+          'character';
         const fileName = `${safeName}_${this.currentCharacter.id}.json`;
         this.currentCharacter.filePath = `snippets/characters/${fileName}`;
       }
@@ -819,30 +889,42 @@ class CharacterBuilder {
 
           // Save first image if present
           if (this.currentCharacterImage1) {
-            const imageExtension = this.currentCharacterImage1.name.split('.').pop();
+            const imageExtension = this.currentCharacterImage1.name
+              .split('.')
+              .pop();
             const imageFileName = `${this.currentCharacter.id}_1.${imageExtension}`;
             const imagePath = `${imagesDir}/${imageFileName}`;
-            
+
             const arrayBuffer = await this.currentCharacterImage1.arrayBuffer();
             const uint8Array = new Uint8Array(arrayBuffer);
             const imageData = Array.from(uint8Array);
-            
-            await window.electronAPI.saveImage(this.currentCharacter.id, imageData, imageFileName);
+
+            await window.electronAPI.saveImage(
+              this.currentCharacter.id,
+              imageData,
+              imageFileName
+            );
             this.currentCharacter.imagePath1 = imagePath;
             console.log('Character image 1 saved:', imagePath);
           }
 
           // Save second image if present
           if (this.currentCharacterImage2) {
-            const imageExtension = this.currentCharacterImage2.name.split('.').pop();
+            const imageExtension = this.currentCharacterImage2.name
+              .split('.')
+              .pop();
             const imageFileName = `${this.currentCharacter.id}_2.${imageExtension}`;
             const imagePath = `${imagesDir}/${imageFileName}`;
-            
+
             const arrayBuffer = await this.currentCharacterImage2.arrayBuffer();
             const uint8Array = new Uint8Array(arrayBuffer);
             const imageData = Array.from(uint8Array);
-            
-            await window.electronAPI.saveImage(this.currentCharacter.id, imageData, imageFileName);
+
+            await window.electronAPI.saveImage(
+              this.currentCharacter.id,
+              imageData,
+              imageFileName
+            );
             this.currentCharacter.imagePath2 = imagePath;
             console.log('Character image 2 saved:', imagePath);
           }
@@ -853,17 +935,20 @@ class CharacterBuilder {
 
       // Create snippet format for the character
       const prompt = this.generateCharacterPrompt(characterData);
-      
+
       // Build tags array - include character name and any additional tags
       const tags = ['character'];
       if (characterData.name && characterData.name.trim()) {
         tags.push(characterData.name.trim());
       }
       if (characterData.tags && characterData.tags.trim()) {
-        const additionalTags = characterData.tags.split(',').map(tag => tag.trim()).filter(tag => tag);
+        const additionalTags = characterData.tags
+          .split(',')
+          .map(tag => tag.trim())
+          .filter(tag => tag);
         tags.push(...additionalTags);
       }
-      
+
       const snippetData = {
         name: characterData.name || 'Character',
         text: prompt,
@@ -876,18 +961,29 @@ class CharacterBuilder {
       };
 
       // Save to file in snippet format
-      await window.electronAPI.writeFile(this.currentCharacter.filePath, JSON.stringify(snippetData, null, 2));
+      await window.electronAPI.writeFile(
+        this.currentCharacter.filePath,
+        JSON.stringify(snippetData, null, 2)
+      );
 
       // Update snippet cache immediately (don't wait for file read)
       const snippets = AppState.getSnippets();
       snippets[this.currentCharacter.filePath] = snippetData;
       AppState.setSnippets(snippets);
-      console.log('Snippet cache updated immediately with path:', this.currentCharacter.filePath);
+      console.log(
+        'Snippet cache updated immediately with path:',
+        this.currentCharacter.filePath
+      );
       console.log('Updated snippet data:', snippetData);
-      console.log('Cache now contains:', Object.keys(snippets).length, 'snippets');
-      
+      console.log(
+        'Cache now contains:',
+        Object.keys(snippets).length,
+        'snippets'
+      );
+
       // Verify the update worked
-      const verifySnippet = AppState.getSnippets()[this.currentCharacter.filePath];
+      const verifySnippet =
+        AppState.getSnippets()[this.currentCharacter.filePath];
       if (verifySnippet && verifySnippet.text === snippetData.text) {
         console.log('✓ Snippet cache update verified successfully');
       } else {
@@ -897,7 +993,9 @@ class CharacterBuilder {
       }
 
       // Update characters array
-      const existingIndex = this.characters.findIndex(c => c.id === this.currentCharacter.id);
+      const existingIndex = this.characters.findIndex(
+        c => c.id === this.currentCharacter.id
+      );
       if (existingIndex >= 0) {
         this.characters[existingIndex] = { ...this.currentCharacter };
       } else {
@@ -913,7 +1011,10 @@ class CharacterBuilder {
 
       // Show success notification
       const { showToast } = await import('./index.js');
-      showToast(`Character "${characterData.name || 'Unnamed'}" added successfully!`, 'success');
+      showToast(
+        `Character "${characterData.name || 'Unnamed'}" added successfully!`,
+        'success'
+      );
 
       console.log('Character saved successfully');
     } catch (error) {
@@ -925,7 +1026,8 @@ class CharacterBuilder {
    * Delete a character
    */
   async deleteCharacter(characterId = null) {
-    const id = characterId || (this.currentCharacter ? this.currentCharacter.id : null);
+    const id =
+      characterId || (this.currentCharacter ? this.currentCharacter.id : null);
     if (!id) return;
 
     const character = this.characters.find(c => c.id === id);
@@ -966,22 +1068,31 @@ class CharacterBuilder {
 
         // Remove from sidebar tree and refresh sidebar
         if (window.sidebarTree && character.filePath) {
-          console.log('Attempting to remove character from sidebar tree:', character.filePath);
+          console.log(
+            'Attempting to remove character from sidebar tree:',
+            character.filePath
+          );
           console.log('Current sidebar tree:', window.sidebarTree);
-          
+
           // Find and remove from sidebar tree
-          const removeFromTree = (tree) => {
+          const removeFromTree = tree => {
             for (let i = tree.length - 1; i >= 0; i--) {
               const item = tree[i];
               console.log('Checking sidebar item:', item);
-              console.log('Comparing paths - item.path:', item.path, 'character.filePath:', character.filePath);
-              
+              console.log(
+                'Comparing paths - item.path:',
+                item.path,
+                'character.filePath:',
+                character.filePath
+              );
+
               // Check for exact match or normalized path match
-              if (item.type === 'snippet' && (
-                item.path === character.filePath || 
-                item.path === character.filePath.replace(/\\/g, '/') ||
-                item.path === character.filePath.replace(/\//g, '\\')
-              )) {
+              if (
+                item.type === 'snippet' &&
+                (item.path === character.filePath ||
+                  item.path === character.filePath.replace(/\\/g, '/') ||
+                  item.path === character.filePath.replace(/\//g, '\\'))
+              ) {
                 tree.splice(i, 1);
                 console.log('Character removed from sidebar tree at index:', i);
                 return true;
@@ -995,14 +1106,15 @@ class CharacterBuilder {
             }
             return false;
           };
-          
+
           const removed = removeFromTree(window.sidebarTree);
           console.log('Character removal from sidebar tree result:', removed);
-          
+
           // Refresh the sidebar display
           try {
             const { renderSidebar } = await import('../bootstrap/sidebar.js');
-            const foldersContainer = document.getElementById('foldersContainer');
+            const foldersContainer =
+              document.getElementById('foldersContainer');
             if (foldersContainer) {
               console.log('Refreshing sidebar with updated tree');
               renderSidebar(window.sidebarTree, foldersContainer);
@@ -1014,7 +1126,9 @@ class CharacterBuilder {
             console.error('Error refreshing sidebar after deletion:', error);
           }
         } else {
-          console.log('Cannot remove from sidebar - missing sidebarTree or filePath');
+          console.log(
+            'Cannot remove from sidebar - missing sidebarTree or filePath'
+          );
           console.log('sidebarTree exists:', !!window.sidebarTree);
           console.log('character.filePath:', character.filePath);
         }
@@ -1025,7 +1139,10 @@ class CharacterBuilder {
 
         // Show success notification
         const { showToast } = await import('./index.js');
-        showToast(`Character "${character.name || 'Unnamed'}" deleted successfully!`, 'success');
+        showToast(
+          `Character "${character.name || 'Unnamed'}" deleted successfully!`,
+          'success'
+        );
 
         console.log('Character deleted successfully');
       } catch (error) {
@@ -1070,7 +1187,11 @@ class CharacterBuilder {
       // Copy images if they exist
       if (character.imagePath1) {
         try {
-          const newImagePath1 = await this.copyCharacterImage(character.imagePath1, newId, 1);
+          const newImagePath1 = await this.copyCharacterImage(
+            character.imagePath1,
+            newId,
+            1
+          );
           duplicatedCharacter.imagePath1 = newImagePath1;
         } catch (error) {
           console.warn('Failed to copy image 1:', error);
@@ -1079,7 +1200,11 @@ class CharacterBuilder {
 
       if (character.imagePath2) {
         try {
-          const newImagePath2 = await this.copyCharacterImage(character.imagePath2, newId, 2);
+          const newImagePath2 = await this.copyCharacterImage(
+            character.imagePath2,
+            newId,
+            2
+          );
           duplicatedCharacter.imagePath2 = newImagePath2;
         } catch (error) {
           console.warn('Failed to copy image 2:', error);
@@ -1088,35 +1213,41 @@ class CharacterBuilder {
 
       // Generate the prompt for the duplicated character
       const prompt = this.generateCharacterPrompt(duplicatedCharacter);
-      
+
       // Build tags array - include character name and any additional tags
       const tags = ['character'];
       if (duplicatedCharacter.name && duplicatedCharacter.name.trim()) {
         tags.push(duplicatedCharacter.name.trim());
       }
       if (duplicatedCharacter.tags && duplicatedCharacter.tags.trim()) {
-        const additionalTags = duplicatedCharacter.tags.split(',').map(tag => tag.trim()).filter(tag => tag);
+        const additionalTags = duplicatedCharacter.tags
+          .split(',')
+          .map(tag => tag.trim())
+          .filter(tag => tag);
         tags.push(...additionalTags);
       }
 
       // Create snippet data in the same format as the original
       const snippetData = {
         name: duplicatedCharacter.name,
-          text: prompt,
+        text: prompt,
         tags: tags,
-          type: 'character',
+        type: 'character',
         created: duplicatedCharacter.created,
         modified: duplicatedCharacter.modified,
         characterData: duplicatedCharacter
       };
 
       // Save the duplicated character to file
-      await window.electronAPI.writeFile(newFilePath, JSON.stringify(snippetData, null, 2));
+      await window.electronAPI.writeFile(
+        newFilePath,
+        JSON.stringify(snippetData, null, 2)
+      );
 
       // Add to characters array
       this.characters.push(duplicatedCharacter);
 
-        // Add to AppState snippets
+      // Add to AppState snippets
       const snippets = AppState.getSnippets();
       snippets[newFilePath] = snippetData;
       AppState.setSnippets(snippets);
@@ -1129,9 +1260,15 @@ class CharacterBuilder {
 
       // Show success notification
       const { showToast } = await import('./index.js');
-      showToast(`Character "${duplicatedCharacter.name}" duplicated successfully!`, 'success');
+      showToast(
+        `Character "${duplicatedCharacter.name}" duplicated successfully!`,
+        'success'
+      );
 
-      console.log('Character duplicated successfully:', duplicatedCharacter.name);
+      console.log(
+        'Character duplicated successfully:',
+        duplicatedCharacter.name
+      );
     } catch (error) {
       console.error('Error duplicating character:', error);
       const { showToast } = await import('./index.js');
@@ -1148,30 +1285,30 @@ class CharacterBuilder {
     if (numberMatch) {
       const baseName = numberMatch[1];
       const existingNumber = numberMatch[3] ? parseInt(numberMatch[3]) : 0;
-      
+
       // Find the next available number
       let newNumber = existingNumber + 1;
       let newName = `${baseName}_${newNumber.toString().padStart(2, '0')}`;
-      
+
       // Check if this name already exists
       while (this.characters.some(c => c.name === newName)) {
         newNumber++;
         newName = `${baseName}_${newNumber.toString().padStart(2, '0')}`;
       }
-      
+
       return newName;
     }
-    
+
     // If no number pattern, just add _01
     let newName = `${originalName}_01`;
     let counter = 1;
-    
+
     // Check if this name already exists and increment if needed
     while (this.characters.some(c => c.name === newName)) {
       counter++;
       newName = `${originalName}_${counter.toString().padStart(2, '0')}`;
     }
-    
+
     return newName;
   }
 
@@ -1180,19 +1317,24 @@ class CharacterBuilder {
    */
   async copyCharacterImage(originalImagePath, newCharacterId, imageNumber) {
     try {
-      console.log('Copying character image:', originalImagePath, 'to new character:', newCharacterId);
-      
+      console.log(
+        'Copying character image:',
+        originalImagePath,
+        'to new character:',
+        newCharacterId
+      );
+
       // Read the original image file
       const imageBuffer = await window.electronAPI.readFile(originalImagePath);
-      
+
       // Generate new image filename based on the new character ID
       const fileExtension = originalImagePath.split('.').pop();
       const newImageFilename = `${newCharacterId}_${imageNumber}.${fileExtension}`;
       const newImagePath = `snippets/characters/images/${newImageFilename}`;
-      
+
       // Save the image to the new path
       await window.electronAPI.writeFile(newImagePath, imageBuffer);
-      
+
       console.log('Image copied successfully to:', newImagePath);
       return newImagePath;
     } catch (error) {
@@ -1205,7 +1347,10 @@ class CharacterBuilder {
    * Add character to board as a snippet
    */
   async addCharacterToBoard() {
-    console.log('addCharacterToBoard called, currentCharacter:', this.currentCharacter);
+    console.log(
+      'addCharacterToBoard called, currentCharacter:',
+      this.currentCharacter
+    );
     if (!this.currentCharacter) {
       console.warn('No current character to add to board');
       const { showToast } = await import('./index.js');
@@ -1226,8 +1371,11 @@ class CharacterBuilder {
     }
 
     try {
-      console.log('Current character file path:', this.currentCharacter.filePath);
-      
+      console.log(
+        'Current character file path:',
+        this.currentCharacter.filePath
+      );
+
       // Check if character already exists in AppState
       let snippetData;
       const snippets = AppState.getSnippets();
@@ -1238,7 +1386,9 @@ class CharacterBuilder {
       // Always ensure the snippet is in AppState before adding to board
       if (!snippetData) {
         console.log('Reading snippet data from file...');
-        const content = await window.electronAPI.readFile(this.currentCharacter.filePath);
+        const content = await window.electronAPI.readFile(
+          this.currentCharacter.filePath
+        );
         snippetData = JSON.parse(content);
         console.log('Snippet data read from file:', snippetData);
       }
@@ -1249,7 +1399,7 @@ class CharacterBuilder {
       AppState.setSnippets(currentSnippets);
       console.log('Character added to AppState snippets');
       console.log('Updated AppState snippets:', Object.keys(currentSnippets));
-      
+
       // Verify it was added
       const updatedSnippets = AppState.getSnippets();
       const verifySnippet = updatedSnippets[this.currentCharacter.filePath];
@@ -1257,31 +1407,38 @@ class CharacterBuilder {
       if (!verifySnippet) {
         console.error('Failed to add snippet to AppState!');
         throw new Error('Failed to add snippet to AppState');
-        }
+      }
 
-        // Add to board using the existing system
+      // Add to board using the existing system
       console.log('Importing addCardToBoard...');
-        const { addCardToBoard } = await import('../bootstrap/boards.js');
+      const { addCardToBoard } = await import('../bootstrap/boards.js');
       console.log('addCardToBoard imported successfully');
-      
-        const x = 100 + (Math.random() * 200); // Random position
-        const y = 100 + (Math.random() * 200);
-      console.log('Calling addCardToBoard with path:', this.currentCharacter.filePath, 'x:', x, 'y:', y);
-      
+
+      const x = 100 + Math.random() * 200; // Random position
+      const y = 100 + Math.random() * 200;
+      console.log(
+        'Calling addCardToBoard with path:',
+        this.currentCharacter.filePath,
+        'x:',
+        x,
+        'y:',
+        y
+      );
+
       await addCardToBoard(this.currentCharacter.filePath, x, y);
       console.log('addCardToBoard completed successfully');
 
-        this.closeModal();
-        console.log('Character added to board successfully');
-      
+      this.closeModal();
+      console.log('Character added to board successfully');
+
       const { showToast } = await import('./index.js');
       showToast('Character added to board successfully!', 'success');
-      } catch (error) {
-        console.error('Error adding character to board:', error);
+    } catch (error) {
+      console.error('Error adding character to board:', error);
       const { showToast } = await import('./index.js');
       showToast('Error adding character to board: ' + error.message, 'error');
-      
-        // Fallback: copy to clipboard
+
+      // Fallback: copy to clipboard
       try {
         await navigator.clipboard.writeText(prompt);
         console.log('Character prompt copied to clipboard as fallback');
@@ -1297,7 +1454,10 @@ class CharacterBuilder {
    * @param {Object} snippetData - Optional snippet data to use instead of reading from file
    */
   async addCharacterToSidebar(snippetData = null) {
-    console.log('addCharacterToSidebar called, currentCharacter:', this.currentCharacter);
+    console.log(
+      'addCharacterToSidebar called, currentCharacter:',
+      this.currentCharacter
+    );
     if (!this.currentCharacter) {
       console.warn('No current character to add to sidebar');
       return;
@@ -1317,8 +1477,13 @@ class CharacterBuilder {
 
       try {
         // Read the saved snippet data from the file
-        console.log('Reading snippet data from file:', this.currentCharacter.filePath);
-        const content = await window.electronAPI.readFile(this.currentCharacter.filePath);
+        console.log(
+          'Reading snippet data from file:',
+          this.currentCharacter.filePath
+        );
+        const content = await window.electronAPI.readFile(
+          this.currentCharacter.filePath
+        );
         snippetData = JSON.parse(content);
         console.log('Snippet data read from file:', snippetData);
       } catch (error) {
@@ -1333,9 +1498,15 @@ class CharacterBuilder {
         const snippets = AppState.getSnippets();
         snippets[this.currentCharacter.filePath] = snippetData;
         AppState.setSnippets(snippets);
-        console.log('Character snippet added to AppState with path:', this.currentCharacter.filePath);
+        console.log(
+          'Character snippet added to AppState with path:',
+          this.currentCharacter.filePath
+        );
         console.log('Snippet data:', snippetData);
-        console.log('All snippets in AppState after adding character:', Object.keys(AppState.getSnippets()));
+        console.log(
+          'All snippets in AppState after adding character:',
+          Object.keys(AppState.getSnippets())
+        );
 
         // Refresh the sidebar to show the new character snippet
         try {
@@ -1348,7 +1519,7 @@ class CharacterBuilder {
               path: this.currentCharacter.filePath,
               content: snippetData
             };
-            
+
             // Find the characters folder in the sidebar tree
             let charactersFolder = null;
             for (const entry of window.sidebarTree) {
@@ -1357,25 +1528,38 @@ class CharacterBuilder {
                 break;
               }
             }
-            
+
             // Normalize path for comparison (handle both forward and backslashes)
-            const normalizePath = (path) => {
+            const normalizePath = path => {
               if (!path) return '';
               return path.replace(/\\/g, '/').toLowerCase().trim();
             };
-            
-            const targetPathNormalized = normalizePath(this.currentCharacter.filePath);
-            console.log('Looking for snippet with normalized path:', targetPathNormalized);
-            
+
+            const targetPathNormalized = normalizePath(
+              this.currentCharacter.filePath
+            );
+            console.log(
+              'Looking for snippet with normalized path:',
+              targetPathNormalized
+            );
+
             // Check if snippet already exists in sidebar tree and update it instead of adding duplicate
             const findAndUpdateSnippet = (tree, targetPath) => {
               for (let i = 0; i < tree.length; i++) {
                 const entry = tree[i];
                 const entryPathNormalized = normalizePath(entry.path);
-                
-                if (entry.type === 'snippet' && entryPathNormalized === targetPath) {
+
+                if (
+                  entry.type === 'snippet' &&
+                  entryPathNormalized === targetPath
+                ) {
                   // Update existing snippet entry
-                  console.log('Found existing snippet at index', i, 'with path:', entry.path);
+                  console.log(
+                    'Found existing snippet at index',
+                    i,
+                    'with path:',
+                    entry.path
+                  );
                   entry.content = snippetData;
                   console.log('Updated snippet content');
                   return true;
@@ -1388,47 +1572,72 @@ class CharacterBuilder {
               }
               return false;
             };
-            
+
             // Try to update existing snippet first
-            const snippetUpdated = findAndUpdateSnippet(window.sidebarTree, targetPathNormalized);
-            console.log('Snippet update check result:', snippetUpdated, 'for path:', this.currentCharacter.filePath);
-            
+            const snippetUpdated = findAndUpdateSnippet(
+              window.sidebarTree,
+              targetPathNormalized
+            );
+            console.log(
+              'Snippet update check result:',
+              snippetUpdated,
+              'for path:',
+              this.currentCharacter.filePath
+            );
+
             if (!snippetUpdated) {
               // Snippet doesn't exist yet, add it
-              console.log('Snippet not found in sidebar tree, adding new entry');
-              
+              console.log(
+                'Snippet not found in sidebar tree, adding new entry'
+              );
+
               // Check if it already exists in the characters folder before adding
               if (charactersFolder && charactersFolder.children) {
                 const existsInFolder = charactersFolder.children.some(
-                  child => child.type === 'snippet' && normalizePath(child.path) === targetPathNormalized
+                  child =>
+                    child.type === 'snippet' &&
+                    normalizePath(child.path) === targetPathNormalized
                 );
-                
+
                 if (!existsInFolder) {
                   console.log('Adding snippet to characters folder');
                   charactersFolder.children.push(snippetEntry);
                 } else {
-                  console.log('Snippet already exists in characters folder, updating instead');
+                  console.log(
+                    'Snippet already exists in characters folder, updating instead'
+                  );
                   const existingIndex = charactersFolder.children.findIndex(
-                    child => child.type === 'snippet' && normalizePath(child.path) === targetPathNormalized
+                    child =>
+                      child.type === 'snippet' &&
+                      normalizePath(child.path) === targetPathNormalized
                   );
                   if (existingIndex >= 0) {
-                    charactersFolder.children[existingIndex].content = snippetData;
-                    console.log('Updated existing snippet in characters folder');
+                    charactersFolder.children[existingIndex].content =
+                      snippetData;
+                    console.log(
+                      'Updated existing snippet in characters folder'
+                    );
                   }
                 }
               } else {
                 // Check if it exists in root before adding
                 const existsInRoot = window.sidebarTree.some(
-                  entry => entry.type === 'snippet' && normalizePath(entry.path) === targetPathNormalized
+                  entry =>
+                    entry.type === 'snippet' &&
+                    normalizePath(entry.path) === targetPathNormalized
                 );
-                
+
                 if (!existsInRoot) {
                   console.log('Adding snippet to root level');
                   window.sidebarTree.push(snippetEntry);
                 } else {
-                  console.log('Snippet already exists in root, updating instead');
+                  console.log(
+                    'Snippet already exists in root, updating instead'
+                  );
                   const existingIndex = window.sidebarTree.findIndex(
-                    entry => entry.type === 'snippet' && normalizePath(entry.path) === targetPathNormalized
+                    entry =>
+                      entry.type === 'snippet' &&
+                      normalizePath(entry.path) === targetPathNormalized
                   );
                   if (existingIndex >= 0) {
                     window.sidebarTree[existingIndex].content = snippetData;
@@ -1437,9 +1646,11 @@ class CharacterBuilder {
                 }
               }
             }
-            
+
             // Re-render the sidebar while preserving folder states
-            const { schedulePartialSidebarUpdate } = await import('../bootstrap/sidebar.js');
+            const { schedulePartialSidebarUpdate } = await import(
+              '../bootstrap/sidebar.js'
+            );
             schedulePartialSidebarUpdate();
           }
         } catch (error) {
@@ -1459,8 +1670,16 @@ class CharacterBuilder {
   clearEditor() {
     // Clear form fields
     const fields = [
-      'characterName', 'characterGender', 'characterAge', 'characterHair',
-      'characterEyes', 'characterClothing', 'characterStyle', 'characterPersonality', 'characterTags', 'characterGenitals'
+      'characterName',
+      'characterGender',
+      'characterAge',
+      'characterHair',
+      'characterEyes',
+      'characterClothing',
+      'characterStyle',
+      'characterPersonality',
+      'characterTags',
+      'characterGenitals'
     ];
 
     fields.forEach(fieldId => {
@@ -1473,25 +1692,25 @@ class CharacterBuilder {
     // Clear current character and create a new one
     this.currentCharacter = null;
     this.createNewCharacter();
-    
+
     // Clear images
     this.currentCharacterImage1 = null;
     this.currentCharacterImage2 = null;
-    
+
     // Clear image previews
     this.clearImagePreviews();
-    
+
     // Update preview
     this.updatePreview();
-    
+
     // Update character library selection
     this.updateCharacterLibrary();
-    
+
     // Refresh feather icons
     if (typeof feather !== 'undefined') {
       feather.replace();
     }
-    
+
     console.log('Editor cleared and new character created');
   }
 
@@ -1511,7 +1730,7 @@ class CharacterBuilder {
       // Create a new character when opening the modal
       this.createNewCharacter();
       this.populateEditor();
-      
+
       this.modal.style.display = 'block';
       // Focus on the first input
       const firstInput = this.characterEditor.querySelector('input');
@@ -1530,9 +1749,11 @@ class CharacterBuilder {
   closeModal() {
     if (this.modal) {
       this.modal.style.display = 'none';
-      
+
       // Reset modal position
-      const modalContent = this.modal.querySelector('.character-builder-modal-content');
+      const modalContent = this.modal.querySelector(
+        '.character-builder-modal-content'
+      );
       if (modalContent) {
         modalContent.style.transform = 'translate(0px, 0px)';
       }
@@ -1554,13 +1775,15 @@ class CharacterBuilder {
 
       // Validate file size (max 5MB)
       if (file.size > 5 * 1024 * 1024) {
-        alert('Image file is too large. Please select an image smaller than 5MB.');
+        alert(
+          'Image file is too large. Please select an image smaller than 5MB.'
+        );
         return;
       }
 
       // Create a preview
       const reader = new FileReader();
-      reader.onload = (e) => {
+      reader.onload = e => {
         this.displayImagePreview(e.target.result, slotNumber);
       };
       reader.readAsDataURL(file);
@@ -1583,12 +1806,18 @@ class CharacterBuilder {
    */
   async loadCharacterImageForEditor(imagePath, slotNumber = 1) {
     try {
-      console.log(`Loading character image ${slotNumber} for editor from path:`, imagePath);
-      
+      console.log(
+        `Loading character image ${slotNumber} for editor from path:`,
+        imagePath
+      );
+
       // Check if image exists
       const exists = await window.electronAPI.imageExists(imagePath);
       if (!exists) {
-        console.warn(`Character image ${slotNumber} does not exist for editor:`, imagePath);
+        console.warn(
+          `Character image ${slotNumber} does not exist for editor:`,
+          imagePath
+        );
         return;
       }
 
@@ -1602,22 +1831,30 @@ class CharacterBuilder {
         else if (extension === 'gif') mimeType = 'image/gif';
         else if (extension === 'webp') mimeType = 'image/webp';
         else if (extension === 'bmp') mimeType = 'image/bmp';
-        
+
         // Create blob URL from buffer
         const blob = new Blob([imageBuffer], { type: mimeType });
         const imageUrl = URL.createObjectURL(blob);
-        
+
         // Display the image preview
         this.displayImagePreview(imageUrl, slotNumber);
-        console.log(`Character image ${slotNumber} loaded for editor with type:`, mimeType);
+        console.log(
+          `Character image ${slotNumber} loaded for editor with type:`,
+          mimeType
+        );
       } else {
-        console.warn(`Failed to load character image ${slotNumber} buffer for editor:`, imagePath);
+        console.warn(
+          `Failed to load character image ${slotNumber} buffer for editor:`,
+          imagePath
+        );
       }
     } catch (error) {
-      console.error(`Error loading character image ${slotNumber} for editor:`, error);
+      console.error(
+        `Error loading character image ${slotNumber} for editor:`,
+        error
+      );
     }
   }
-
 
   /**
    * Clear image previews
@@ -1625,19 +1862,21 @@ class CharacterBuilder {
   clearImagePreviews() {
     const imagePreview1 = document.getElementById('characterImagePreview1');
     const imagePreview2 = document.getElementById('characterImagePreview2');
-    
+
     if (imagePreview1) {
-      imagePreview1.innerHTML = '<div class="image-placeholder"><i data-feather="image"></i><span>No image</span></div>';
+      imagePreview1.innerHTML =
+        '<div class="image-placeholder"><i data-feather="image"></i><span>No image</span></div>';
     }
     if (imagePreview2) {
-      imagePreview2.innerHTML = '<div class="image-placeholder"><i data-feather="image"></i><span>No image</span></div>';
+      imagePreview2.innerHTML =
+        '<div class="image-placeholder"><i data-feather="image"></i><span>No image</span></div>';
     }
-    
+
     // Refresh feather icons
     if (typeof feather !== 'undefined') {
       feather.replace();
     }
-    
+
     console.log('Image previews cleared');
   }
 
@@ -1645,7 +1884,9 @@ class CharacterBuilder {
    * Display image preview
    */
   displayImagePreview(imageData, slotNumber = 1) {
-    const imagePreview = document.getElementById(`characterImagePreview${slotNumber}`);
+    const imagePreview = document.getElementById(
+      `characterImagePreview${slotNumber}`
+    );
     const chooseBtn = document.getElementById(`characterImageBtn${slotNumber}`);
     const removeBtn = document.getElementById(`removeImageBtn${slotNumber}`);
 
@@ -1663,10 +1904,10 @@ class CharacterBuilder {
    */
   async removeCharacterImage(slotNumber = null) {
     // Show confirmation dialog
-    const confirmMessage = slotNumber ? 
-      `Are you sure you want to permanently delete Image ${slotNumber}? This action cannot be undone.` :
-      'Are you sure you want to permanently delete all character images? This action cannot be undone.';
-    
+    const confirmMessage = slotNumber
+      ? `Are you sure you want to permanently delete Image ${slotNumber}? This action cannot be undone.`
+      : 'Are you sure you want to permanently delete all character images? This action cannot be undone.';
+
     const confirmed = await showConfirmationModal(
       'Delete Image',
       confirmMessage
@@ -1680,7 +1921,9 @@ class CharacterBuilder {
       // Delete the image file if it exists
       if (this.currentCharacter && this.currentCharacter.imagePath1) {
         try {
-          const deleted = await window.electronAPI.deleteImage(this.currentCharacter.imagePath1);
+          const deleted = await window.electronAPI.deleteImage(
+            this.currentCharacter.imagePath1
+          );
           if (deleted) {
             console.log('Image 1 file deleted successfully');
             // Remove from character data
@@ -1709,12 +1952,14 @@ class CharacterBuilder {
       }
       this.currentCharacterImage1 = null;
     }
-    
+
     if (slotNumber === 2 || slotNumber === null) {
       // Delete the image file if it exists
       if (this.currentCharacter && this.currentCharacter.imagePath2) {
         try {
-          const deleted = await window.electronAPI.deleteImage(this.currentCharacter.imagePath2);
+          const deleted = await window.electronAPI.deleteImage(
+            this.currentCharacter.imagePath2
+          );
           if (deleted) {
             console.log('Image 2 file deleted successfully');
             // Remove from character data
@@ -1764,8 +2009,8 @@ class CharacterBuilder {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = 'image/*';
-    
-    input.onchange = async (e) => {
+
+    input.onchange = async e => {
       const file = e.target.files[0];
       if (!file) return;
 
@@ -1778,7 +2023,9 @@ class CharacterBuilder {
 
         // Validate file size (max 5MB)
         if (file.size > 5 * 1024 * 1024) {
-          alert('Image file is too large. Please select an image smaller than 5MB.');
+          alert(
+            'Image file is too large. Please select an image smaller than 5MB.'
+          );
           return;
         }
 
@@ -1794,14 +2041,14 @@ class CharacterBuilder {
         const imageExtension = file.name.split('.').pop();
         const imageFileName = `${character.id}.${imageExtension}`;
         const imagePath = `${imagesDir}/${imageFileName}`;
-        
+
         // Convert file to Uint8Array for saving
         const arrayBuffer = await file.arrayBuffer();
         const uint8Array = new Uint8Array(arrayBuffer);
-        
+
         // Convert to regular array for IPC (Uint8Array might not serialize properly)
         const imageData = Array.from(uint8Array);
-        
+
         // Use the save-image API to save the image
         console.log('Attempting to save image:', imageFileName);
         console.log('Image extension:', imageExtension);
@@ -1809,12 +2056,16 @@ class CharacterBuilder {
         console.log('Uint8Array size:', uint8Array.length);
         console.log('Image data array size:', imageData.length);
         console.log('Character ID:', character.id);
-        
+
         try {
           console.log('About to call saveImage API...');
-          const result = await window.electronAPI.saveImage(character.id, imageData, imageFileName);
+          const result = await window.electronAPI.saveImage(
+            character.id,
+            imageData,
+            imageFileName
+          );
           console.log('Save image result:', result);
-          
+
           // Verify the file was actually created
           const verifyPath = `${imagesDir}/${imageFileName}`;
           console.log('Verifying image was saved at:', verifyPath);
@@ -1824,30 +2075,38 @@ class CharacterBuilder {
           console.error('Error calling saveImage API:', error);
           throw error;
         }
-        
+
         // Update character data
         character.imagePath = imagePath;
-        
+
         // Update the character in the characters array
-        const characterIndex = this.characters.findIndex(c => c.id === character.id);
+        const characterIndex = this.characters.findIndex(
+          c => c.id === character.id
+        );
         if (characterIndex !== -1) {
           this.characters[characterIndex] = character;
         }
-        
+
         // Save updated character
-        await window.electronAPI.writeFile(character.filePath, JSON.stringify(character, null, 2));
+        await window.electronAPI.writeFile(
+          character.filePath,
+          JSON.stringify(character, null, 2)
+        );
 
         // Small delay to ensure file is written
         await new Promise(resolve => setTimeout(resolve, 100));
 
         // Update UI
         this.updateCharacterLibrary();
-        
+
         // If this is the current character being edited, update the editor
-        if (this.currentCharacter && this.currentCharacter.id === character.id) {
+        if (
+          this.currentCharacter &&
+          this.currentCharacter.id === character.id
+        ) {
           this.populateEditor(character);
         }
-        
+
         console.log('Character image added successfully');
       } catch (error) {
         console.error('Error adding character image:', error);
@@ -1872,7 +2131,7 @@ class CharacterBuilder {
 
       const characterData = this.getCharacterFromForm();
       const prompt = this.generateCharacterPrompt(characterData);
-      
+
       if (prompt.trim()) {
         await navigator.clipboard.writeText(prompt);
         const { showToast } = await import('./index.js');
@@ -1903,7 +2162,7 @@ class CharacterBuilder {
 
       const characterData = this.getCharacterFromForm();
       const prompt = this.generateCharacterPrompt(characterData);
-      
+
       if (!prompt.trim()) {
         const { showToast } = await import('./index.js');
         showToast('No character data to export', 'error');
@@ -1912,7 +2171,7 @@ class CharacterBuilder {
 
       // Create markdown content
       const markdown = this.generateMarkdown(characterData, prompt);
-      
+
       // Create and download file
       const blob = new Blob([markdown], { type: 'text/markdown' });
       const url = URL.createObjectURL(blob);
@@ -1940,28 +2199,33 @@ class CharacterBuilder {
   generateMarkdown(characterData, prompt) {
     const name = characterData.name || 'Unnamed Character';
     const timestamp = new Date().toISOString().split('T')[0];
-    
+
     let markdown = `# ${name}\n\n`;
     markdown += `*Generated on ${timestamp}*\n\n`;
-    
+
     markdown += `## Character Prompt\n\n`;
     markdown += `\`\`\`\n${prompt}\n\`\`\`\n\n`;
-    
+
     markdown += `## Character Details\n\n`;
-    
-    if (characterData.gender) markdown += `- **Gender:** ${characterData.gender}\n`;
+
+    if (characterData.gender)
+      markdown += `- **Gender:** ${characterData.gender}\n`;
     if (characterData.age) markdown += `- **Age:** ${characterData.age}\n`;
     if (characterData.hair) markdown += `- **Hair:** ${characterData.hair}\n`;
     if (characterData.eyes) markdown += `- **Eyes:** ${characterData.eyes}\n`;
-    if (characterData.clothing) markdown += `- **Clothing:** ${characterData.clothing}\n`;
-    if (characterData.style) markdown += `- **Style:** ${characterData.style}\n`;
-    if (characterData.personality) markdown += `- **Personality:** ${characterData.personality}\n`;
-    if (characterData.genitals) markdown += `- **Genitals:** ${characterData.genitals}\n`;
+    if (characterData.clothing)
+      markdown += `- **Clothing:** ${characterData.clothing}\n`;
+    if (characterData.style)
+      markdown += `- **Style:** ${characterData.style}\n`;
+    if (characterData.personality)
+      markdown += `- **Personality:** ${characterData.personality}\n`;
+    if (characterData.genitals)
+      markdown += `- **Genitals:** ${characterData.genitals}\n`;
     if (characterData.tags) markdown += `- **Tags:** ${characterData.tags}\n`;
-    
+
     markdown += `\n---\n\n`;
     markdown += `*Exported from PromptWaffel Character Builder*\n`;
-    
+
     return markdown;
   }
 }

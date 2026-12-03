@@ -11,19 +11,22 @@ PromptWaffle is a desktop application for managing, organizing, and composing AI
 ## 📸 Screenshots
 
 ### Main Interface
+
 ![PromptWaffle Main Interface](screenshots/main-interface.png)
 
-*The main interface showing snippet cards, image thumbnails, and compiled prompt output with color-coded organization. Features drag-and-drop composition, live image preview, and real-time prompt compilation.*
+_The main interface showing snippet cards, image thumbnails, and compiled prompt output with color-coded organization. Features drag-and-drop composition, live image preview, and real-time prompt compilation._
 
 ### Wildcard Studio
+
 ![Wildcard Studio Interface](screenshots/wildcard-studio.png)
 
-*The Wildcard Studio interface for dynamic prompt building. Create complex prompts using profiles and wildcard categories with dice-based randomization and real-time prompt assembly.*
+_The Wildcard Studio interface for dynamic prompt building. Create complex prompts using profiles and wildcard categories with dice-based randomization and real-time prompt assembly._
 
 ### Character Builder
+
 ![Character Builder Interface](screenshots/character-builder.png)
 
-*The Character Builder interface for creating detailed character descriptions. Build comprehensive character profiles with reference images, customizable attributes, and automatic prompt generation.*
+_The Character Builder interface for creating detailed character descriptions. Build comprehensive character profiles with reference images, customizable attributes, and automatic prompt generation._
 
 ## 🚀 Quick Start
 
@@ -47,6 +50,7 @@ Welcome to the PromptWaffle Beta Program! This is a source-based application tha
 #### **Step 2: Download & Setup PromptWaffle**
 
 **Option A: Clone from GitHub (Recommended)**
+
 ```bash
 # Clone the repository
 git clone https://github.com/Fablestarexpanse/PromptWaffle.git
@@ -59,6 +63,7 @@ npm install
 ```
 
 **Option B: Download ZIP**
+
 1. **Visit**: [GitHub Repository](https://github.com/Fablestarexpanse/PromptWaffle)
 2. **Download**: Click the green "Code" button → "Download ZIP"
 3. **Extract**: Extract the ZIP file to a folder of your choice
@@ -73,6 +78,7 @@ npm start
 ```
 
 **Alternative launch methods:**
+
 ```bash
 # Development mode with dev tools
 npm run dev
@@ -94,7 +100,7 @@ PromptWaffle can seamlessly integrate with ComfyUI workflows using a simple file
 
 ![ComfyUI Integration](screenshots/comfyui-integration.png)
 
-*Example ComfyUI workflow showing the "Text Load Line From File" node connected to CR Text Replace and Show Any nodes for prompt processing.*
+_Example ComfyUI workflow showing the "Text Load Line From File" node connected to CR Text Replace and Show Any nodes for prompt processing._
 
 **How It Works:**
 
@@ -126,6 +132,7 @@ PromptWaffle can seamlessly integrate with ComfyUI workflows using a simple file
    - Click the refresh button (🔄) on the node to reload the file when you update the prompt in PromptWaffle
 
 **Workflow Example:**
+
 ```
 PromptWaffle → [Save to File] → promptwaffle_prompt.txt
                                     ↓
@@ -135,6 +142,7 @@ ComfyUI → [Text Load Line From File] → [CR Text Replace] → [CR-Prompt list
 ```
 
 **Tips:**
+
 - **File Location**: The file is saved in `PromptWaffle/comfyui/` folder (created automatically)
 - **Auto-Update**: Each time you click "Send to ComfyUI" in PromptWaffle, the file is overwritten with the latest prompt
 - **Refresh in ComfyUI**: Use the refresh button (🔄) on your file-reading node to reload the latest prompt after updating in PromptWaffle
@@ -236,6 +244,7 @@ For more detailed connection instructions, see the [ComfyUI Integration](#-comfy
 ### Version 1.5.2 (Current)
 
 #### Bug Fixes & Improvements
+
 - **Character Update Fix**: Fixed issue where updating a character in the character builder would create duplicate snippet cards instead of updating the existing one
 - **Path Normalization**: Improved path matching logic to handle both forward and backslashes for better cross-platform compatibility
 - **Board Name Display**: Board name now displays on the canvas for better visual identification
@@ -250,6 +259,7 @@ For more detailed connection instructions, see the [ComfyUI Integration](#-comfy
 ### Version 1.5.1
 
 #### Major UI Overhaul
+
 - **Premium Dark Theme**: Complete visual refresh with a modern, cohesive dark color palette.
 - **Glassmorphism Design**: Added semi-transparent, blurred backgrounds to the sidebar and panels for depth and visual hierarchy.
 - **Streamlined Interface**: Removed heavy borders and boxes for a cleaner, more open layout.
@@ -258,17 +268,20 @@ For more detailed connection instructions, see the [ComfyUI Integration](#-comfy
 - **Polished Typography**: Improved readability with better spacing and font weights.
 
 #### Improvements
+
 - **Board Card Styling**: Cards now feature a subtle gradient overlay that respects custom colors while adding depth.
 - **Sidebar Readability**: Increased spacing in the folder tree for easier navigation.
 - **Input Standardization**: Consistent styling for all text inputs and search bars.
 
 #### Security & Stability
+
 - **Electron Launch Fix**: Resolved compatibility issues with Node.js v22 environments.
 - **Security Hardening**: Continued improvements to input validation and path handling.
 
 ### Version 1.4.2
 
 #### Security & Optimization
+
 - **Critical Security Fixes**: Implemented comprehensive input validation and path sanitization across all file system operations to prevent directory traversal and other vulnerabilities.
 - **Launch Stability**: Resolved startup issues related to environment variables and initialization timing.
 - **Performance Improvements**: Refactored application initialization for faster and more reliable startup.
@@ -457,18 +470,21 @@ For detailed ComfyUI integration instructions and advanced node connection guide
 ### Detailed Node Connection Guide
 
 **Connecting to CR-Prompt list (ComfyUI-Impact-Pack):**
+
 1. Add "Text Load Line From File" node and configure it as described in the Quick Start section
 2. Add a **"CR-Prompt list"** node (from ComfyUI-Impact-Pack)
 3. Connect the `line_text` output from "Text Load Line From File" to the `positive` input of "CR-Prompt list"
 4. The CR-Prompt list node will handle the prompt and connect to your image generation workflow
 
 **Connecting to CLIP Text Encode:**
+
 1. Add "Text Load Line From File" node and configure it
 2. Add a **"CLIP Text Encode"** node
 3. Connect the `line_text` output to the `text` input of CLIP Text Encode
 4. Connect CLIP Text Encode to your image generation nodes
 
 **Connecting to Show Any (for debugging):**
+
 1. Add "Text Load Line From File" node and configure it
 2. Add a **"Show Any"** node (from comfyui-easy-use or similar)
 3. Connect the `line_text` output to the `anything` input of Show Any
@@ -511,8 +527,6 @@ For detailed ComfyUI integration instructions and advanced node connection guide
 - **No Telemetry**: No data collection or tracking
 - **Open Source**: Transparent codebase for security review
 - **Local Control**: You own and control all your data
-
-
 
 ## License
 

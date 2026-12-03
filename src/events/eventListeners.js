@@ -231,7 +231,7 @@ async function splitSelectedText() {
       tags: snippet ? [...(snippet.tags || [])] : [],
       created: Date.now(),
       modified: Date.now(),
-              title: selectedTextContent.substring(0, 50),
+      title: selectedTextContent.substring(0, 50),
       description: '',
       category: snippet ? snippet.category || '' : '',
       version: '1.0'
@@ -478,7 +478,9 @@ export function setupEventListeners() {
       },
       sendToComfyUIBtn: async () => {
         try {
-          const { savePromptToComfyUI } = await import('../utils/comfyui-integration.js');
+          const { savePromptToComfyUI } = await import(
+            '../utils/comfyui-integration.js'
+          );
           await savePromptToComfyUI();
         } catch (error) {
           console.error('Error saving prompt to ComfyUI:', error);
@@ -499,7 +501,9 @@ export function setupEventListeners() {
       importDataBtn: async () => {
         try {
           const { importData } = await import('../utils/export-import.js');
-          const confirmed = confirm('Importing data will replace your current data. A backup will be created automatically. Continue?');
+          const confirmed = confirm(
+            'Importing data will replace your current data. A backup will be created automatically. Continue?'
+          );
           if (confirmed) {
             await importData();
           }
@@ -512,31 +516,46 @@ export function setupEventListeners() {
       verifyBackupBtn: async () => {
         try {
           const { showToast } = await import('../utils/index.js');
-          if (!window.electronAPI || typeof window.electronAPI.verifyBackup !== 'function') {
+          if (
+            !window.electronAPI ||
+            typeof window.electronAPI.verifyBackup !== 'function'
+          ) {
             showToast('Verification functionality not available', 'error');
             return;
           }
-          
+
           // Use IPC to show file picker
           const result = await window.electronAPI.openBackupFileDialog();
-          
+
           if (result.cancelled || !result.filePath) {
             return;
           }
-          
+
           showToast('Verifying backup...', 'info');
-          const verifyResult = await window.electronAPI.verifyBackup(result.filePath);
-          
+          const verifyResult = await window.electronAPI.verifyBackup(
+            result.filePath
+          );
+
           if (verifyResult.valid) {
             showToast('Backup verification passed!', 'success');
             console.log('Backup Summary:', verifyResult.summary);
             const summary = verifyResult.summary || {};
-            alert(`Backup Verification Passed!\n\nSummary:\n- Snippets: ${summary.snippets || 0}\n- Boards: ${summary.boards || 0}\n- Characters: ${summary.characters || 0}\n- Character Images: ${summary.characterImages || 0}\n- Board Images: ${summary.boardImages || 0}\n- Profiles: ${summary.profiles || 0}\n- Wildcards: ${summary.wildcards || 0}`);
+            alert(
+              `Backup Verification Passed!\n\nSummary:\n- Snippets: ${summary.snippets || 0}\n- Boards: ${summary.boards || 0}\n- Characters: ${summary.characters || 0}\n- Character Images: ${summary.characterImages || 0}\n- Board Images: ${summary.boardImages || 0}\n- Profiles: ${summary.profiles || 0}\n- Wildcards: ${summary.wildcards || 0}`
+            );
           } else {
-            showToast(`Backup verification found ${verifyResult.issues.length} issue(s)`, 'error');
+            showToast(
+              `Backup verification found ${verifyResult.issues.length} issue(s)`,
+              'error'
+            );
             const issuesText = verifyResult.issues.join('\n');
-            const warningsText = verifyResult.warnings && verifyResult.warnings.length > 0 ? '\n\nWarnings:\n' + verifyResult.warnings.join('\n') : '';
-            alert(`Backup Verification Failed!\n\nIssues:\n${issuesText}${warningsText}`);
+            const warningsText =
+              verifyResult.warnings && verifyResult.warnings.length > 0
+                ? '\n\nWarnings:\n' + verifyResult.warnings.join('\n')
+                : '';
+            alert(
+              `Backup Verification Failed!\n\nIssues:\n${issuesText}${warningsText}`
+            );
           }
         } catch (error) {
           console.error('Error verifying backup:', error);
@@ -766,7 +785,9 @@ export function setupEventListeners() {
           showToast('Snippet updated', 'success');
           // Re-render both sidebar and board to reflect changes
           // Use schedulePartialSidebarUpdate to preserve folder expansion state
-          const { schedulePartialSidebarUpdate } = await import('../bootstrap/sidebar.js');
+          const { schedulePartialSidebarUpdate } = await import(
+            '../bootstrap/sidebar.js'
+          );
           schedulePartialSidebarUpdate();
           // Re-render the board to show updated snippet text
           const { renderBoard } = await import('../bootstrap/boards.js');

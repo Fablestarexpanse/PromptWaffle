@@ -11,7 +11,10 @@ import { showToast } from './index.js';
  */
 export async function exportAllData() {
   try {
-    if (!window.electronAPI || typeof window.electronAPI.exportData !== 'function') {
+    if (
+      !window.electronAPI ||
+      typeof window.electronAPI.exportData !== 'function'
+    ) {
       showToast('Export functionality not available', 'error');
       return false;
     }
@@ -40,7 +43,10 @@ export async function exportAllData() {
  */
 export async function importData() {
   try {
-    if (!window.electronAPI || typeof window.electronAPI.importData !== 'function') {
+    if (
+      !window.electronAPI ||
+      typeof window.electronAPI.importData !== 'function'
+    ) {
       showToast('Import functionality not available', 'error');
       return false;
     }
@@ -54,10 +60,17 @@ export async function importData() {
     }
 
     if (result.success) {
-      showToast('Data imported successfully. Please restart the application.', 'success');
+      showToast(
+        'Data imported successfully. Please restart the application.',
+        'success'
+      );
       // Optionally reload the application
       setTimeout(() => {
-        if (confirm('Data imported successfully. Restart application to load imported data?')) {
+        if (
+          confirm(
+            'Data imported successfully. Restart application to load imported data?'
+          )
+        ) {
           window.location.reload();
         }
       }, 1000);
@@ -80,8 +93,14 @@ export async function importData() {
  */
 export async function verifyBackup(zipPath) {
   try {
-    if (!window.electronAPI || typeof window.electronAPI.verifyBackup !== 'function') {
-      return { valid: false, error: 'Verification functionality not available' };
+    if (
+      !window.electronAPI ||
+      typeof window.electronAPI.verifyBackup !== 'function'
+    ) {
+      return {
+        valid: false,
+        error: 'Verification functionality not available'
+      };
     }
 
     const result = await window.electronAPI.verifyBackup(zipPath);
@@ -92,4 +111,3 @@ export async function verifyBackup(zipPath) {
     return { valid: false, error: error.message || 'Failed to verify backup' };
   }
 }
-
