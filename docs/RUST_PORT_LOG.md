@@ -1,11 +1,9 @@
 # Rust port log
 
 NEXT: M1 in progress (branch `rust-port`). Done: store writes (M1a), snippet
-create/edit modals, folder create (modal, sidebar row, in-snippet-modal),
-context + quick menus, duplicate, delete snippet/folder, toasts (M1b). Left
-for M1: search by tags, sort, collapse/expand-all, saving app-state.json
-(keep every other field), sidebar drag-and-drop (read
-src/bootstrap/drop-handlers.js first). Check every step with
+and folder actions (M1b), search, sort, toggle-all, sidebar state saved to
+app-state.json (M1c). Left for M1: sidebar drag-and-drop (read
+src/bootstrap/sidebar/drop-handlers.js first). Check every step with
 `node scripts/compare-sidebar.js`, `node scripts/compare-actions.js` and
 `cargo test`.
 
@@ -54,6 +52,24 @@ node scripts/compare-actions.js [dataFolder]   # same clicks in both, compare di
 - Found while building it: Rust toggled a folder from its whole header;
   Electron only from `.folder-header-left` (fixed to match).
 
+## M1c (2026-12-03): search, sort, toggle all, sidebar state
+
+- `rust/core`: `filter_tree` (search.js `filterTreeBySearch`),
+  `save_sidebar_state` (writes only `uiState.expandedFolders`,
+  `uiState.searchTerm`, `settings.sortConfig`; every other field and the
+  key order kept; refuses a file whose `uiState`/`settings` is not an
+  object). 3 new tests, 21 in all.
+- `rust/app`: search box + clear button, board tag click fills the search,
+  `#sortMenu` with Electron's six links, toggle-all; the sidebar fields are
+  written whenever they change.
+- compare-actions.js: session 3 searches (match, no match, clear), sorts
+  Z to A and back, toggles twice; 7 mid-session snapshots of sidebar and
+  header. Proof: `ACTIONS IDENTICAL` (41 steps), `SIDEBAR IDENTICAL`.
+  By hand on a copy: open folder, search "a", sort Z to A, restart: all
+  three restored, other app-state.json fields unchanged.
+- Kept for parity: the Sort menu's time choices sort by name (only the
+  direction applies), as in Electron. Fix later with real dates.
+
 ## Electron bugs the Rust app does not copy
 
 Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
@@ -72,6 +88,15 @@ Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
 - "Create new folder" inside the snippet modal opens the sidebar's row, not
   the modal's own; Rust opens the modal's.
 - After a folder toggle, feather leaves both chevron classes on the icon.
+- Search lowercases tags and text but not the term, so a capital in the
+  search never matched; Rust ignores case both sides.
+- A search that hides an open folder makes Electron forget it was open
+  (it reads open folders from the page, which has none at that moment).
+- Sidebar state (open folders, search, sort) is saved only as a side effect
+  of a board autosave, so it was often lost; Rust saves it on change. A
+  saved search is put back in the box but not applied until the next
+  redraw; Rust applies it and shows the clear button.
+- Toggle-all changes its title but its icon never flips; Rust flips both.
 
 ## Deferred to M2 (boards)
 

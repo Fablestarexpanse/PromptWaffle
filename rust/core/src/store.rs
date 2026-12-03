@@ -146,7 +146,7 @@ impl Store {
         Ok(out)
     }
 
-    fn write_json(path: &Path, value: &Value) -> Result<()> {
+    pub(crate) fn write_json(path: &Path, value: &Value) -> Result<()> {
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir)?;
         }
@@ -156,7 +156,7 @@ impl Store {
         fs::rename(&tmp, path)
     }
 
-    fn read_object(path: &Path) -> Result<Map<String, Value>> {
+    pub(crate) fn read_object(path: &Path) -> Result<Map<String, Value>> {
         match serde_json::from_str(&fs::read_to_string(path)?)? {
             Value::Object(map) => Ok(map),
             _ => Err(invalid(format!("{} is not a JSON object", path.display()))),

@@ -16,7 +16,7 @@ use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
 use icons::Icon;
 use pw_core::paths::{data_dir, seed_data_dir, user_data_dir};
-use pw_core::state::{load_startup_state, StartupState};
+use pw_core::state::{load_startup_state, save_sidebar_state, SidebarState, StartupState};
 use pw_core::store::Store;
 use pw_core::tree::{build_tree, Entry};
 use std::path::{Path, PathBuf};
@@ -111,12 +111,37 @@ fn main() {
 fn App() -> Element {
     let app = use_context::<AppData>();
     let mut ui = use_context_provider(|| ui::Ui::new(app.data, app.tree, &app.startup));
+    // Write the sidebar fields of app-state.json whenever they change
+    // (not on the first run: nothing has changed yet).
+    let mut saved = use_signal(|| None::<SidebarState>);
+    use_effect(move || {
+        let now = ui.sidebar_state();
+        let before = saved.peek().clone();
+        saved.set(Some(now.clone()));
+        if before.is_none() || before.as_ref() == Some(&now) {
+            return;
+        }
+        let data = ui.data.peek().clone();
+        if let Err(e) = save_sidebar_state(&data, &now) {
+            ui.toast("error", format!("Could not save sidebar state: {e}"));
+        }
+    });
+    let searching = !ui.search.read().trim().is_empty();
+    // Electron changes the title but its icon never flips (feather has
+    // already replaced the <i> it looks for); the Rust app flips both.
+    let (toggle_title, toggle_icon) = match *ui.all_expanded.read() {
+        true => ("Collapse all folders", "chevrons-up"),
+        false => ("Expand all folders", "chevrons-down"),
+    };
     let logo = format!(
         "data:image/svg+xml;base64,{}",
         base64::engine::general_purpose::STANDARD.encode(LOGO_SVG)
     );
     rsx! {
-        div { class: "app-layout", id: "mainApp", onclick: move |_| ui.menu.set(None),
+        div { class: "app-layout", id: "mainApp", onclick: move |_| {
+                ui.menu.set(None);
+                ui.sort_menu_open.set(false);
+            },
             aside { class: "sidebar",
                 div { class: "sidebar-top",
                     div { class: "sidebar-logo",
@@ -131,15 +156,34 @@ fn App() -> Element {
                             HeaderTool { id: "newSnippetBtn", title: "Create new snippet", icon: "file-plus", label: "Snippet",
                                 onclick: move |_| ui.modal.set(ui::Modal::NewSnippet { folder: String::new() }) }
                             HeaderTool { id: "promptKitBtn", title: "Wildcard Studio - Build prompts with wildcards", icon: "smile", label: "Wildcard Studio" }
-                            HeaderTool { id: "sortBtn", title: "Sort", icon: "menu", label: "Sort" }
-                            HeaderTool { id: "collapseAllBtn", title: "Expand all folders", icon: "chevrons-down", label: "Toggle" }
+                            SortTool {}
+                            HeaderTool {
+                                id: "collapseAllBtn",
+                                title: toggle_title,
+                                icon: toggle_icon,
+                                label: "Toggle",
+                                onclick: move |_| ui.toggle_all(),
+                            }
                             div { class: "vr" }
                             HeaderTool { id: "deleteDropZone", title: "Drag snippets here to delete", icon: "trash-2", label: "Trash" }
                         }
                     }
                     div { class: "search-container",
-                        input { r#type: "text", id: "tagSearchInput", placeholder: "Search by tags..." }
-                        button { id: "clearSearchBtn", class: "search-clear-btn", title: "Clear search", style: "display: none;", Icon { name: "x" } }
+                        input {
+                            r#type: "text",
+                            id: "tagSearchInput",
+                            placeholder: "Search by tags...",
+                            value: "{ui.search}",
+                            oninput: move |e| ui.search.set(e.value()),
+                        }
+                        button {
+                            id: "clearSearchBtn",
+                            class: "search-clear-btn",
+                            title: "Clear search",
+                            style: if searching { "display: block;" } else { "display: none;" },
+                            onclick: move |_| ui.search.set(String::new()),
+                            Icon { name: "x" }
+                        }
                     }
                 }
                 div { id: "rootDropZone", class: "root-drop-zone", title: "Drop here to move to root level", style: "display: flex;",
@@ -182,6 +226,72 @@ fn HeaderTool(
                 Icon { name: icon }
             }
             span { class: "header-tool-label", "{label}" }
+        }
+    }
+}
+
+/// Sort button and its menu (#sortMenu in index.html). As in Electron,
+/// every choice sorts by name; the time choices only set the direction.
+#[component]
+fn SortTool() -> Element {
+    let mut ui = use_context::<ui::Ui>();
+    let mut button: Signal<Option<std::rc::Rc<MountedData>>> = use_signal(|| None);
+    let mut at: Signal<(f64, f64)> = use_signal(|| (0.0, 0.0));
+    let open = *ui.sort_menu_open.read();
+    let (top, left) = at();
+    const CHOICES: [(&str, &str, &str); 6] = [
+        ("name", "asc", "File name (A to Z)"),
+        ("name", "desc", "File name (Z to A)"),
+        ("modifiedAt", "desc", "Modified time (new → old)"),
+        ("modifiedAt", "asc", "Modified time (old → new)"),
+        ("createdAt", "desc", "Created time (new → old)"),
+        ("createdAt", "asc", "Created time (old → new)"),
+    ];
+    rsx! {
+        div { class: "header-tool",
+            div { class: "dropdown", onclick: move |e| e.stop_propagation(),
+                button {
+                    class: "action-button",
+                    id: "sortBtn",
+                    title: "Sort",
+                    onmounted: move |e| button.set(Some(e.data())),
+                    onclick: move |_| {
+                        if open {
+                            ui.sort_menu_open.set(false);
+                            return;
+                        }
+                        ui.menu.set(None);
+                        spawn(async move {
+                            let Some(b) = button.peek().clone() else { return };
+                            if let Ok(r) = b.get_client_rect().await {
+                                at.set((r.max_y() + 5.0, r.min_x()));
+                            }
+                            ui.sort_menu_open.set(true);
+                        });
+                    },
+                    Icon { name: "menu" }
+                }
+                div {
+                    id: "sortMenu",
+                    class: "dropdown-content",
+                    style: if open { format!("display: block; top: {top}px; left: {left}px;") } else { "display: none;".to_string() },
+                    for (field, direction, label) in CHOICES {
+                        a {
+                            href: "#",
+                            "data-sort": field,
+                            "data-direction": direction,
+                            onclick: move |e| {
+                                e.prevent_default();
+                                ui.sort_field.set(field.to_string());
+                                ui.sort_ascending.set(direction == "asc");
+                                ui.sort_menu_open.set(false);
+                            },
+                            "{label}"
+                        }
+                    }
+                }
+            }
+            span { class: "header-tool-label", "Sort" }
         }
     }
 }

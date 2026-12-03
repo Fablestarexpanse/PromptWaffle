@@ -73,6 +73,14 @@ pub struct Ui {
     /// Sidebar "New Folder Name" row: Some(parent folder path) while open.
     pub inline_folder: Signal<Option<String>>,
     pub sort_ascending: Signal<bool>,
+    /// Sort menu field ("name", "modifiedAt", "createdAt"); saved, but only
+    /// the direction changes the order (see `StartupState::sort_field`).
+    pub sort_field: Signal<String>,
+    pub sort_menu_open: Signal<bool>,
+    /// Sidebar search box text.
+    pub search: Signal<String>,
+    /// Last "toggle all" expanded everything (sets its icon and title).
+    pub all_expanded: Signal<bool>,
     pub active_board_id: Signal<String>,
     /// Snippet hover text: (x, y, text).
     pub tooltip: Signal<Option<(f64, f64, String)>>,
@@ -90,6 +98,10 @@ impl Ui {
             toasts: Signal::new(Vec::new()),
             inline_folder: Signal::new(None),
             sort_ascending: Signal::new(startup.sort_ascending),
+            sort_field: Signal::new(startup.sort_field.clone()),
+            sort_menu_open: Signal::new(false),
+            search: Signal::new(startup.search_term.clone()),
+            all_expanded: Signal::new(false),
             active_board_id: Signal::new(startup.active_board_id.clone()),
             tooltip: Signal::new(None),
             next_toast: Signal::new(0),
@@ -150,6 +162,53 @@ impl Ui {
                 self.toast("error", e.to_string());
                 None
             }
+        }
+    }
+
+    /// The tree as the sidebar shows it: search applied, not yet sorted.
+    pub fn shown_tree(&self) -> Vec<Entry> {
+        pw_core::tree::filter_tree(&self.tree.read(), &self.search.read())
+    }
+
+    /// `collapseAllFolders`: if every shown folder is closed, open them all,
+    /// else close them all. Folders hidden by the search keep their state.
+    pub fn toggle_all(&mut self) {
+        fn walk(entries: &[Entry], out: &mut Vec<String>, parent: &str) {
+            for e in entries {
+                if let Entry::Folder { name, children, .. } = e {
+                    let p = if parent.is_empty() {
+                        name.clone()
+                    } else {
+                        format!("{parent}/{name}")
+                    };
+                    walk(children, out, &p);
+                    out.push(p);
+                }
+            }
+        }
+        let mut shown = Vec::new();
+        walk(&self.shown_tree(), &mut shown, "");
+        let mut set = self.expanded.write();
+        let all_closed = shown.iter().all(|p| !set.contains(p));
+        for p in shown {
+            if all_closed {
+                set.insert(p);
+            } else {
+                set.remove(&p);
+            }
+        }
+        self.all_expanded.set(all_closed);
+    }
+
+    /// What app-state.json should hold for the sidebar now.
+    pub fn sidebar_state(&self) -> pw_core::state::SidebarState {
+        let mut expanded: Vec<String> = self.expanded.read().iter().cloned().collect();
+        expanded.sort();
+        pw_core::state::SidebarState {
+            expanded_folders: expanded,
+            search_term: self.search.read().clone(),
+            sort_field: self.sort_field.read().clone(),
+            sort_ascending: *self.sort_ascending.read(),
         }
     }
 

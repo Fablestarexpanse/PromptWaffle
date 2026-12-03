@@ -2,7 +2,7 @@
 //! Port of `buildSidebarTree` (electron/ipc/files.js) and `sortEntries`
 //! (src/bootstrap/sidebar/search.js).
 
-use crate::model::{Board, Snippet};
+use crate::model::{Board, Snippet, Tags};
 use crate::txt::parse_snippet_text_file;
 use serde_json::Value;
 use std::fs;
@@ -189,4 +189,48 @@ fn compare(a: &Entry, b: &Entry, ascending: bool) -> std::cmp::Ordering {
             by_name.reverse()
         }
     })
+}
+
+/// The sidebar search (`filterTreeBySearch` in search.js): snippets whose
+/// list tags or text contain `term`, boards whose name or string tags do,
+/// and the folders holding them. Matching ignores case. Electron lowercases
+/// only the tags and text, so a term with a capital never matched; the Rust
+/// app lowercases the term too.
+pub fn filter_tree(entries: &[Entry], term: &str) -> Vec<Entry> {
+    let term = term.to_lowercase();
+    if term.is_empty() {
+        return entries.to_vec();
+    }
+    let has = |s: &str| s.to_lowercase().contains(&term);
+    let mut out = Vec::new();
+    for e in entries {
+        match e {
+            Entry::Snippet { snippet, .. } => {
+                let tags = matches!(&snippet.tags, Some(Tags::List(l)) if l.iter().any(|t| has(t)));
+                if tags || snippet.text.as_deref().is_some_and(has) {
+                    out.push(e.clone());
+                }
+            }
+            Entry::Board { board, .. } => {
+                if has(&board.name) || board.tags.iter().any(|t| t.as_str().is_some_and(has)) {
+                    out.push(e.clone());
+                }
+            }
+            Entry::Folder {
+                name,
+                path,
+                children,
+            } => {
+                let children = filter_tree(children, &term);
+                if !children.is_empty() {
+                    out.push(Entry::Folder {
+                        name: name.clone(),
+                        path: path.clone(),
+                        children,
+                    });
+                }
+            }
+        }
+    }
+    out
 }

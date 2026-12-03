@@ -9,8 +9,9 @@
 // Needs the Rust app built first (cargo build --manifest-path rust/Cargo.toml).
 // Exits 1 on any difference.
 //
-// Each app runs twice on its folder: session 1 creates, then the app is
-// restarted and session 2 edits and deletes. Electron keeps a "snippets/"
+// Each app runs four times on its folder: session 1 creates; session 2
+// edits and deletes; session 3 searches, sorts and toggles; session 4 only
+// reads the sidebar. Electron keeps a "snippets/"
 // prefix on paths it created this session, so its edit and delete miss the
 // file until a restart; the Rust app does not have that bug (see
 // docs/RUST_PORT_LOG.md), and the restart compares the two fairly.
@@ -140,8 +141,47 @@ const SESSION_2 = [
     'Delete Snippet',
     `__pw.snippetMenu('parity root snippet', 'Delete Snippet')`
   ],
-  ['confirm delete', `__pw.click('#confirmationConfirm')`]
+  ['confirm delete', `__pw.click('#confirmationConfirm')`],
+  // Parity Folder is open: this closes every folder, so session 3 starts
+  // the same in both apps (the Rust app saves open folders, Electron not).
+  ['toggle all (close)', `__pw.click('#collapseAllBtn')`]
 ];
+// A fresh session: Electron's sidebar text is stale after an edit until a
+// restart, and a search that hides open folders makes it forget them, so
+// all folders start closed. Snapshots ('@name') compare mid-session.
+const SESSION_3 = [
+  ['search', `__pw.type('#tagSearchInput', 'gamma')`],
+  ['@search "gamma"'],
+  ['search no match', `__pw.type('#tagSearchInput', 'zzzz-no-match')`],
+  ['@search no match'],
+  ['clear search', `__pw.click('#clearSearchBtn')`],
+  ['@search cleared'],
+  ['open Sort', `__pw.click('#sortBtn')`],
+  ['@sort menu open'],
+  [
+    'Z to A',
+    `__pw.click('#sortMenu a[data-sort="name"][data-direction="desc"]')`
+  ],
+  ['@sorted Z to A'],
+  ['open Sort', `__pw.click('#sortBtn')`],
+  [
+    'A to Z',
+    `__pw.click('#sortMenu a[data-sort="name"][data-direction="asc"]')`
+  ],
+  ['toggle all', `__pw.click('#collapseAllBtn')`],
+  ['@toggled once'],
+  ['toggle all', `__pw.click('#collapseAllBtn')`],
+  ['@toggled twice']
+];
+
+// Header bits a snapshot compares besides the sidebar. Not the sort menu's
+// position: that is layout, not behaviour.
+const HEADER = `JSON.stringify({
+  search: document.querySelector('#tagSearchInput').value,
+  clearButton: document.querySelector('#clearSearchBtn').style.display,
+  sortMenu: document.querySelector('#sortMenu').style.display,
+  toggleTitle: document.querySelector('#collapseAllBtn').title
+})`;
 
 // What the page shows, for a failed step's message.
 const STATE = `JSON.stringify({
@@ -217,7 +257,15 @@ async function session(which, data, opts, steps) {
   const app = await boot(which, data, { ...opts, keep: true });
   try {
     await app.eval(HELPERS);
+    const snaps = {};
     for (const [what, expr] of steps) {
+      if (what.startsWith('@')) {
+        snaps[what] = {
+          header: JSON.parse(await app.eval(HEADER)),
+          sidebar: mask(await sidebar(app))
+        };
+        continue;
+      }
       try {
         await app.eval(expr);
       } catch (err) {
@@ -231,6 +279,7 @@ async function session(which, data, opts, steps) {
     await sleep(1000);
     return {
       app,
+      snaps,
       toasts: (await app.eval('__toasts'))
         .filter(t => !SKIP_TOASTS.includes(t))
         .map(t => t.replace(/snippet_\d+/g, 'snippet_<ms>')),
@@ -246,13 +295,20 @@ async function run(which, data, before) {
   const userData = s1.app.userData;
   try {
     const s2 = await session(which, data, { userData }, SESSION_2);
-    // The sidebar as a fresh launch shows it: Electron does not redraw an
-    // edited snippet's text until then.
-    const s3 = await session(which, data, { userData }, []);
+    const s3 = await session(which, data, { userData }, SESSION_3);
+    // The sidebar as a fresh launch shows it.
+    const s4 = await session(which, data, { userData }, []);
     return {
       files: readSnippets(s2.app.dataDir, before),
-      toasts: [...s1.toasts, '(restart)', ...s2.toasts],
-      sidebar: s3.sidebar
+      toasts: [
+        ...s1.toasts,
+        '(restart)',
+        ...s2.toasts,
+        '(restart)',
+        ...s3.toasts
+      ],
+      sidebar: s4.sidebar,
+      snaps: s3.snaps
     };
   } finally {
     removeDir(userData);
@@ -278,9 +334,20 @@ async function run(which, data, before) {
     out.push(
       `toasts:\n    electron: ${JSON.stringify(e.toasts)}\n    rust:     ${JSON.stringify(r.toasts)}`
     );
+  for (const name of Object.keys(e.snaps)) {
+    const a = e.snaps[name];
+    const b = r.snaps[name];
+    if (JSON.stringify(a.header) !== JSON.stringify(b.header))
+      out.push(
+        `${name} header:
+    electron: ${JSON.stringify(a.header)}
+    rust:     ${JSON.stringify(b.header)}`
+      );
+    diff(a.sidebar, b.sidebar, `${name} #foldersContainer`, out);
+  }
   diff(e.sidebar, r.sidebar, '#foldersContainer', out);
   console.log(
-    `${SESSION_1.length + SESSION_2.length} steps; ${keys.length} files; toasts: ${JSON.stringify(r.toasts)}`
+    `${SESSION_1.length + SESSION_2.length + SESSION_3.length} steps (${Object.keys(r.snaps).length} snapshots); ${keys.length} files; toasts: ${JSON.stringify(r.toasts)}`
   );
   if (out.length) {
     console.error(`ACTIONS DIFFER (${out.length}):\n  ${out.join('\n  ')}`);

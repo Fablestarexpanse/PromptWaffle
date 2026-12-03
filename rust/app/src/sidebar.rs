@@ -17,7 +17,7 @@ const CONNECTOR_BG: &str = "rgba(255, 255, 255, 0.2)";
 #[component]
 pub fn FoldersContainer() -> Element {
     let ui = use_context::<Ui>();
-    let mut entries = ui.tree.read().clone();
+    let mut entries = ui.shown_tree();
     sort_root(&mut entries, *ui.sort_ascending.read());
     rsx! {
         div { id: "foldersContainer",
@@ -275,7 +275,7 @@ fn board_info(b: &Board) -> String {
 
 #[component]
 fn BoardItem(path: String, board: Board, depth: usize, is_last: bool) -> Element {
-    let ui = use_context::<Ui>();
+    let mut ui = use_context::<Ui>();
     let active = board.id == *ui.active_board_id.read();
     let (rgb, bg) = if active {
         ("46, 204, 113", "0.2")
@@ -342,6 +342,14 @@ fn BoardItem(path: String, board: Board, depth: usize, is_last: bool) -> Element
                         for tag in tags {
                             span {
                                 class: "tag",
+                                // filterByTag: the tag goes in the search box.
+                                onclick: {
+                                    let tag = tag.clone();
+                                    move |e: MouseEvent| {
+                                        e.stop_propagation();
+                                        ui.search.set(tag.clone());
+                                    }
+                                },
                                 title: "Click to filter by tag: {tag}",
                                 style: "display: inline-block; background: rgba(255, 255, 255, 0.2); color: rgb(255, 255, 255); padding: 2px 6px; border-radius: 3px; font-size: 10px; font-weight: 500; cursor: pointer; user-select: none; transition: 0.2s;",
                                 "{tag}"
