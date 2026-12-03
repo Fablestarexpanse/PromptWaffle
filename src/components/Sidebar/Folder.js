@@ -5,6 +5,7 @@ import {
 } from '../../utils/index.js';
 import { escapeHtml } from '../../utils/escapeHtml.js';
 import { showToast } from '../../utils/index.js';
+import { createDragImage } from '../../ui/dnd.js';
 /**
  * Create a folder element with improved error handling and defensive programming
  * @param {Object} props - The properties for the folder element.
@@ -208,11 +209,9 @@ export function createFolderElement({
         })
       );
       // Optionally, set a drag image
-      if (typeof createDragImage === 'function') {
-        const dragImageData = createDragImage(name, 'folder');
-        if (dragImageData && dragImageData.element) {
-          e.dataTransfer.setDragImage(dragImageData.element, 10, 10);
-        }
+      const dragImageData = createDragImage(name, 'folder');
+      if (dragImageData && dragImageData.element) {
+        e.dataTransfer.setDragImage(dragImageData.element, 10, 10);
       }
     });
     // Remove draggable and dragstart from folderElement

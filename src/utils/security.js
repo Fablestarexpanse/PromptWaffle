@@ -45,7 +45,7 @@ function validateAndSanitizePath(filePath, allowedExtensions = ALLOWED_EXTENSION
     }
 
     // Remove directory traversal attempts
-    let sanitizedPath = filePath
+    const sanitizedPath = filePath
       .replace(/^(\.\.(\/|\\|$))+/, '') // Remove leading ../
       .replace(/[<>:"|?*]/g, '') // Remove invalid Windows characters
       .replace(/\/{2,}/g, '/') // Normalize multiple slashes
@@ -253,23 +253,6 @@ function logSecurityEvent(event, details = {}) {
   }
 }
 
-/**
- * Gets security statistics
- * @returns {Object} - Security statistics
- */
-function getSecurityStats() {
-  try {
-    // In main process, return basic stats
-    return { 
-      totalEvents: 0, 
-      eventsByType: {}, 
-      recentEvents: [] 
-    };
-  } catch (error) {
-    console.error('[Security] Error getting security stats:', error);
-    return { totalEvents: 0, eventsByType: {}, recentEvents: [] };
-  }
-}
 
 module.exports = {
   validateAndSanitizePath,
@@ -280,7 +263,6 @@ module.exports = {
   validateIPCParams,
   IPC_SCHEMAS,
   logSecurityEvent,
-  getSecurityStats,
   ALLOWED_EXTENSIONS,
   MAX_PATH_LENGTH,
   MAX_FILE_SIZE

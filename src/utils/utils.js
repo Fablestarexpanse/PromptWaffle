@@ -439,7 +439,7 @@ function getFieldDisplayName(fieldId) {
 function formatForObsidian(data) {
   const { boardName, boardTags, compiledPrompt, metadata, exportDate } = data;
   
-  let content = `---
+  const content = `---
 title: "${boardName}"
 created: "${new Date(exportDate).toISOString()}"
 tags: ${boardTags && boardTags.length > 0 ? `[${boardTags.map(tag => `"${tag}"`).join(', ')}]` : '[]'}

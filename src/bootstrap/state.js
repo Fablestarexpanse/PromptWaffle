@@ -1,5 +1,6 @@
 import { AppState } from '../state/appState.js';
 import { getSidebarState, applySidebarState } from './index.js';
+import { showToast } from '../utils/index.js';
 class FileOperationQueue {
   constructor() {
     this.queue = [];
@@ -353,14 +354,12 @@ export async function loadApplicationState() {
               '[DefaultBoard] Failed to write default board file:',
               writeErr
             );
-            if (typeof showToast === 'function')
-              showToast('Failed to write default board file', 'error');
+            showToast('Failed to write default board file', 'error');
           }
         }
       } catch (e) {
         console.error('[DefaultBoard] Error saving default board file:', e);
-        if (typeof showToast === 'function')
-          showToast('Error saving default board file', 'error');
+        showToast('Error saving default board file', 'error');
       }
     }
     return finalState;
@@ -427,7 +426,7 @@ export function restoreUIState() {
     const searchInput = document.getElementById('tagSearchInput');
     if (searchInput && uiState.searchTerm) {
       searchInput.value = uiState.searchTerm;
-      currentSearchTerm = uiState.searchTerm;
+      AppState.setCurrentSearchTerm(uiState.searchTerm);
     }
     // Restore current board
     if (uiState.currentBoardId) {
@@ -501,7 +500,7 @@ export function checkDataIntegrity() {
       return true;
     });
     if (validBoards.length !== boards.length) {
-      boards = validBoards;
+      AppState.setBoards(validBoards);
       scheduleAutosave();
     }
     return true;

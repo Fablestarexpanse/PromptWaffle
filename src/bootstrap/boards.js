@@ -775,9 +775,9 @@ export function updateCurrentBoardInfo() {
   let html =
     '<span class="current-board-label">Current Board:</span> <span class="current-board-icon"><i data-feather="layout"></i></span>';
   if (board.tags && board.tags.length > 0) {
-    html += ` <span class="current-board-tags">${board.tags.map(tag => `<span class=\"board-tag\">${tag}</span>`).join('')}</span>`;
+    html += ` <span class="current-board-tags">${board.tags.map(tag => `<span class="board-tag">${escapeHtml(tag)}</span>`).join('')}</span>`;
   }
-  html += ` <span class="current-board-name">${board.name || 'Untitled'}</span>`;
+  html += ` <span class="current-board-name">${escapeHtml(board.name || 'Untitled')}</span>`;
   infoDiv.innerHTML = html;
   if (window.feather) window.feather.replace();
 }
