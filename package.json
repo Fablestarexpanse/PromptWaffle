@@ -1,6 +1,7 @@
 {
   "name": "promptwaffle",
   "version": "1.5.2",
+  "private": true,
   "description": "A desktop application for creating and managing AI prompt snippets and boards",
   "main": "main.js",
   "scripts": {
@@ -47,7 +48,7 @@
     "electron-builder": "^26.0.12",
     "eslint": "^9.31.0",
     "eslint-config-prettier": "^10.1.8",
-    "eslint-plugin-prettier": "^5.5.3",
+    "globals": "^17.15.0",
     "prettier": "^3.6.2"
   },
   "build": {
@@ -65,7 +66,9 @@
       "preload.js",
       "package.json",
       "boards/**/*",
-      "snippets/**/*"
+      "snippets/**/*",
+      "profiles/**/*",
+      "wildcards/**/*"
     ],
     "directories": {
       "output": "dist",
