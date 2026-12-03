@@ -1,7 +1,7 @@
 import { AppState } from '../../state/appState.js';
 import { escapeHtml } from '../../utils/index.js';
 import { showToast } from '../../utils/index.js';
-import { getActiveBoard } from '../board/board-manager.js';
+import { getActiveBoard } from './board-manager.js';
 
 const compiledCache = new Map();
 

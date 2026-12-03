@@ -9,7 +9,7 @@ import {
   renderBoardSelector,
   setCurrentBoard,
   updateBoardTagsDisplay
-} from '../board/board-manager.js';
+} from './board-manager.js';
 
 /**
  * Calculate optimal card size based on snippet content

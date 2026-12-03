@@ -1,7 +1,7 @@
 import { AppState } from '../../state/appState.js';
 import { showToast } from '../../utils/index.js';
 import { triggerAutosave } from '../index.js';
-import { renderBoardImages } from '../images/reference-images.js';
+import { renderBoardImages } from './reference-images.js';
 
 export async function renderLivePreviewThumbnail(container) {
   try {

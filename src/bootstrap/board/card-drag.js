@@ -1,6 +1,6 @@
 import { saveBoards, triggerAutosave } from '../state.js';
-import { getActiveBoard } from '../board/board-manager.js';
-import { updateCompiledPrompt } from '../board/compiled-prompt.js';
+import { getActiveBoard } from './board-manager.js';
+import { updateCompiledPrompt } from './compiled-prompt.js';
 
 let activeCard = null;
 let offsetX, offsetY;

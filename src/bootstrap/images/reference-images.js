@@ -9,7 +9,7 @@ import {
 import {
   currentMonitoredFolder,
   renderLivePreviewThumbnail
-} from '../images/live-preview.js';
+} from './live-preview.js';
 
 export function createImageThumbnail(imageData, maxSize = 150) {
   return new Promise((resolve, reject) => {
