@@ -23,7 +23,7 @@ module.exports = [
       'preload.js',
       'scripts/**/*.js',
       'eslint.config.js',
-      'src/utils/security.js' // required by main.js, not the renderer
+      'electron/**/*.js'
     ],
     languageOptions: {
       sourceType: 'commonjs',
@@ -33,7 +33,6 @@ module.exports = [
   {
     // Renderer: ES modules in the browser, plus libraries loaded by index.html.
     files: ['src/**/*.js'],
-    ignores: ['src/utils/security.js'],
     languageOptions: {
       sourceType: 'module',
       globals: {

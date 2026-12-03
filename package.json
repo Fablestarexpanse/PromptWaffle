@@ -65,6 +65,7 @@
       "src/**/*",
       "main.js",
       "preload.js",
+      "electron/**/*",
       "package.json",
       "boards/**/*",
       "snippets/**/*",

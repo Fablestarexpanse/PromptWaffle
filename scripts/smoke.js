@@ -25,9 +25,15 @@ async function main() {
   const userDataDir = fs.mkdtempSync(
     path.join(os.tmpdir(), 'promptwaffle-smoke-')
   );
+  // SMOKE_APP=<path to a packaged executable> tests a build instead of the source.
+  const packaged = process.env.SMOKE_APP;
   const app = spawn(
-    electronPath,
-    ['.', '--remote-debugging-port=0', `--user-data-dir=${userDataDir}`],
+    packaged || electronPath,
+    [
+      ...(packaged ? [] : ['.']),
+      '--remote-debugging-port=0',
+      `--user-data-dir=${userDataDir}`
+    ],
     { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] }
   );
   const mainLog = [];
