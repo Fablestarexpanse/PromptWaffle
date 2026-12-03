@@ -1,10 +1,11 @@
 //! The sidebar tree. Same elements, classes, ids, `data-path`s and inline
 //! styles as the Electron renderer (src/components/Sidebar/*.js,
 //! src/bootstrap/sidebar.js), so style.css renders it identically.
-//! Read-only in M0: folders open and close; nothing is written.
+//! M1: folder actions, snippet menus and tooltip write through `Ui`.
 
+use crate::dialogs::delete_confirmation;
 use crate::icons::Icon;
-use crate::AppData;
+use crate::ui::{Menu, MenuKind, Modal, Pending, Ui};
 use dioxus::prelude::*;
 use pw_core::model::{Board, Snippet};
 use pw_core::tree::{sort_children, sort_root, Entry};
@@ -15,9 +16,9 @@ const CONNECTOR_BG: &str = "rgba(255, 255, 255, 0.2)";
 
 #[component]
 pub fn FoldersContainer() -> Element {
-    let app = use_context::<AppData>();
-    let mut entries = app.tree.clone();
-    sort_root(&mut entries, app.startup.sort_ascending);
+    let ui = use_context::<Ui>();
+    let mut entries = ui.tree.read().clone();
+    sort_root(&mut entries, *ui.sort_ascending.read());
     rsx! {
         div { id: "foldersContainer",
             Items { entries, depth: 0, parent_path: String::new() }
@@ -96,12 +97,18 @@ fn Folder(
     depth: usize,
     is_last: bool,
 ) -> Element {
-    let app = use_context::<AppData>();
-    let mut open = use_signal(|| app.startup.expanded_folders.contains(&full_path));
+    let mut ui = use_context::<Ui>();
+    let open = ui.expanded.read().contains(&full_path);
     let mut entries = entries;
-    sort_children(&mut entries, app.startup.sort_ascending);
-    let class = if open() { "folder" } else { "folder collapsed" };
-    let chevron = if open() {
+    sort_children(&mut entries, *ui.sort_ascending.read());
+    let (p_toggle, p_sub, p_new, p_del) = (
+        full_path.clone(),
+        full_path.clone(),
+        full_path.clone(),
+        full_path.clone(),
+    );
+    let class = if open { "folder" } else { "folder collapsed" };
+    let chevron = if open {
         "chevron-down"
     } else {
         "chevron-right"
@@ -118,17 +125,40 @@ fn Folder(
                 class: "folder-header",
                 draggable: "true",
                 style: "position: relative; padding-left: {depth * DEPTH + 8}px;",
-                onclick: move |_| open.toggle(),
-                div { class: "folder-header-left",
+                div {
+                    class: "folder-header-left",
+                    // Only this part toggles, as in Folder.js.
+                    onclick: move |e| {
+                        e.stop_propagation();
+                        let mut set = ui.expanded.write();
+                        if !set.remove(&p_toggle) {
+                            set.insert(p_toggle.clone());
+                        }
+                    },
                     Icon { name: chevron, class: "collapse-icon" }
                     Icon { name: "folder", class: "folder-icon" }
                     span { "{name}" }
                 }
                 div { class: "folder-actions",
-                    button { class: "action-button", title: "New subfolder", Icon { name: "folder-plus" } }
-                    button { class: "action-button", title: "New snippet in folder", Icon { name: "file-plus" } }
-                    button { class: "action-button", title: "New board in folder", Icon { name: "grid" } }
-                    button { class: "action-button", title: "Delete folder", Icon { name: "trash-2" } }
+                    button { class: "action-button", title: "New subfolder",
+                        onclick: move |e| { e.stop_propagation(); ui.inline_folder.set(Some(p_sub.clone())); },
+                        Icon { name: "folder-plus" }
+                    }
+                    button { class: "action-button", title: "New snippet in folder",
+                        onclick: move |e| { e.stop_propagation(); ui.modal.set(Modal::NewSnippet { folder: p_new.clone() }); },
+                        Icon { name: "file-plus" }
+                    }
+                    button { class: "action-button", title: "New board in folder",
+                        onclick: move |e| { e.stop_propagation(); ui.toast("info", "Boards are not in the Rust app yet"); },
+                        Icon { name: "grid" }
+                    }
+                    button { class: "action-button", title: "Delete folder",
+                        onclick: move |e| {
+                            e.stop_propagation();
+                            ui.modal.set(delete_confirmation(&p_del, "folder", Pending::DeleteFolder(p_del.clone())));
+                        },
+                        Icon { name: "trash-2" }
+                    }
                 }
             }
             div { class: "folder-content",
@@ -164,14 +194,53 @@ fn snippet_display_text(s: &Snippet) -> String {
 
 #[component]
 fn SnippetItem(path: String, snippet: Snippet, depth: usize, is_last: bool) -> Element {
+    let mut ui = use_context::<Ui>();
     let character = snippet.is_character();
     let pad = depth * DEPTH + 8;
+    let mut el: Signal<Option<std::rc::Rc<MountedData>>> = use_signal(|| None);
+    let text = snippet.text.clone().unwrap_or_default();
+    // Snippet.js: tooltip for long text, or any character with text.
+    let tip = (text.chars().count() > 80 || (character && !text.is_empty())).then_some(text);
+    let (tip_enter, tip_move) = (tip.clone(), tip);
+    let promptkit = snippet.extra.get("promptkit").is_some_and(|v| !v.is_null());
+    let (p_ctx, p_quick) = (path.clone(), path.clone());
     rsx! {
         div {
             class: if character { "snippet-item character-snippet" } else { "snippet-item" },
             id: "snippet-{css_id(&path)}",
             "data-path": "{path}",
             draggable: "true",
+            onmounted: move |e| el.set(Some(e.data())),
+            onmouseenter: move |e| {
+                if let Some(t) = &tip_enter {
+                    let p = e.client_coordinates();
+                    ui.tooltip.set(Some((p.x, p.y, t.clone())));
+                }
+            },
+            onmousemove: move |e| {
+                if let Some(t) = &tip_move {
+                    let p = e.client_coordinates();
+                    ui.tooltip.set(Some((p.x, p.y, t.clone())));
+                }
+            },
+            onmouseleave: move |_| ui.tooltip.set(None),
+            ondragstart: move |_| ui.tooltip.set(None),
+            oncontextmenu: move |e| {
+                e.prevent_default();
+                e.stop_propagation();
+                let p = e.client_coordinates();
+                ui.menu.set(Some(Menu { kind: MenuKind::Context, x: p.x, y: p.y, path: p_ctx.clone(), promptkit }));
+            },
+            onclick: move |e| {
+                e.stop_propagation();
+                let path = p_quick.clone();
+                spawn(async move {
+                    let Some(m) = el.peek().clone() else { return };
+                    if let Ok(r) = m.get_client_rect().await {
+                        ui.menu.set(Some(Menu { kind: MenuKind::Quick, x: r.min_x(), y: r.max_y() + 5.0, path, promptkit }));
+                    }
+                });
+            },
             style: "position: relative; display: flex; align-items: center; min-height: 60px; max-height: 60px; overflow: hidden; padding: 8px 8px 8px {pad}px; margin: 2px 0px;",
             TreeIndicator { depth, is_last }
             span {
@@ -206,8 +275,8 @@ fn board_info(b: &Board) -> String {
 
 #[component]
 fn BoardItem(path: String, board: Board, depth: usize, is_last: bool) -> Element {
-    let app = use_context::<AppData>();
-    let active = board.id == app.startup.active_board_id;
+    let ui = use_context::<Ui>();
+    let active = board.id == *ui.active_board_id.read();
     let (rgb, bg) = if active {
         ("46, 204, 113", "0.2")
     } else {
@@ -279,6 +348,58 @@ fn BoardItem(path: String, board: Board, depth: usize, is_last: bool) -> Element
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/// The sidebar "New Folder Name" row (`showInlineFolderCreation` /
+/// `createInlineFolder` in item-actions.js), opened by a folder's
+/// "New subfolder" button.
+#[component]
+pub fn InlineFolderCreation() -> Element {
+    let mut ui = use_context::<Ui>();
+    let mut name = use_signal(String::new);
+    let Some(parent) = ui.inline_folder.read().clone() else {
+        return rsx! {};
+    };
+    let p2 = parent.clone();
+    let mut create = move |parent: String| {
+        let n = name.peek().trim().to_string();
+        if n.is_empty() {
+            ui.toast("error", "Please enter a folder name");
+            return;
+        }
+        let msg = match parent.is_empty() {
+            true => format!("Created folder: {n}"),
+            false => format!("Created folder: {n} in {parent}"),
+        };
+        if ui.write(msg, |s| s.create_folder(&parent, &n)).is_some() {
+            name.set(String::new());
+            ui.inline_folder.set(None);
+        }
+    };
+    rsx! {
+        div { id: "inlineFolderCreation", class: "inline-folder-creation", style: "display: block;",
+            label { r#for: "newFolderNameInput", "New Folder Name:" }
+            div { class: "inline-folder-input-container",
+                input {
+                    r#type: "text",
+                    id: "newFolderNameInput",
+                    placeholder: "Enter folder name...",
+                    value: "{name}",
+                    oninput: move |e| name.set(e.value()),
+                    onkeydown: move |e| if e.key() == Key::Enter { create(parent.clone()) },
+                    onmounted: |e| async move { let _ = e.set_focus(true).await; },
+                }
+                button { r#type: "button", id: "createInlineFolderBtn", class: "small-button", title: "Create folder",
+                    onclick: move |_| create(p2.clone()),
+                    Icon { name: "check" }
+                }
+                button { r#type: "button", id: "cancelInlineFolderBtn", class: "small-button secondary", title: "Cancel",
+                    onclick: move |_| { name.set(String::new()); ui.inline_folder.set(None); },
+                    Icon { name: "x" }
                 }
             }
         }

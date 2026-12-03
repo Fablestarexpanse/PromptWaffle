@@ -1,0 +1,324 @@
+//! Modals and toasts, with the ids and classes of src/index.html so
+//! style.css applies and scripted checks can drive both apps the same way.
+
+use crate::icons::Icon;
+use crate::ui::{same_path, Modal, Pending, Ui};
+use dioxus::prelude::*;
+
+#[component]
+pub fn Dialogs() -> Element {
+    let ui = use_context::<Ui>();
+    let modal = ui.modal.read().clone();
+    match modal {
+        Modal::None => rsx! {},
+        Modal::NewSnippet { folder } => rsx! { SnippetModal { folder } },
+        Modal::EditSnippet { path, text, tags } => rsx! { EditSnippetModal { path, text, tags } },
+        Modal::NewFolder => rsx! { FolderModal {} },
+        Modal::Confirm {
+            title,
+            message,
+            action,
+        } => rsx! { ConfirmModal { title, message, action } },
+    }
+}
+
+async fn focus(e: MountedEvent) {
+    let _ = e.set_focus(true).await;
+}
+
+/// `<select>` of every folder (`populateFolderDropdown`): "Root (no folder)"
+/// then each folder indented by depth.
+#[component]
+fn FolderOptions(selected: String) -> Element {
+    let ui = use_context::<Ui>();
+    rsx! {
+        option { value: "", selected: selected.is_empty(), "Root (no folder)" }
+        for (name, path, depth) in ui.all_folders() {
+            option {
+                value: "{path}",
+                selected: !selected.is_empty() && same_path(&path, &selected),
+                {
+                    let indent = "  ".repeat(depth);
+                    match path.replace('\\', "/").rsplit('/').nth(1) {
+                        Some(parent) => format!("{indent}📁 {name} (in {parent})"),
+                        None => format!("{indent}📁 {name}"),
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn SnippetModal(folder: String) -> Element {
+    let mut ui = use_context::<Ui>();
+    let mut text = use_signal(String::new);
+    let mut tags = use_signal(String::new);
+    let mut folder = use_signal(move || folder);
+    let mut new_folder: Signal<Option<String>> = use_signal(|| None);
+    let mut create = move || {
+        let f = folder.peek().clone();
+        let (t, g) = (text.peek().clone(), tags.peek().clone());
+        if let Some(rel) = ui.try_write(|s| s.create_snippet(&f, &t, &g)) {
+            let name = rel
+                .rsplit('/')
+                .next()
+                .unwrap_or(&rel)
+                .trim_end_matches(".json")
+                .to_string();
+            ui.toast("success", format!("Created snippet: {name}"));
+            ui.modal.set(Modal::None);
+        }
+    };
+    let mut add_folder = move || {
+        let Some(name) = new_folder.peek().clone() else {
+            return;
+        };
+        let parent = folder.peek().clone();
+        let msg = match parent.is_empty() {
+            true => format!("Created folder: {}", name.trim()),
+            false => format!(
+                "Created folder: {} in {}",
+                name.trim(),
+                parent.replace('\\', "/")
+            ),
+        };
+        if let Some(rel) = ui.write(msg, |s| s.create_folder(&parent, &name)) {
+            folder.set(rel);
+            new_folder.set(None);
+        }
+    };
+    rsx! {
+        div { id: "snippetModal", class: "modal", style: "display: flex;",
+            div { class: "modal-content",
+                h3 { id: "snippetModalTitle", "Create Snippet" }
+                label { r#for: "snippetTextInput", "Snippet Text:" }
+                textarea {
+                    id: "snippetTextInput",
+                    placeholder: "Enter your snippet text here...",
+                    rows: "6",
+                    value: "{text}",
+                    oninput: move |e| text.set(e.value()),
+                    onmounted: focus,
+                }
+                label { r#for: "snippetTagsInput", "Tags:" }
+                input {
+                    id: "snippetTagsInput",
+                    placeholder: "comma, separated, tags",
+                    value: "{tags}",
+                    oninput: move |e| tags.set(e.value()),
+                }
+                label { r#for: "snippetFolderSelect", "Folder:" }
+                div { class: "folder-selector-container",
+                    select {
+                        id: "snippetFolderSelect",
+                        onchange: move |e| folder.set(e.value()),
+                        FolderOptions { selected: folder() }
+                    }
+                    button {
+                        r#type: "button",
+                        id: "newFolderFromSnippetBtn",
+                        class: "small-button",
+                        title: "Create new folder",
+                        onclick: move |_| new_folder.set(Some(String::new())),
+                        Icon { name: "folder-plus" }
+                    }
+                }
+                if let Some(name) = new_folder() {
+                    div { id: "inlineFolderCreation", class: "inline-folder-creation", style: "display: block;",
+                        label { r#for: "newFolderNameInput", "New Folder Name:" }
+                        div { class: "inline-folder-input-container",
+                            input {
+                                r#type: "text",
+                                id: "newFolderNameInput",
+                                placeholder: "Enter folder name...",
+                                value: "{name}",
+                                oninput: move |e| new_folder.set(Some(e.value())),
+                                onkeydown: move |e| if e.key() == Key::Enter { add_folder() },
+                                onmounted: focus,
+                            }
+                            button { r#type: "button", id: "createInlineFolderBtn", class: "small-button", title: "Create folder",
+                                onclick: move |_| add_folder(),
+                                Icon { name: "check" }
+                            }
+                            button { r#type: "button", id: "cancelInlineFolderBtn", class: "small-button secondary", title: "Cancel",
+                                onclick: move |_| new_folder.set(None),
+                                Icon { name: "x" }
+                            }
+                        }
+                    }
+                }
+                div { class: "modal-buttons",
+                    button { id: "createSnippetConfirmBtn", onclick: move |_| create(), "Create" }
+                    button { id: "cancelSnippetBtn", onclick: move |_| ui.modal.set(Modal::None), "Cancel" }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn EditSnippetModal(path: String, text: String, tags: String) -> Element {
+    let mut ui = use_context::<Ui>();
+    let mut text = use_signal(move || text);
+    let mut tags = use_signal(move || tags);
+    let save = move |_| {
+        let (t, g) = (text.peek().clone(), tags.peek().clone());
+        if ui
+            .write("Snippet updated", |s| s.update_snippet(&path, &t, &g))
+            .is_some()
+        {
+            ui.modal.set(Modal::None);
+        }
+    };
+    rsx! {
+        div { id: "editSnippetModal", class: "modal", style: "display: flex;",
+            div { class: "modal-content",
+                h3 { "Edit Snippet" }
+                label { r#for: "editSnippetTextInput", "Snippet Text:" }
+                textarea {
+                    id: "editSnippetTextInput",
+                    placeholder: "Enter your snippet text here...",
+                    rows: "6",
+                    value: "{text}",
+                    oninput: move |e| text.set(e.value()),
+                    onmounted: focus,
+                }
+                label { r#for: "editSnippetTagsInput", "Tags:" }
+                input {
+                    id: "editSnippetTagsInput",
+                    placeholder: "comma, separated, tags",
+                    value: "{tags}",
+                    oninput: move |e| tags.set(e.value()),
+                }
+                div { class: "modal-buttons",
+                    button { id: "saveEditedSnippetBtn", onclick: save, "Save" }
+                    button { id: "cancelEditSnippetBtn", onclick: move |_| ui.modal.set(Modal::None), "Cancel" }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn FolderModal() -> Element {
+    let mut ui = use_context::<Ui>();
+    let mut name = use_signal(String::new);
+    let mut create = move || {
+        let n = name.peek().clone();
+        if ui
+            .write(format!("Created folder: {}", n.trim()), |s| {
+                s.create_folder("", &n)
+            })
+            .is_some()
+        {
+            ui.modal.set(Modal::None);
+        }
+    };
+    rsx! {
+        div { id: "folderModal", class: "modal", style: "display: flex;",
+            div { class: "modal-content",
+                h3 { "Create Folder" }
+                input {
+                    id: "folderNameInput",
+                    placeholder: "Folder name",
+                    value: "{name}",
+                    oninput: move |e| name.set(e.value()),
+                    onkeydown: move |e| if e.key() == Key::Enter { create() },
+                    onmounted: focus,
+                }
+                button { id: "createFolderConfirmBtn", onclick: move |_| create(), "Create" }
+                button { id: "cancelFolderBtn", onclick: move |_| ui.modal.set(Modal::None), "Cancel" }
+            }
+        }
+    }
+}
+
+#[component]
+fn ConfirmModal(title: String, message: String, action: Pending) -> Element {
+    let mut ui = use_context::<Ui>();
+    let confirm = move |_| {
+        ui.modal.set(Modal::None);
+        match &action {
+            Pending::DeleteSnippet(path) => {
+                ui.write("Snippet deleted successfully", |s| s.delete_file(path));
+            }
+            Pending::DeleteFolder(path) => {
+                ui.write("Folder and all contents deleted", |s| s.delete_folder(path));
+            }
+        }
+    };
+    rsx! {
+        div {
+            id: "confirmationModal",
+            class: "modal",
+            style: "display: flex;",
+            tabindex: "-1",
+            onmounted: focus,
+            // Backdrop click and Escape cancel, as in confirmationModal.js.
+            onclick: move |_| ui.modal.set(Modal::None),
+            onkeydown: move |e| if e.key() == Key::Escape { ui.modal.set(Modal::None) },
+            div { class: "modal-content", onclick: move |e| e.stop_propagation(),
+                h3 { id: "confirmationTitle", "{title}" }
+                p { id: "confirmationMessage", "{message}" }
+                div { class: "modal-buttons",
+                    button {
+                        id: "confirmationCancel",
+                        class: "character-builder-btn character-builder-btn-secondary",
+                        onclick: move |_| ui.modal.set(Modal::None),
+                        "Cancel"
+                    }
+                    button { id: "confirmationConfirm", class: "character-builder-btn character-builder-btn-danger", onclick: confirm, "Delete" }
+                }
+            }
+        }
+    }
+}
+
+/// `showDeleteConfirmation(itemName, itemType)`.
+pub fn delete_confirmation(item_name: &str, item_type: &str, action: Pending) -> Modal {
+    let mut t = item_type.chars();
+    let title = match t.next() {
+        Some(c) => format!("Delete {}{}", c.to_uppercase(), t.as_str()),
+        None => "Delete".into(),
+    };
+    Modal::Confirm {
+        title,
+        message: format!(
+            "Are you sure you want to delete \"{item_name}\"? This action cannot be undone."
+        ),
+        action,
+    }
+}
+
+/// Notyf toasts, top right, 3 s (src/utils/toast.js colours).
+#[component]
+pub fn Toasts() -> Element {
+    let ui = use_context::<Ui>();
+    rsx! {
+        div { class: "notyf", role: "alert", style: "justify-content: flex-start;",
+            for t in ui.toasts.read().iter().cloned() {
+                div { key: "{t.id}", class: "notyf__toast notyf__toast--upper notyf__toast--{t.kind}",
+                    div { class: "notyf__ripple", style: "background: {toast_color(t.kind)};" }
+                    div { class: "notyf__wrapper",
+                        if t.kind == "success" || t.kind == "error" {
+                            div { class: "notyf__icon",
+                                i { class: "notyf__icon--{t.kind}", style: "color: {toast_color(t.kind)};" }
+                            }
+                        }
+                        div { class: "notyf__message", "{t.message}" }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn toast_color(kind: &str) -> &'static str {
+    match kind {
+        "success" => "#3dc763",
+        "error" => "#ed3d3d",
+        "warning" => "orange",
+        _ => "#007bff",
+    }
+}

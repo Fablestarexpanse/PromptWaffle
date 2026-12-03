@@ -1,0 +1,124 @@
+//! Snippet menus and tooltip: src/ui/menus/context.js (right click) and the
+//! quick-action menu and tooltip in src/components/Sidebar/Snippet.js.
+
+use crate::dialogs::delete_confirmation;
+use crate::icons::Icon;
+use crate::ui::{Menu, MenuKind, Modal, Pending, Ui};
+use dioxus::prelude::*;
+
+#[component]
+pub fn Menus() -> Element {
+    let ui = use_context::<Ui>();
+    let menu = ui.menu.read().clone();
+    let tooltip = ui.tooltip.read().clone();
+    rsx! {
+        if let Some(menu) = menu {
+            match menu.kind {
+                MenuKind::Context => rsx! { ContextMenu { menu } },
+                MenuKind::Quick => rsx! { QuickMenu { menu } },
+            }
+        }
+        if let Some((x, y, text)) = tooltip {
+            div {
+                class: "snippet-tooltip",
+                style: "position: fixed; background: rgb(44, 62, 80); color: white; padding: 12px; border-radius: 6px; max-width: 400px; max-height: 200px; overflow-y: auto; z-index: 10000; font-size: 14px; line-height: 1.4; overflow-wrap: break-word; box-shadow: rgba(0, 0, 0, 0.3) 0px 4px 12px; border: 1px solid rgb(52, 73, 94); left: {x + 10.0}px; top: {y - 10.0}px; pointer-events: none;",
+                "{text}"
+            }
+        }
+    }
+}
+
+fn not_ported(mut ui: Ui) {
+    ui.toast("info", "Wildcard Studio is not in the Rust app yet");
+}
+
+fn edit(mut ui: Ui, path: &str) {
+    if let Some(s) = ui.find_snippet(path) {
+        ui.modal.set(Modal::EditSnippet {
+            path: path.to_string(),
+            text: s.text.clone().unwrap_or_default(),
+            tags: s.tags_display(),
+        });
+    }
+}
+
+#[component]
+fn ContextMenu(menu: Menu) -> Element {
+    let mut ui = use_context::<Ui>();
+    let path = menu.path.clone();
+    let (p_edit, p_dup, p_del) = (path.clone(), path.clone(), path.clone());
+    rsx! {
+        div {
+            id: "snippetContextMenu",
+            class: "context-menu",
+            style: "position: fixed; left: {menu.x}px; top: {menu.y}px; z-index: 999999;",
+            if menu.promptkit {
+                div { class: "context-menu-item", onclick: move |_| not_ported(ui),
+                    Icon { name: "layers" }
+                    "Edit with PromptKit"
+                }
+            }
+            div { class: "context-menu-item", onclick: move |_| not_ported(ui),
+                Icon { name: "smile" }
+                "Create Wildcard Studio Profile"
+            }
+            div { class: "context-menu-item", onclick: move |_| edit(ui, &p_edit),
+                Icon { name: "edit-3" }
+                "Edit Snippet"
+            }
+            div {
+                class: "context-menu-item",
+                onclick: move |_| {
+                    ui.write("Snippet duplicated", |s| s.duplicate_snippet(&p_dup));
+                },
+                Icon { name: "copy" }
+                "Duplicate Snippet"
+            }
+            div {
+                class: "context-menu-item",
+                onclick: move |_| {
+                    let text = ui.find_snippet(&p_del).and_then(|s| s.text);
+                    let name = match text {
+                        Some(t) if t.chars().count() > 50 => format!("{}...", t.chars().take(50).collect::<String>()),
+                        Some(t) => t,
+                        None => "this snippet".into(),
+                    };
+                    ui.modal.set(delete_confirmation(&name, "snippet", Pending::DeleteSnippet(p_del.clone())));
+                },
+                Icon { name: "trash-2" }
+                "Delete Snippet"
+            }
+        }
+    }
+}
+
+const QUICK_ITEM: &str = "padding: 8px 16px; cursor: pointer; display: flex; align-items: center; color: white; transition: background-color 0.2s;";
+
+#[component]
+fn QuickMenu(menu: Menu) -> Element {
+    let ui = use_context::<Ui>();
+    let path = menu.path.clone();
+    rsx! {
+        div {
+            class: "quick-action-menu",
+            style: "position: fixed; background: rgb(44, 62, 80); border: 1px solid rgb(52, 73, 94); border-radius: 8px; padding: 8px 0px; box-shadow: rgba(0, 0, 0, 0.3) 0px 4px 12px; z-index: 10001; min-width: 200px; font-size: 14px; left: {menu.x}px; top: {menu.y}px;",
+            div { class: "quick-action-item", style: QUICK_ITEM, onclick: move |_| not_ported(ui),
+                QuickIcon { name: "smile" }
+                "Create Wildcard Studio Profile"
+            }
+            div { class: "quick-action-item", style: QUICK_ITEM, onclick: move |_| edit(ui, &path),
+                QuickIcon { name: "edit-3" }
+                "Edit Snippet"
+            }
+        }
+    }
+}
+
+#[component]
+fn QuickIcon(name: &'static str) -> Element {
+    rsx! {
+        span { style: "margin-right: 8px; width: 16px; height: 16px; display: inline-flex;",
+            Icon { name }
+        }
+    }
+}

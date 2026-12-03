@@ -3308,6 +3308,7 @@ dependencies = [
  "dioxus",
  "promptwaffle-core",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]
