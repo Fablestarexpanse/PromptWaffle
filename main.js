@@ -48,6 +48,32 @@ logger.info('[Main] Loading security utilities...');
 const { validateAndSanitizePath, validateFileSize, logSecurityEvent } = require('./src/utils/security.js');
 logger.info('[Main] Security utilities loaded successfully');
 
+// User data (snippets, boards, profiles, wildcards, comfyui, exports) lives in
+// <userData>/data/prompt-waffle, never in the app folder: that folder is
+// read-only inside a packaged app.asar, and in a source checkout it is the git
+// working tree. An earlier build already stored data at this exact path, so
+// existing installs keep their data.
+const DATA_DIR = path.join(app.getPath('userData'), 'data', 'prompt-waffle');
+const SEED_FOLDERS = ['snippets', 'boards', 'profiles', 'wildcards'];
+
+// First run: copy each bundled folder into DATA_DIR if it is not there yet.
+// Existing user data is never overwritten. Run from source, the "bundled"
+// folders are the checkout's, so data saved by older versions comes along.
+async function seedDataDir() {
+  await fs.mkdir(DATA_DIR, { recursive: true });
+  for (const folder of SEED_FOLDERS) {
+    const dest = path.join(DATA_DIR, folder);
+    if (fsSync.existsSync(dest)) continue;
+    const src = path.join(__dirname, folder);
+    if (fsSync.existsSync(src)) {
+      await copyDirectory(src, dest);
+      logger.info(`[Main] Seeded ${folder}/ into ${DATA_DIR}`);
+    } else {
+      await fs.mkdir(dest, { recursive: true });
+    }
+  }
+}
+
 let mainWindow;
 let imageViewerWindow = null;
 let autoUpdater = null;
@@ -192,9 +218,18 @@ function createImageViewerWindow() {
 
 console.log('[Main] Setting up app event listeners...');
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   console.log('[Main] App is ready, creating window...');
   try {
+    try {
+      await seedDataDir();
+    } catch (error) {
+      logger.error('[Main] Failed to set up data folder:', error);
+      dialog.showErrorBox(
+        'PromptWaffle could not set up its data folder',
+        `${DATA_DIR}\n\n${error.message}`
+      );
+    }
     createWindow();
     console.log('[Main] Window created successfully');
 
@@ -237,7 +272,7 @@ app.on('will-quit', () => {
 
 // Ensure snippets directory exists
 async function ensureSnippetsDir() {
-  const snippetsDir = path.join(__dirname, 'snippets');
+  const snippetsDir = path.join(DATA_DIR, 'snippets');
   try {
     await fs.access(snippetsDir);
   } catch {
@@ -256,10 +291,10 @@ ipcMain.handle('fs-rm', async (event, filePath, options = {}) => {
       throw new Error('Invalid file path');
     }
 
-    const fullPath = path.join(__dirname, filePath);
+    const fullPath = path.join(DATA_DIR, filePath);
 
     // Ensure path is within app directory
-    const appDir = path.resolve(__dirname);
+    const appDir = DATA_DIR;
     if (!fullPath.startsWith(appDir)) {
       logSecurityEvent('path_traversal_attempt', { filePath: filePath, operation: 'fs-rm' });
       throw new Error('Access denied: Path outside application directory');
@@ -291,11 +326,11 @@ ipcMain.handle('fs-rename', async (event, oldPath, newPath) => {
       throw new Error('Invalid file path');
     }
 
-    const fullOldPath = path.join(__dirname, sanitizedOldPath);
-    const fullNewPath = path.join(__dirname, sanitizedNewPath);
+    const fullOldPath = path.join(DATA_DIR, sanitizedOldPath);
+    const fullNewPath = path.join(DATA_DIR, sanitizedNewPath);
 
     // Ensure paths are within app directory
-    const appDir = path.resolve(__dirname);
+    const appDir = DATA_DIR;
     if (!fullOldPath.startsWith(appDir) || !fullNewPath.startsWith(appDir)) {
       throw new Error('Access denied: Path outside application directory');
     }
@@ -317,7 +352,7 @@ ipcMain.handle('fs-listFiles', async (event, dirPath) => {
       logSecurityEvent('invalid_file_path', { dirPath, operation: 'fs-listFiles' });
       return [];
     }
-    const fullPath = path.join(__dirname, sanitizedPath);
+    const fullPath = path.join(DATA_DIR, sanitizedPath);
     const items = await fs.readdir(fullPath, { withFileTypes: true });
     return items.map(item => ({
       name: item.name,
@@ -336,7 +371,7 @@ ipcMain.handle('fs-exists', async (event, filePath) => {
     if (!sanitizedPath) {
       return false;
     }
-    const fullPath = path.join(__dirname, sanitizedPath);
+    const fullPath = path.join(DATA_DIR, sanitizedPath);
     await fs.access(fullPath);
     return true;
   } catch {
@@ -351,7 +386,7 @@ ipcMain.handle('fs-mkdir', async (event, dirPath) => {
       logSecurityEvent('invalid_file_path', { dirPath, operation: 'fs-mkdir' });
       throw new Error('Invalid directory path');
     }
-    const fullPath = path.join(__dirname, sanitizedPath);
+    const fullPath = path.join(DATA_DIR, sanitizedPath);
     await fs.mkdir(fullPath, { recursive: true });
     return true;
   } catch (error) {
@@ -367,7 +402,7 @@ ipcMain.handle('fs-rmdir', async (event, dirPath) => {
       logSecurityEvent('invalid_file_path', { dirPath, operation: 'fs-rmdir' });
       throw new Error('Invalid directory path');
     }
-    const fullPath = path.join(__dirname, sanitizedPath);
+    const fullPath = path.join(DATA_DIR, sanitizedPath);
     await fs.rmdir(fullPath, { recursive: true });
     return true;
   } catch (error) {
@@ -381,7 +416,7 @@ ipcMain.handle('fs-readdir', async (event, dirPath) => {
     // Handle absolute paths correctly
     const fullPath = path.isAbsolute(dirPath)
       ? dirPath
-      : path.join(__dirname, dirPath);
+      : path.join(DATA_DIR, dirPath);
     const items = await fs.readdir(fullPath, { withFileTypes: true });
     return items.map(item => ({
       name: item.name,
@@ -399,7 +434,7 @@ ipcMain.handle('fs-stat', async (event, filePath) => {
     // Handle absolute paths correctly
     const fullPath = path.isAbsolute(filePath)
       ? filePath
-      : path.join(__dirname, filePath);
+      : path.join(DATA_DIR, filePath);
     const stats = await fs.stat(fullPath);
     return {
       isFile: stats.isFile(),
@@ -416,7 +451,7 @@ ipcMain.handle('fs-stat', async (event, filePath) => {
 
 ipcMain.handle('open-data-path', async () => {
   try {
-    const dataPath = path.join(__dirname, 'snippets');
+    const dataPath = path.join(DATA_DIR, 'snippets');
     await ensureSnippetsDir();
     return dataPath;
   } catch (error) {
@@ -428,7 +463,7 @@ ipcMain.handle('open-data-path', async () => {
 ipcMain.handle('get-comfyui-folder', async () => {
   try {
     // Return the comfyui folder in the PromptWaffle directory
-    const comfyuiFolder = path.join(__dirname, 'comfyui');
+    const comfyuiFolder = path.join(DATA_DIR, 'comfyui');
     // Ensure the folder exists
     await fs.mkdir(comfyuiFolder, { recursive: true });
     return comfyuiFolder;
@@ -446,7 +481,7 @@ ipcMain.handle('save-image', async (event, imageId, imageBuffer, filename) => {
     console.log('[Main] save-image called with:', { imageId, filename, bufferSize: imageBuffer.byteLength });
 
     // Create the images directory if it doesn't exist
-    const imagesDir = path.join(__dirname, 'snippets', 'characters', 'images');
+    const imagesDir = path.join(DATA_DIR, 'snippets', 'characters', 'images');
     console.log('[Main] Images directory path:', imagesDir);
 
     await fs.mkdir(imagesDir, { recursive: true });
@@ -482,7 +517,7 @@ ipcMain.handle('save-board-image', async (event, boardId, imageBuffer, filename)
     logger.info('[Main] save-board-image called with:', { boardId, filename, bufferSize: buffer.length });
 
     // Create the board images directory if it doesn't exist
-    const imagesDir = path.join(__dirname, 'snippets', 'boards', 'images', boardId);
+    const imagesDir = path.join(DATA_DIR, 'snippets', 'boards', 'images', boardId);
     logger.info('[Main] Board images directory path:', imagesDir);
 
     await fs.mkdir(imagesDir, { recursive: true });
@@ -511,7 +546,7 @@ ipcMain.handle('delete-board-image', async (event, imagePath) => {
     // Handle both relative and absolute paths
     const fullPath = path.isAbsolute(imagePath)
       ? imagePath
-      : path.join(__dirname, imagePath);
+      : path.join(DATA_DIR, imagePath);
     
     await fs.unlink(fullPath);
     logger.info('[Main] Board image deleted successfully:', fullPath);
@@ -537,8 +572,8 @@ ipcMain.handle('delete-board-image', async (event, imagePath) => {
 
 ipcMain.handle('load-image', async (event, imagePath) => {
   try {
-    // Create full path by joining with __dirname
-    const fullPath = path.join(__dirname, imagePath);
+    // Create full path by joining with DATA_DIR
+    const fullPath = path.join(DATA_DIR, imagePath);
 
     // Read the image file
     const imageBuffer = await fs.readFile(fullPath);
@@ -552,7 +587,7 @@ ipcMain.handle('load-image', async (event, imagePath) => {
 // Handle delete image
 ipcMain.handle('delete-image', async (event, imagePath) => {
   try {
-    const fullPath = path.join(__dirname, imagePath);
+    const fullPath = path.join(DATA_DIR, imagePath);
     await fs.unlink(fullPath);
     console.log('[Main] Image deleted successfully:', fullPath);
     return true;
@@ -589,8 +624,8 @@ ipcMain.handle('image-exists', async (event, imagePath) => {
   try {
     console.log('[Main] image-exists called with path:', imagePath);
 
-    // Create full path by joining with __dirname
-    const fullPath = path.join(__dirname, imagePath);
+    // Create full path by joining with DATA_DIR
+    const fullPath = path.join(DATA_DIR, imagePath);
     console.log('[Main] Full path for image-exists:', fullPath);
 
     // Check if file exists
@@ -606,7 +641,7 @@ ipcMain.handle('image-exists', async (event, imagePath) => {
 
 // Ensure boards directory exists
 async function ensureBoardsDir() {
-  const boardsDir = path.join(__dirname, 'boards');
+  const boardsDir = path.join(DATA_DIR, 'boards');
   try {
     await fs.access(boardsDir);
   } catch {
@@ -616,7 +651,7 @@ async function ensureBoardsDir() {
 
 // Ensure exports directory exists
 async function ensureExportsDir() {
-  const exportsDir = path.join(__dirname, 'exports');
+  const exportsDir = path.join(DATA_DIR, 'exports');
   try {
     await fs.access(exportsDir);
   } catch {
@@ -626,7 +661,7 @@ async function ensureExportsDir() {
 
 // Ensure characters directory exists
 async function ensureCharactersDir() {
-  const charactersDir = path.join(__dirname, 'snippets', 'characters');
+  const charactersDir = path.join(DATA_DIR, 'snippets', 'characters');
   try {
     await fs.access(charactersDir);
   } catch {
@@ -643,7 +678,7 @@ ipcMain.handle('fs-readFile', async (event, filePath) => {
       throw new Error('Invalid file path');
     }
 
-    const fullPath = path.join(__dirname, sanitizedPath);
+    const fullPath = path.join(DATA_DIR, sanitizedPath);
     const content = await fs.readFile(fullPath, 'utf8');
     return content;
   } catch (error) {
@@ -693,7 +728,7 @@ ipcMain.handle('fs-writeFile', async (event, filePath, content) => {
       await ensureExportsDir();
     }
 
-    const fullPath = path.join(__dirname, sanitizedPath);
+    const fullPath = path.join(DATA_DIR, sanitizedPath);
     const dir = path.dirname(fullPath);
     await fs.mkdir(dir, { recursive: true });
     await fs.writeFile(fullPath, content, 'utf8');
@@ -710,7 +745,7 @@ ipcMain.handle('get-initial-data', async () => {
     console.log('[Main] get-initial-data handler called');
     await ensureSnippetsDir();
 
-    const snippetsDir = path.join(__dirname, 'snippets');
+    const snippetsDir = path.join(DATA_DIR, 'snippets');
     const sidebarTree = await buildSidebarTree(snippetsDir);
 
     return {
@@ -1360,7 +1395,7 @@ ipcMain.handle('export-data', async () => {
     const AdmZip = require('adm-zip');
     const zip = new AdmZip();
     
-    const appDir = __dirname;
+    const appDir = DATA_DIR;
     const timestamp = new Date().toISOString().split('T')[0].replace(/-/g, '');
     const zipFilename = `PromptWaffle_Backup_${timestamp}.zip`;
     
@@ -1439,7 +1474,7 @@ ipcMain.handle('import-data', async () => {
     
     const zipPath = result.filePaths[0];
     const zip = new AdmZip(zipPath);
-    const appDir = __dirname;
+    const appDir = DATA_DIR;
     
     // Extract ZIP entries
     const zipEntries = zip.getEntries();
