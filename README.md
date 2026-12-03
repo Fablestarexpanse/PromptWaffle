@@ -30,6 +30,10 @@ _The Character Builder interface for creating detailed character descriptions. B
 
 ## 🚀 Quick Start
 
+### **Windows Installer**
+
+Download `PromptWaffle-Setup-<version>.exe` from [Releases](https://github.com/Fablestarexpanse/PromptWaffle/releases) and run it. It installs for your user only, so no admin rights are needed, and it updates itself when a new release is published. Your snippets, boards and characters live in `%APPDATA%\promptwaffle\data\prompt-waffle`, so uninstalling or reinstalling does not touch them. If you used the older portable `.exe`, install once and your data is already there.
+
 ### **Getting Started (Source-Based Installation)**
 
 Welcome to the PromptWaffle Beta Program! This is a source-based application that requires Node.js to run. Don't worry - we'll guide you through the setup process step by step.
@@ -105,7 +109,7 @@ _Example ComfyUI workflow showing the "Text Load Line From File" node connected 
 **How It Works:**
 
 1. **In PromptWaffle**: Compile your prompt on a board and click "Send to ComfyUI"
-2. **File Saving**: The prompt is automatically saved to `PromptWaffle/comfyui/promptwaffle_prompt.txt`
+2. **File Saving**: The prompt is automatically saved to `%APPDATA%\promptwaffle\data\prompt-waffle\comfyui\promptwaffle_prompt.txt`
 3. **In ComfyUI**: Use a file-reading node to load the prompt into your workflow
 
 **Quick Setup:**
@@ -113,14 +117,14 @@ _Example ComfyUI workflow showing the "Text Load Line From File" node connected 
 1. **Save Prompt from PromptWaffle**:
    - Compile your prompt on a board in PromptWaffle
    - Click the **"Send to ComfyUI"** button in the Compiled Prompt section
-   - The prompt will be saved to: `PromptWaffle/comfyui/promptwaffle_prompt.txt`
+   - The prompt will be saved to: `%APPDATA%\promptwaffle\data\prompt-waffle\comfyui\promptwaffle_prompt.txt`
    - This folder is created automatically on first use
 
 2. **Connect in ComfyUI**:
    - Add a **"Text Load Line From File"** node to your ComfyUI workflow
    - In the file path field, enter the full path to the prompt file:
-     - Example: `F:\PromptWaffel\comfyui\promptwaffle_prompt.txt`
-     - **Important**: Adjust the drive letter/path to match your PromptWaffle installation location
+     - Example: `C:\Users\<you>\AppData\Roaming\promptwaffle\data\prompt-waffle\comfyui\promptwaffle_prompt.txt`
+     - **Important**: ComfyUI needs the expanded path; paste `%APPDATA%` into Explorer to see yours
    - Set the `index` parameter to `0` to read the first (and only) line
    - **Connect the output**:
      - Connect the `line_text` output to your prompt processing nodes
@@ -143,11 +147,11 @@ ComfyUI → [Text Load Line From File] → [CR Text Replace] → [CR-Prompt list
 
 **Tips:**
 
-- **File Location**: The file is saved in `PromptWaffle/comfyui/` folder (created automatically)
+- **File Location**: The file is saved in `%APPDATA%\promptwaffle\data\prompt-waffle\comfyui\` folder (created automatically)
 - **Auto-Update**: Each time you click "Send to ComfyUI" in PromptWaffle, the file is overwritten with the latest prompt
 - **Refresh in ComfyUI**: Use the refresh button (🔄) on your file-reading node to reload the latest prompt after updating in PromptWaffle
-- **Full Path**: For best results, use the full absolute path in ComfyUI (e.g., `F:\PromptWaffel\comfyui\promptwaffle_prompt.txt`)
-- **Finding Your Path**: To find your PromptWaffle installation path, check where you cloned/downloaded the repository
+- **Full Path**: For best results, use the full absolute path in ComfyUI (e.g., `C:\Users\<you>\AppData\Roaming\promptwaffle\data\prompt-waffle\comfyui\promptwaffle_prompt.txt`)
+- **Finding Your Path**: The folder is the same for the installer and for a source checkout; it is not inside the install folder
 - **No Custom Node Required**: This approach uses standard ComfyUI nodes, no custom installation needed
 - **Workflow Persistence**: Once configured, your ComfyUI workflow will remember the file path, so you only need to set it up once
 

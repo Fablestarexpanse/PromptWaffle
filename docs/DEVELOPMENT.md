@@ -487,7 +487,7 @@ npm run build:linux    # Linux
 # All platforms
 npm run build:all
 
-# Portable build
+# Portable .exe (no auto-update: electron-updater needs the installer)
 npm run build:portable
 ```
 

@@ -61,12 +61,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('move-image-viewer', deltaX, deltaY),
   fetchLatestRelease: (repoOwner, repoName) =>
     ipcRenderer.invoke('fetchLatestRelease', repoOwner, repoName),
-  // ComfyUI integration
-  // DEPRECATED: sendToComfyUI uses legacy API-based approach
-  // Use savePromptToFile/getComfyUIFolder + savePromptToComfyUI() instead
-  // Will be removed in v2.0.0
-  sendToComfyUI: (prompt, nodeId, comfyuiUrl) =>
-    ipcRenderer.invoke('send-to-comfyui', prompt, nodeId, comfyuiUrl),
+  // ComfyUI integration (file-based: the ComfyUI node reads the saved prompt)
   savePromptToFile: (prompt, folderPath, filename) =>
     ipcRenderer.invoke('save-prompt-to-file', prompt, folderPath, filename),
   selectFolderAndSavePrompt: prompt =>

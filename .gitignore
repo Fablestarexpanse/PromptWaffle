@@ -15,8 +15,10 @@ logs/
 !.env.example
 *.pem
 *.key
-*.p12
 *.pfx
+*.p12
+.npmrc
+electron-builder.env
 
 # Editors and OS
 .vscode/
