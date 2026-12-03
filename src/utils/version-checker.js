@@ -102,7 +102,10 @@ class VersionChecker {
             currentVersion: currentVersion
           };
         } else {
-          console.warn('Auto-updater failed, falling back to GitHub API:', result.error);
+          console.warn(
+            'Auto-updater failed, falling back to GitHub API:',
+            result.error
+          );
         }
       }
 

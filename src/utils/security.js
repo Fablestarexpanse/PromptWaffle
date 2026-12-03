@@ -9,7 +9,17 @@ const ALLOWED_EXTENSIONS = {
   images: ['.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp'],
   exports: ['.txt', '.json', '.md'],
   characters: ['.json'],
-  all: ['.txt', '.json', '.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp', '.md']
+  all: [
+    '.txt',
+    '.json',
+    '.png',
+    '.jpg',
+    '.jpeg',
+    '.gif',
+    '.bmp',
+    '.webp',
+    '.md'
+  ]
 };
 
 // Maximum file path length to prevent buffer overflow attacks
@@ -24,7 +34,10 @@ const MAX_FILE_SIZE = 10 * 1024 * 1024;
  * @param {string} allowedExtensions - Array of allowed file extensions (with or without dots)
  * @returns {string|null} - Sanitized path or null if invalid
  */
-function validateAndSanitizePath(filePath, allowedExtensions = ALLOWED_EXTENSIONS.all) {
+function validateAndSanitizePath(
+  filePath,
+  allowedExtensions = ALLOWED_EXTENSIONS.all
+) {
   try {
     // Check if path is a string
     if (typeof filePath !== 'string') {
@@ -53,9 +66,13 @@ function validateAndSanitizePath(filePath, allowedExtensions = ALLOWED_EXTENSION
 
     // Check file extension if specified
     if (allowedExtensions && allowedExtensions.length > 0) {
-      const ext = sanitizedPath.toLowerCase().substring(sanitizedPath.lastIndexOf('.'));
+      const ext = sanitizedPath
+        .toLowerCase()
+        .substring(sanitizedPath.lastIndexOf('.'));
       // Normalize extensions to include dots for comparison
-      const normalizedExtensions = allowedExtensions.map(ext => ext.startsWith('.') ? ext : '.' + ext);
+      const normalizedExtensions = allowedExtensions.map(ext =>
+        ext.startsWith('.') ? ext : '.' + ext
+      );
       if (!normalizedExtensions.includes(ext)) {
         console.warn('[Security] File extension not allowed:', ext);
         return null;
@@ -76,7 +93,10 @@ function validateAndSanitizePath(filePath, allowedExtensions = ALLOWED_EXTENSION
  */
 function validateFileSize(content) {
   try {
-    const size = typeof content === 'string' ? Buffer.byteLength(content, 'utf8') : content.length;
+    const size =
+      typeof content === 'string'
+        ? Buffer.byteLength(content, 'utf8')
+        : content.length;
     return size <= MAX_FILE_SIZE;
   } catch (error) {
     console.error('[Security] Error validating file size:', error);
@@ -155,20 +175,22 @@ class RateLimiter {
   isAllowed(identifier) {
     const now = Date.now();
     const windowStart = now - this.windowMs;
-    
+
     if (!this.requests.has(identifier)) {
       this.requests.set(identifier, []);
     }
-    
+
     const userRequests = this.requests.get(identifier);
-    
+
     // Remove old requests outside the window
-    const validRequests = userRequests.filter(timestamp => timestamp > windowStart);
-    
+    const validRequests = userRequests.filter(
+      timestamp => timestamp > windowStart
+    );
+
     if (validRequests.length >= this.maxRequests) {
       return false;
     }
-    
+
     validRequests.push(now);
     this.requests.set(identifier, validRequests);
     return true;
@@ -177,9 +199,11 @@ class RateLimiter {
   cleanup() {
     const now = Date.now();
     const windowStart = now - this.windowMs;
-    
+
     for (const [identifier, requests] of this.requests.entries()) {
-      const validRequests = requests.filter(timestamp => timestamp > windowStart);
+      const validRequests = requests.filter(
+        timestamp => timestamp > windowStart
+      );
       if (validRequests.length === 0) {
         this.requests.delete(identifier);
       } else {
@@ -221,11 +245,15 @@ function validateIPCParams(params, schema) {
  * Common validation schemas for IPC handlers
  */
 const IPC_SCHEMAS = {
-  filePath: (value) => typeof value === 'string' && value.length > 0 && value.length <= MAX_PATH_LENGTH,
-  content: (value) => typeof value === 'string' && validateFileSize(value),
-  url: (value) => typeof value === 'string' && validateURL(value),
-  number: (value) => typeof value === 'number' && !isNaN(value) && isFinite(value),
-  boolean: (value) => typeof value === 'boolean'
+  filePath: value =>
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= MAX_PATH_LENGTH,
+  content: value => typeof value === 'string' && validateFileSize(value),
+  url: value => typeof value === 'string' && validateURL(value),
+  number: value =>
+    typeof value === 'number' && !isNaN(value) && isFinite(value),
+  boolean: value => typeof value === 'boolean'
 };
 
 /**
@@ -243,7 +271,7 @@ function logSecurityEvent(event, details = {}) {
   };
 
   console.warn('[Security Event]', securityLog);
-  
+
   // Store in console for debugging (main process doesn't have localStorage)
   try {
     // In main process, just log to console
@@ -252,7 +280,6 @@ function logSecurityEvent(event, details = {}) {
     console.error('[Security] Error logging security event:', error);
   }
 }
-
 
 module.exports = {
   validateAndSanitizePath,

@@ -260,7 +260,7 @@ export function showSnippetContextMenu(e, snippet, path) {
         console.error('Error in edit snippet menu item:', error);
       }
     };
-    
+
     // Add PromptKit edit option if this is a PromptKit snippet
     if (snippet.promptkit) {
       const promptKitItem = document.createElement('div');
@@ -336,12 +336,12 @@ export function showSnippetContextMenu(e, snippet, path) {
       try {
         contextMenu.remove();
         const snippetText = snippet.text
-                  ? escapeHtml(snippet.text.substring(0, 50)) +
-          (snippet.text.length > 50 ? '...' : '')
+          ? escapeHtml(snippet.text.substring(0, 50)) +
+            (snippet.text.length > 50 ? '...' : '')
           : 'this snippet';
-        
+
         const confirmed = await showDeleteConfirmation(snippetText, 'snippet');
-        
+
         if (!confirmed) {
           return;
         }
@@ -476,7 +476,7 @@ export async function showCardContextMenu(e, cardId, snippetPath) {
         showToast('Error opening edit modal', 'error');
       }
     };
-    
+
     // Add PromptKit edit option if this is a PromptKit snippet
     if (snippet.promptkit) {
       const promptKitItem = document.createElement('div');

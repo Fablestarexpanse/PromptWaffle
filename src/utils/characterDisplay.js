@@ -7,16 +7,31 @@ import { AppState } from '../state/appState.js';
 
 export class CharacterDisplay {
   constructor() {
-    this.characterImagesDisplay = document.getElementById('characterImagesDisplay');
-    this.characterImagesContainer = document.getElementById('characterImagesContainer');
-    this.closeCharacterImagesBtn = document.getElementById('closeCharacterImagesBtn');
+    this.characterImagesDisplay = document.getElementById(
+      'characterImagesDisplay'
+    );
+    this.characterImagesContainer = document.getElementById(
+      'characterImagesContainer'
+    );
+    this.closeCharacterImagesBtn = document.getElementById(
+      'closeCharacterImagesBtn'
+    );
     this.currentActiveCharacter = null;
-    
+
     console.log('CharacterDisplay: Initializing...');
-    console.log('CharacterDisplay: characterImagesDisplay found:', !!this.characterImagesDisplay);
-    console.log('CharacterDisplay: characterImagesContainer found:', !!this.characterImagesContainer);
-    console.log('CharacterDisplay: closeCharacterImagesBtn found:', !!this.closeCharacterImagesBtn);
-    
+    console.log(
+      'CharacterDisplay: characterImagesDisplay found:',
+      !!this.characterImagesDisplay
+    );
+    console.log(
+      'CharacterDisplay: characterImagesContainer found:',
+      !!this.characterImagesContainer
+    );
+    console.log(
+      'CharacterDisplay: closeCharacterImagesBtn found:',
+      !!this.closeCharacterImagesBtn
+    );
+
     this.setupEventListeners();
   }
 
@@ -34,14 +49,20 @@ export class CharacterDisplay {
    * @param {Object} snippet - The character snippet
    */
   async showCharacterImages(snippet) {
-    console.log('CharacterDisplay: showCharacterImages called with snippet:', snippet);
-    
+    console.log(
+      'CharacterDisplay: showCharacterImages called with snippet:',
+      snippet
+    );
+
     if (!snippet || snippet.type !== 'character' || !snippet.characterData) {
-      console.log('CharacterDisplay: Invalid snippet or missing characterData:', {
-        snippet: !!snippet,
-        type: snippet?.type,
-        characterData: !!snippet?.characterData
-      });
+      console.log(
+        'CharacterDisplay: Invalid snippet or missing characterData:',
+        {
+          snippet: !!snippet,
+          type: snippet?.type,
+          characterData: !!snippet?.characterData
+        }
+      );
       return;
     }
 
@@ -93,7 +114,10 @@ export class CharacterDisplay {
 
     for (const imageInfo of imagePaths) {
       try {
-        const imageElement = await this.createCharacterImageThumb(imageInfo.path, imageInfo.label);
+        const imageElement = await this.createCharacterImageThumb(
+          imageInfo.path,
+          imageInfo.label
+        );
         if (imageElement) {
           this.characterImagesContainer.appendChild(imageElement);
         }
@@ -255,19 +279,19 @@ export class CharacterDisplay {
       document.body.removeChild(modal);
     };
 
-    closeBtn.addEventListener('click', (e) => {
+    closeBtn.addEventListener('click', e => {
       e.stopPropagation();
       closeModal();
     });
 
-    modal.addEventListener('click', (e) => {
+    modal.addEventListener('click', e => {
       if (e.target === modal) {
         closeModal();
       }
     });
 
     // ESC key handler
-    const handleKeydown = (e) => {
+    const handleKeydown = e => {
       if (e.key === 'Escape') {
         closeModal();
         document.removeEventListener('keydown', handleKeydown);
@@ -307,12 +331,20 @@ export class CharacterDisplay {
    * @param {Array} cards - Array of cards on the active board
    */
   updateCharacterDisplayForBoard(cards) {
-    console.log('CharacterDisplay: updateCharacterDisplayForBoard called with cards:', cards);
-    
+    console.log(
+      'CharacterDisplay: updateCharacterDisplayForBoard called with cards:',
+      cards
+    );
+
     // Find the first character snippet on the board
     const characterCard = cards.find(card => {
       const snippet = AppState.getSnippetByPath(card.snippetPath);
-      console.log('CharacterDisplay: Checking card:', card.snippetPath, 'snippet type:', snippet?.type);
+      console.log(
+        'CharacterDisplay: Checking card:',
+        card.snippetPath,
+        'snippet type:',
+        snippet?.type
+      );
       return snippet && snippet.type === 'character';
     });
 
@@ -320,7 +352,10 @@ export class CharacterDisplay {
 
     if (characterCard) {
       const snippet = AppState.getSnippetByPath(characterCard.snippetPath);
-      console.log('CharacterDisplay: Showing character images for snippet:', snippet);
+      console.log(
+        'CharacterDisplay: Showing character images for snippet:',
+        snippet
+      );
       this.showCharacterImages(snippet);
     } else {
       console.log('CharacterDisplay: No character cards found, hiding display');

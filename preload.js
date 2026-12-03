@@ -33,7 +33,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Board image handling APIs
   saveBoardImage: (boardId, imageBuffer, filename) =>
     ipcRenderer.invoke('save-board-image', boardId, imageBuffer, filename),
-  deleteBoardImage: imagePath => ipcRenderer.invoke('delete-board-image', imagePath),
+  deleteBoardImage: imagePath =>
+    ipcRenderer.invoke('delete-board-image', imagePath),
   // Clipboard operations
   writeText: text => clipboard.writeText(text),
   readText: () => clipboard.readText(),
@@ -68,16 +69,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('send-to-comfyui', prompt, nodeId, comfyuiUrl),
   savePromptToFile: (prompt, folderPath, filename) =>
     ipcRenderer.invoke('save-prompt-to-file', prompt, folderPath, filename),
-  selectFolderAndSavePrompt: (prompt) =>
+  selectFolderAndSavePrompt: prompt =>
     ipcRenderer.invoke('select-folder-and-save-prompt', prompt),
   getComfyUIFolder: () => ipcRenderer.invoke('get-comfyui-folder'),
   // Export/Import APIs
   exportData: () => ipcRenderer.invoke('export-data'),
   importData: () => ipcRenderer.invoke('import-data'),
   openBackupFileDialog: () => ipcRenderer.invoke('open-backup-file-dialog'),
-  verifyBackup: (zipPath) => ipcRenderer.invoke('verify-backup', zipPath),
+  verifyBackup: zipPath => ipcRenderer.invoke('verify-backup', zipPath),
   // File dialog APIs
-  showSaveDialog: (options) => ipcRenderer.invoke('show-save-dialog', options)
+  showSaveDialog: options => ipcRenderer.invoke('show-save-dialog', options)
 });
 
 // Auto-updater IPC bridge
@@ -86,11 +87,12 @@ contextBridge.exposeInMainWorld('autoUpdaterAPI', {
   downloadUpdate: () => ipcRenderer.invoke('download-update'),
   installUpdate: () => ipcRenderer.invoke('install-update'),
   getAppVersion: () => ipcRenderer.invoke('get-app-version'),
-  onUpdateChecking: (callback) => ipcRenderer.on('update-checking', callback),
-  onUpdateAvailable: (callback) => ipcRenderer.on('update-available', callback),
-  onUpdateNotAvailable: (callback) => ipcRenderer.on('update-not-available', callback),
-  onUpdateError: (callback) => ipcRenderer.on('update-error', callback),
-  onDownloadProgress: (callback) => ipcRenderer.on('download-progress', callback),
-  onUpdateDownloaded: (callback) => ipcRenderer.on('update-downloaded', callback),
-  removeAllListeners: (channel) => ipcRenderer.removeAllListeners(channel)
+  onUpdateChecking: callback => ipcRenderer.on('update-checking', callback),
+  onUpdateAvailable: callback => ipcRenderer.on('update-available', callback),
+  onUpdateNotAvailable: callback =>
+    ipcRenderer.on('update-not-available', callback),
+  onUpdateError: callback => ipcRenderer.on('update-error', callback),
+  onDownloadProgress: callback => ipcRenderer.on('download-progress', callback),
+  onUpdateDownloaded: callback => ipcRenderer.on('update-downloaded', callback),
+  removeAllListeners: channel => ipcRenderer.removeAllListeners(channel)
 });

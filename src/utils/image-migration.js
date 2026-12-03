@@ -35,7 +35,7 @@ export async function migrateBoardImages() {
         }
 
         const sourcePath = image.path || image.imagePath;
-        
+
         // Skip if path is already relative or doesn't exist
         if (sourcePath.startsWith('snippets/')) {
           continue;
@@ -45,15 +45,20 @@ export async function migrateBoardImages() {
           // Check if source file exists
           const exists = await window.electronAPI.stat(sourcePath);
           if (!exists) {
-            errors.push(`Source image not found: ${sourcePath} (board: ${board.name})`);
+            errors.push(
+              `Source image not found: ${sourcePath} (board: ${board.name})`
+            );
             failedCount++;
             continue;
           }
 
           // Read the image file
-          const imageBuffer = await window.electronAPI.loadImageFile(sourcePath);
+          const imageBuffer =
+            await window.electronAPI.loadImageFile(sourcePath);
           if (!imageBuffer) {
-            errors.push(`Failed to read image: ${sourcePath} (board: ${board.name})`);
+            errors.push(
+              `Failed to read image: ${sourcePath} (board: ${board.name})`
+            );
             failedCount++;
             continue;
           }
@@ -71,7 +76,9 @@ export async function migrateBoardImages() {
           );
 
           if (!saveResult || !saveResult.success) {
-            errors.push(`Failed to save image: ${filename} (board: ${board.name})`);
+            errors.push(
+              `Failed to save image: ${filename} (board: ${board.name})`
+            );
             failedCount++;
             continue;
           }
@@ -118,7 +125,7 @@ export async function migrateBoardImages() {
  */
 export async function needsImageMigration() {
   const boards = AppState.getBoards();
-  
+
   for (const board of boards) {
     if (!board.images || !Array.isArray(board.images)) {
       continue;
@@ -142,15 +149,15 @@ export async function needsImageMigration() {
  */
 export async function promptImageMigration() {
   const needsMigration = await needsImageMigration();
-  
+
   if (!needsMigration) {
     return;
   }
 
   const confirmed = confirm(
     'Some board images use absolute paths and may not work after moving or reinstalling.\n\n' +
-    'Would you like to migrate them to the app directory for better portability?\n\n' +
-    'This will copy images to the app directory and update references.'
+      'Would you like to migrate them to the app directory for better portability?\n\n' +
+      'This will copy images to the app directory and update references.'
   );
 
   if (!confirmed) {
@@ -162,15 +169,20 @@ export async function promptImageMigration() {
   const result = await migrateBoardImages();
 
   if (result.success && result.migratedCount > 0) {
-    showToast(`Migrated ${result.migratedCount} image(s) successfully`, 'success');
+    showToast(
+      `Migrated ${result.migratedCount} image(s) successfully`,
+      'success'
+    );
     if (result.failedCount > 0) {
       console.warn('Some images failed to migrate:', result.errors);
     }
   } else if (result.failedCount > 0) {
-    showToast(`Migration completed with ${result.failedCount} error(s)`, 'warning');
+    showToast(
+      `Migration completed with ${result.failedCount} error(s)`,
+      'warning'
+    );
     console.error('Migration errors:', result.errors);
   } else {
     showToast('No images needed migration', 'info');
   }
 }
-

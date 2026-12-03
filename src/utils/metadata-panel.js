@@ -16,7 +16,7 @@ class MetadataPanel {
       size: '',
       negativePrompt: ''
     };
-    
+
     this.init();
   }
 
@@ -24,7 +24,7 @@ class MetadataPanel {
     this.setupEventListeners();
     this.loadMetadata();
     this.replaceFeatherIcons();
-    
+
     // Initialize with current board ID
     this.initializeCurrentBoard();
   }
@@ -34,7 +34,7 @@ class MetadataPanel {
       // Wait for AppState to be available
       let attempts = 0;
       const maxAttempts = 50; // 5 seconds max wait
-      
+
       while (attempts < maxAttempts) {
         try {
           // Try to import AppState
@@ -44,30 +44,39 @@ class MetadataPanel {
             this.currentBoardId = currentBoard.id;
             this.loadBoardMetadata(this.currentBoardId);
             this.loadBoardLockState(this.currentBoardId);
-            console.log('Metadata panel initialized with board:', this.currentBoardId);
+            console.log(
+              'Metadata panel initialized with board:',
+              this.currentBoardId
+            );
             return;
           }
         } catch (error) {
           // AppState not ready yet, continue waiting
         }
-        
+
         // Wait 100ms before next attempt
         await new Promise(resolve => setTimeout(resolve, 100));
         attempts++;
       }
-      
+
       // Fallback: try to get from localStorage
       const savedBoardId = localStorage.getItem('currentBoardId');
       if (savedBoardId) {
         this.currentBoardId = savedBoardId;
         this.loadBoardMetadata(this.currentBoardId);
         this.loadBoardLockState(this.currentBoardId);
-        console.log('Metadata panel initialized with saved board:', this.currentBoardId);
+        console.log(
+          'Metadata panel initialized with saved board:',
+          this.currentBoardId
+        );
       } else {
         console.log('No board ID found for metadata panel initialization');
       }
     } catch (error) {
-      console.warn('Failed to initialize current board for metadata panel:', error);
+      console.warn(
+        'Failed to initialize current board for metadata panel:',
+        error
+      );
     }
   }
 
@@ -107,7 +116,7 @@ class MetadataPanel {
   setupAutoSave() {
     const inputs = [
       'checkpointInput',
-      'cfgInput', 
+      'cfgInput',
       'seedInput',
       'stepsInput',
       'samplerInput',
@@ -123,7 +132,7 @@ class MetadataPanel {
         input.addEventListener('input', () => {
           // Don't save if locked (user can't edit anyway)
           if (this.isLocked) return;
-          
+
           this.updateMetadataFromInputs();
           if (this.currentBoardId) {
             this.saveBoardMetadata(this.currentBoardId);
@@ -138,11 +147,11 @@ class MetadataPanel {
   togglePanel() {
     const panel = document.querySelector('.metadata-panel');
     const toggleBtn = document.getElementById('toggleMetadataBtn');
-    
+
     if (!panel || !toggleBtn) return;
 
     this.isCollapsed = !this.isCollapsed;
-    
+
     if (this.isCollapsed) {
       panel.classList.add('collapsed');
     } else {
@@ -152,7 +161,10 @@ class MetadataPanel {
     // Update toggle button icon
     const icon = toggleBtn.querySelector('i');
     if (icon) {
-      icon.setAttribute('data-feather', this.isCollapsed ? 'chevron-right' : 'chevron-left');
+      icon.setAttribute(
+        'data-feather',
+        this.isCollapsed ? 'chevron-right' : 'chevron-left'
+      );
       if (window.feather) {
         window.feather.replace();
       }
@@ -164,7 +176,7 @@ class MetadataPanel {
     this.updateLockButton();
     this.updateInputFieldsState();
     this.saveBoardLockState();
-    
+
     if (this.isLocked) {
       showToast('Metadata fields locked (read-only)', 'info');
     } else {
@@ -194,7 +206,7 @@ class MetadataPanel {
   updateInputFieldsState() {
     const inputs = [
       'checkpointInput',
-      'cfgInput', 
+      'cfgInput',
       'seedInput',
       'stepsInput',
       'samplerInput',
@@ -214,10 +226,7 @@ class MetadataPanel {
     });
 
     // Disable paste and clear buttons when locked, but keep copy available
-    const disabledWhenLocked = [
-      'pasteMetadataBtn',
-      'clearMetadataBtn'
-    ];
+    const disabledWhenLocked = ['pasteMetadataBtn', 'clearMetadataBtn'];
 
     disabledWhenLocked.forEach(btnId => {
       const btn = document.getElementById(btnId);
@@ -238,18 +247,28 @@ class MetadataPanel {
   }
 
   onBoardChange(boardId) {
-    console.log('Metadata panel: Board change detected:', boardId, 'Current locked:', this.isLocked);
-    
+    console.log(
+      'Metadata panel: Board change detected:',
+      boardId,
+      'Current locked:',
+      this.isLocked
+    );
+
     // Always save current metadata and lock state before switching (if we have a current board)
     this.saveCurrentBoardMetadata();
     this.saveBoardLockState();
-    
+
     // Always load metadata and lock state for new board
     this.currentBoardId = boardId;
     this.loadBoardMetadata(boardId);
     this.loadBoardLockState(boardId);
-    
-    console.log('Metadata panel: Switched to board metadata for:', boardId, 'Locked:', this.isLocked);
+
+    console.log(
+      'Metadata panel: Switched to board metadata for:',
+      boardId,
+      'Locked:',
+      this.isLocked
+    );
   }
 
   saveCurrentBoardMetadata() {
@@ -263,7 +282,11 @@ class MetadataPanel {
     try {
       const key = `promptWaffle_metadata_board_${boardId}`;
       localStorage.setItem(key, JSON.stringify(this.metadata));
-      console.log('Metadata panel: Saved metadata for board:', boardId, this.metadata);
+      console.log(
+        'Metadata panel: Saved metadata for board:',
+        boardId,
+        this.metadata
+      );
     } catch (error) {
       console.warn('Failed to save board metadata to localStorage:', error);
     }
@@ -273,8 +296,13 @@ class MetadataPanel {
     try {
       const key = `promptWaffle_metadata_board_${boardId}`;
       const saved = localStorage.getItem(key);
-      console.log('Metadata panel: Loading metadata for board:', boardId, 'Found:', !!saved);
-      
+      console.log(
+        'Metadata panel: Loading metadata for board:',
+        boardId,
+        'Found:',
+        !!saved
+      );
+
       if (saved) {
         this.metadata = { ...this.metadata, ...JSON.parse(saved) };
         this.updateInputsFromMetadata();
@@ -299,13 +327,14 @@ class MetadataPanel {
       scheduler: document.getElementById('schedulerInput')?.value || '',
       clipskip: document.getElementById('clipskipInput')?.value || '',
       size: document.getElementById('sizeInput')?.value || '',
-      negativePrompt: document.getElementById('negativePromptInput')?.value || ''
+      negativePrompt:
+        document.getElementById('negativePromptInput')?.value || ''
     };
   }
 
   updateInputsFromMetadata() {
     const { metadata } = this;
-    
+
     if (document.getElementById('checkpointInput')) {
       document.getElementById('checkpointInput').value = metadata.checkpoint;
     }
@@ -331,7 +360,8 @@ class MetadataPanel {
       document.getElementById('sizeInput').value = metadata.size;
     }
     if (document.getElementById('negativePromptInput')) {
-      document.getElementById('negativePromptInput').value = metadata.negativePrompt;
+      document.getElementById('negativePromptInput').value =
+        metadata.negativePrompt;
     }
   }
 
@@ -340,20 +370,20 @@ class MetadataPanel {
       showToast('Cannot paste metadata while locked', 'error');
       return;
     }
-    
+
     try {
       const clipboardText = await navigator.clipboard.readText();
       if (!clipboardText) {
         showToast('No text found in clipboard', 'error');
         return;
       }
-      
+
       const parsedMetadata = this.parseMetadataFromText(clipboardText);
       if (Object.keys(parsedMetadata).length === 0) {
         showToast('No valid metadata found in clipboard', 'error');
         return;
       }
-      
+
       this.setMetadata(parsedMetadata);
       if (this.currentBoardId) {
         this.saveBoardMetadata(this.currentBoardId);
@@ -372,7 +402,7 @@ class MetadataPanel {
       showToast('Cannot clear metadata while locked', 'error');
       return;
     }
-    
+
     this.metadata = {
       checkpoint: '',
       cfg: '',
@@ -384,7 +414,7 @@ class MetadataPanel {
       size: '',
       negativePrompt: ''
     };
-    
+
     this.updateInputsFromMetadata();
     if (this.currentBoardId) {
       this.saveBoardMetadata(this.currentBoardId);
@@ -406,33 +436,36 @@ class MetadataPanel {
       size: '',
       negativePrompt: ''
     };
-    
+
     this.updateInputsFromMetadata();
   }
 
   copyMetadata() {
     this.updateMetadataFromInputs();
-    
+
     const metadataText = this.formatMetadataForCopy();
-    
-    navigator.clipboard.writeText(metadataText).then(() => {
-      showToast('Metadata copied to clipboard!', 'success');
-    }).catch(() => {
-      // Fallback for older browsers
-      const textArea = document.createElement('textarea');
-      textArea.value = metadataText;
-      document.body.appendChild(textArea);
-      textArea.select();
-      document.execCommand('copy');
-      textArea.remove();
-      showToast('Metadata copied to clipboard!', 'success');
-    });
+
+    navigator.clipboard
+      .writeText(metadataText)
+      .then(() => {
+        showToast('Metadata copied to clipboard!', 'success');
+      })
+      .catch(() => {
+        // Fallback for older browsers
+        const textArea = document.createElement('textarea');
+        textArea.value = metadataText;
+        document.body.appendChild(textArea);
+        textArea.select();
+        document.execCommand('copy');
+        textArea.remove();
+        showToast('Metadata copied to clipboard!', 'success');
+      });
   }
 
   formatMetadataForCopy() {
     const { metadata } = this;
     const lines = [];
-    
+
     if (metadata.checkpoint) lines.push(`Checkpoint: ${metadata.checkpoint}`);
     if (metadata.cfg) lines.push(`CFG Scale: ${metadata.cfg}`);
     if (metadata.seed) lines.push(`Seed: ${metadata.seed}`);
@@ -441,15 +474,19 @@ class MetadataPanel {
     if (metadata.scheduler) lines.push(`Scheduler: ${metadata.scheduler}`);
     if (metadata.clipskip) lines.push(`Clip Skip: ${metadata.clipskip}`);
     if (metadata.size) lines.push(`Size: ${metadata.size}`);
-    if (metadata.negativePrompt) lines.push(`Negative Prompt: ${metadata.negativePrompt}`);
-    
+    if (metadata.negativePrompt)
+      lines.push(`Negative Prompt: ${metadata.negativePrompt}`);
+
     return lines.join('\n');
   }
 
   parseMetadataFromText(text) {
-    const lines = text.split('\n').map(line => line.trim()).filter(line => line);
+    const lines = text
+      .split('\n')
+      .map(line => line.trim())
+      .filter(line => line);
     const parsed = {};
-    
+
     for (const line of lines) {
       // Match patterns like "Checkpoint: value", "CFG Scale: value", etc.
       const checkpointMatch = line.match(/^Checkpoint:\s*(.+)$/i);
@@ -457,67 +494,72 @@ class MetadataPanel {
         parsed.checkpoint = checkpointMatch[1].trim();
         continue;
       }
-      
+
       const cfgMatch = line.match(/^CFG\s*Scale?:\s*(.+)$/i);
       if (cfgMatch) {
         parsed.cfg = cfgMatch[1].trim();
         continue;
       }
-      
+
       const seedMatch = line.match(/^Seed:\s*(.+)$/i);
       if (seedMatch) {
         parsed.seed = seedMatch[1].trim();
         continue;
       }
-      
+
       const stepsMatch = line.match(/^Steps:\s*(.+)$/i);
       if (stepsMatch) {
         parsed.steps = stepsMatch[1].trim();
         continue;
       }
-      
+
       const samplerMatch = line.match(/^Sampler:\s*(.+)$/i);
       if (samplerMatch) {
         parsed.sampler = samplerMatch[1].trim();
         continue;
       }
-      
+
       const schedulerMatch = line.match(/^Scheduler:\s*(.+)$/i);
       if (schedulerMatch) {
         parsed.scheduler = schedulerMatch[1].trim();
         continue;
       }
-      
+
       const clipskipMatch = line.match(/^Clip\s*Skip:\s*(.+)$/i);
       if (clipskipMatch) {
         parsed.clipskip = clipskipMatch[1].trim();
         continue;
       }
-      
+
       const sizeMatch = line.match(/^Size:\s*(.+)$/i);
       if (sizeMatch) {
         parsed.size = sizeMatch[1].trim();
         continue;
       }
-      
+
       const negativeMatch = line.match(/^Negative\s*Prompt:\s*(.+)$/i);
       if (negativeMatch) {
         parsed.negativePrompt = negativeMatch[1].trim();
         continue;
       }
     }
-    
+
     console.log('Parsed metadata from text:', parsed);
     return parsed;
   }
 
   saveBoardLockState() {
     if (!this.currentBoardId) return;
-    
+
     try {
       const key = `promptWaffle_metadata_locked_board_${this.currentBoardId}`;
       localStorage.setItem(key, JSON.stringify(this.isLocked));
-      console.log('Metadata panel: Saved lock state for board:', this.currentBoardId, 'Locked:', this.isLocked);
+      console.log(
+        'Metadata panel: Saved lock state for board:',
+        this.currentBoardId,
+        'Locked:',
+        this.isLocked
+      );
     } catch (error) {
       console.warn('Failed to save board lock state to localStorage:', error);
     }
@@ -527,18 +569,28 @@ class MetadataPanel {
     try {
       const key = `promptWaffle_metadata_locked_board_${boardId}`;
       const saved = localStorage.getItem(key);
-      console.log('Metadata panel: Loading lock state for board:', boardId, 'Found:', saved);
-      
+      console.log(
+        'Metadata panel: Loading lock state for board:',
+        boardId,
+        'Found:',
+        saved
+      );
+
       if (saved !== null) {
         this.isLocked = JSON.parse(saved);
       } else {
         // Default to unlocked for new boards
         this.isLocked = false;
       }
-      
+
       this.updateLockButton();
       this.updateInputFieldsState();
-      console.log('Metadata panel: Lock state for board:', boardId, 'Locked:', this.isLocked);
+      console.log(
+        'Metadata panel: Lock state for board:',
+        boardId,
+        'Locked:',
+        this.isLocked
+      );
     } catch (error) {
       console.warn('Failed to load board lock state from localStorage:', error);
       this.isLocked = false;
@@ -560,7 +612,10 @@ class MetadataPanel {
 
   saveToLocalStorage() {
     try {
-      localStorage.setItem('promptWaffle_metadata', JSON.stringify(this.metadata));
+      localStorage.setItem(
+        'promptWaffle_metadata',
+        JSON.stringify(this.metadata)
+      );
     } catch (error) {
       console.warn('Failed to save metadata to localStorage:', error);
     }
@@ -606,7 +661,7 @@ class MetadataPanel {
     console.log('Is Locked:', this.isLocked);
     console.log('Current Metadata:', this.metadata);
     console.log('All Board Metadata in localStorage:');
-    
+
     // List all metadata keys
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
@@ -614,7 +669,7 @@ class MetadataPanel {
         console.log(key, ':', localStorage.getItem(key));
       }
     }
-    
+
     console.log('All Board Lock States in localStorage:');
     // List all lock state keys
     for (let i = 0; i < localStorage.length; i++) {
@@ -632,4 +687,4 @@ export const metadataPanel = new MetadataPanel();
 // Make it globally accessible for debugging
 if (typeof window !== 'undefined') {
   window.metadataPanel = metadataPanel;
-} 
+}

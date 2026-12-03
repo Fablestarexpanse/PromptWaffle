@@ -216,7 +216,10 @@ export async function safeElectronAPICall(method, ...args) {
     throw new Error(`Electron API not available. Method: ${method}`);
   }
   if (typeof window.electronAPI[method] !== 'function') {
-    console.error(`[Utils] Electron API method '${method}' not found. Available methods:`, Object.keys(window.electronAPI));
+    console.error(
+      `[Utils] Electron API method '${method}' not found. Available methods:`,
+      Object.keys(window.electronAPI)
+    );
     throw new Error(`Electron API method '${method}' not found`);
   }
   try {
@@ -225,7 +228,10 @@ export async function safeElectronAPICall(method, ...args) {
     console.log(`[Utils] window.electronAPI.${method} completed successfully`);
     return result;
   } catch (error) {
-    console.error(`[Utils] Electron API call failed for method '${method}':`, error);
+    console.error(
+      `[Utils] Electron API call failed for method '${method}':`,
+      error
+    );
     console.error(`[Utils] Error details:`, {
       message: error.message,
       stack: error.stack,
@@ -282,22 +288,25 @@ export async function exportToObsidian() {
   try {
     const exportData = gatherExportData();
     const formattedContent = formatForObsidian(exportData);
-    
+
     // Create export folder and save file (with save dialog)
-    const { filePath, cancelled } = await saveExportToFile(exportData, formattedContent);
-    
+    const { filePath, cancelled } = await saveExportToFile(
+      exportData,
+      formattedContent
+    );
+
     if (cancelled) {
       // User cancelled the save dialog
       return;
     }
-    
+
     // Also copy to clipboard for convenience
     await navigator.clipboard.writeText(formattedContent);
-    
+
     // Show success message
     const { showToast } = await import('./toast.js');
     showToast(`Exported to file: ${filePath}`, 'success');
-    
+
     console.log('Obsidian export:', formattedContent);
     console.log('Saved to file:', filePath);
   } catch (error) {
@@ -312,9 +321,12 @@ async function saveExportToFile(exportData, formattedContent) {
   const boardName = exportData.boardName.replace(/[^a-zA-Z0-9\s-]/g, '').trim();
   const safeBoardName = boardName || 'Untitled';
   const defaultFilename = `${safeBoardName}.md`;
-  
+
   // Show save dialog to let user choose location
-  if (window.electronAPI && typeof window.electronAPI.showSaveDialog === 'function') {
+  if (
+    window.electronAPI &&
+    typeof window.electronAPI.showSaveDialog === 'function'
+  ) {
     const result = await window.electronAPI.showSaveDialog({
       title: 'Export Markdown File',
       defaultPath: defaultFilename,
@@ -323,14 +335,14 @@ async function saveExportToFile(exportData, formattedContent) {
         { name: 'All Files', extensions: ['*'] }
       ]
     });
-    
+
     if (result.canceled || result.cancelled || !result.filePath) {
       return { filePath: null, exportFolder: null, cancelled: true };
     }
-    
+
     // Save the file to the chosen location
     await safeElectronAPICall('writeFile', result.filePath, formattedContent);
-    
+
     return { filePath: result.filePath, exportFolder: null, cancelled: false };
   } else {
     // Fallback: use default export folder if dialog not available
@@ -341,8 +353,6 @@ async function saveExportToFile(exportData, formattedContent) {
     return { filePath, exportFolder, cancelled: false };
   }
 }
-
-
 
 async function ensureDirectoryExists(dirPath) {
   try {
@@ -393,7 +403,7 @@ export function getCompiledPrompt() {
 function getMetadata() {
   const metadataFields = [
     'checkpointInput',
-    'cfgInput', 
+    'cfgInput',
     'seedInput',
     'stepsInput',
     'samplerInput',
@@ -421,24 +431,22 @@ function getMetadata() {
 
 function getFieldDisplayName(fieldId) {
   const nameMap = {
-    'checkpointInput': 'Checkpoint',
-    'cfgInput': 'CFG Scale',
-    'seedInput': 'Seed',
-    'stepsInput': 'Steps',
-    'samplerInput': 'Sampler',
-    'schedulerInput': 'Scheduler',
-    'clipskipInput': 'Clip Skip',
-    'sizeInput': 'Size',
-    'negativePromptInput': 'Negative Prompt'
+    checkpointInput: 'Checkpoint',
+    cfgInput: 'CFG Scale',
+    seedInput: 'Seed',
+    stepsInput: 'Steps',
+    samplerInput: 'Sampler',
+    schedulerInput: 'Scheduler',
+    clipskipInput: 'Clip Skip',
+    sizeInput: 'Size',
+    negativePromptInput: 'Negative Prompt'
   };
   return nameMap[fieldId] || fieldId;
 }
 
-
-
 function formatForObsidian(data) {
   const { boardName, boardTags, compiledPrompt, metadata, exportDate } = data;
-  
+
   const content = `---
 title: "${boardName}"
 created: "${new Date(exportDate).toISOString()}"
@@ -459,20 +467,26 @@ ${boardTags && boardTags.length > 0 ? `**Tags:** ${boardTags.map(tag => `#${tag}
 > [!quote] Generated Prompt
 > ${compiledPrompt || '*No prompt compiled*'}
 
-${Object.keys(metadata).length > 0 ? `
+${
+  Object.keys(metadata).length > 0
+    ? `
 ## ⚙️ Generation Parameters
 
 > [!note] Settings
 > | Parameter | Value |
 > |-----------|-------|
-${Object.entries(metadata).map(([key, value]) => `> | **${key}** | \`${value}\` |`).join('\n')}
-` : ''}
+${Object.entries(metadata)
+  .map(([key, value]) => `> | **${key}** | \`${value}\` |`)
+  .join('\n')}
+`
+    : ''
+}
 
 
 
 ---
 
 `;
-  
+
   return content;
 }

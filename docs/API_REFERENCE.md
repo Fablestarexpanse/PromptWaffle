@@ -1,7 +1,9 @@
 # 📚 PROMPTWAFFLE API REFERENCE
+
 **Version:** 1.3.1 | **Last Updated:** 2024-12-19 | **Status:** ACTIVE DEVELOPMENT
 
 ## 📋 TABLE OF CONTENTS
+
 - [🎯 API OVERVIEW](#-api-overview)
 - [🔌 ELECTRON API](#-electron-api)
 - [⚡ STATE MANAGEMENT API](#-state-management-api)
@@ -18,6 +20,7 @@
 ## 🎯 API OVERVIEW
 
 ### **API ARCHITECTURE**
+
 PromptWaffle provides a comprehensive API system organized into logical modules:
 
 ```
@@ -35,6 +38,7 @@ PromptWaffle provides a comprehensive API system organized into logical modules:
 ```
 
 ### **API DESIGN PRINCIPLES**
+
 1. **Consistency** - Similar operations use similar patterns
 2. **Simplicity** - Clear, intuitive function names
 3. **Error Handling** - Comprehensive error handling with meaningful messages
@@ -48,6 +52,7 @@ PromptWaffle provides a comprehensive API system organized into logical modules:
 ### **MAIN PROCESS API (`main.js`)**
 
 #### **Window Management**
+
 ```javascript
 /**
  * Creates the main application window
@@ -68,6 +73,7 @@ function createImageViewerWindow() {
 ```
 
 #### **IPC Handlers**
+
 ```javascript
 /**
  * Handles file system read operations
@@ -94,6 +100,7 @@ ipcMain.handle('fs-write', async (event, path, data) => {
 ### **PRELOAD SCRIPT API (`preload.js`)**
 
 #### **File System Operations**
+
 ```javascript
 /**
  * Reads a file from the file system
@@ -101,7 +108,7 @@ ipcMain.handle('fs-write', async (event, path, data) => {
  * @returns {Promise<string>} File contents
  * @throws {Error} If file cannot be read
  */
-window.electronAPI.readFile = (path) => ipcRenderer.invoke('fs-read', path);
+window.electronAPI.readFile = path => ipcRenderer.invoke('fs-read', path);
 
 /**
  * Writes data to a file
@@ -110,35 +117,36 @@ window.electronAPI.readFile = (path) => ipcRenderer.invoke('fs-read', path);
  * @returns {Promise<boolean>} Success status
  * @throws {Error} If file cannot be written
  */
-window.electronAPI.writeFile = (path, data) => ipcRenderer.invoke('fs-write', path, data);
+window.electronAPI.writeFile = (path, data) =>
+  ipcRenderer.invoke('fs-write', path, data);
 
 /**
  * Checks if a file or directory exists
  * @param {string} path - Path to check
  * @returns {Promise<boolean>} Existence status
  */
-window.electronAPI.exists = (path) => ipcRenderer.invoke('fs-exists', path);
+window.electronAPI.exists = path => ipcRenderer.invoke('fs-exists', path);
 
 /**
  * Gets file/directory statistics
  * @param {string} path - Path to get stats for
  * @returns {Promise<Object>} File stats object
  */
-window.electronAPI.stat = (path) => ipcRenderer.invoke('fs-stat', path);
+window.electronAPI.stat = path => ipcRenderer.invoke('fs-stat', path);
 
 /**
  * Reads directory contents
  * @param {string} path - Directory path to read
  * @returns {Promise<Array>} Array of directory entries
  */
-window.electronAPI.readdir = (path) => ipcRenderer.invoke('fs-readdir', path);
+window.electronAPI.readdir = path => ipcRenderer.invoke('fs-readdir', path);
 
 /**
  * Removes a file or directory
  * @param {string} path - Path to remove
  * @returns {Promise<boolean>} Success status
  */
-window.electronAPI.deleteFolder = (path) => ipcRenderer.invoke('fs-rm', path);
+window.electronAPI.deleteFolder = path => ipcRenderer.invoke('fs-rm', path);
 ```
 
 ---
@@ -148,6 +156,7 @@ window.electronAPI.deleteFolder = (path) => ipcRenderer.invoke('fs-rm', path);
 ### **APPSTATE CLASS (`src/state/appState.js`)**
 
 #### **Core State Management**
+
 ```javascript
 /**
  * Application state management singleton
@@ -238,6 +247,7 @@ const AppState = {
 ```
 
 #### **Search and Filtering**
+
 ```javascript
 /**
  * Gets the current search term
@@ -273,6 +283,7 @@ setSortConfig(config) {
 ```
 
 #### **Visual Preferences**
+
 ```javascript
 /**
  * Gets compiled colors display setting
@@ -314,6 +325,7 @@ setShowCardColors(show) {
 ### **SIDEBAR COMPONENT (`src/components/Sidebar/`)**
 
 #### **Sidebar Management**
+
 ```javascript
 /**
  * Renders the sidebar with folder tree and snippets
@@ -342,6 +354,7 @@ function updateSidebarSearch(searchTerm) {
 ```
 
 #### **Folder Operations**
+
 ```javascript
 /**
  * Creates a new folder in the sidebar
@@ -376,6 +389,7 @@ async function renameFolder(folderId, newName) {
 ### **BOARD COMPONENT (`src/ui/board/`)**
 
 #### **Board Rendering**
+
 ```javascript
 /**
  * Renders the current board
@@ -403,6 +417,7 @@ function renderBoardSelector() {
 ```
 
 #### **Board Operations**
+
 ```javascript
 /**
  * Creates a new board
@@ -437,6 +452,7 @@ async function updateBoard(boardId, updates) {
 ### **DRAG AND DROP API (`src/ui/dnd.js`)**
 
 #### **Drag Operations**
+
 ```javascript
 /**
  * Initializes drag and drop functionality
@@ -479,6 +495,7 @@ function handleDrop(event) {
 ### **BOOTSTRAP STATE API (`src/bootstrap/state.js`)**
 
 #### **State Persistence**
+
 ```javascript
 /**
  * Saves the complete application state
@@ -516,6 +533,7 @@ export function restoreApplicationState(state) {
 ```
 
 #### **Data Validation**
+
 ```javascript
 /**
  * Validates saved data structure
@@ -543,6 +561,7 @@ function mergeWithDefaults(data) {
 ### **EVENT LISTENERS (`src/events/eventListeners.js`)**
 
 #### **Event Setup**
+
 ```javascript
 /**
  * Sets up all application event listeners
@@ -574,6 +593,7 @@ function setupSnippetEvents() {
 ```
 
 #### **Global Event Handling**
+
 ```javascript
 /**
  * Handles global click events
@@ -607,6 +627,7 @@ function handleGlobalDrop(event) {
 ### **BOOTSTRAP INDEX (`src/bootstrap/index.js`)**
 
 #### **Application Initialization**
+
 ```javascript
 /**
  * Loads initial application data
@@ -648,6 +669,7 @@ export function updateBoardTagsDisplay() {
 ```
 
 #### **UI State Management**
+
 ```javascript
 /**
  * Shows a centered warning message
@@ -679,6 +701,7 @@ export function hideLoadingScreen() {
 ### **UTILITY FUNCTIONS (`src/utils/`)**
 
 #### **File Operations**
+
 ```javascript
 /**
  * Generates a unique ID
@@ -708,6 +731,7 @@ export function formatDate(date) {
 ```
 
 #### **Data Validation**
+
 ```javascript
 /**
  * Validates snippet data
@@ -735,6 +759,7 @@ export function validateBoard(board) {
 ### **DEBUGGING UTILITIES**
 
 #### **Performance Monitoring**
+
 ```javascript
 /**
  * Monitors application performance
@@ -766,6 +791,7 @@ class PerformanceMonitor {
 ```
 
 #### **Error Tracking**
+
 ```javascript
 /**
  * Tracks application errors
@@ -796,6 +822,7 @@ class ErrorTracker {
 ## 📊 DATA MODELS
 
 ### **SNIPPET MODEL**
+
 ```javascript
 /**
  * @typedef {Object} Snippet
@@ -812,6 +839,7 @@ class ErrorTracker {
 ```
 
 ### **BOARD MODEL**
+
 ```javascript
 /**
  * @typedef {Object} Board
@@ -828,6 +856,7 @@ class ErrorTracker {
 ```
 
 ### **FOLDER MODEL**
+
 ```javascript
 /**
  * @typedef {Object} Folder
@@ -842,6 +871,7 @@ class ErrorTracker {
 ```
 
 ### **CARD MODEL**
+
 ```javascript
 /**
  * @typedef {Object} Card
@@ -859,6 +889,7 @@ class ErrorTracker {
 ## 🔗 API USAGE EXAMPLES
 
 ### **Creating a New Snippet**
+
 ```javascript
 // 1. Create snippet data
 const snippetData = {
@@ -879,6 +910,7 @@ renderSidebar(AppState.getPromptFolders(), document.getElementById('sidebar'));
 ```
 
 ### **Creating a New Board**
+
 ```javascript
 // 1. Create board data
 const boardData = {
@@ -903,6 +935,7 @@ await renderBoard();
 ```
 
 ### **Handling Drag and Drop**
+
 ```javascript
 // 1. Make element draggable
 initializeDrag(snippetElement, {
@@ -913,7 +946,7 @@ initializeDrag(snippetElement, {
 
 // 2. Handle drop zone
 dropZone.addEventListener('dragover', handleDragOver);
-dropZone.addEventListener('drop', (event) => {
+dropZone.addEventListener('drop', event => {
   const data = JSON.parse(event.dataTransfer.getData('text'));
   if (data.type === 'snippet') {
     addSnippetToBoard(data.id, boardId);
@@ -926,12 +959,14 @@ dropZone.addEventListener('drop', (event) => {
 ## 📝 API VERSIONING
 
 ### **VERSION COMPATIBILITY**
+
 - **Current Version:** 1.3.1
 - **API Stability:** Stable (no breaking changes planned)
 - **Backward Compatibility:** Full support for v1.x APIs
 - **Deprecation Policy:** 6-month notice for deprecated APIs
 
 ### **MIGRATION GUIDE**
+
 ```javascript
 // Old API (deprecated)
 AppState.prompts = newPrompts;
@@ -945,6 +980,7 @@ AppState.setPrompts(newPrompts);
 ## 🚨 ERROR HANDLING
 
 ### **COMMON ERROR CODES**
+
 ```javascript
 const ERROR_CODES = {
   FILE_NOT_FOUND: 'FILE_NOT_FOUND',
@@ -956,13 +992,14 @@ const ERROR_CODES = {
 ```
 
 ### **ERROR HANDLING PATTERNS**
+
 ```javascript
 try {
   const result = await someAsyncOperation();
   return result;
 } catch (error) {
   console.error('Operation failed:', error);
-  
+
   // Handle specific error types
   if (error.code === ERROR_CODES.FILE_NOT_FOUND) {
     showUserMessage('File not found. Please check the path.');
@@ -971,7 +1008,7 @@ try {
   } else {
     showUserMessage('An unexpected error occurred. Please try again.');
   }
-  
+
   throw error; // Re-throw for caller handling
 }
 ```
@@ -979,9 +1016,9 @@ try {
 ---
 
 **🔗 Related Documentation:**
+
 - [README.md](../README.md) - Project overview
 - [ARCHITECTURE.md](./ARCHITECTURE.md) - Technical architecture
 - [DEVELOPMENT.md](./DEVELOPMENT.md) - Development guide
 
 **📧 Contact:** PromptWaffle Team | **🏷️ Version:** 1.3.1 | **📅 Last Updated:** 2024-12-19
-

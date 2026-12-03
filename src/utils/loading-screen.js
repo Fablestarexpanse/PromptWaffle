@@ -21,7 +21,7 @@ class LoadingScreen {
     if (this.loadingScreen && !this.isHidden) {
       this.loadingScreen.classList.add('hidden');
       this.isHidden = true;
-      
+
       // Show main app after loading screen fades out
       setTimeout(() => {
         if (this.mainApp) {
@@ -66,4 +66,4 @@ class LoadingScreen {
 // Create global instance
 window.loadingScreen = new LoadingScreen();
 
-export { LoadingScreen }; 
+export { LoadingScreen };

@@ -22,7 +22,9 @@ const WRITE_TEST = 'snippets/smoke_write_test.json';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 async function main() {
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'promptwaffle-smoke-'));
+  const userDataDir = fs.mkdtempSync(
+    path.join(os.tmpdir(), 'promptwaffle-smoke-')
+  );
   const app = spawn(
     electronPath,
     ['.', '--remote-debugging-port=0', `--user-data-dir=${userDataDir}`],
@@ -34,33 +36,54 @@ async function main() {
   const failures = [];
   try {
     const browserWsUrl = await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('Electron did not open a DevTools port')), TIMEOUT_MS);
+      const timer = setTimeout(
+        () => reject(new Error('Electron did not open a DevTools port')),
+        TIMEOUT_MS
+      );
       app.stderr.on('data', d => {
         const text = String(d);
         mainLog.push(text);
         const m = text.match(/DevTools listening on (ws:\/\/\S+)/);
-        if (m) { clearTimeout(timer); resolve(m[1]); }
+        if (m) {
+          clearTimeout(timer);
+          resolve(m[1]);
+        }
       });
-      app.on('exit', code => reject(new Error(`Electron exited early (code ${code})`)));
+      app.on('exit', code =>
+        reject(new Error(`Electron exited early (code ${code})`))
+      );
     });
     const httpBase = browserWsUrl.replace(/^ws:\/\/([^/]+)\/.*$/, 'http://$1');
 
     let page;
-    for (const start = Date.now(); !page && Date.now() - start < TIMEOUT_MS; await sleep(250)) {
+    for (
+      const start = Date.now();
+      !page && Date.now() - start < TIMEOUT_MS;
+      await sleep(250)
+    ) {
       const targets = await (await fetch(`${httpBase}/json`)).json();
-      page = targets.find(t => t.type === 'page' && t.url.endsWith('/src/index.html'));
+      page = targets.find(
+        t => t.type === 'page' && t.url.endsWith('/src/index.html')
+      );
     }
     if (!page) throw new Error('index.html never opened');
 
     const cdp = await connect(page.webSocketDebuggerUrl);
     const errors = [];
     cdp.on('Runtime.exceptionThrown', p =>
-      errors.push(`exception: ${(p.exceptionDetails.exception?.description || p.exceptionDetails.text).split('\n')[0]}`));
+      errors.push(
+        `exception: ${(p.exceptionDetails.exception?.description || p.exceptionDetails.text).split('\n')[0]}`
+      )
+    );
     cdp.on('Runtime.consoleAPICalled', p => {
-      if (p.type === 'error') errors.push(`console.error: ${p.args.map(a => a.value ?? a.description).join(' ')}`);
+      if (p.type === 'error')
+        errors.push(
+          `console.error: ${p.args.map(a => a.value ?? a.description).join(' ')}`
+        );
     });
     cdp.on('Log.entryAdded', p => {
-      if (p.entry.level === 'error') errors.push(`log: ${p.entry.text} ${p.entry.url || ''}`.trim());
+      if (p.entry.level === 'error')
+        errors.push(`log: ${p.entry.text} ${p.entry.url || ''}`.trim());
     });
     await cdp.send('Runtime.enable');
     await cdp.send('Log.enable');
@@ -83,20 +106,37 @@ async function main() {
     );
     cdp.close();
 
-    const check = (ok, msg) => { if (!ok) failures.push(msg); };
+    const check = (ok, msg) => {
+      if (!ok) failures.push(msg);
+    };
     for (const e of errors) failures.push(e);
-    check(state.electronAPI, 'window.electronAPI missing (preload did not run)');
-    check(state.feather && state.featherIcons > 0, 'feather icons did not load or render');
+    check(
+      state.electronAPI,
+      'window.electronAPI missing (preload did not run)'
+    );
+    check(
+      state.feather && state.featherIcons > 0,
+      'feather icons did not load or render'
+    );
     check(state.notyf, 'Notyf did not load');
     check(state.exifReader, 'ExifReader did not load');
     check(state.boardOptions > 0, 'board selector is empty');
     check(state.sidebarItems > 0, 'sidebar rendered no items');
     const dataDir = path.join(userDataDir, 'data', 'prompt-waffle');
     for (const folder of ['snippets', 'boards', 'profiles', 'wildcards']) {
-      check(fs.existsSync(path.join(dataDir, folder)), `first run did not seed ${folder}/`);
+      check(
+        fs.existsSync(path.join(dataDir, folder)),
+        `first run did not seed ${folder}/`
+      );
     }
-    check(written && fs.existsSync(path.join(dataDir, WRITE_TEST)), 'writeFile did not land in the user data folder');
-    check(!fs.existsSync(path.join(ROOT, WRITE_TEST)), 'writeFile wrote into the app folder');
+    check(
+      written && fs.existsSync(path.join(dataDir, WRITE_TEST)),
+      'writeFile did not land in the user data folder'
+    );
+    check(
+      !fs.existsSync(path.join(ROOT, WRITE_TEST)),
+      'writeFile wrote into the app folder'
+    );
 
     console.log('state', JSON.stringify(state));
   } catch (error) {
@@ -104,12 +144,20 @@ async function main() {
   } finally {
     app.kill();
     await sleep(1000);
-    fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+    fs.rmSync(userDataDir, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 500
+    });
   }
 
   if (failures.length) {
-    console.error(`SMOKE FAILED (${failures.length}):\n  ${failures.join('\n  ')}`);
-    if (process.env.SMOKE_VERBOSE) console.error('--- main process output ---\n' + mainLog.join(''));
+    console.error(
+      `SMOKE FAILED (${failures.length}):\n  ${failures.join('\n  ')}`
+    );
+    if (process.env.SMOKE_VERBOSE)
+      console.error('--- main process output ---\n' + mainLog.join(''));
     process.exit(1);
   }
   console.log('SMOKE OK');
@@ -118,7 +166,10 @@ async function main() {
 // Minimal CDP client over Node's global WebSocket.
 async function connect(url) {
   const ws = new WebSocket(url);
-  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+  await new Promise((resolve, reject) => {
+    ws.onopen = resolve;
+    ws.onerror = reject;
+  });
   let nextId = 0;
   const pending = new Map();
   const listeners = new Map();
@@ -132,18 +183,26 @@ async function connect(url) {
       listeners.get(msg.method)(msg.params);
     }
   };
-  const send = (method, params = {}) => new Promise((resolve, reject) => {
-    const id = ++nextId;
-    pending.set(id, { resolve, reject });
-    ws.send(JSON.stringify({ id, method, params }));
-  });
+  const send = (method, params = {}) =>
+    new Promise((resolve, reject) => {
+      const id = ++nextId;
+      pending.set(id, { resolve, reject });
+      ws.send(JSON.stringify({ id, method, params }));
+    });
   return {
     send,
     on: (method, fn) => listeners.set(method, fn),
     close: () => ws.close(),
     async eval(expression) {
-      const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
-      if (r.exceptionDetails) throw new Error(`eval failed: ${r.exceptionDetails.exception?.description || r.exceptionDetails.text}`);
+      const r = await send('Runtime.evaluate', {
+        expression,
+        awaitPromise: true,
+        returnByValue: true
+      });
+      if (r.exceptionDetails)
+        throw new Error(
+          `eval failed: ${r.exceptionDetails.exception?.description || r.exceptionDetails.text}`
+        );
       return r.result.value;
     }
   };
