@@ -1,0 +1,12 @@
+[package]
+name = "promptwaffle"
+description = "PromptWaffle desktop app (Dioxus)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+promptwaffle-core = { path = "../core" }
+serde_json.workspace = true
+dioxus = { version = "0.7", features = ["desktop"] }
+base64 = "0.22"

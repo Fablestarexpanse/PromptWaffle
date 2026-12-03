@@ -1,0 +1,176 @@
+//! Checks against real files: the defaults bundled in the repo, plus any data
+//! folder named in PW_TEST_DATA (e.g. a copy of a user's
+//! %APPDATA%\promptwaffle\data\prompt-waffle). Nothing here writes outside a
+//! temp folder.
+
+use pw_core::model::{Board, Snippet};
+use pw_core::paths::{data_dir, seed_data_dir, user_data_dir};
+use pw_core::tree::{build_tree, sort_children, sort_root, Entry};
+use pw_core::txt::parse_snippet_text_file;
+use serde_json::Value;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..")
+}
+
+/// Data folders to check: the repo's bundled defaults, and PW_TEST_DATA.
+fn data_roots() -> Vec<PathBuf> {
+    let mut roots = vec![repo_root()];
+    if let Ok(extra) = std::env::var("PW_TEST_DATA") {
+        roots.push(PathBuf::from(extra));
+    }
+    roots
+}
+
+fn json_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            json_files(&p, out);
+        } else if p.extension().is_some_and(|x| x == "json") {
+            out.push(p);
+        }
+    }
+}
+
+fn roundtrip<T: serde::de::DeserializeOwned + serde::Serialize>(file: &Path, v: &Value) {
+    let typed: T = serde_json::from_value(v.clone())
+        .unwrap_or_else(|e| panic!("{}: does not parse: {e}", file.display()));
+    let back = serde_json::to_value(&typed).unwrap();
+    assert_eq!(&back, v, "{}: changed on round-trip", file.display());
+}
+
+#[test]
+fn every_snippet_and_board_file_round_trips() {
+    let mut checked = 0;
+    for root in data_roots() {
+        let mut files = Vec::new();
+        json_files(&root.join("snippets"), &mut files);
+        json_files(&root.join("boards"), &mut files);
+        for file in files {
+            let name = file.file_name().unwrap().to_string_lossy().into_owned();
+            let v: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap())
+                .unwrap_or_else(|e| panic!("{}: not JSON: {e}", file.display()));
+            match name.as_str() {
+                // Not snippets or boards: app settings, ported in M1.
+                "app-state.json" => continue,
+                "boards.json" => {
+                    for b in v.as_array().expect("boards.json is an array") {
+                        roundtrip::<Board>(&file, b);
+                    }
+                }
+                _ if Board::looks_like_board(&v) => roundtrip::<Board>(&file, &v),
+                _ => roundtrip::<Snippet>(&file, &v),
+            }
+            checked += 1;
+        }
+    }
+    assert!(checked > 0, "no files found");
+    eprintln!("round-tripped {checked} files");
+}
+
+fn names(entries: &[Entry]) -> Vec<&str> {
+    entries.iter().map(Entry::name).collect()
+}
+
+#[test]
+fn bundled_tree_matches_electron_order() {
+    let mut errors = Vec::new();
+    let mut tree = build_tree(&repo_root().join("snippets"), &mut errors);
+    assert!(errors.is_empty(), "{errors:?}");
+    sort_root(&mut tree, true);
+    // Folders first ("Start Here", "characters" by code unit: uppercase first).
+    assert_eq!(names(&tree), ["Start Here", "characters"]);
+    let Entry::Folder { children, .. } = &mut tree[0] else {
+        panic!()
+    };
+    sort_children(children, true);
+    let kinds: Vec<_> = children
+        .iter()
+        .map(|e| matches!(e, Entry::Board { .. }))
+        .collect();
+    assert_eq!(kinds, [true, false, false, false], "board before snippets");
+    assert_eq!(
+        names(children),
+        [
+            "Default Board",
+            "default_cyberpunk",
+            "default_photorealistic",
+            "default_space"
+        ]
+    );
+}
+
+#[test]
+fn every_test_data_tree_builds_without_errors() {
+    for root in data_roots() {
+        let mut errors = Vec::new();
+        let tree = build_tree(&root.join("snippets"), &mut errors);
+        assert!(errors.is_empty(), "{}: {errors:?}", root.display());
+        assert!(!tree.is_empty(), "{}: empty tree", root.display());
+    }
+}
+
+#[test]
+fn cut_snippets_folder_sorts_first() {
+    let dir = tempfile::tempdir().unwrap();
+    for f in ["A folder", "Cut Snippets", "Zed"] {
+        fs::create_dir(dir.path().join(f)).unwrap();
+    }
+    let mut errors = Vec::new();
+    let mut tree = build_tree(dir.path(), &mut errors);
+    assert_eq!(names(&tree)[0], "Cut Snippets", "build puts it first");
+    sort_root(&mut tree, false);
+    assert_eq!(
+        names(&tree),
+        ["Cut Snippets", "Zed", "A folder"],
+        "even sorted Z to A"
+    );
+}
+
+#[test]
+fn images_folder_is_not_a_sidebar_item() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("characters").join("images")).unwrap();
+    let tree = build_tree(dir.path(), &mut Vec::new());
+    let Entry::Folder { children, .. } = &tree[0] else {
+        panic!()
+    };
+    assert!(children.is_empty());
+}
+
+#[test]
+fn seeding_copies_defaults_once_and_never_overwrites() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = data_dir(&user_data_dir(Some(dir.path())).unwrap());
+    let seeded = seed_data_dir(&data, &repo_root()).unwrap();
+    assert_eq!(seeded, ["snippets", "boards", "profiles", "wildcards"]);
+    assert!(data
+        .join("snippets/Start Here/default_space.json")
+        .is_file());
+    assert!(data.join("snippets/characters").is_dir());
+
+    let mine = data.join("snippets/Start Here/default_space.json");
+    fs::write(&mine, r#"{"text":"edited by the user"}"#).unwrap();
+    let seeded = seed_data_dir(&data, &repo_root()).unwrap();
+    assert!(seeded.is_empty());
+    assert_eq!(
+        fs::read_to_string(&mine).unwrap(),
+        r#"{"text":"edited by the user"}"#
+    );
+}
+
+#[test]
+fn text_snippet_header_and_body() {
+    let v = parse_snippet_text_file("title: Hi\ntags: a, b ,,c\ncreated: 42\n---\nbody --- text\n");
+    assert_eq!(v["text"], "body --- text");
+    assert_eq!(v["tags"], serde_json::json!(["a", "b", "c"]));
+    assert_eq!(v["created"], 42);
+    assert_eq!(v["title"], "Hi");
+    let plain = parse_snippet_text_file("  just text  ");
+    assert_eq!(plain["text"], "just text");
+    assert_eq!(plain["tags"], serde_json::json!([]));
+}

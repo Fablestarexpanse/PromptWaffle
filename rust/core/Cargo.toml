@@ -1,0 +1,17 @@
+[package]
+name = "promptwaffle-core"
+description = "PromptWaffle data model and storage: no UI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "pw_core"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+dirs = "7"
+
+[dev-dependencies]
+tempfile = "3"
