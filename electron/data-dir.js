@@ -31,6 +31,10 @@ async function seedDataDir() {
       await fs.mkdir(dest, { recursive: true });
     }
   }
+  // Read on every start; packaged builds drop the .gitkeep that holds it in git.
+  await fs.mkdir(path.join(DATA_DIR, 'snippets', 'characters'), {
+    recursive: true
+  });
 }
 
 // Helper function to copy directory recursively

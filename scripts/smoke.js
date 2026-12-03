@@ -143,6 +143,8 @@ async function main() {
       !fs.existsSync(path.join(ROOT, WRITE_TEST)),
       'writeFile wrote into the app folder'
     );
+    const missingDir = mainLog.join('').match(/Error reading directory: .*/);
+    check(!missingDir, `main process: ${missingDir && missingDir[0]}`);
 
     console.log('state', JSON.stringify(state));
   } catch (error) {
