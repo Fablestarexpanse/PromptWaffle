@@ -100,6 +100,10 @@ pub struct Ui {
     /// Last "toggle all" expanded everything (sets its icon and title).
     pub all_expanded: Signal<bool>,
     pub active_board_id: Signal<String>,
+    /// Boards and snippets as the board view sees them (pw_core::board).
+    pub boards: Signal<pw_core::board::Boards>,
+    /// `.compiled-prompt.expanded`.
+    pub compiled_expanded: Signal<bool>,
     /// Snippet hover text: (x, y, text).
     pub tooltip: Signal<Option<(f64, f64, String)>>,
     pub drag: Signal<Option<Drag>>,
@@ -109,7 +113,12 @@ pub struct Ui {
 }
 
 impl Ui {
-    pub fn new(data: PathBuf, tree: Vec<Entry>, startup: &pw_core::state::StartupState) -> Self {
+    pub fn new(
+        data: PathBuf,
+        tree: Vec<Entry>,
+        startup: &pw_core::state::StartupState,
+        boards: pw_core::board::Boards,
+    ) -> Self {
         Ui {
             data: Signal::new(data),
             tree: Signal::new(tree),
@@ -123,7 +132,9 @@ impl Ui {
             sort_menu_open: Signal::new(false),
             search: Signal::new(startup.search_term.clone()),
             all_expanded: Signal::new(false),
-            active_board_id: Signal::new(startup.active_board_id.clone()),
+            active_board_id: Signal::new(boards.first_id()),
+            compiled_expanded: Signal::new(boards.settings.compiled_expanded),
+            boards: Signal::new(boards),
             tooltip: Signal::new(None),
             drag: Signal::new(None),
             drag_over: Signal::new(None),

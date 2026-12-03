@@ -1,5 +1,5 @@
 //! `boards/app-state.json`: what the UI reads at startup, and the sidebar
-//! fields it writes back. Boards and the rest of the file come in M2.
+//! fields it writes back. Boards are read by `board.rs`.
 
 use crate::store::Store;
 use serde_json::{json, Map, Value};
@@ -7,10 +7,6 @@ use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct StartupState {
-    /// The board shown first. The Electron app takes the first board in the
-    /// saved list and ignores `uiState.currentBoardId` (it never restores the
-    /// last-open board); this mirrors that until boards are ported (M2).
-    pub active_board_id: String,
     /// Folder paths ('/'-joined, as in `data-path`) left open last time.
     pub expanded_folders: Vec<String>,
     /// `settings.sortConfig`: field as picked in the Sort menu ("name",
@@ -81,10 +77,6 @@ pub fn load_startup_state(data: &Path) -> StartupState {
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or(Value::Null);
     StartupState {
-        active_board_id: v["boards"][0]["id"]
-            .as_str()
-            .unwrap_or("board-default")
-            .to_string(),
         expanded_folders: v["uiState"]["expandedFolders"]
             .as_array()
             .map(|a| {

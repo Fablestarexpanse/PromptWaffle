@@ -5,6 +5,8 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod board;
+mod board_markup;
 mod dialogs;
 mod icons;
 mod menus;
@@ -31,6 +33,7 @@ pub struct AppData {
     pub data: PathBuf,
     pub tree: Vec<Entry>,
     pub startup: StartupState,
+    pub boards: pw_core::board::Boards,
 }
 
 /// `--user-data-dir=<dir>` or `--user-data-dir <dir>`, as Electron takes it.
@@ -87,7 +90,16 @@ fn main() {
         eprintln!("[pw] skipped {e}");
     }
     eprintln!("[pw] data folder {}", data.display());
+    let boards = pw_core::board::Boards::load(&data, &tree);
+    if !boards.orphans.is_empty() {
+        // Electron deletes these cards at startup; they are kept, not drawn.
+        eprintln!(
+            "[pw] cards with no snippet (not drawn): {:?}",
+            boards.orphans
+        );
+    }
     let app = AppData {
+        boards,
         data: data.clone(),
         tree,
         startup: load_startup_state(&data),
@@ -112,7 +124,7 @@ fn main() {
 #[component]
 fn App() -> Element {
     let app = use_context::<AppData>();
-    let mut ui = use_context_provider(|| ui::Ui::new(app.data, app.tree, &app.startup));
+    let mut ui = use_context_provider(|| ui::Ui::new(app.data, app.tree, &app.startup, app.boards));
     // Write the sidebar fields of app-state.json whenever they change
     // (not on the first run: nothing has changed yet).
     let mut saved = use_signal(|| None::<SidebarState>);
@@ -216,9 +228,7 @@ fn App() -> Element {
                 sidebar::InlineFolderCreation {}
                 sidebar::FoldersContainer {}
             }
-            main { class: "main-content",
-                div { id: "currentBoardInfo", class: "current-board-info" }
-            }
+            board_markup::MainContent {}
         }
         dialogs::Dialogs {}
         menus::Menus {}

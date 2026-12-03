@@ -118,7 +118,6 @@ fn sidebar_save_changes_only_its_fields() {
     assert_eq!(s.search_term, "fox");
     assert_eq!(s.sort_field, "modifiedAt");
     assert!(!s.sort_ascending);
-    assert_eq!(s.active_board_id, "board-1");
 }
 
 #[test]

@@ -23,9 +23,9 @@ const DEFAULT_DATA = path.join(
 const SETTLE_MS = 6000;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-// Runs in the page: #foldersContainer -> plain object with what the user sees.
-const SERIALISE_SIDEBAR = `(() => {
-  const keep = ['class', 'id', 'data-path', 'draggable', 'title'];
+// Runs in the page: the element at SELECTOR -> plain object with what the
+// user sees (KEEP: attributes recorded besides inline style).
+const SERIALISE = `((SELECTOR, keep) => {
   const walk = el => {
     if (el.nodeType === 3) {
       const t = el.textContent.trim();
@@ -36,13 +36,16 @@ const SERIALISE_SIDEBAR = `(() => {
     for (const a of keep) if (el.hasAttribute(a)) node[a] = el.getAttribute(a).trim();
     if (node.tag === 'svg') return node; // icon: name is in its class
     if (el.style && el.style.cssText) node.style = el.style.cssText;
+    if (node.tag === 'select') node.value = el.value;
+    if (node.tag === 'option' && el.selected) node.selected = true;
     const kids = [...el.childNodes].map(walk).filter(Boolean);
     if (kids.length) node.children = kids;
     return node;
   };
-  const root = document.querySelector('#foldersContainer');
+  const root = document.querySelector(SELECTOR);
   return root ? JSON.stringify(walk(root)) : null;
-})()`;
+})`;
+const SIDEBAR_KEEP = ['class', 'id', 'data-path', 'draggable', 'title'];
 
 /**
  * Start `which` ('electron' | 'rust') on a copy of `data`. Resolves to
@@ -137,6 +140,11 @@ async function boot(which, data = DEFAULT_DATA, opts = {}) {
       const p = pending.get(m.id);
       if (!p) return;
       pending.delete(m.id);
+      if (p.raw) {
+        if (m.error) p.reject(new Error(`${which}: ${JSON.stringify(m.error)}`));
+        else p.resolve(m.result);
+        return;
+      }
       if (m.error || m.result.exceptionDetails)
         p.reject(
           new Error(
@@ -156,7 +164,16 @@ async function boot(which, data = DEFAULT_DATA, opts = {}) {
           })
         );
       });
-    return { eval: evaluate, dataDir, userData, close, log };
+    const send = (method, params = {}) =>
+      new Promise((resolve, reject) => {
+        pending.set(++id, {
+          resolve,
+          reject,
+          raw: true
+        });
+        ws.send(JSON.stringify({ id, method, params }));
+      });
+    return { eval: evaluate, send, dataDir, userData, close, log };
   } catch (err) {
     await close();
     throw err;
@@ -172,15 +189,35 @@ function removeDir(dir) {
   });
 }
 
-async function sidebar(app) {
-  const s = await app.eval(SERIALISE_SIDEBAR);
-  if (!s) throw new Error('#foldersContainer not found');
+/** The element at `selector`, serialised (see SERIALISE). */
+async function dom(app, selector, keep = SIDEBAR_KEEP) {
+  const s = await app.eval(
+    `${SERIALISE}(${JSON.stringify(selector)}, ${JSON.stringify(keep)})`
+  );
+  if (!s) throw new Error(`${selector} not found`);
   return JSON.parse(s);
 }
 
-/** Up to 20 differences between two serialised trees, as text lines. */
+const sidebar = app => dom(app, '#foldersContainer');
+
+/** PNG of the page at a fixed viewport, so both apps are shot the same size. */
+async function screenshot(app, file, width = 1400, height = 900) {
+  await app.send('Emulation.setDeviceMetricsOverride', {
+    width,
+    height,
+    deviceScaleFactor: 1,
+    mobile: false
+  });
+  await sleep(500);
+  const { data } = await app.send('Page.captureScreenshot', { format: 'png' });
+  fs.writeFileSync(file, Buffer.from(data, 'base64'));
+}
+
+const DIFF_MAX = Number(process.env.PW_DIFF_MAX) || 20;
+
+/** Up to DIFF_MAX (20) differences between two serialised trees, as text lines. */
 function diff(a, b, where, out = []) {
-  if (out.length >= 20) return out;
+  if (out.length >= DIFF_MAX) return out;
   const keys = new Set([...Object.keys(a || {}), ...Object.keys(b || {})]);
   for (const k of keys) {
     if (k === 'children') continue;
@@ -206,6 +243,8 @@ const count = n => 1 + (n.children || []).reduce((s, c) => s + count(c), 0);
 module.exports = {
   boot,
   sidebar,
+  dom,
+  screenshot,
   diff,
   count,
   sleep,

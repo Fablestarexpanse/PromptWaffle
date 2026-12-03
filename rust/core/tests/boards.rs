@@ -1,0 +1,133 @@
+//! Board loading as Electron does it at startup, and the compiled prompt.
+
+use pw_core::board::{Boards, Card};
+use pw_core::tree::build_tree;
+use serde_json::{json, Value};
+use std::fs;
+use std::path::Path;
+
+fn write(root: &Path, rel: &str, v: &Value) {
+    let p = root.join(rel);
+    fs::create_dir_all(p.parent().unwrap()).unwrap();
+    fs::write(p, serde_json::to_string_pretty(v).unwrap()).unwrap();
+}
+
+fn load(data: &Path) -> Boards {
+    let mut errors = Vec::new();
+    let tree = build_tree(&data.join("snippets"), &mut errors);
+    Boards::load(data, &tree)
+}
+
+fn snippet(text: &str, tags: &[&str]) -> Value {
+    json!({"id": text, "text": text, "tags": tags})
+}
+
+fn card(id: &str, path: &str, x: i64, y: i64) -> Value {
+    json!({"id": id, "snippetPath": path, "x": x, "y": y, "width": 200, "height": 100, "color": "#123456"})
+}
+
+#[test]
+fn files_replace_cards_by_name_and_new_files_are_added() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    write(d, "snippets/F/a.json", &snippet("alpha", &["t1"]));
+    write(d, "snippets/F/b.json", &snippet("beta", &[]));
+    write(
+        d,
+        "boards/app-state.json",
+        &json!({"boards": [
+            {"id": "board-1", "name": "One", "tags": [], "cards": [], "extra": 7},
+            {"id": "board-default", "name": "Default Board", "tags": [], "cards": []}
+        ], "settings": {"showCardColors": false, "boardBackgroundColor": null},
+           "uiState": {"compiledPromptExpanded": true}}),
+    );
+    // Same name as board-1: its cards win. A backslash path migrates; a
+    // "snippets/"-prefixed one never matches a key (Electron deletes it).
+    write(
+        d,
+        "snippets/one.json",
+        &json!({"id": "other-id", "name": "One", "tags": ["x"], "cards": [card("c1", "F\\a.json", 10, 10), card("c0", "snippets/F/a.json", 1, 1)]}),
+    );
+    write(
+        d,
+        "snippets/F/two.json",
+        &json!({"id": "board-2", "name": "Two", "tags": [], "cards": [card("c2", "F/b.json", 1, 1), card("c3", "gone.json", 1, 1)]}),
+    );
+
+    let b = load(d);
+    let ids: Vec<_> = b.boards.iter().map(|b| b["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["board-1", "board-default", "board-2"]);
+    let one = b.get("board-1").unwrap();
+    assert_eq!(one["extra"], 7, "fields the file lacks are kept");
+    assert_eq!(one["tags"], json!(["x"]));
+    assert_eq!(one["filePath"], "one.json");
+    assert_eq!(
+        one["cards"][0]["snippetPath"], "F/a.json",
+        "migrated in memory"
+    );
+    assert_eq!(b.first_id(), "board-1");
+    assert_eq!(b.orphans, ["snippets/F/a.json", "gone.json"]);
+    let two = b.get("board-2").unwrap();
+    let shown: Vec<_> = b.renderable(two).into_iter().map(|(c, _)| c.id).collect();
+    assert_eq!(shown, ["c2"], "orphan kept in the board but not drawn");
+    assert_eq!(two["cards"].as_array().unwrap().len(), 2);
+    assert!(!b.settings.show_card_colors);
+    assert!(b.settings.show_compiled_colors);
+    assert_eq!(b.settings.background, None);
+    assert!(b.settings.compiled_expanded);
+}
+
+#[test]
+fn missing_state_gives_the_default_board_with_its_cards() {
+    let dir = tempfile::tempdir().unwrap();
+    let b = load(dir.path());
+    assert_eq!(b.boards.len(), 1);
+    assert_eq!(b.first_id(), "board-default");
+    assert_eq!(b.boards[0]["cards"].as_array().unwrap().len(), 3);
+    assert_eq!(b.settings.background.as_deref(), Some("#2F3136"));
+}
+
+#[test]
+fn card_defaults_follow_js_falsy_rules() {
+    let c =
+        Card::from_value(&json!({"id": "c", "snippetPath": "p", "x": 0, "width": 0, "color": ""}));
+    assert_eq!((c.x, c.y, c.width, c.height), (50.0, 50.0, 220.0, 120.0));
+    assert_eq!(c.color_or_default(), "#40444b");
+    assert!(!c.locked);
+}
+
+#[test]
+fn compiled_prompt_orders_rows_then_columns() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    for t in ["a", "b", "c", "d"] {
+        write(d, &format!("snippets/{t}.json"), &snippet(t, &[]));
+    }
+    write(
+        d,
+        "snippets/empty.json",
+        &json!({"id": "e", "text": "", "tags": []}),
+    );
+    let mut custom = card("c4", "d.json", 0, 200);
+    custom["customText"] = json!("custom");
+    write(
+        d,
+        "boards/app-state.json",
+        &json!({"boards": [{"id": "b", "name": "B", "tags": [], "cards": [
+            card("c1", "b.json", 300, 120),
+            card("c2", "a.json", 500, 100),
+            card("c3", "c.json", 10, 125),
+            custom,
+            card("c5", "empty.json", 0, 0),
+            card("c6", "nope.json", 0, 0)
+        ]}]}),
+    );
+    let b = load(d);
+    let texts: Vec<_> = b
+        .compiled(b.get("b").unwrap())
+        .into_iter()
+        .map(|(t, _)| t)
+        .collect();
+    // y 100/120/125 are one row (within 30 px of each other pairwise), x order.
+    assert_eq!(texts, ["c", "b", "a", "custom"]);
+}

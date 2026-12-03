@@ -2,6 +2,7 @@
 //! the sidebar tree built from them. Reads and writes the same folder and the
 //! same JSON as the Electron app, so both can run against one data folder.
 
+pub mod board;
 pub mod model;
 pub mod paths;
 pub mod state;

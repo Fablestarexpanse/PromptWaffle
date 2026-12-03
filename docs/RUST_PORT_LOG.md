@@ -1,12 +1,13 @@
 # Rust port log
 
-NEXT: M1 done (branch `rust-port`): store writes (M1a), snippet and folder
-actions (M1b), search/sort/toggle/state (M1c), sidebar drag-and-drop (M1d).
-M2 = boards (now also "split": it cuts selected text out of a board card).
-Start from src/bootstrap/boards.js and board/*.js; boards also need the
-board trash-drop and the card added by createSnippet, both deferred here. Check every step with
-`node scripts/compare-sidebar.js`, `node scripts/compare-actions.js` and
-`cargo test`.
+NEXT: M2a done (branch `rust-port`): boards load as in Electron and the
+board view renders identically (`node scripts/compare-board.js`). Its
+buttons only toast "not in the Rust app yet". M2b next: card drag, resize,
+lock, colour, delete, with saves (Electron: board/cards.js, card-drag.js,
+ui/menus/color.js, state.js saveApplicationState). Then M2c: compiled
+prompt actions, board create/switch/delete, split, createSnippet's card,
+board trash-drop. Check every step with compare-sidebar, compare-actions,
+compare-board and `cargo test`.
 
 ## How to run
 
@@ -16,6 +17,8 @@ cargo run --manifest-path rust/Cargo.toml -- --user-data-dir=X # X/data/prompt-w
 PW_TEST_DATA=<data folder> cargo test --manifest-path rust/Cargo.toml
 node scripts/compare-sidebar.js [dataFolder]   # Electron vs Rust, copies only
 node scripts/compare-actions.js [dataFolder]   # same clicks in both, compare disk
+node scripts/compare-board.js [dataFolder] [--shots dir]  # fixture board, main content
+node scripts/html-to-rsx.js   # regenerate rust/app/src/board_markup.rs from index.html
 ```
 
 ## M0 (2026-12-03): skeleton + read-only sidebar
@@ -91,6 +94,29 @@ node scripts/compare-actions.js [dataFolder]   # same clicks in both, compare di
   `SIDEBAR IDENTICAL`. One real mouse drag (snippet onto a folder) in the
   Rust window on a data copy: moved, toast shown.
 
+## M2a (2026-12-03): boards load and render
+
+- `rust/core` `board.rs`: `Boards::load` does Electron's startup in memory:
+  app-state.json (or boards.json) boards, then each board file in the tree
+  replaces cards/groups/tags/images of the board with the same name (or is
+  added), the default board is ensured, card paths migrate as
+  migrateBoardCardSnippetPaths does. Reads only; nothing is written at
+  load. Compiled prompt: rows within 30 px, then x. 4 tests, 30 in all.
+- `rust/app`: `board_markup.rs` is generated from index.html's
+  main-content by `scripts/html-to-rsx.js` (slots for the dynamic parts,
+  every `button[id]` routed to `board::click`); `board.rs` draws the slots:
+  board select, card colours button, board tags, #promptBoard with board
+  name, placeholder and cards, the compiled prompt.
+- compare-board.js: a fixture board (tags, no tags, string tags, empty
+  text, customText, locked, narrow, no colour, backslash path, missing
+  snippet) put first in a data copy. Proof: `BOARD IDENTICAL` (372 nodes),
+  screenshots at 1400x900 match in the main content; the sidebar header
+  differs only by Electron's update/export/Ko-fi buttons (later milestone).
+  ACTIONS IDENTICAL and SIDEBAR IDENTICAL still hold.
+- Static startup styles Electron's scripts add (metadata panel unlocked)
+  are set in the generator; `#currentBoardInfo` stays empty because
+  Electron never calls updateCurrentBoardInfo.
+
 ## Electron bugs the Rust app does not copy
 
 Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
@@ -123,6 +149,15 @@ Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
 - A drop on the Trash button runs the delete twice (button, then its
   parent) and toasts twice; compare-actions drops on the parent.
 - Board onto Trash deletes under `boards/` and misses the file.
+- Startup deletes every card whose snippet is not found, and saves. A
+  `snippets/`-prefixed card path never matches (keys are relative to
+  snippets/ and the migration only tries "ends with /<path>"), so Electron's
+  own default board loses its three cards on first start. Rust keeps such
+  cards in the board and only skips drawing them (`Boards::orphans`).
+- `restoreUIState` is never called, so the saved board background colour
+  and the expanded compiled prompt are saved but never put back at
+  startup. Rust restores both; compare-board sets them to "nothing to
+  restore" so the two renders compare like for like.
 
 ## Deferred to M2 (boards)
 
