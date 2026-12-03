@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self';
-                script-src 'self' https://unpkg.com 'sha256-mMIugR+peXO12tiny2EW/7g/mVsVBQzEnFBT3lXmfw4=';
+                script-src 'self' 'sha256-mMIugR+peXO12tiny2EW/7g/mVsVBQzEnFBT3lXmfw4=';
                 style-src 'self' 'unsafe-inline';
                 img-src 'self' data: file: blob:;
                 object-src 'none';
@@ -15,7 +15,7 @@
   <title>PromptWaffle (Offline)</title>
   <link rel="stylesheet" href="style.css" />
   <link rel="stylesheet" href="../node_modules/notyf/notyf.min.css" />
-  <script src="https://unpkg.com/feather-icons"></script>
+  <script src="../node_modules/feather-icons/dist/feather.min.js"></script>
   <script src="../node_modules/notyf/notyf.min.js"></script>
 </head>
 
@@ -907,7 +907,7 @@
   </div>
   </div>
 
-  <script src="https://unpkg.com/exifreader@4.21.0/dist/exif-reader.js"></script>
+  <script src="../node_modules/exifreader/dist/exif-reader.js"></script>
   <script type="module" src="app.js"></script>
   <!-- Confirmation Modal -->
   <div id="confirmationModal" class="modal" style="display: none;">
