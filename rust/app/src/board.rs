@@ -92,11 +92,11 @@ pub fn CardColorsButton() -> Element {
         button {
             id: "toggleSnippetColorsBtn",
             class: if on { "control-btn active" } else { "control-btn" },
-            title: "Toggle snippet colors on board",
+            title: "Show each snippet's color on its card",
             aria_pressed: if on { "true" } else { "false" },
             onclick: move |_| click("toggleSnippetColorsBtn"),
             Icon { name: "droplet" }
-            if on { "Hide Colors" } else { "Colors" }
+            "Card colors"
         }
     }
 }
@@ -1294,12 +1294,6 @@ pub fn CompiledPrompt() -> Element {
         .map(|b| boards.compiled(b))
         .unwrap_or_default();
     let colors = boards.settings.show_compiled_colors;
-    // Electron's button keeps its HTML text until first clicked.
-    let colors_label = if colors && *ui.compiled_colors_toggled.read() {
-        "Hide Colors"
-    } else {
-        "Toggle Colors"
-    };
     let expanded = *ui.compiled_expanded.read();
     let chevron = if expanded {
         "chevron-down"
@@ -1332,8 +1326,9 @@ pub fn CompiledPrompt() -> Element {
                 }
             }
             div { class: "compiled-prompt-buttons",
-                button { id: "toggleColorBtn", class: if colors { "active" } else { "" }, title: "Show/hide card colors in compiled prompt",
-                    onclick: move |_| click("toggleColorBtn"), "{colors_label}" }
+                button { id: "toggleColorBtn", class: if colors { "active" } else { "" }, title: "Highlight each card's text in the compiled prompt",
+                    aria_pressed: "{colors}",
+                    onclick: move |_| click("toggleColorBtn"), "Highlight cards" }
                 button { id: "saveCompiledBtn", title: "Save compiled prompt as a new snippet",
                     onclick: move |_| click("saveCompiledBtn"), "Save as Snippet" }
                 button { id: "exportToObsidianBtn", title: "Export to Markdown file for Obsidian",

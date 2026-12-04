@@ -107,7 +107,7 @@ pub fn FolderButton() -> Element {
             "control-btn monitoring",
             format!("Monitoring: {}", l.folder),
         ),
-        None => ("control-btn", "Set folder to monitor".to_string()),
+        None => ("control-btn", "Watch a folder and show its newest image (e.g. ComfyUI output)".to_string()),
     };
     rsx! {
         button {
@@ -118,11 +118,9 @@ pub fn FolderButton() -> Element {
             Icon { name: "folder" }
             if let Some(l) = live.as_ref() {
                 "{folder_name(&l.folder)}"
-            } else if *ui.stopped_live.read() {
-                "Set Folder"
             } else {
                 " "
-                span { "Monitor" }
+                span { "Watch folder" }
             }
         }
     }

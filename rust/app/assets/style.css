@@ -6152,3 +6152,89 @@ select {
   transform: none;
   box-shadow: none;
 }
+
+/* ---- Layout pass: one-row toolbar, sidebar control in the brand row ---- */
+
+/* Form controls take the page face instead of the UA's Arial. */
+button, input, select, textarea {
+  font-family: inherit;
+}
+
+/* The expand control lives in the brand row now, not over the folder list. */
+.sidebar-brand .sidebar-expand-btn {
+  position: static;
+  transform: none;
+  min-width: 0;
+  z-index: auto;
+}
+.sidebar-brand .sidebar-expand-btn:hover {
+  transform: none;
+}
+.sidebar.sidebar-expanded .sidebar-brand .sidebar-expand-btn svg {
+  transform: rotate(180deg);
+}
+
+/* Toolbar: one row at desktop widths. Group names stay for screen readers
+   only; the groups are separated by space, not captions. */
+.board-header {
+  padding: 0.75rem 1.5rem;
+}
+.header-container {
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+}
+.board-section {
+  padding: 0;
+  min-width: 0;
+}
+.board-section .section-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.section-controls {
+  gap: 0.5rem;
+}
+.control-group {
+  padding: 0;
+}
+.control-btn,
+.board-header .control-btn {
+  min-width: 0;
+  height: 36px;
+  margin: 0;
+  padding: 0 0.75rem;
+}
+.sidebar.sidebar-expanded .sidebar-brand .sidebar-expand-btn,
+.sidebar.sidebar-expanded .sidebar-brand .sidebar-expand-btn:hover {
+  transform: none;
+}
+
+/* Add image is an ordinary toolbar action, not a second primary. */
+.board-header #addImageBtn {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  padding: 0 0.75rem;
+  border-radius: var(--radius-md);
+}
+.board-header #addImageBtn:hover {
+  background: var(--bg-hover);
+}
+
+/* Typeset: the section picker shows its whole word, and studio form labels
+   read at the app's label size. */
+.wildcard-section-selector {
+  width: auto;
+  min-width: 72px;
+  font-size: 12px;
+}
+.promptkit-profile-creator .form-group label {
+  font-size: 12px;
+}

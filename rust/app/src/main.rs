@@ -234,9 +234,19 @@ fn Main(generation: u32) -> Element {
                             span { class: "version", "v" span { id: "currentVersion", "{env!(\"CARGO_PKG_VERSION\")}" } }
                         }
                         button {
+                            id: "sidebarExpandBtn",
+                            class: "sidebar-brand-menu sidebar-expand-btn",
+                            title: if wide() { "Narrow the sidebar" } else { "Widen the sidebar" },
+                            aria_label: if wide() { "Narrow the sidebar" } else { "Widen the sidebar" },
+                            aria_pressed: "{wide()}",
+                            onclick: move |_| wide.toggle(),
+                            Icon { name: "chevron-right" }
+                        }
+                        button {
                             id: "appMenuBtn",
                             class: if ui.updater.read().checking { "sidebar-brand-menu loading" } else { "sidebar-brand-menu" },
                             title: "Updates, backup and support",
+                            aria_label: "App menu: updates, backup and support",
                             onmounted: move |e| menu_btn.set(Some(e.data())),
                             onclick: move |e| {
                                 e.stop_propagation();
@@ -311,13 +321,6 @@ fn Main(generation: u32) -> Element {
                         Icon { name: "folder" }
                         span { "Drop here to move to root" }
                     }
-                }
-                button {
-                    id: "sidebarExpandBtn",
-                    class: "sidebar-expand-btn",
-                    title: "Expand/Collapse Sidebar",
-                    onclick: move |_| wide.toggle(),
-                    Icon { name: "chevron-right" }
                 }
                 sidebar::InlineFolderCreation {}
                 sidebar::FoldersContainer {}

@@ -107,12 +107,12 @@ pub fn MainContent() -> Element {
                                 button {
                                     id: "addImageBtn",
                                     class: "control-btn",
-                                    title: "Add reference image to board",
+                                    title: "Add a reference image to the board",
                                     onclick: move |_| board::click("addImageBtn"),
                                     Icon { name: "image" }
                                     " "
                                     span {
-                                        "Images"
+                                        "Add image"
                                     }
                                 }
                             }
