@@ -74,6 +74,8 @@ pub enum MenuKind {
     Quick,
     /// Right-click menu on a board card (card id; `path` is its snippet).
     Card(String),
+    /// Right-click menu on the empty board (showContextMenu).
+    Board,
 }
 
 /// A card being moved or resized with the mouse (board/card-drag.js).

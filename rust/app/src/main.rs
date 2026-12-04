@@ -210,6 +210,8 @@ fn Main(generation: u32) -> Element {
         true => ("Collapse all folders", "chevrons-up"),
         false => ("Expand all folders", "chevrons-down"),
     };
+    // #sidebarExpandBtn: widens the sidebar (`sidebar-expanded`).
+    let mut wide = use_signal(|| false);
     let logo = format!(
         "data:image/svg+xml;base64,{}",
         base64::engine::general_purpose::STANDARD.encode(LOGO_SVG)
@@ -219,7 +221,7 @@ fn Main(generation: u32) -> Element {
                 ui.menu.set(None);
                 ui.sort_menu_open.set(false);
             },
-            aside { class: "sidebar",
+            aside { class: if wide() { "sidebar sidebar-expanded" } else { "sidebar" },
                 div { class: "sidebar-top",
                     div { class: "sidebar-logo",
                         img { src: "{logo}", alt: "PromptWaffle Logo" }
@@ -334,6 +336,13 @@ fn Main(generation: u32) -> Element {
                         Icon { name: "folder" }
                         span { "Drop here to move to root" }
                     }
+                }
+                button {
+                    id: "sidebarExpandBtn",
+                    class: "sidebar-expand-btn",
+                    title: "Expand/Collapse Sidebar",
+                    onclick: move |_| wide.toggle(),
+                    Icon { name: "chevron-right" }
                 }
                 sidebar::InlineFolderCreation {}
                 sidebar::FoldersContainer {}

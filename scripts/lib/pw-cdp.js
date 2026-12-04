@@ -78,6 +78,10 @@ async function boot(which, data = DEFAULT_DATA, opts = {}) {
     opts.userData || fs.mkdtempSync(path.join(os.tmpdir(), `pw-${which}-`));
   const dataDir = path.join(userData, 'data', 'prompt-waffle');
   if (!opts.userData) fs.cpSync(data, dataDir, { recursive: true });
+  // A WebView2 profile of its own: one shared with a running copy of the
+  // app (the installed PromptWaffle uses the same folder) joins that copy's
+  // browser, which has no debugging port.
+  if (which === 'rust') env.WEBVIEW2_USER_DATA_FOLDER = path.join(userData, 'webview2');
   const app = spawn(exe, [...args, `--user-data-dir=${userData}`], {
     cwd: ROOT,
     env: { ...process.env, ...env, ...(opts.env || {}) },

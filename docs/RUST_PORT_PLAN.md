@@ -64,7 +64,7 @@ check).
 | M4 ✅ | Wildcard Studio, profiles, PromptKit (M4a studio: dice, sections, dedup, locks, auto-refresh; M4b Save Snippet, profile creation, snippet menus) | Dice, sections, dedup, profile creation, auto-refresh |
 | M5 ✅ | Character Builder (largest single feature). M5a ✅: modal, library, editor, live preview, Add/Update/Clear, Copy, Add to Board; M5b ✅: Delete, Duplicate, reference images, Export Markdown; M5c ✅: the board's character images panel | Create/edit/duplicate/delete characters with images; Daisy loads unchanged |
 | M6 | Backup/restore zip, update check + self-update from GitHub Releases, Windows installer, smoke test. M6a ✅: export, import, verify; M6b ✅: update check + self-update (electron-updater's feed); M6c ✅: NSIS installer via electron-builder --prepackaged (smoke test dropped, Ronan 2026-12-04); real install and real-release update not yet run | Installer installs, smoke passes, update from a test release works |
-| M7 | Parity pass against the README feature list, then 2.0.0 | Checklist all green; Electron code removed from `main` |
+| M7 | Parity pass against the README feature list, then 2.0.0. M7a ✅: README checklist (RUST_PORT_LOG.md), board right-click menu, sidebar expand button; M7b: tutorial + Ctrl+Shift+T/U, loading screen decision; then macOS/Linux check | Checklist all green; Electron code removed from `main` |
 
 ## Verification
 

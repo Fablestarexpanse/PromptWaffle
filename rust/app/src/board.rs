@@ -175,6 +175,19 @@ pub fn PromptBoard() -> Element {
             class: if over { "prompt-board drag-over-board" } else { "prompt-board" },
             style,
             onmounted: move |e| ui.board_el.set(Some(e.data())),
+            // Cards stop this: Electron opens the menu only when the board
+            // or its placeholder is hit (the board name lets clicks through).
+            oncontextmenu: move |e: MouseEvent| {
+                e.prevent_default();
+                let p = e.client_coordinates();
+                ui.menu.set(Some(Menu {
+                    kind: MenuKind::Board,
+                    x: p.x,
+                    y: p.y,
+                    path: String::new(),
+                    promptkit: false,
+                }));
+            },
             ondragover: move |e| {
                 e.prevent_default();
                 if !over {

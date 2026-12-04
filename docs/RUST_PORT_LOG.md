@@ -1,12 +1,10 @@
 # Rust port log
 
-NEXT: M6c done (branch `rust-port`): `node scripts/build-rust-installer.js`
-builds dist-rust\PromptWaffle-Setup-<version>.exe + latest.yml with
-electron-builder's NSIS template. Installed on Ronan's machine 2026-12-03
-(it now replaces 1.x there; uninstall via Apps or "Uninstall
-PromptWaffle.exe"). Not yet run: a real GitHub pre-release for the update
-path; waits for Ronan's go-ahead (publishing is outward-facing).
-M7 next: parity pass against the README, then 2.0.0. Per Ronan, each step
+NEXT: M7a done (branch `rust-port`): README checklist below (M7a
+section); the empty board's right-click menu and the sidebar expand button
+now exist in Rust (`node scripts/compare-m7a.js`). M7b next: the first-run
+tutorial with Ctrl+Shift+T / Ctrl+Shift+U, and drop the loading screen
+(ask Ronan). Then macOS/Linux build check, 2.0.0. Per Ronan, each step
 checks only what it changes (no full sweep).
 
 ## How to run
@@ -670,6 +668,63 @@ moving/fixing"); steps now run only their own checks.
   Its startup update check reaches GitHub (1.5.1 has no latest.yml, so it
   stays silent).
 - Not checked: an update from a real GitHub release.
+
+## M7a (2026-12-04): README checklist, board menu, sidebar expand
+
+Every bullet under README "Features", against the Rust app.
+
+| README feature | Rust | Checked by |
+|---|---|---|
+| Create & edit snippets, tags | M1b | compare-actions |
+| Nested folders, drag-and-drop | M1b, M1d | compare-actions, compare-sidebar |
+| Tag search | M1c | compare-sidebar |
+| Duplicate & split | M1b, M2c2 | compare-actions, compare-m2c |
+| Import from clipboard (board menu "Create from Clipboard") | **M7a** | compare-m7a |
+| Drag snippets onto boards, multiple boards | M2a, M2c2 | compare-board, compare-m2c |
+| Card colours, resize, lock | M2b | compare-cards |
+| Compiled prompt, colour toggle, live update, save as snippet | M2c1 | compare-m2c |
+| Text selection → new snippet | M2c2 | compare-m2c |
+| Wildcard Studio: profiles, dice, sections, dedup, profile creation, auto-refresh | M4a, M4b | compare-m4, compare-m4b |
+| Character Builder: create, images, library, prompt, duplicate, copy, Markdown, sidebar, drag to board | M5a-c | compare-m5, compare-m5b, compare-m5c |
+| Board reference images, thumbnails, viewer, expand/remove | M3a, M3b | compare-m3, compare-m3b |
+| Live image preview folder | M3c | compare-m3c |
+| Image metadata panel | M3d | compare-m3d |
+| Move snippets/boards between folders | M1d | compare-sidebar |
+| Sorting | M1c | compare-sidebar |
+| Collapse all, clear board | M1c, M2c1 | compare-sidebar, compare-m2c |
+| Snippet/card context menus | M1b, M2b | compare-actions, compare-cards |
+| Board context menu (new snippet/board, image) | **M7a** | compare-m7a |
+| Dark theme, responsive layout | style.css reused as-is | every compare script |
+| Expandable sidebar (#sidebarExpandBtn) | **M7a** | compare-m7a |
+| Keyboard shortcuts | Escape/Enter in dialogs, viewers, menus; **Ctrl+Shift+T / U missing** | M7b |
+| Toasts | everywhere | every compare script (toasts compared) |
+| Local JSON files, saved on change | M0-M2 | compare-actions, compare-cards (files) |
+| Cross-platform (macOS, Linux) | **not built or run yet** | M7 later |
+| Backup export/import/verify (README Quick Start / 1.5 notes) | M6a | compare-m6a |
+| Update check, self-update, installer | M6b, M6c | compare-m6b, real install |
+| Welcome tutorial (README "First Launch") | **missing** | M7b |
+| Loading screen (1.3.1 notes; fake progress) | **missing**; propose dropping | M7b |
+
+- Board menu (`menus::BoardMenu`, `MenuKind::Board`): right click on
+  #promptBoard or its placeholder (cards stop it; the board name has
+  pointer-events: none, so it opens there too, as in Electron). Items as
+  Electron: Create New Snippet, Create from Clipboard (clipboard text in
+  Create Snippet, all selected; "Clipboard is empty. Please copy some text
+  first." for blank text), Create New Board, Add Reference Image.
+- Found while testing: `images::upload` spawned its task in the caller's
+  scope; from the menu, that scope unmounts as the menu closes and the
+  task was dropped (no dialog, no image). It now uses `spawn_forever`.
+- `images::upload` honours `PW_TEST_DIALOG_FILE` (one path per line, empty
+  = cancel), as the backup dialogs do, so a script can add images.
+- Harness: Rust boots get their own WebView2 profile
+  (`WEBVIEW2_USER_DATA_FOLDER` under the run's temp folder). With the
+  installed PromptWaffle running, a test instance joined its WebView2
+  browser, which has no debugging port ("rust: no page target").
+- `scripts/compare-m7a.js`: both apps on their own fixture copy; menu
+  markup, close on click, each item (modal state incl. textarea selection,
+  toasts, the added image), card and board-name right clicks, sidebar
+  expand twice. M7A IDENTICAL. compare-m3 re-run (shares upload and the
+  harness): M3A IDENTICAL.
 
 ## Electron bugs the Rust app does not copy
 

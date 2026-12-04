@@ -188,12 +188,10 @@ fn remove(mut ui: Ui, image_id: &str) {
 
 /// handleReferenceImageUpload.
 pub fn upload(ui: Ui) {
-    spawn(async move {
-        let Some(files) = rfd::AsyncFileDialog::new()
-            .add_filter("Images", &img::EXTENSIONS)
-            .pick_files()
-            .await
-        else {
+    // The board's right-click menu calls this and then unmounts, which
+    // would drop a task spawned in its scope.
+    dioxus::core::spawn_forever(async move {
+        let Some(files) = pick_images().await else {
             return;
         };
         if files.is_empty() {
@@ -221,9 +219,11 @@ pub fn upload(ui: Ui) {
             return;
         }
         let data = ui.data.peek().clone();
-        for f in files {
-            let source = f.path().to_path_buf();
-            let name = f.file_name();
+        for source in files {
+            let name = source
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
             ui.toast("info", format!("Processing image: {name}..."));
             ui.toast("info", format!("Saving image: {name}..."));
             let ms = pw_core::store::now_ms();
@@ -242,6 +242,27 @@ pub fn upload(ui: Ui) {
         }
         crate::board::save(ui);
     });
+}
+
+/// The image file dialog's answer (None: cancelled). With
+/// `PW_TEST_DIALOG_FILE` set, its lines are the answer (empty: cancelled),
+/// as for the backup dialogs.
+async fn pick_images() -> Option<Vec<std::path::PathBuf>> {
+    if let Some(answer) = std::env::var_os("PW_TEST_DIALOG_FILE") {
+        let text = std::fs::read_to_string(answer).unwrap_or_default();
+        let files: Vec<_> = text
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(std::path::PathBuf::from)
+            .collect();
+        return (!files.is_empty()).then_some(files);
+    }
+    let files = rfd::AsyncFileDialog::new()
+        .add_filter("Images", &img::EXTENSIONS)
+        .pick_files()
+        .await?;
+    Some(files.into_iter().map(|f| f.path().to_path_buf()).collect())
 }
 
 /// showCenteredWarning ("Image Limit Reached"): OK, a click outside the

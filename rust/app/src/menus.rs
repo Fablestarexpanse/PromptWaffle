@@ -1,5 +1,6 @@
 //! Snippet menus and tooltip: src/ui/menus/context.js (right click) and the
-//! quick-action menu and tooltip in src/components/Sidebar/Snippet.js.
+//! quick-action menu and tooltip in src/components/Sidebar/Snippet.js; the
+//! empty board's right-click menu (showContextMenu in the same file).
 
 use crate::dialogs::delete_confirmation;
 use crate::icons::Icon;
@@ -17,6 +18,7 @@ pub fn Menus() -> Element {
                 MenuKind::Context => rsx! { ContextMenu { menu } },
                 MenuKind::Quick => rsx! { QuickMenu { menu } },
                 MenuKind::Card(_) => rsx! { crate::board::CardMenu { menu } },
+                MenuKind::Board => rsx! { BoardMenu { menu } },
             }
         }
         if let Some((x, y, text)) = tooltip {
@@ -132,4 +134,73 @@ fn QuickIcon(name: &'static str) -> Element {
             Icon { name }
         }
     }
+}
+
+/// Right click on the board itself (not a card): new snippet, a snippet from
+/// the clipboard, new board, reference image.
+#[component]
+fn BoardMenu(menu: Menu) -> Element {
+    let mut ui = use_context::<Ui>();
+    rsx! {
+        div {
+            id: "contextMenu",
+            class: "context-menu",
+            style: "position: fixed; left: {menu.x}px; top: {menu.y}px; z-index: 999999;",
+            div { class: "context-menu-item", onclick: move |_| {
+                    ui.menu.set(None);
+                    ui.modal.set(Modal::new_snippet(""));
+                },
+                Icon { name: "file-plus" }
+                "Create New Snippet"
+            }
+            div { class: "context-menu-item", onclick: move |_| {
+                    ui.menu.set(None);
+                    snippet_from_clipboard(ui);
+                },
+                Icon { name: "clipboard" }
+                "Create from Clipboard"
+            }
+            div { class: "context-menu-separator" }
+            div { class: "context-menu-item", onclick: move |_| {
+                    ui.menu.set(None);
+                    ui.modal.set(Modal::NewBoard { folder: String::new() });
+                },
+                Icon { name: "layout" }
+                "Create New Board"
+            }
+            div { class: "context-menu-item", onclick: move |_| {
+                    ui.menu.set(None);
+                    crate::images::upload(ui);
+                },
+                Icon { name: "image" }
+                "Add Reference Image"
+            }
+        }
+    }
+}
+
+/// Create from Clipboard: Create Snippet holding the clipboard's text, all
+/// of it selected.
+fn snippet_from_clipboard(mut ui: Ui) {
+    let text = match crate::board::read_clipboard() {
+        Ok(t) => t,
+        Err(_) => {
+            ui.toast("warning", "Could not read clipboard content. Please copy text first.");
+            return;
+        }
+    };
+    if text.trim().is_empty() {
+        ui.toast("warning", "Clipboard is empty. Please copy some text first.");
+        return;
+    }
+    ui.modal.set(Modal::NewSnippet {
+        folder: String::new(),
+        text,
+        tags: String::new(),
+        compiled: false,
+    });
+    // input.select() once the box is on the page.
+    document::eval(
+        "let n = 0; const t = setInterval(() => { const i = document.getElementById('snippetTextInput'); if (i || ++n > 50) { clearInterval(t); i?.focus(); i?.select(); } }, 10);",
+    );
 }
