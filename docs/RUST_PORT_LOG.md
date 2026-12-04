@@ -4,7 +4,9 @@ NEXT: 2.0.0 prepared on `rust-port` (Electron removed, tag
 `v1-electron-final` = last commit with it, version 2.0.0, installer built
 in dist-rust/). A PR rust-port -> main is open for Ronan to review and
 merge; Ronan publishes the GitHub release himself (attach
-PromptWaffle-Setup-2.0.0.exe, .blockmap and latest.yml). Not done: macOS/
+PromptWaffle-Setup-2.0.0.exe, .blockmap and latest.yml). The dist-rust
+installer is STALE: it predates the critique fixes (2f10a88). Rebuild it
+before release with `npm run build`; Ronan said not now. Not done: macOS/
 Linux builds; a real update from a GitHub release.
 
 ## How to run
