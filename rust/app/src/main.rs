@@ -10,6 +10,7 @@ mod board_markup;
 mod dialogs;
 mod icons;
 mod images;
+mod live;
 mod menus;
 mod sidebar;
 mod ui;

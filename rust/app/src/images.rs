@@ -30,15 +30,43 @@ pub fn data_url(ui: Ui, image: &Map<String, Value>) -> Option<String> {
     if let Some(url) = CACHE.lock().ok()?.get(&file) {
         return Some(url.clone());
     }
-    let bytes = std::fs::read(&file).ok()?;
     let name = image.get("filename").and_then(|f| f.as_str()).unwrap_or("");
-    let url = format!(
+    let url = file_data_url(&file, name)?;
+    CACHE.lock().ok()?.insert(file, url.clone());
+    Some(url)
+}
+
+/// A file as a data: URL, typed by `name`'s extension; None if unreadable.
+pub fn file_data_url(file: &std::path::Path, name: &str) -> Option<String> {
+    let bytes = std::fs::read(file).ok()?;
+    Some(format!(
         "data:{};base64,{}",
         img::mime_for(name),
         base64::engine::general_purpose::STANDARD.encode(bytes)
-    );
-    CACHE.lock().ok()?.insert(file, url.clone());
-    Some(url)
+    ))
+}
+
+/// What the full-size viewer shows.
+#[derive(Clone, PartialEq)]
+pub struct Viewer {
+    pub title: String,
+    /// The picture's alt text, and the name under "Image not found".
+    pub alt: String,
+    pub path: String,
+    pub src: Option<String>,
+}
+
+impl Viewer {
+    /// viewFullImage for a board image.
+    fn of(ui: Ui, image: &Map<String, Value>) -> Self {
+        let name = text(image, "filename");
+        Viewer {
+            title: name.clone(),
+            alt: name,
+            path: text(image, "path"),
+            src: data_url(ui, image),
+        }
+    }
 }
 
 fn text(m: &Map<String, Value>, k: &str) -> String {
@@ -117,7 +145,7 @@ fn Thumb(image: Map<String, Value>) -> Element {
                             move |e: MouseEvent| {
                                 e.stop_propagation();
                                 let mut ui = ui;
-                                ui.viewer.set(Some(image.clone()));
+                                ui.viewer.set(Some(Viewer::of(ui, &image)));
                             }
                         },
                         Icon { name: "maximize-2" }
@@ -311,7 +339,7 @@ pub fn ImagePreview() -> Element {
                                 move |e: MouseEvent| {
                                     e.stop_propagation();
                                     ui.image_preview.set(None);
-                                    ui.viewer.set(Some(image.clone()));
+                                    ui.viewer.set(Some(Viewer::of(ui, &image)));
                                 }
                             },
                         }
@@ -332,11 +360,15 @@ pub fn ImagePreview() -> Element {
 #[component]
 pub fn ImageViewer() -> Element {
     let mut ui = use_context::<Ui>();
-    let Some(image) = ui.viewer.read().clone() else {
+    let Some(Viewer {
+        title,
+        alt,
+        path,
+        src,
+    }) = ui.viewer.read().clone()
+    else {
         return rsx! {};
     };
-    let name = text(&image, "filename");
-    let src = data_url(ui, &image);
     rsx! {
         div {
             class: "image-viewer-overlay",
@@ -345,7 +377,7 @@ pub fn ImageViewer() -> Element {
                 class: "image-viewer-content",
                 onclick: move |e: MouseEvent| e.stop_propagation(),
                 div { class: "image-viewer-header",
-                    h3 { "{name}" }
+                    h3 { "{title}" }
                     button {
                         "data-action": "close",
                         title: "Close",
@@ -357,7 +389,7 @@ pub fn ImageViewer() -> Element {
                     if let Some(src) = src {
                         img {
                             src,
-                            alt: "{name}",
+                            alt: "{alt}",
                             style: "max-width: 100%; max-height: 70vh; object-fit: contain;",
                         }
                     } else {
@@ -365,12 +397,12 @@ pub fn ImageViewer() -> Element {
                             div { style: "text-align: center;",
                                 div { style: "margin-bottom: 10px;", "⚠️" }
                                 div { "Image not found" }
-                                div { style: "font-size: 12px; margin-top: 5px;", "{name}" }
+                                div { style: "font-size: 12px; margin-top: 5px;", "{alt}" }
                             }
                         }
                     }
                 }
-                div { class: "image-viewer-info", "Path: {text(&image, \"path\")}" }
+                div { class: "image-viewer-info", "Path: {path}" }
             }
         }
     }

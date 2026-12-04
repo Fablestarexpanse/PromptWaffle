@@ -191,7 +191,12 @@ pub struct Ui {
     /// The sidebar board image hover preview.
     pub image_preview: Signal<Option<crate::images::Preview>>,
     /// The reference image open in the full-size viewer.
-    pub viewer: Signal<Option<serde_json::Map<String, serde_json::Value>>>,
+    pub viewer: Signal<Option<crate::images::Viewer>>,
+    /// The watched folder and its newest picture.
+    pub live: Signal<Option<crate::live::Live>>,
+    /// Monitoring was stopped this session (the button then reads "Set
+    /// Folder", as Electron's stopLivePreview rewrites it).
+    pub stopped_live: Signal<bool>,
     next_toast: Signal<u64>,
 }
 
@@ -231,6 +236,8 @@ impl Ui {
             warning: Signal::new(None),
             image_preview: Signal::new(None),
             viewer: Signal::new(None),
+            live: Signal::new(None),
+            stopped_live: Signal::new(false),
             next_toast: Signal::new(0),
         }
     }

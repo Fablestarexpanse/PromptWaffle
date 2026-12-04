@@ -1,13 +1,10 @@
 # Rust port log
 
-NEXT: M3b done (branch `rust-port`): the full-size reference image viewer
-(Expand on a thumbnail, a click in the sidebar hover preview). M3c next:
-live preview folder watch (Monitor button, newest-generation thumbnail)
-together with the floating image viewer window it opens
-(electron/image-viewer.js, src/image-viewer.html), then M3d metadata
-panel. Check every step with compare-m3b, compare-m3, compare-m2c,
-compare-cards, compare-board, compare-actions, compare-sidebar and
-`cargo test`.
+NEXT: M3c done (branch `rust-port`): live preview (Monitor button, 3 s
+folder check, LIVE thumbnail, its full-size view) and the floating image
+viewer window. M3d next: the metadata panel. Check every step with
+compare-m3c, compare-m3b, compare-m3, compare-m2c, compare-cards,
+compare-board, compare-actions, compare-sidebar and `cargo test`.
 
 ## How to run
 
@@ -22,6 +19,7 @@ node scripts/compare-cards.js [dataFolder]     # card actions, real mouse input
 node scripts/compare-m2c.js [dataFolder]       # compiled prompt + board actions
 node scripts/compare-m3.js [dataFolder]        # board reference images
 node scripts/compare-m3b.js [dataFolder]       # reference image viewer
+node scripts/compare-m3c.js [dataFolder]       # live preview + floating viewer
 node scripts/html-to-rsx.js   # regenerate rust/app/src/board_markup.rs from index.html
 ```
 
@@ -271,6 +269,41 @@ node scripts/html-to-rsx.js   # regenerate rust/app/src/board_markup.rs from ind
   leaves the board item (hiding it) before it reaches a picture. Kept
   as Electron's CSS; the handler is there for when that is fixed.
 
+## M3c (2026-12-03): live preview and the floating image viewer
+
+- `rust/core`: `images::newest_image` (updateLivePreview's scan: plain
+  files with an image extension, any case, newest mtime first, ties in
+  directory order; path `<folder>/<name>` with `/`), `LiveImage::key`
+  (name + mtime, the change test), `folder_name`. `BoardSettings` keeps
+  `monitoredFolder` and saves it. 1 more test, 46 in all.
+- `rust/app/src/live.rs`: #setFolderBtn (pick a folder, or stop:
+  "Started monitoring folder: X" / "Stopped monitoring folder"; button
+  text, title and `monitoring` class as Electron rewrites them, "Set
+  Folder" after a stop), #livePreviewContainer (the LIVE thumbnail, red
+  "NO IMAGES" / "ERROR" boxes, hover controls with "View full size"),
+  a 3 s check, the saved folder watched again at start when it still
+  exists. "View full size" opens the in-page viewer titled
+  "<name> (Live Preview)" (`images::Viewer` now carries title, alt, path
+  and picture for both callers). A click elsewhere on the thumbnail
+  opens the floating viewer window: frameless 600x500 (min 300x200),
+  src/image-viewer.html's styles, drag by the header, minimise /
+  maximise / close, the picture and "Size | Modified | Path"; one window,
+  reused for the next picture, closed when monitoring stops.
+- compare-m3c.js: the fixture's app-state names a folder with one picture
+  (and a .txt), so both apps start watching it; a newer picture lands,
+  hover, view full size, close, click the thumbnail, stop. Live
+  thumbnail, button, viewer and toasts per step; board files at the end.
+  Inline styles are compared by meaning (each element's own longhands,
+  sorted, computed values): Electron sets them property by property and
+  Dioxus in another order, and `border: none` reads back differently
+  depending on how it was set. The Rust floating window is checked
+  through its own DevTools target. Proof: `M3C IDENTICAL` three runs;
+  M3B, M3A, M2C, CARDS, BOARD IDENTICAL; 46 tests; clippy clean.
+- Not driven by the script: the folder dialog (native), an empty or
+  unreadable folder (unit-tested scan; the boxes follow Electron's
+  markup).
+- Harness: `boot()` now also returns the DevTools `port`.
+
 ## Electron bugs the Rust app does not copy
 
 Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
@@ -368,6 +401,24 @@ Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
 - The image viewer always shows "Image not found" (same Buffer/Array
   mismatch as the thumbnails) and puts the file name in as HTML. Rust
   shows the picture and the name as text; compare-m3b checks each.
+- The floating image viewer window never works: its inline script calls
+  `require('electron')` with node integration off (and the page's CSP
+  blocks inline scripts), so it stays on "Loading image...", and as a
+  frameless window with dead buttons it cannot be closed from itself.
+  It is also never opened from the UI: the live thumbnail's
+  .controls-overlay covers the whole thumbnail and the click handler
+  ignores clicks inside it. Rust opens it on a thumbnail click and it
+  works; compare-m3c checks Rust's window on its own.
+- Watching an empty folder shows nothing until a board switch (the first
+  check only draws when the newest picture changes, and "none" is the
+  starting value); Rust shows the "NO IMAGES" box at once.
+- When the last picture leaves the folder the thumbnail's insides become
+  "LIVE NO IMAGES" but it keeps its class, so the next picture only
+  changes its title and the box stays "NO IMAGES" until a board switch.
+  A click on the thumbnail also keeps the first picture it was drawn
+  with. Rust redraws from the newest picture each time.
+- startLivePreview looks for `.folder-monitor-description`, which does not
+  exist, so the text under Monitor never changes. Kept (harmless).
 
 ## Deferred to M2 (boards)
 

@@ -105,3 +105,39 @@ fn remove_deletes_the_file_and_the_empty_folder() {
     assert!(remove_image(&mut b, d, "b1", "i2").is_none());
     assert!(src.exists(), "the source file is never touched");
 }
+
+fn touch(path: &Path, ms: u64) {
+    fs::write(path, b"x").unwrap();
+    let t = std::time::UNIX_EPOCH + std::time::Duration::from_millis(ms);
+    fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(t)
+        .unwrap();
+}
+
+#[test]
+fn newest_image_takes_the_latest_picture_only() {
+    use pw_core::images::{folder_name, newest_image};
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let folder = d.to_str().unwrap();
+    assert_eq!(newest_image(folder).unwrap(), None);
+    touch(&d.join("old.png"), 1_000_000);
+    touch(&d.join("NEW.JPG"), 3_000_000);
+    touch(&d.join("newer.txt"), 9_000_000);
+    fs::create_dir(d.join("folder.png")).unwrap();
+    let img = newest_image(folder).unwrap().unwrap();
+    assert_eq!(img.name, "NEW.JPG");
+    assert_eq!(img.mtime, 3_000_000);
+    assert_eq!(img.size, 1);
+    assert_eq!(img.key(), "NEW.JPG-3000000");
+    assert!(img.path.ends_with("/NEW.JPG") && !img.path.contains(char::from(92)));
+    assert!(newest_image(&format!("{folder}/missing")).is_err());
+    assert_eq!(
+        folder_name(&["C:", "gen", "out"].join(&char::from(92).to_string())),
+        "out"
+    );
+    assert_eq!(folder_name("/home/x/renders"), "renders");
+}

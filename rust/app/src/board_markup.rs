@@ -150,17 +150,7 @@ pub fn MainContent() -> Element {
                             " "
                             div {
                                 class: "control-group",
-                                button {
-                                    id: "setFolderBtn",
-                                    class: "control-btn",
-                                    title: "Set folder to monitor",
-                                    onclick: move |_| board::click("setFolderBtn"),
-                                    Icon { name: "folder" }
-                                    " "
-                                    span {
-                                        "Monitor"
-                                    }
-                                }
+                                crate::live::FolderButton {}
                                 " "
                                 div {
                                     class: "control-description",
@@ -170,10 +160,7 @@ pub fn MainContent() -> Element {
                         }
                         " "
                         " "
-                        div {
-                            id: "livePreviewContainer",
-                            class: "live-preview-container",
-                        }
+                        crate::live::LivePreview {}
                     }
                     " "
                     " "

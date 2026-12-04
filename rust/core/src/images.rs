@@ -154,3 +154,66 @@ pub fn remove_image(
     }
     Some(image)
 }
+
+/// The newest picture in a watched folder (live-preview.js).
+#[derive(Debug, Clone, PartialEq)]
+pub struct LiveImage {
+    pub name: String,
+    /// `<folder>/<name>`, backslashes turned to `/` as Electron shows it.
+    pub path: String,
+    /// Modified time, ms since the epoch.
+    pub mtime: i64,
+    pub size: u64,
+}
+
+impl LiveImage {
+    /// updateLivePreview's change key: a new name or a new mtime.
+    pub fn key(&self) -> String {
+        format!("{}-{}", self.name, self.mtime)
+    }
+}
+
+/// updateLivePreview's scan: plain files (not folders or links) ending in
+/// one of the image extensions, any case; newest modified first, ties in
+/// directory order (JS sort is stable). Ok(None) for a folder with none.
+pub fn newest_image(folder: &str) -> std::io::Result<Option<LiveImage>> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(folder)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_file() {
+            continue;
+        }
+        let Some(name) = entry.file_name().to_str().map(String::from) else {
+            continue;
+        };
+        let lower = name.to_lowercase();
+        if !EXTENSIONS.iter().any(|e| lower.ends_with(&format!(".{e}"))) {
+            continue;
+        }
+        let Ok(meta) = std::fs::metadata(entry.path()) else {
+            continue;
+        };
+        let mtime = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_millis() as i64);
+        found.push(LiveImage {
+            path: format!("{folder}/{name}").replace(char::from(92), "/"),
+            name,
+            mtime,
+            size: meta.len(),
+        });
+    }
+    // Stable: equal times keep directory order.
+    found.sort_by_key(|i| std::cmp::Reverse(i.mtime));
+    Ok(found.into_iter().next())
+}
+
+/// A folder's last path part, as `path.split(/[/\\]/).pop()`.
+pub fn folder_name(folder: &str) -> &str {
+    folder
+        .rsplit(['/', char::from(92)])
+        .next()
+        .unwrap_or(folder)
+}

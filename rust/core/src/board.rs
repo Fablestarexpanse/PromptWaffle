@@ -68,6 +68,8 @@ pub struct BoardSettings {
     /// None when the saved value is null or empty: the board keeps its CSS colour.
     pub background: Option<String>,
     pub compiled_expanded: bool,
+    /// The live preview's folder (settings.monitoredFolder).
+    pub monitored_folder: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -372,6 +374,10 @@ fn settings(state: &Value) -> BoardSettings {
             Some(v) => nonempty(v),
         },
         compiled_expanded: state["uiState"]["compiledPromptExpanded"] == true,
+        monitored_folder: s["monitoredFolder"]
+            .as_str()
+            .filter(|f| !f.is_empty())
+            .map(String::from),
     }
 }
 
@@ -453,6 +459,7 @@ impl Boards {
         let settings = root["settings"].as_object_mut().expect("checked");
         settings.insert("showCompiledColors".into(), json!(s.show_compiled_colors));
         settings.insert("showCardColors".into(), json!(s.show_card_colors));
+        settings.insert("monitoredFolder".into(), json!(s.monitored_folder));
         settings.insert("boardBackgroundColor".into(), json!(s.background));
         let ui = root["uiState"].as_object_mut().expect("checked");
         ui.insert("currentBoardId".into(), json!(current_board_id));

@@ -170,7 +170,7 @@ function files(dataDir) {
   return out;
 }
 
-module.exports = { seed, STEPS, maskThumbs };
+module.exports = { seed, STEPS, maskThumbs, png };
 if (require.main !== module) return;
 
 (async () => {
