@@ -55,6 +55,8 @@
 
   /* Transitions */
   --transition-fast: 0.15s ease;
+  /* What hover and state transitions animate: paint-only, never layout. */
+  --pw-tprops: background-color, border-color, color, box-shadow, transform, opacity, filter, outline-color, fill, stroke;
   --transition-normal: 0.25s ease;
 }
 
@@ -191,20 +193,6 @@
   }
 }
 
-/* --- SIDEBAR FIXED-HEIGHT HEADER GUARANTEED FIX --- */
-.sidebar {
-  width: 280px;
-  background: rgba(17, 24, 39, 0.95);
-  /* Slightly transparent for glass effect */
-  backdrop-filter: blur(10px);
-  border-right: 1px solid var(--border-subtle);
-  height: 100vh;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  box-shadow: 4px 0 24px rgba(0, 0, 0, 0.2);
-  /* Depth shadow */
-}
 
 .sidebar-logo {
   /* Removed fixed height and borders for cleaner look */
@@ -222,6 +210,7 @@
   max-width: 80px;
   height: auto;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
 }
 
 .sidebar-logo img:hover {
@@ -280,7 +269,8 @@
   align-items: center;
   justify-content: center;
   background: rgba(47, 52, 62, 0.3);
-  transition: all 0.2s ease;
+  transition: 0.2s ease;
+  transition-property: var(--pw-tprops);
   cursor: pointer;
   opacity: 0.8;
   z-index: 2;
@@ -324,21 +314,7 @@
   height: 14px;
 }
 
-/* --- END SIDEBAR FIXED-HEIGHT HEADER GUARANTEED FIX --- */
 
-.sidebar-top,
-.sidebar-logo,
-.sidebar-header,
-.search-container {
-  display: block !important;
-  height: auto !important;
-  min-height: 40px !important;
-  opacity: 1 !important;
-  visibility: visible !important;
-  position: static !important;
-}
-
-/* --- END FORCE VISIBILITY --- */
 
 .sidebar-logo {
   background: transparent !important;
@@ -361,7 +337,6 @@
   padding: 1rem;
 }
 
-/* --- END DIAGNOSTIC COLORS --- */
 
 body {
   font-family:
@@ -440,7 +415,8 @@ body {
   border-radius: var(--radius-md);
   /* More rounded */
   color: var(--text-secondary);
-  transition: all 0.2s ease;
+  transition: 0.2s ease;
+  transition-property: var(--pw-tprops);
   font-weight: 500;
 }
 
@@ -457,6 +433,7 @@ body {
   font-size: 0.8rem;
   margin: 8px 0;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
   width: 100%;
   justify-content: center;
   font-weight: 500;
@@ -495,7 +472,8 @@ body {
   font-size: 0.75rem;
   font-weight: 500;
   margin: 0.5rem 0 1rem 0;
-  transition: all 0.2s ease;
+  transition: 0.2s ease;
+  transition-property: var(--pw-tprops);
   box-shadow: 0 2px 4px rgba(255, 95, 95, 0.2);
 }
 
@@ -533,6 +511,7 @@ body {
   outline: none;
   box-sizing: border-box;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
 }
 
 .search-container input:focus {
@@ -560,6 +539,7 @@ body {
   display: block;
   z-index: 2;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
 }
 
 .search-clear-btn:hover {
@@ -597,6 +577,7 @@ body {
   border-radius: var(--radius-md);
   color: var(--text-secondary);
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
 }
 
 .action-button:hover {
@@ -645,6 +626,7 @@ body {
   font-size: 0.9rem;
   border-radius: var(--radius-sm);
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
 }
 
 .dropdown-content a:hover {
@@ -676,6 +658,7 @@ body {
   padding: 6px 4px;
   border-radius: var(--radius-sm);
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
 }
 
 .tree-item-header:hover {
@@ -701,6 +684,7 @@ body {
   cursor: pointer;
   line-height: 1;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
 }
 
 .tree-item-actions button:hover {
@@ -742,7 +726,8 @@ body {
   border-radius: var(--radius-md);
   background: transparent;
   border: 1px solid transparent;
-  transition: all 0.2s ease;
+  transition: 0.2s ease;
+  transition-property: var(--pw-tprops);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -852,7 +837,8 @@ body {
   cursor: pointer;
   font-size: 0.8rem;
   font-weight: 500;
-  transition: all 0.2s ease;
+  transition: 0.2s ease;
+  transition-property: var(--pw-tprops);
 }
 
 .sidebar-buttons button:hover {
@@ -908,6 +894,7 @@ body {
   border-right: 1px solid rgba(255, 255, 255, 0.05);
   margin-right: 0.5rem;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
   position: relative;
 }
 
@@ -986,6 +973,7 @@ body {
   font-weight: 500;
   cursor: pointer;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
   white-space: nowrap;
   min-width: 100px;
   justify-content: flex-start;
@@ -1054,7 +1042,8 @@ body {
   font-size: 0.85rem;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: 0.2s ease;
+  transition-property: var(--pw-tprops);
   white-space: nowrap;
   min-width: 100px;
   justify-content: flex-start;
@@ -1131,6 +1120,7 @@ body {
   border: 1px solid rgba(245, 158, 11, 0.3);
   cursor: pointer;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
   white-space: nowrap;
   user-select: none;
   box-shadow: var(--shadow-sm);
@@ -1181,6 +1171,7 @@ body {
   min-height: 350px;
   padding: 0.75rem;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
 }
 
 /* Board name display on canvas */
@@ -1491,6 +1482,7 @@ body {
   height: 32px;
   margin: 0;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
 }
 
 .expand-button:hover {
@@ -1596,6 +1588,7 @@ body {
   font-size: 0.85rem;
   line-height: 1.4;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
 }
 
 .compiled-prompt textarea:focus {
@@ -1614,7 +1607,8 @@ button {
   border: 1px solid var(--border-medium);
   border-radius: 4px;
   font-weight: 500;
-  transition: all 0.2s ease;
+  transition: 0.2s ease;
+  transition-property: var(--pw-tprops);
 }
 
 button:hover {
@@ -1693,6 +1687,7 @@ button:hover {
   margin-bottom: 15px;
   font-family: inherit;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
 }
 
 .modal-content textarea {
@@ -1741,6 +1736,7 @@ button:hover {
   min-width: 36px;
   height: 36px;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
 }
 
 .small-button:hover {
@@ -1810,7 +1806,8 @@ textarea {
   font-family: inherit;
   font-size: 0.9rem;
   line-height: 1.4;
-  transition: all 0.2s ease;
+  transition: 0.2s ease;
+  transition-property: var(--pw-tprops);
 }
 
 textarea:focus,
@@ -1884,7 +1881,8 @@ select {
   border-radius: 3px;
   cursor: pointer;
   line-height: 1;
-  transition: all 0.2s ease;
+  transition: 0.2s ease;
+  transition-property: var(--pw-tprops);
   min-width: 24px;
   /* Ensure minimum clickable area */
   min-height: 24px;
@@ -2131,6 +2129,7 @@ select {
   gap: 8px;
   font-size: 0.9rem;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
   border-radius: var(--radius-sm);
 }
 
@@ -2258,7 +2257,8 @@ select {
   z-index: 10000;
   opacity: 0;
   transform: translateX(100%);
-  transition: all 0.3s ease;
+  transition: 0.3s ease;
+  transition-property: var(--pw-tprops);
   font-size: 0.9rem;
   font-weight: 500;
   max-width: 300px;
@@ -2426,6 +2426,7 @@ select {
   font-family: monospace;
   font-size: 0.9rem;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
 }
 
 .color-hex-input:focus {
@@ -2448,6 +2449,7 @@ select {
   font-size: 0.9rem;
   cursor: pointer;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
 }
 
 .color-picker-buttons .cancel-btn {
@@ -2496,7 +2498,8 @@ select {
   cursor: pointer;
   padding: 8px;
   border-radius: 6px;
-  transition: all 0.2s ease;
+  transition: 0.2s ease;
+  transition-property: var(--pw-tprops);
   border: 2px solid transparent;
 }
 
@@ -2515,7 +2518,8 @@ select {
   height: 32px;
   border-radius: 4px;
   border: 1px solid #40444b;
-  transition: all 0.2s ease;
+  transition: 0.2s ease;
+  transition-property: var(--pw-tprops);
 }
 
 .preset-color:hover .preset-color-swatch {
@@ -2551,7 +2555,8 @@ select {
   border-radius: 4px;
   cursor: pointer;
   font-size: 0.85em;
-  transition: all 0.2s ease;
+  transition: 0.2s ease;
+  transition-property: var(--pw-tprops);
 }
 
 .color-picker-buttons .reset-btn:hover {
@@ -2733,6 +2738,7 @@ select {
   border-radius: var(--radius-sm);
   cursor: pointer;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2954,7 +2960,8 @@ select {
   display: flex;
   flex-direction: column;
   user-select: none;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  transition-property: var(--pw-tprops);
   border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
@@ -3001,6 +3008,7 @@ select {
   padding: 0.3rem;
   cursor: pointer;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3044,6 +3052,7 @@ select {
   border-radius: var(--radius-sm);
   cursor: pointer;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -3272,6 +3281,7 @@ select {
   height: 32px;
   margin: 0;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
 }
 
 .sidebar-expand-btn:hover {
@@ -3401,7 +3411,8 @@ select {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.2s ease;
+  transition: 0.2s ease;
+  transition-property: var(--pw-tprops);
   opacity: 0.8;
 }
 
@@ -3460,7 +3471,8 @@ select {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.2s ease;
+  transition: 0.2s ease;
+  transition-property: var(--pw-tprops);
 }
 
 .close-character-images-btn:hover {
@@ -3490,7 +3502,8 @@ select {
   overflow: hidden;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
   border: 1px solid rgba(79, 84, 92, 0.3);
-  transition: all 0.3s ease;
+  transition: 0.3s ease;
+  transition-property: var(--pw-tprops);
   cursor: pointer;
 }
 
@@ -3580,7 +3593,8 @@ select {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.2s ease;
+  transition: 0.2s ease;
+  transition-property: var(--pw-tprops);
   opacity: 0.8;
 }
 
@@ -3631,6 +3645,7 @@ select {
   align-items: center;
   gap: 6px;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
   margin-left: 8px;
 }
 
@@ -3823,6 +3838,7 @@ select {
   padding: 8px;
   border-radius: var(--radius-sm);
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
 }
 
 .close-btn:hover {
@@ -3947,6 +3963,7 @@ select {
   font-size: 0.875rem;
   font-weight: 500;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
   min-width: 120px;
   justify-content: center;
 }
@@ -4059,6 +4076,7 @@ select {
   cursor: pointer;
   font-size: 0.875rem;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
 }
 
 .tutorial-skip-btn:hover {
@@ -4132,6 +4150,7 @@ select {
   font-size: 0.875rem;
   font-weight: 500;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
   min-width: 80px;
 }
 
@@ -4261,6 +4280,7 @@ select {
   flex-direction: column;
   overflow: visible;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
   z-index: 10;
   position: relative;
 }
@@ -4349,6 +4369,7 @@ select {
   padding: 6px;
   border-radius: var(--radius-sm);
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
   min-width: 32px;
   height: 32px;
   display: flex;
@@ -4380,7 +4401,8 @@ select {
   cursor: pointer;
   padding: 4px;
   border-radius: 4px;
-  transition: all 0.2s ease;
+  transition: 0.2s ease;
+  transition-property: var(--pw-tprops);
 }
 
 .metadata-lock-btn:hover {
@@ -4493,6 +4515,7 @@ select {
   cursor: pointer;
   margin-left: 8px;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
 }
 
 .metadata-field .small-btn:hover {
@@ -4523,7 +4546,8 @@ select {
   font-size: 0.9rem;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: 0.2s ease;
+  transition-property: var(--pw-tprops);
 }
 
 .metadata-btn.primary {
@@ -4821,6 +4845,7 @@ select {
   font-weight: 500;
   cursor: pointer;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
   min-width: 80px;
 }
 
@@ -4898,6 +4923,7 @@ select {
   padding: 4px;
   border-radius: var(--radius-sm);
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
 }
 
 .promptkit-save-close:hover {
@@ -4933,6 +4959,7 @@ select {
   border-bottom: 1px solid var(--border-subtle);
   cursor: pointer;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -4959,6 +4986,7 @@ select {
   justify-content: center;
   cursor: pointer;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
   flex-shrink: 0;
   margin-left: 12px;
 }
@@ -5010,6 +5038,7 @@ select {
   align-items: center;
   gap: 8px;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
   cursor: pointer;
   min-height: 36px;
   position: relative;
@@ -5060,6 +5089,7 @@ select {
   font-size: 11px;
   cursor: pointer;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
   flex-shrink: 0;
   width: 60px;
   height: 28px;
@@ -5090,6 +5120,7 @@ select {
   justify-content: center;
   cursor: pointer;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
   flex-shrink: 0;
   position: relative;
 }
@@ -5121,6 +5152,7 @@ select {
   justify-content: center;
   cursor: pointer;
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
   flex-shrink: 0;
   margin-left: 0;
 }
@@ -5413,6 +5445,7 @@ select {
   justify-content: center;
   border-radius: var(--radius-sm);
   transition: var(--transition-fast);
+  transition-property: var(--pw-tprops);
 }
 
 .character-builder-header .close-btn:hover {
@@ -5779,7 +5812,8 @@ select {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: 0.2s;
+  transition-property: var(--pw-tprops);
   margin-right: 6px;
   margin-bottom: 4px;
 }
@@ -6121,7 +6155,7 @@ select {
 
 /* --- Redesign: harden pass --- */
 .sidebar .search-container {
-  position: relative !important; /* the clear button sits inside the box */
+  position: relative; /* the clear button sits inside the box */
 }
 
 .search-empty {
@@ -6290,4 +6324,99 @@ button, input, select, textarea {
 .promptkit-wildcard-category.expanded .promptkit-wildcard-category-header::after {
   transform: rotate(-135deg);
   margin-bottom: -4px;
+}
+
+/* ---- Colorize: contrast ---- */
+
+/* Card colours stay as stored in board data; a dark overlay brings white
+   card text to at least 4.5:1 on the light ones (green was 1.9:1). */
+.board-card {
+  background-image: linear-gradient(rgba(0, 0, 0, 0.38), rgba(0, 0, 0, 0.38));
+}
+
+/* Placeholders and the root drop hint at readable contrast. */
+input::placeholder,
+textarea::placeholder,
+.search-container input::placeholder,
+.metadata-field input::placeholder,
+.metadata-field textarea::placeholder,
+.form-group input::placeholder {
+  color: var(--text-secondary);
+}
+.root-drop-content {
+  color: var(--text-secondary);
+}
+
+/* ---- Animate ---- */
+
+/* The sidebar widens with a plain ease-out, not an overshoot. */
+.sidebar {
+  transition: width 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Toasts: opaque so they read over any content, a full accent border
+   instead of a side stripe, and a short ease-out slide. */
+.toast {
+  background-color: var(--bg-panel);
+  transition: opacity 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.toast-success,
+.toast-error,
+.toast-info,
+.toast-warning {
+  background-color: var(--bg-panel);
+  border-left-width: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---- Polish ---- */
+
+/* Delete sits after a separator in the danger colour. */
+.context-menu-item.danger {
+  color: var(--accent-danger);
+}
+.context-menu-item.danger:hover {
+  background: rgba(239, 68, 68, 0.12);
+  color: var(--accent-danger);
+}
+
+/* The grey text bullet before each snippet carried nothing. */
+.snippet-item .snippet-indicator:not(.character-indicator) {
+  display: none !important;
+}
+
+/* Folder row actions appear on hover or keyboard focus, so a list of
+   folders is not a wall of 4 icons each. */
+.folder-header .folder-actions {
+  opacity: 0;
+  transition: opacity 0.12s ease-out;
+}
+.folder-header:hover .folder-actions,
+.folder-header:focus-within .folder-actions {
+  opacity: 1;
+}
+@media (hover: none) {
+  .folder-header .folder-actions {
+    opacity: 1;
+  }
+}
+
+/* What survives of the old force-visibility block (all !important, now
+   removed): these blocks size to their content. */
+.sidebar-top,
+.sidebar-header,
+.search-container {
+  display: block;
+  height: auto;
+  min-height: 40px;
 }

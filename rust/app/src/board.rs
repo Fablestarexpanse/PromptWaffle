@@ -1035,7 +1035,7 @@ pub fn CardMenu(menu: Menu) -> Element {
                     class: "context-menu-item",
                     onclick: move |_| ui.toast("info", "PromptKit is not in the Rust app yet"),
                     Icon { name: "layers" }
-                    "Edit with PromptKit"
+                    "Edit in Wildcard Studio"
                 }
             }
             div {
@@ -1319,7 +1319,7 @@ pub fn CompiledPrompt() -> Element {
                 for (i, (text, color)) in parts.into_iter().enumerate() {
                     if i > 0 { "," }
                     if colors {
-                        span { style: "background-color: {color}; color: white; text-shadow: 0 0 5px rgba(0,0,0,0.4);", "{text}" }
+                        span { style: "background-color: {color}; background-image: linear-gradient(rgba(0,0,0,0.38), rgba(0,0,0,0.38)); color: white;", "{text}" }
                     } else {
                         span { "{text}" }
                     }

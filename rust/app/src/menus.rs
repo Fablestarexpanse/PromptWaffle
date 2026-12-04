@@ -96,14 +96,14 @@ fn ContextMenu(menu: Menu) -> Element {
                         crate::wildcards::open(ui);
                     },
                     Icon { name: "layers" }
-                    "Edit with PromptKit"
+                    "Edit in Wildcard Studio"
                 }
             }
             div { class: "context-menu-item", onclick: move |_| {
                     ui.menu.set(None);
                     crate::wildcards::profile_from_snippet(ui, &p_profile);
                 },
-                Icon { name: "smile" }
+                Icon { name: "shuffle" }
                 "Create Wildcard Studio Profile"
             }
             div { class: "context-menu-item", onclick: move |_| edit(ui, &p_edit),
@@ -118,8 +118,9 @@ fn ContextMenu(menu: Menu) -> Element {
                 Icon { name: "copy" }
                 "Duplicate Snippet"
             }
+            div { class: "context-menu-separator" }
             div {
-                class: "context-menu-item",
+                class: "context-menu-item danger",
                 onclick: move |_| {
                     let text = ui.find_snippet(&p_del).and_then(|s| s.text);
                     let name = match text {
