@@ -94,6 +94,7 @@ pub fn CardColorsButton() -> Element {
             id: "toggleSnippetColorsBtn",
             class: if on { "control-btn active" } else { "control-btn" },
             title: "Toggle snippet colors on board",
+            aria_pressed: if on { "true" } else { "false" },
             onclick: move |_| click("toggleSnippetColorsBtn"),
             Icon { name: "droplet" }
             if on { "Hide Colors" } else { "Colors" }

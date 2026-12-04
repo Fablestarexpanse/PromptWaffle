@@ -213,6 +213,7 @@ fn Main(generation: u32) -> Element {
     };
     // #sidebarExpandBtn: widens the sidebar (`sidebar-expanded`).
     let mut wide = use_signal(|| false);
+    let mut menu_btn: Signal<Option<std::rc::Rc<MountedData>>> = use_signal(|| None);
     let logo = format!(
         "data:image/svg+xml;base64,{}",
         base64::engine::general_purpose::STANDARD.encode(LOGO_SVG)
@@ -224,56 +225,29 @@ fn Main(generation: u32) -> Element {
             },
             aside { class: if wide() { "sidebar sidebar-expanded" } else { "sidebar" },
                 div { class: "sidebar-top",
-                    div { class: "sidebar-logo",
-                        img { src: "{logo}", alt: "PromptWaffle Logo" }
-                        p { class: "tagline", "Break it. Remix it. Generate better." }
-                        p { class: "version", "v" span { id: "currentVersion", "{env!(\"CARGO_PKG_VERSION\")}" } }
+                    // One compact row: the library below gets the height
+                    // the logo, tagline and backup buttons used to take.
+                    div { class: "sidebar-brand",
+                        img { src: "{logo}", alt: "", title: "Break it. Remix it. Generate better." }
+                        div { class: "sidebar-brand-text",
+                            span { class: "sidebar-brand-name", "PromptWaffle" }
+                            span { class: "version", "v" span { id: "currentVersion", "{env!(\"CARGO_PKG_VERSION\")}" } }
+                        }
                         button {
-                            id: "checkForUpdatesBtn",
-                            class: if ui.updater.read().checking { "update-check-btn loading" } else { "update-check-btn" },
-                            disabled: ui.updater.read().checking,
-                            title: "Check for updates",
-                            onclick: move |_| board::click("checkForUpdatesBtn"),
-                            Icon { name: "refresh-cw" }
-                            "Check for Updates"
-                        }
-                        div { class: "data-management-buttons",
-                            button {
-                                id: "exportDataBtn",
-                                class: "data-btn",
-                                title: "Export all data to ZIP file",
-                                onclick: move |_| backup::export(ui),
-                                Icon { name: "download" }
-                                " Export Data"
-                            }
-                            button {
-                                id: "importDataBtn",
-                                class: "data-btn",
-                                title: "Import data from ZIP file",
-                                onclick: move |_| backup::import(ui),
-                                Icon { name: "upload" }
-                                " Import Data"
-                            }
-                            button {
-                                id: "verifyBackupBtn",
-                                class: "data-btn",
-                                title: "Verify backup ZIP file",
-                                onclick: move |_| backup::verify(ui),
-                                Icon { name: "check-circle" }
-                                " Verify Backup"
-                            }
-                        }
-                        a {
-                            href: "#",
-                            id: "kofiLink",
-                            class: "kofi-link",
-                            title: "Support PromptWaffle development",
+                            id: "appMenuBtn",
+                            class: if ui.updater.read().checking { "sidebar-brand-menu loading" } else { "sidebar-brand-menu" },
+                            title: "Updates, backup and support",
+                            onmounted: move |e| menu_btn.set(Some(e.data())),
                             onclick: move |e| {
-                                e.prevent_default();
-                                backup::open_kofi();
+                                e.stop_propagation();
+                                ui.sort_menu_open.set(false);
+                                spawn(async move {
+                                    let Some(b) = menu_btn.peek().clone() else { return };
+                                    let Ok(r) = b.get_client_rect().await else { return };
+                                    ui.menu.set(Some(ui::Menu { kind: ui::MenuKind::App, x: r.min_x(), y: r.max_y() + 4.0, path: String::new(), promptkit: false }));
+                                });
                             },
-                            Icon { name: "heart" }
-                            span { "Support on Ko-fi" }
+                            Icon { name: "more-horizontal" }
                         }
                     }
                     div { class: "sidebar-header",

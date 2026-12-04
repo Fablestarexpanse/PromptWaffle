@@ -177,6 +177,13 @@ fn copy(mut ui: Ui) {
 #[component]
 pub fn MetadataPanel() -> Element {
     let mut ui = use_context::<Ui>();
+    // Collapsed until used: on start and on each board switch, open only
+    // when the board has metadata filled in.
+    use_effect(move || {
+        let id = ui.active_board_id.read().clone();
+        let empty = meta::format_for_copy(&ui.meta.peek().fields(&id)).is_empty();
+        ui.meta_collapsed.set(empty);
+    });
     let id = ui.active_board_id.read().clone();
     let saved = ui.meta.read();
     let f = saved.fields(&id);
@@ -189,10 +196,10 @@ pub fn MetadataPanel() -> Element {
     } else {
         ("1", "text", "pointer")
     };
-    let chevron = if collapsed {
-        "chevron-right"
+    let (chevron, toggle_title) = if collapsed {
+        ("chevron-left", "Show image metadata")
     } else {
-        "chevron-left"
+        ("chevron-right", "Hide image metadata")
     };
     let lock_icon = if locked { "lock" } else { "unlock" };
     rsx! {
@@ -200,7 +207,7 @@ pub fn MetadataPanel() -> Element {
             button {
                 id: "toggleMetadataBtn",
                 class: "metadata-toggle-btn",
-                title: "Toggle metadata panel",
+                title: toggle_title,
                 onclick: move |_| {
                     let c = *ui.meta_collapsed.peek();
                     ui.meta_collapsed.set(!c);

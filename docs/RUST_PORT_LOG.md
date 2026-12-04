@@ -783,6 +783,25 @@ show a run.
   - Send to ComfyUI is the window's only primary button, on the right in
     indigo-600 (white text above 4.5:1).
   - The dock buttons share one height, with their icons aligned to the text.
+- **Step 2 (slim header): F28, F6, F7, plus collapsing Image Metadata and the
+  empty Reference Images section.**
+  - The captions under the toolbar buttons are removed. They repeated the
+    tooltips at 9.6px and 3.1:1 contrast.
+  - The sidebar top is now one row: a 32px logo, the name and version, and a
+    "..." app menu. The menu holds Check for Updates, Export, Import, Verify and
+    Ko-fi, with the same ids as before. It is anchored to its button, so it also
+    opens in the right place from the keyboard.
+    - The snippet library went from 247px to 651px tall at 1400x900.
+  - Hide Colors is now a neutral pressed toggle (aria-pressed), not solid green
+    at 1.5:1.
+  - Image Metadata opens only when the board has metadata. Collapsed, it is a
+    small tab. Open, its hide button sits in the header, because at the panel's
+    foot it was under the dock.
+  - Reference Images is hidden while the board has no images and no active
+    character, using CSS `:has()`. The Images button stays in the toolbar.
+  - The dock's z-index was raised above the board panels (a collapsed panel
+    used to cover Send).
+  - The board went from about 290px to 436px visible.
 
 ## 2.0.0 (2026-12-04): decisions
 

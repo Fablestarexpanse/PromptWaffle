@@ -1459,7 +1459,7 @@ body {
   background: var(--bg-panel);
   position: sticky;
   bottom: 0;
-  z-index: 50;
+  z-index: 200;
   box-shadow: 0 -6px 16px rgba(0, 0, 0, 0.25);
 }
 
@@ -3669,15 +3669,16 @@ select {
 }
 
 /* Special states for toggle buttons */
+/* A view toggle, not an action: pressed state in the neutral palette. The
+   old solid green was the loudest thing on screen at 1.5:1 contrast. */
 #toggleSnippetColorsBtn.active {
-  background: #57f287;
-  border-color: #57f287;
-  color: white;
+  background: var(--bg-active);
+  border-color: var(--border-focus);
+  color: var(--text-primary);
 }
 
 #toggleSnippetColorsBtn.active:hover {
-  background: #3ba55c;
-  border-color: #3ba55c;
+  background: var(--bg-hover);
 }
 
 #setFolderBtn.monitoring {
@@ -4264,12 +4265,18 @@ select {
   position: relative;
 }
 
+/* Collapsed: a small tab holding only the expand button, so it no longer
+   runs the board's full height or sits over the docked prompt. */
 .metadata-panel.collapsed {
-  width: 50px;
-  min-height: 60px;
-  z-index: 100;
-  position: relative;
-  box-shadow: 2px 0 8px rgba(0, 0, 0, 0.3);
+  width: auto;
+  height: auto;
+  align-self: flex-start;
+  padding: 6px;
+  box-shadow: none;
+}
+
+.metadata-panel.collapsed .metadata-header {
+  display: none;
 }
 
 .metadata-panel.collapsed:hover {
@@ -4291,9 +4298,9 @@ select {
 }
 
 .metadata-panel.collapsed .metadata-toggle-btn {
-  left: 50%;
-  bottom: -16px;
-  transform: translateX(-50%);
+  position: static;
+  transform: none;
+  margin: 0;
   background: var(--bg-panel);
   border-radius: 4px;
   min-width: 32px;
@@ -5942,4 +5949,86 @@ select {
   .character-editor {
     grid-template-columns: 1fr;
   }
+}
+
+/* --- Redesign: compact sidebar brand row and app menu button --- */
+.sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 14px 12px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.sidebar-brand img {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+}
+
+.sidebar-brand-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  line-height: 1.2;
+}
+
+.sidebar-brand-name {
+  font-weight: 600;
+  font-size: 15px;
+  color: var(--text-primary);
+}
+
+.sidebar-brand .version {
+  margin: 0;
+  padding: 0;
+  background: none;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.sidebar-brand-menu {
+  margin: 0;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-secondary);
+}
+
+.sidebar-brand-menu:hover {
+  transform: none;
+  box-shadow: none;
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.sidebar-brand-menu svg {
+  width: 18px;
+  height: 18px;
+}
+
+.sidebar-brand-menu.loading svg {
+  animation: spin 1s linear infinite;
+}
+
+/* Reference Images shows only when the board has some (or an active
+   character); the Images button stays in the toolbar. */
+.reference-images-section:not(:has(.reference-images-grid)):not(:has(.character-images-display[style*='block'])) {
+  display: none;
+}
+
+/* Open: the hide button sits in the header beside the lock (at the panel's
+   foot it was under the docked prompt). */
+.metadata-panel:not(.collapsed) .metadata-toggle-btn {
+  top: 17px;
+  bottom: auto;
+  left: auto;
+  right: 56px;
+  transform: none;
 }

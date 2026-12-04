@@ -76,6 +76,8 @@ pub enum MenuKind {
     Card(String),
     /// Right-click menu on the empty board (showContextMenu).
     Board,
+    /// The sidebar's app menu: updates, backup, Ko-fi.
+    App,
 }
 
 /// A card being moved or resized with the mouse (board/card-drag.js).

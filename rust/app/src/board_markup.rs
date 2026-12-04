@@ -38,21 +38,11 @@ pub fn MainContent() -> Element {
                                         "New"
                                     }
                                 }
-                                " "
-                                div {
-                                    class: "control-description",
-                                    "Create a new empty board"
-                                }
                             }
                             " "
                             div {
                                 class: "control-group",
                                 board::BoardSelect {}
-                                " "
-                                div {
-                                    class: "control-description",
-                                    "Switch to an existing board"
-                                }
                             }
                             " "
                             div {
@@ -67,11 +57,6 @@ pub fn MainContent() -> Element {
                                     span {
                                         "Clear"
                                     }
-                                }
-                                " "
-                                div {
-                                    class: "control-description",
-                                    "Remove all cards from current board"
                                 }
                             }
                             " "
@@ -88,11 +73,6 @@ pub fn MainContent() -> Element {
                                         "Character Builder"
                                     }
                                 }
-                                " "
-                                div {
-                                    class: "control-description",
-                                    "Create and manage character descriptions"
-                                }
                             }
                             " "
                             div {
@@ -107,11 +87,6 @@ pub fn MainContent() -> Element {
                                     span {
                                         "Wildcard Studio"
                                     }
-                                }
-                                " "
-                                div {
-                                    class: "control-description",
-                                    "Create and manage wildcard collections"
                                 }
                             }
                         }
@@ -140,21 +115,11 @@ pub fn MainContent() -> Element {
                                         "Images"
                                     }
                                 }
-                                " "
-                                div {
-                                    class: "control-description",
-                                    "Add reference images to your board (max 6)"
-                                }
                             }
                             " "
                             div {
                                 class: "control-group",
                                 crate::live::FolderButton {}
-                                " "
-                                div {
-                                    class: "control-description",
-                                    "Monitor a folder for new AI-generated images"
-                                }
                             }
                         }
                         " "
@@ -189,11 +154,6 @@ pub fn MainContent() -> Element {
                             div {
                                 class: "control-group",
                                 board::CardColorsButton {}
-                                " "
-                                div {
-                                    class: "control-description",
-                                    "Toggle snippet colors on board"
-                                }
                             }
                             " "
                             div {
@@ -208,11 +168,6 @@ pub fn MainContent() -> Element {
                                     span {
                                         "Background"
                                     }
-                                }
-                                " "
-                                div {
-                                    class: "control-description",
-                                    "Set board background color"
                                 }
                             }
                         }

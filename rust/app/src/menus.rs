@@ -46,6 +46,7 @@ pub fn Menus() -> Element {
                 MenuKind::Quick => rsx! { QuickMenu { menu } },
                 MenuKind::Card(_) => rsx! { crate::board::CardMenu { menu } },
                 MenuKind::Board => rsx! { BoardMenu { menu } },
+                MenuKind::App => rsx! { AppMenu { menu } },
             }
         }
         if let Some((x, y, text)) = tooltip {
@@ -201,6 +202,53 @@ fn BoardMenu(menu: Menu) -> Element {
                 },
                 Icon { name: "image" }
                 "Add Reference Image"
+            }
+        }
+    }
+}
+
+/// The sidebar's app menu. These chores used to fill the top of the
+/// sidebar; the snippet library gets that space now.
+#[component]
+fn AppMenu(menu: Menu) -> Element {
+    let mut ui = use_context::<Ui>();
+    let checking = ui.updater.read().checking;
+    rsx! {
+        div {
+            id: "appMenu",
+            class: "context-menu",
+            style: "position: fixed; left: {menu.x}px; top: {menu.y}px; z-index: 999999;",
+            div { id: "checkForUpdatesBtn", class: "context-menu-item", title: "Check for updates",
+                onclick: move |_| {
+                    ui.menu.set(None);
+                    if !checking {
+                        crate::update::check(ui, false);
+                    }
+                },
+                Icon { name: "refresh-cw" }
+                if checking { "Checking for updates…" } else { "Check for Updates" }
+            }
+            div { class: "context-menu-separator" }
+            div { id: "exportDataBtn", class: "context-menu-item", title: "Export all data to ZIP file",
+                onclick: move |_| { ui.menu.set(None); crate::backup::export(ui); },
+                Icon { name: "download" }
+                "Export Data"
+            }
+            div { id: "importDataBtn", class: "context-menu-item", title: "Import data from ZIP file",
+                onclick: move |_| { ui.menu.set(None); crate::backup::import(ui); },
+                Icon { name: "upload" }
+                "Import Data"
+            }
+            div { id: "verifyBackupBtn", class: "context-menu-item", title: "Verify backup ZIP file",
+                onclick: move |_| { ui.menu.set(None); crate::backup::verify(ui); },
+                Icon { name: "check-circle" }
+                "Verify Backup"
+            }
+            div { class: "context-menu-separator" }
+            div { id: "kofiLink", class: "context-menu-item", title: "Support PromptWaffle development",
+                onclick: move |_| { ui.menu.set(None); crate::backup::open_kofi(); },
+                Icon { name: "heart" }
+                "Support on Ko-fi"
             }
         }
     }
