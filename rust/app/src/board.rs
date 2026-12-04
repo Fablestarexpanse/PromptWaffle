@@ -29,6 +29,7 @@ pub fn click(id: &'static str) {
         "clearBoardBtn" => ask_clear_board(ui),
         "openWildcardStudioBtn" => crate::wildcards::open(ui),
         "openCharacterBuilderBtn" => crate::characters::open(ui),
+        "checkForUpdatesBtn" => crate::update::check(ui, false),
         "backgroundColorBtn" => {
             let current = ui
                 .boards

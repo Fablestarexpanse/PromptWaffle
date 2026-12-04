@@ -214,7 +214,7 @@ async function boot(which, data = DEFAULT_DATA, opts = {}) {
         await closePage();
       };
     }
-    return { which, port, eval: evaluate, send, main, dataDir, userData, close, log };
+    return { which, port, pid: app.pid, eval: evaluate, send, main, dataDir, userData, close, log };
   } catch (err) {
     await close();
     throw err;

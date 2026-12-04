@@ -10,6 +10,7 @@ promptwaffle-core = { path = "../core" }
 serde_json.workspace = true
 dioxus = { version = "0.7", features = ["desktop"] }
 base64 = "0.22"
-tokio = { version = "1", features = ["time", "sync"] }
+tokio = { version = "1", features = ["time", "sync", "rt"] }
 rfd = "0.17"
 arboard = { version = "3.7.0", default-features = false }
+ureq = "3.5.2"

@@ -1,11 +1,11 @@
 # Rust port log
 
-NEXT: M6a done (branch `rust-port`): Export Data, Import Data, Verify
-Backup, Ko-fi link. M6 is split M6a backup / M6b update check + self-update
-(electron/updater.js, src/utils/version-checker.js, update-ui.js,
-auto-updater-ui.js; #checkForUpdatesBtn still toasts "not in the Rust app
-yet") / M6c Windows installer + smoke. M6b next. Check every step with the
-compare-* scripts (compare-m6a first) and `cargo test`.
+NEXT: M6b done (branch `rust-port`): Check for Updates and self-update
+over electron-updater's feed (latest.yml + sha512 + NSIS installer). M6c
+next: the Windows NSIS installer (same appId com.promptwaffle.app and
+artifact name `PromptWaffle-Setup-<version>.exe`, so 1.x installs update
+into 2.0) and the smoke test. Check every step with the compare-* scripts
+(compare-m6b needs `cargo build --example fake_installer`) and `cargo test`.
 
 ## How to run
 
@@ -583,6 +583,56 @@ Windows installer and smoke test.
   rewrites at startup (M2a: Rust writes nothing at load). Proof:
   `M6A IDENTICAL`.
 
+## M6b (2026-12-03): update check and self-update
+
+Ronan's call: the Rust app reads the same release files as Electron 1.x,
+so 1.x installs update straight into 2.0 once a Rust release with an NSIS
+installer and latest.yml is published (M6c).
+
+- `rust/core/src/update.rs` (new dependencies: `sha2`, `base64`):
+  electron-updater's GitHub protocol: `<repo>/releases/latest` asked for
+  as JSON gives `tag_name`, `<repo>/releases/download/<tag>/latest.yml`
+  names the installer (first `files` entry, else `path`) and its base64
+  sha512; semver compare with pre-releases (2.0.0 > 2.0.0-alpha.0);
+  refuses latest.yml naming an installer outside the release folder, and
+  tags with slashes. 5 tests.
+- `rust/app/src/update.rs` (new dependency: `ureq`): the button (class
+  `loading`, disabled while checking); "Update Available", "Downloading
+  Update" (percent) and "Update Ready", markup as auto-updater-ui.js
+  builds them; the installer is saved to
+  %LOCALAPPDATA%\promptwaffle-updater\pending after its sha512 matches;
+  Install & Restart runs it with `--updated --force-run` and quits; Install
+  Later runs it with `--updated /S` when the window closes
+  (electron-updater's autoInstallOnAppQuit). Outcomes: newer release ->
+  Update Available; same or older, or no latest.yml -> "You are running the
+  latest version!"; failure -> "Update check failed: <error>"; bad
+  download -> "Download failed: <error>".
+- Startup check 3 s after launch, once per launch, showing only an
+  available update. Debug builds skip it unless `PW_UPDATE_BASE` is set
+  (Electron skips it when not packaged). `PW_UPDATE_BASE` replaces the
+  repository URL (the parity script's server).
+- Not ported: Electron's fallback when the updater fails, which asks the
+  GitHub API and, for a newer release, toasts "New version available" and
+  opens `#updateModal` (changelog, Download opens the release page, Remind
+  Me Later). It only matters for a newer release without latest.yml
+  (portable-only); Rust says "latest version" then. Candidate for M7.
+- compare-m6b.js: a local server plays GitHub; Electron's updater is
+  pointed at it over the main-process inspector (forceDevUpdateConfig,
+  generic provider) and its GitHub API fallback answers from the same
+  server; the installer is `fake_installer` (rust/app/examples), which logs
+  its arguments; LOCALAPPDATA is a temp folder; the window is closed with
+  WM_CLOSE (taskkill without /F) so both apps see a real quit. Steps:
+  older release, no latest.yml, server failing, newer release, Skip, wrong
+  sha512, download to Update Ready, Install Later + close, and a second
+  run with Install & Restart; Rust only, the startup check. Toasts, the
+  visible update boxes (icons reduced to a marker), the button, and the
+  installer's arguments. Masked: Electron's extra toasts (below) and the
+  error texts after "Update check failed:" / "Download failed:". Proof:
+  `M6B IDENTICAL`.
+- Flake seen: in the M6b sweep compare-cards once differed by a card's x
+  after a drag (Rust 182); it passed alone twice right after. A drag under
+  load; watch for it.
+
 ## Electron bugs the Rust app does not copy
 
 Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
@@ -786,6 +836,21 @@ Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
   Rust counts files.
 - Import extracts `export_manifest.json` into the data folder, and any
   other entry wherever it points. Rust writes only the four folders.
+- Check for Updates toasts "You are running the latest version!" whatever
+  the updater then finds (its result has no isOutdated), so a newer
+  release gets that toast and the Update Available box. A failing check
+  toasts twice ("Update error: ..." from the updater's event and "Update
+  check failed: ..." from the button). Rust shows one message per outcome.
+- The startup check toasts "You are running the latest version!" at every
+  launch once a release has latest.yml (the update-not-available event
+  toasts whoever asked). Rust's startup check shows only an available
+  update.
+- The update boxes are built with innerHTML and feather.replace is never
+  called on them, so their icons stay empty; their close buttons use
+  inline onclick, which the page's CSP (no 'unsafe-inline') blocks. Rust
+  draws the icons and its close buttons work.
+- Update Available stays open under the download box, and the download box
+  stays open under Update Ready. Rust shows one box at a time.
 
 ## Deferred to M2 (boards)
 

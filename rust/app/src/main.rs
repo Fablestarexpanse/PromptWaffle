@@ -18,6 +18,7 @@ mod menus;
 mod metadata;
 mod sidebar;
 mod ui;
+mod update;
 mod wildcards;
 
 use base64::Engine;
@@ -179,6 +180,13 @@ fn Main(generation: u32) -> Element {
         _ => AppData::load(first.data.clone()),
     });
     let mut ui = use_context_provider(|| ui::Ui::new(app.data, app.tree, &app.startup, app.boards));
+    update::use_install_on_quit(ui);
+    // The startup update check, once per launch (not after an import restart).
+    use_hook(move || {
+        if generation == 0 {
+            update::check_at_start(ui);
+        }
+    });
     // Write the sidebar fields of app-state.json whenever they change
     // (not on the first run: nothing has changed yet).
     let mut saved = use_signal(|| None::<SidebarState>);
@@ -219,7 +227,8 @@ fn Main(generation: u32) -> Element {
                         p { class: "version", "v" span { id: "currentVersion", "{env!(\"CARGO_PKG_VERSION\")}" } }
                         button {
                             id: "checkForUpdatesBtn",
-                            class: "update-check-btn",
+                            class: if ui.updater.read().checking { "update-check-btn loading" } else { "update-check-btn" },
+                            disabled: ui.updater.read().checking,
                             title: "Check for updates",
                             onclick: move |_| board::click("checkForUpdatesBtn"),
                             Icon { name: "refresh-cw" }
@@ -344,6 +353,7 @@ fn Main(generation: u32) -> Element {
         images::ImagePreview {}
         images::ImageViewer {}
         dialogs::Toasts {}
+        update::UpdateModals {}
         character_panel::CharacterImageViewer {}
     }
 }
