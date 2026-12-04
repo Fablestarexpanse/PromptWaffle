@@ -148,8 +148,29 @@ function readFiles(dataDir) {
   return out;
 }
 
-async function run(which, fixture, { steps = STEPS, files = readFiles, snap = async () => ({}) } = {}) {
-  const app = await boot(which, fixture, { keep: true });
+// Skip the tutorial and wait out Electron's loading screen. Electron's
+// loading screen fades out over 0.5 s and blocks clicks until then; in a
+// covered window the fade can stall. Once it is marked hidden, end the
+// fade.
+async function ready(app) {
+  await app.eval(`[...document.querySelectorAll('button')]
+    .find(b => b.textContent.trim() === 'Skip Tutorial')?.click()`);
+  await sleep(1500);
+  for (let i = 0; i < 50; i++) {
+    const done = await app.eval(`(() => {
+      const l = document.getElementById('loadingScreen');
+      if (!l) return true;
+      if (!l.classList.contains('hidden')) return false;
+      l.style.transition = 'none';
+      return getComputedStyle(l).visibility === 'hidden';
+    })()`);
+    if (done) break;
+    await sleep(200);
+  }
+}
+
+async function run(which, fixture, { steps = STEPS, files = readFiles, snap = async () => ({}), boot: bootOpts = {}, setup = async () => {} } = {}) {
+  const app = await boot(which, fixture, { keep: true, ...bootOpts });
   try {
     await app.send('Emulation.setDeviceMetricsOverride', {
       // Wide enough that no card sits under the metadata panel.
@@ -158,24 +179,9 @@ async function run(which, fixture, { steps = STEPS, files = readFiles, snap = as
       deviceScaleFactor: 1,
       mobile: false
     });
-    await app.eval(`[...document.querySelectorAll('button')]
-      .find(b => b.textContent.trim() === 'Skip Tutorial')?.click()`);
-    await sleep(1500);
-    // Electron's loading screen fades out over 0.5 s and blocks clicks
-    // until then; in a covered window the fade can stall. Once it is
-    // marked hidden, end the fade.
-    for (let i = 0; i < 50; i++) {
-      const done = await app.eval(`(() => {
-        const l = document.getElementById('loadingScreen');
-        if (!l) return true;
-        if (!l.classList.contains('hidden')) return false;
-        l.style.transition = 'none';
-        return getComputedStyle(l).visibility === 'hidden';
-      })()`);
-      if (done) break;
-      await sleep(200);
-    }
+    await ready(app);
     await app.eval(TOASTS);
+    await setup(app);
     const start = await dom(app, 'main.main-content', KEEP);
     const snaps = [];
     for (const [name, step] of steps) {
@@ -196,7 +202,7 @@ async function run(which, fixture, { steps = STEPS, files = readFiles, snap = as
   }
 }
 
-module.exports = { TOASTS, mouse, at, click, drag, readFiles, run };
+module.exports = { TOASTS, mouse, at, click, drag, readFiles, ready, run };
 if (require.main !== module) return;
 
 (async () => {

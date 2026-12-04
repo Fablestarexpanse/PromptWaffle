@@ -49,7 +49,7 @@ pub fn seed_data_dir(data: &Path, bundled: &Path) -> io::Result<Vec<&'static str
     Ok(seeded)
 }
 
-fn copy_dir(src: &Path, dest: &Path) -> io::Result<()> {
+pub(crate) fn copy_dir(src: &Path, dest: &Path) -> io::Result<()> {
     fs::create_dir_all(dest)?;
     for entry in fs::read_dir(src)? {
         let entry = entry?;

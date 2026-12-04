@@ -52,12 +52,16 @@ const SIDEBAR_KEEP = ['class', 'id', 'data-path', 'draggable', 'title'];
  * { eval(expr), dataDir, userData, close() }; eval returns the expression's
  * value (promises awaited). With `opts.userData` it reopens that folder
  * as it is (no copy); with `opts.keep`, close() leaves the folder behind.
+ * `opts.env` adds environment variables. With `opts.inspectMain`
+ * (Electron only) the result also has main(expr), which evaluates in
+ * Electron's main process (to stand in for native dialogs).
  */
 async function boot(which, data = DEFAULT_DATA, opts = {}) {
   let exe, args, env;
   if (which === 'electron') {
     exe = require('electron');
     args = ['.', '--remote-debugging-port=0'];
+    if (opts.inspectMain) args.unshift('--inspect=0');
     env = {};
   } else {
     if (!fs.existsSync(RUST_EXE))
@@ -76,14 +80,14 @@ async function boot(which, data = DEFAULT_DATA, opts = {}) {
   if (!opts.userData) fs.cpSync(data, dataDir, { recursive: true });
   const app = spawn(exe, [...args, `--user-data-dir=${userData}`], {
     cwd: ROOT,
-    env: { ...process.env, ...env },
+    env: { ...process.env, ...env, ...(opts.env || {}) },
     stdio: ['ignore', 'pipe', 'pipe']
   });
   const log = [];
   app.stdout.on('data', d => log.push(String(d)));
   app.stderr.on('data', d => log.push(String(d)));
   let ws;
-  const close = async () => {
+  let close = async () => {
     if (ws) ws.close();
     app.kill();
     await sleep(1500);
@@ -173,7 +177,44 @@ async function boot(which, data = DEFAULT_DATA, opts = {}) {
         });
         ws.send(JSON.stringify({ id, method, params }));
       });
-    return { which, port, eval: evaluate, send, dataDir, userData, close, log };
+    let main;
+    if (opts.inspectMain) {
+      const m = log.join('').match(/Debugger listening on (ws:\/\/\S+)/);
+      if (!m) throw new Error(`${which}: no main-process inspector`);
+      const mws = new WebSocket(m[1]);
+      await new Promise((resolve, reject) => {
+        mws.onopen = resolve;
+        mws.onerror = reject;
+      });
+      let mid = 0;
+      const mpending = new Map();
+      mws.onmessage = e => {
+        const r = JSON.parse(e.data);
+        const p = mpending.get(r.id);
+        if (!p) return;
+        mpending.delete(r.id);
+        if (r.error || r.result.exceptionDetails)
+          p.reject(new Error(`main: ${JSON.stringify(r.error || r.result.exceptionDetails)}`));
+        else p.resolve(r.result.result.value);
+      };
+      main = expression =>
+        new Promise((resolve, reject) => {
+          mpending.set(++mid, { resolve, reject });
+          mws.send(
+            JSON.stringify({
+              id: mid,
+              method: 'Runtime.evaluate',
+              params: { expression, returnByValue: true, awaitPromise: true, includeCommandLineAPI: true }
+            })
+          );
+        });
+      const closePage = close;
+      close = async () => {
+        mws.close();
+        await closePage();
+      };
+    }
+    return { which, port, eval: evaluate, send, main, dataDir, userData, close, log };
   } catch (err) {
     await close();
     throw err;

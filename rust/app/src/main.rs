@@ -5,6 +5,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod backup;
 mod board;
 mod board_markup;
 mod character_panel;
@@ -40,13 +41,56 @@ const DRAG_CSS: &str = "
 const NOTYF_CSS: &str = include_str!("../assets/notyf.min.css");
 const LOGO_SVG: &[u8] = include_bytes!("../../../src/assets/logo.svg");
 
-/// Loaded once at startup; `App` turns it into the `Ui` signals.
+/// Read at startup and again after a backup import; `Main` turns it into
+/// the `Ui` signals.
 #[derive(Clone)]
 pub struct AppData {
     pub data: PathBuf,
     pub tree: Vec<Entry>,
     pub startup: StartupState,
     pub boards: pw_core::board::Boards,
+}
+
+impl AppData {
+    fn load(data: PathBuf) -> Self {
+        let mut errors = Vec::new();
+        let tree = build_tree(&data.join("snippets"), &mut errors);
+        for e in &errors {
+            eprintln!("[pw] skipped {e}");
+        }
+        let boards = pw_core::board::Boards::load(&data, &tree);
+        if !boards.orphans.is_empty() {
+            // Electron deletes these cards at startup; they are kept, not drawn.
+            eprintln!(
+                "[pw] cards with no snippet (not drawn): {:?}",
+                boards.orphans
+            );
+        }
+        AppData {
+            boards,
+            startup: load_startup_state(&data),
+            data,
+            tree,
+        }
+    }
+}
+
+/// Bumped to rebuild the whole UI from the data folder (Electron reloads
+/// the window after a backup import).
+#[derive(Clone, Copy)]
+pub struct Restart(pub Signal<u32>);
+
+#[component]
+fn App() -> Element {
+    let restart = use_context_provider(|| Restart(Signal::new(0)));
+    let generation = *restart.0.read();
+    // A one-item keyed list: a new key replaces Main (a key on a lone child
+    // only updates it), so every Main hook starts over.
+    rsx! {
+        for g in [generation] {
+            Main { key: "{g}", generation: g }
+        }
+    }
 }
 
 /// `--user-data-dir=<dir>` or `--user-data-dir <dir>`, as Electron takes it.
@@ -103,26 +147,8 @@ fn main() {
         Ok(n) => eprintln!("[pw] metadata panel: imported {n} board(s) from Electron"),
         Err(e) => eprintln!("[pw] metadata panel import failed: {e}"),
     }
-    let mut errors = Vec::new();
-    let tree = build_tree(&data.join("snippets"), &mut errors);
-    for e in &errors {
-        eprintln!("[pw] skipped {e}");
-    }
     eprintln!("[pw] data folder {}", data.display());
-    let boards = pw_core::board::Boards::load(&data, &tree);
-    if !boards.orphans.is_empty() {
-        // Electron deletes these cards at startup; they are kept, not drawn.
-        eprintln!(
-            "[pw] cards with no snippet (not drawn): {:?}",
-            boards.orphans
-        );
-    }
-    let app = AppData {
-        boards,
-        data: data.clone(),
-        tree,
-        startup: load_startup_state(&data),
-    };
+    let app = AppData::load(data);
 
     let window = WindowBuilder::new()
         .with_title("PromptWaffle")
@@ -145,8 +171,13 @@ fn main() {
 }
 
 #[component]
-fn App() -> Element {
-    let app = use_context::<AppData>();
+fn Main(generation: u32) -> Element {
+    let first = use_context::<AppData>();
+    // The first mount uses what main() read; later ones read the folder again.
+    let app = use_hook(move || match generation {
+        0 => first,
+        _ => AppData::load(first.data.clone()),
+    });
     let mut ui = use_context_provider(|| ui::Ui::new(app.data, app.tree, &app.startup, app.boards));
     // Write the sidebar fields of app-state.json whenever they change
     // (not on the first run: nothing has changed yet).
@@ -186,6 +217,52 @@ fn App() -> Element {
                         img { src: "{logo}", alt: "PromptWaffle Logo" }
                         p { class: "tagline", "Break it. Remix it. Generate better." }
                         p { class: "version", "v" span { id: "currentVersion", "{env!(\"CARGO_PKG_VERSION\")}" } }
+                        button {
+                            id: "checkForUpdatesBtn",
+                            class: "update-check-btn",
+                            title: "Check for updates",
+                            onclick: move |_| board::click("checkForUpdatesBtn"),
+                            Icon { name: "refresh-cw" }
+                            "Check for Updates"
+                        }
+                        div { class: "data-management-buttons",
+                            button {
+                                id: "exportDataBtn",
+                                class: "data-btn",
+                                title: "Export all data to ZIP file",
+                                onclick: move |_| backup::export(ui),
+                                Icon { name: "download" }
+                                " Export Data"
+                            }
+                            button {
+                                id: "importDataBtn",
+                                class: "data-btn",
+                                title: "Import data from ZIP file",
+                                onclick: move |_| backup::import(ui),
+                                Icon { name: "upload" }
+                                " Import Data"
+                            }
+                            button {
+                                id: "verifyBackupBtn",
+                                class: "data-btn",
+                                title: "Verify backup ZIP file",
+                                onclick: move |_| backup::verify(ui),
+                                Icon { name: "check-circle" }
+                                " Verify Backup"
+                            }
+                        }
+                        a {
+                            href: "#",
+                            id: "kofiLink",
+                            class: "kofi-link",
+                            title: "Support PromptWaffle development",
+                            onclick: move |e| {
+                                e.prevent_default();
+                                backup::open_kofi();
+                            },
+                            Icon { name: "heart" }
+                            span { "Support on Ko-fi" }
+                        }
                     }
                     div { class: "sidebar-header",
                         div { class: "header-tools-row",

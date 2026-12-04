@@ -1,8 +1,11 @@
 # Rust port log
 
-NEXT: M5 done (branch `rust-port`): M5c added the board's Active
-Character panel. M6 next: backup/restore, update check, installer. Check
-every step with the compare-* scripts (compare-m5c first) and `cargo test`.
+NEXT: M6a done (branch `rust-port`): Export Data, Import Data, Verify
+Backup, Ko-fi link. M6 is split M6a backup / M6b update check + self-update
+(electron/updater.js, src/utils/version-checker.js, update-ui.js,
+auto-updater-ui.js; #checkForUpdatesBtn still toasts "not in the Rust app
+yet") / M6c Windows installer + smoke. M6b next. Check every step with the
+compare-* scripts (compare-m6a first) and `cargo test`.
 
 ## How to run
 
@@ -529,6 +532,57 @@ node scripts/html-to-rsx.js   # regenerate rust/app/src/board_markup.rs from ind
   character card (hidden). Test pictures are 64x64 so a click on the
   picture lands on it. Proof: `M5C IDENTICAL`.
 
+## M6a (2026-12-03): backup export, import, verify
+
+M6 is split: M6a backup ZIPs, M6b update check and self-update, M6c the
+Windows installer and smoke test.
+
+- `rust/core/src/backup.rs` (new dependency: `zip`, deflate only):
+  `export` writes `snippets`, `boards`, `profiles`, `wildcards` (folders as
+  "name/" entries, parents first, as adm-zip's addLocalFolder walks) and
+  `export_manifest.json` (version, exportDate, appVersion, folders);
+  `file_name` is `PromptWaffle_Backup_<utc yyyymmdd>.zip`; `import` copies
+  the four folders to `backup_before_import_<ms>` then writes every entry
+  over the data folder (files not in the backup stay, as extractAllTo);
+  `verify` counts snippets, boards, characters, character and board
+  images, profiles, wildcards, and reports invalid JSON, a missing
+  `snippets`/`boards` folder, and a missing manifest. 5 tests.
+- Import writes only entries under the four folders, each part a plain
+  name: `..`, absolute paths, drive letters and other top-level entries
+  are left out (and logged). adm-zip's extractAllTo writes whatever the
+  ZIP names.
+- `rust/app/src/backup.rs`: the three sidebar buttons and the Ko-fi link
+  (opens the page in the default browser; not driven by the script, which
+  would open a real browser). Confirm and alert are the page's own, as in
+  Electron. After an import the restart question rebuilds the whole UI
+  from the data folder: `App` renders `Main` as a one-item keyed list and
+  bumps the key (a key on a lone child only updates it, so hooks kept the
+  old data; found by the script's imported-folder check).
+- The sidebar logo block now has Check for Updates (wired in M6b), the
+  three data buttons and the Ko-fi link, so it matches Electron's.
+  Their labels start with a space, as Electron's HTML whitespace draws
+  one between icon and text; the DOM compare trims text, so screenshots
+  of both apps caught it.
+- Test seam: with `PW_TEST_DIALOG_FILE` set, the backup file dialogs
+  answer with that file's text (empty: cancelled). Harness: `boot` takes
+  `opts.env` and `opts.inspectMain` (Electron's `--inspect=0`, `main(expr)`
+  evaluates in its main process, where the script replaces
+  dialog.showSaveDialog/showOpenDialog); compare-cards `run` takes `boot`
+  options and a `setup` hook, and exports `ready` (tutorial and loading
+  screen, also needed after Electron's reload).
+- compare-m6a.js: export cancelled and saved, verify cancelled / the
+  export / bad JSON without boards / not a ZIP, import declined, import
+  over changed data (a snippet edited, one deleted, a folder only the
+  backup has) and restart. Toasts, confirm/alert text and the toasts
+  showing when each opened, board, sidebar and logo block per step; the
+  two ZIPs entry by entry; the data folder after import, the pre-import
+  copy, and the imported folder in the restarted Rust sidebar. Masked:
+  ZIP entry order (adm-zip sorts by localeCompare when writing; Rust
+  writes parents before children), the manifest's time and app version,
+  the not-a-ZIP error text, app-state.json and the board files Electron
+  rewrites at startup (M2a: Rust writes nothing at load). Proof:
+  `M6A IDENTICAL`.
+
 ## Electron bugs the Rust app does not copy
 
 Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
@@ -722,6 +776,16 @@ Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
   `button` padding (8px 16px) leaves the 24px icon 0px wide in the 32px
   button. Rust sets `padding: 0px` on it; compare-m5c checks the icon has
   a width.
+- Cancelling Export Data's save dialog toasts "Export failed: Unknown
+  error". Rust says nothing.
+- The export manifest's `folders` lists all four folders whether they
+  exist or not (an async filter callback, so every entry passes). Rust
+  lists the ones it wrote.
+- Verify Backup counts the `snippets/characters/images/` and
+  `snippets/boards/images/` folder entries as images (one too many each).
+  Rust counts files.
+- Import extracts `export_manifest.json` into the data folder, and any
+  other entry wherever it points. Rust writes only the four folders.
 
 ## Deferred to M2 (boards)
 
