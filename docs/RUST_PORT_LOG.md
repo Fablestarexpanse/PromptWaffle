@@ -2,9 +2,10 @@
 
 NEXT: M6c done (branch `rust-port`): `node scripts/build-rust-installer.js`
 builds dist-rust\PromptWaffle-Setup-<version>.exe + latest.yml with
-electron-builder's NSIS template. Not yet run: a real install (writes to
-%LOCALAPPDATA%\Programs\promptwaffle, the registry, shortcuts) and a real
-GitHub pre-release for the update path; both wait for Ronan's go-ahead.
+electron-builder's NSIS template. Installed on Ronan's machine 2026-12-03
+(it now replaces 1.x there; uninstall via Apps or "Uninstall
+PromptWaffle.exe"). Not yet run: a real GitHub pre-release for the update
+path; waits for Ronan's go-ahead (publishing is outward-facing).
 M7 next: parity pass against the README, then 2.0.0. Per Ronan, each step
 checks only what it changes (no full sweep).
 
@@ -660,9 +661,15 @@ moving/fixing"); steps now run only their own checks.
   the repo's; latest.yml's sha512 and size match the installer (3.7 MB);
   its layout is the one pw_core::update::parse_latest reads (files/url/
   sha512/size, path, releaseDate).
-- Not checked: running the installer (it would replace a real install's
-  registration and shortcuts), the installed app starting, and an update
-  from a real GitHub release.
+- Installed for real (Ronan: "Install it"), 2026-12-03: the installer
+  exits 0; %LOCALAPPDATA%\Programs\promptwaffle holds PromptWaffle.exe,
+  "Uninstall PromptWaffle.exe" and resources\{boards,profiles,snippets,
+  wildcards}; HKCU uninstall entry "PromptWaffle 2.0.0-alpha.0" with
+  UninstallString `... /currentuser`; desktop and Start Menu shortcuts;
+  the installed app starts on the real data folder and shows its boards.
+  Its startup update check reaches GitHub (1.5.1 has no latest.yml, so it
+  stays silent).
+- Not checked: an update from a real GitHub release.
 
 ## Electron bugs the Rust app does not copy
 
