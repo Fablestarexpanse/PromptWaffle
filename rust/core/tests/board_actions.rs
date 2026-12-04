@@ -234,3 +234,28 @@ fn free_spot_starts_top_left_and_avoids_cards() {
     assert_eq!(x, 20.0);
     assert!(y >= 70.0 + 120.0 + 12.0, "y {y}");
 }
+
+#[test]
+fn take_and_restore_card_round_trips() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut boards = Boards::load(dir.path(), &[]);
+    boards.boards.clear();
+    boards.boards.push(
+        json!({"id": "b1", "cards": [{"id": "c1"}, {"id": "c2"}, {"id": "c3"}]})
+            .as_object()
+            .unwrap()
+            .clone(),
+    );
+    let (i, card) = boards.take_card("b1", "c2").expect("card c2");
+    assert_eq!(i, 1);
+    assert_eq!(boards.boards[0]["cards"].as_array().unwrap().len(), 2);
+    assert!(boards.restore_card("b1", i, card));
+    let ids: Vec<&str> = boards.boards[0]["cards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["c1", "c2", "c3"]);
+    assert!(boards.take_card("b1", "nope").is_none());
+}

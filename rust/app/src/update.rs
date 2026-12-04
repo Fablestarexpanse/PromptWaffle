@@ -235,7 +235,7 @@ pub fn UpdateModals() -> Element {
     match stage {
         Stage::None => rsx! {},
         Stage::Available { latest, .. } => rsx! {
-            div { id: "autoUpdateModal", class: "modal", style: "display: flex;",
+            div { id: "autoUpdateModal", class: "modal", role: "dialog", aria_modal: "true", style: "display: flex;",
                 div { class: "modal-content update-modal-content",
                     div { class: "update-header",
                         h3 { "🔄 Update Available" }
@@ -267,7 +267,7 @@ pub fn UpdateModals() -> Element {
             let width = format!("width: {percent}%;");
             let text = format!("Downloading... {}%", percent.round());
             rsx! {
-                div { id: "autoUpdateDownloadModal", class: "modal", style: "display: flex;",
+                div { id: "autoUpdateDownloadModal", class: "modal", role: "dialog", aria_modal: "true", style: "display: flex;",
                     div { class: "modal-content update-modal-content",
                         div { class: "update-header", h3 { "📥 Downloading Update" } }
                         " "
@@ -287,7 +287,7 @@ pub fn UpdateModals() -> Element {
             }
         }
         Stage::Ready { version, .. } => rsx! {
-            div { id: "autoUpdateInstallModal", class: "modal", style: "display: flex;",
+            div { id: "autoUpdateInstallModal", class: "modal", role: "dialog", aria_modal: "true", style: "display: flex;",
                 div { class: "modal-content update-modal-content",
                     div { class: "update-header",
                         h3 { "✅ Update Ready" }

@@ -405,6 +405,31 @@ impl Boards {
     }
 
     /// removeCardFromBoard's filter; false if no such card.
+    /// Remove a card and hand it back with its position, for undo.
+    pub fn take_card(&mut self, board_id: &str, card_id: &str) -> Option<(usize, Value)> {
+        let cards = self
+            .boards
+            .iter_mut()
+            .find(|b| b["id"] == board_id)?
+            .get_mut("cards")?
+            .as_array_mut()?;
+        let i = cards.iter().position(|c| c["id"] == card_id)?;
+        Some((i, cards.remove(i)))
+    }
+
+    /// Put a card taken by `take_card` back where it was.
+    pub fn restore_card(&mut self, board_id: &str, index: usize, card: Value) -> bool {
+        let Some(board) = self.boards.iter_mut().find(|b| b["id"] == board_id) else {
+            return false;
+        };
+        let cards = board.entry("cards").or_insert_with(|| json!([]));
+        let Some(cards) = cards.as_array_mut() else {
+            return false;
+        };
+        cards.insert(index.min(cards.len()), card);
+        true
+    }
+
     pub fn remove_card(&mut self, board_id: &str, card_id: &str) -> bool {
         let Some(Value::Array(cards)) = self
             .boards

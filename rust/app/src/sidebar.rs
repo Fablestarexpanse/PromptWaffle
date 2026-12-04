@@ -19,8 +19,16 @@ pub fn FoldersContainer() -> Element {
     let ui = use_context::<Ui>();
     let mut entries = ui.shown_tree();
     sort_root(&mut entries, *ui.sort_ascending.read());
+    let query = ui.search.read().trim().to_string();
+    let mut search = ui.search;
     rsx! {
         div { id: "foldersContainer",
+            if entries.is_empty() && !query.is_empty() {
+                div { class: "search-empty",
+                    p { "No snippets match “{query}”." }
+                    button { class: "search-empty-clear", onclick: move |_| search.set(String::new()), "Clear search" }
+                }
+            }
             Items { entries, depth: 0, parent_path: String::new() }
         }
     }
@@ -101,6 +109,7 @@ fn Folder(
     let open = ui.expanded.read().contains(&full_path);
     let mut entries = entries;
     sort_children(&mut entries, *ui.sort_ascending.read());
+    let p_key = full_path.clone();
     let (p_toggle, p_sub, p_new, p_del) = (
         full_path.clone(),
         full_path.clone(),
@@ -154,12 +163,25 @@ fn Folder(
                 },
                 div {
                     class: "folder-header-left",
-                    // Only this part toggles, as in Folder.js.
+                    // Only this part toggles, as in Folder.js; a button to
+                    // the keyboard (Enter or Space).
+                    role: "button",
+                    tabindex: "0",
+                    aria_expanded: if open { "true" } else { "false" },
                     onclick: move |e| {
                         e.stop_propagation();
                         let mut set = ui.expanded.write();
                         if !set.remove(&p_toggle) {
                             set.insert(p_toggle.clone());
+                        }
+                    },
+                    onkeydown: move |e| {
+                        if e.key() == Key::Enter || e.key() == Key::Character(" ".into()) {
+                            e.prevent_default();
+                            let mut set = ui.expanded.write();
+                            if !set.remove(&p_key) {
+                                set.insert(p_key.clone());
+                            }
                         }
                     },
                     Icon { name: chevron, class: "collapse-icon" }

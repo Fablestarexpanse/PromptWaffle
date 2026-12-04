@@ -340,7 +340,7 @@ pub fn WildcardStudio() -> Element {
     let prompt = wc::assemble(profile, &s.selections, &s.sections);
     let folders = ui.all_folders();
     rsx! {
-        div { id: "promptKitModal", class: "promptkit-modal", style: "display: flex;",
+        div { id: "promptKitModal", class: "promptkit-modal", role: "dialog", aria_modal: "true", style: "display: flex;",
             div { class: "promptkit-modal-content",
                 div { class: "promptkit-header",
                     h2 { "Wildcard Studio - Build Prompts with Wildcards" }

@@ -851,6 +851,24 @@ show a run.
     on, so they look like examples rather than filled-in values.
 
   This completes the critique's P0 and P1 list on `redesign`.
+- **Overnight pass 1.** Critique 2 scored 23/40, up from 17. Detector findings
+  fell from 31 to 17. Audit 1 scored 10/20. The snapshots are in
+  `.impeccable/`.
+- **Harden.**
+  - Toast timers use spawn_forever. A toast raised by a card that then unmounts
+    used to stay forever and cover the toolbar.
+  - Escape closes whatever is on top: a menu, the colour picker, an image
+    viewer, a dialog, Character Builder, then Wildcard Studio.
+  - Dialogs have role="dialog" and aria-modal. A dialog takes focus when it
+    opens, and Tab stays inside it.
+  - Removing a card can be undone with Ctrl+Z (Boards::take_card and
+    restore_card, which have a test).
+  - Folders are keyboard buttons (Enter or Space, aria-expanded).
+  - A search with no results says so and offers "Clear search". The clear ×
+    sits inside the search box: an old `!important` static rule had pushed it
+    out.
+  - Character Builder's Update and Add to Board are disabled until a saved
+    character is selected.
 
 ## 2.0.0 (2026-12-04): decisions
 

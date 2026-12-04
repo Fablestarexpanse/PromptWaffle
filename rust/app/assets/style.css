@@ -6118,3 +6118,37 @@ select {
   padding: 6px 10px;
   min-height: 28px;
 }
+
+/* --- Redesign: harden pass --- */
+.sidebar .search-container {
+  position: relative !important; /* the clear button sits inside the box */
+}
+
+.search-empty {
+  padding: 16px 12px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.search-empty p {
+  margin: 0 0 8px;
+}
+
+.search-empty-clear {
+  margin: 0;
+  padding: 6px 12px;
+  font-size: 13px;
+}
+
+.folder-header-left:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.character-builder-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}

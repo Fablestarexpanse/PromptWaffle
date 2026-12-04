@@ -214,6 +214,8 @@ pub struct Ui {
     pub meta: Signal<pw_core::metadata::Saved>,
     /// The metadata panel is folded away (not saved, as in Electron).
     pub meta_collapsed: Signal<bool>,
+    /// The last card removed (board id, position, card), for Ctrl+Z.
+    pub last_removed: Signal<Option<(String, usize, serde_json::Value)>>,
     next_toast: Signal<u64>,
 }
 
@@ -261,6 +263,7 @@ impl Ui {
             stopped_live: Signal::new(false),
             meta: Signal::new(pw_core::metadata::Saved::load(&data)),
             meta_collapsed: Signal::new(false),
+            last_removed: Signal::new(None),
             next_toast: Signal::new(0),
         }
     }
@@ -289,7 +292,9 @@ impl Ui {
             message: message.into(),
         });
         let mut toasts = self.toasts;
-        spawn(async move {
+        // spawn_forever: a toast raised from a component that then unmounts
+        // (a removed card) must still go away.
+        dioxus::core::spawn_forever(async move {
             tokio::time::sleep(Duration::from_millis(3000)).await;
             toasts.write().retain(|t| t.id != id);
         });

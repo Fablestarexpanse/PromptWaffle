@@ -1,8 +1,9 @@
 //! The first-run tour (src/tutorial.js, #tutorialOverlay in index.html) and
 //! the page-wide shortcuts set up beside it: Ctrl+Shift+T (reset the tour),
-//! Ctrl+Shift+U (check for updates), Escape (close a menu or the studio),
-//! and on the main window Ctrl+Shift+C (copy the prompt), Ctrl+F or /
-//! (search) and Ctrl+N (new snippet).
+//! Ctrl+Shift+U (check for updates), Escape (close what is on top), Tab
+//! kept inside an open dialog, and on the main window Ctrl+Shift+C (copy the
+//! prompt), Ctrl+Z (undo a card removal), Ctrl+F or / (search) and Ctrl+N
+//! (new snippet).
 
 use crate::ui::Ui;
 use dioxus::prelude::*;
@@ -28,11 +29,24 @@ window.__pwKeys = e => {
     dioxus.send(e.key);
   } else if (e.key === 'Escape') {
     dioxus.send('Close');
+  } else if (e.key === 'Tab') {
+    // Keep Tab inside the topmost open dialog.
+    const ds = [...document.querySelectorAll('[role=dialog]')].filter(d => d.offsetParent || getComputedStyle(d).position === 'fixed');
+    const d = ds[ds.length - 1];
+    if (!d) return;
+    const f = [...d.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+      .filter(el => !el.disabled && el.offsetParent !== null);
+    if (!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    if (!d.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+    else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   } else if (!document.querySelector('.modal, .promptkit-modal, .character-builder-modal, .color-picker-modal, .image-viewer-modal, #tutorialOverlay')) {
     // Workflow shortcuts, only on the main window (a dialog keeps its keys).
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
     let k = null;
     if (e.ctrlKey && e.shiftKey && (e.key === 'C' || e.key === 'c')) k = 'Copy';
+    else if (e.ctrlKey && !e.shiftKey && (e.key === 'z' || e.key === 'Z') && !typing) k = 'Undo';
     else if (e.ctrlKey && !e.shiftKey && (e.key === 'f' || e.key === 'F')) k = 'Search';
     else if (!e.ctrlKey && !e.altKey && e.key === '/' && !typing) k = 'Search';
     else if (e.ctrlKey && !e.shiftKey && (e.key === 'n' || e.key === 'N')) k = 'NewSnippet';
@@ -40,6 +54,17 @@ window.__pwKeys = e => {
   }
 };
 document.addEventListener('keydown', window.__pwKeys);
+// A dialog that opens takes focus, unless something inside it already has it.
+if (window.__pwDialogs) window.__pwDialogs.disconnect();
+window.__pwDialogs = new MutationObserver(() => {
+  const ds = document.querySelectorAll('[role=dialog]');
+  const d = ds[ds.length - 1];
+  if (!d || d.contains(document.activeElement) || d.__pwFocused) return;
+  d.__pwFocused = true;
+  const el = d.querySelector('[autofocus], input:not([type=hidden]), textarea, select, button');
+  if (el) el.focus();
+});
+window.__pwDialogs.observe(document.body, { childList: true, subtree: true });
 "#;
 
 /// The tour, shown 1 s after start (as Electron's init does) when
@@ -72,6 +97,7 @@ pub fn Tutorial(shown: bool) -> Element {
                     "Escape" => finish(ui, step),
                     "Close" => close_top(ui),
                     "Copy" => crate::board::click("copyCompiledBtn"),
+                    "Undo" => crate::board::undo_remove(ui),
                     "NewSnippet" => {
                         let mut modal = ui.modal;
                         modal.set(crate::ui::Modal::new_snippet(""));
@@ -161,12 +187,23 @@ fn finish(mut ui: Ui, mut step: Signal<Option<usize>>) {
     }
 }
 
-/// Escape outside the tour closes the topmost menu, else Wildcard Studio
-/// (as its Cancel does). Electron had no Escape for either.
+/// Escape outside the tour closes the topmost thing open: a menu, the
+/// colour picker, an image viewer, a dialog, Character Builder, then
+/// Wildcard Studio (each as its Cancel or close does).
 fn close_top(mut ui: Ui) {
     if ui.menu.peek().is_some() || *ui.sort_menu_open.peek() {
         ui.menu.set(None);
         ui.sort_menu_open.set(false);
+    } else if ui.picker.peek().is_some() {
+        ui.picker.set(None);
+    } else if ui.viewer.peek().is_some() {
+        ui.viewer.set(None);
+    } else if ui.char_panel.peek().view.is_some() {
+        ui.char_panel.write().view = None;
+    } else if !matches!(*ui.modal.peek(), crate::ui::Modal::None) {
+        ui.modal.set(crate::ui::Modal::None);
+    } else if ui.builder.peek().open {
+        crate::characters::close(ui);
     } else if ui.studio.peek().open {
         ui.studio.write().open = false;
     }

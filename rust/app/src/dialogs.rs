@@ -100,7 +100,7 @@ fn SnippetModal(folder: String, text: String, tags: String, compiled: bool) -> E
         }
     };
     rsx! {
-        div { id: "snippetModal", class: "modal", style: "display: flex;",
+        div { id: "snippetModal", class: "modal", role: "dialog", aria_modal: "true", style: "display: flex;",
             div { class: "modal-content",
                 h3 { id: "snippetModalTitle",
                     if compiled { "Save Compiled Prompt as Snippet" } else { "Create Snippet" }
@@ -206,7 +206,7 @@ fn BoardModal(folder: String) -> Element {
         }
     };
     rsx! {
-        div { id: "boardModal", class: "modal", style: "display: flex;",
+        div { id: "boardModal", class: "modal", role: "dialog", aria_modal: "true", style: "display: flex;",
             div { class: "modal-content",
                 h3 { id: "boardModalTitle", "Create Board" }
                 label { r#for: "boardNameInput", "Board Name:" }
@@ -264,7 +264,7 @@ fn EditSnippetModal(path: String, text: String, tags: String) -> Element {
         }
     };
     rsx! {
-        div { id: "editSnippetModal", class: "modal", style: "display: flex;",
+        div { id: "editSnippetModal", class: "modal", role: "dialog", aria_modal: "true", style: "display: flex;",
             div { class: "modal-content",
                 h3 { "Edit Snippet" }
                 label { r#for: "editSnippetTextInput", "Snippet Text:" }
@@ -308,7 +308,7 @@ fn FolderModal() -> Element {
         }
     };
     rsx! {
-        div { id: "folderModal", class: "modal", style: "display: flex;",
+        div { id: "folderModal", class: "modal", role: "dialog", aria_modal: "true", style: "display: flex;",
             div { class: "modal-content",
                 h3 { "Create Folder" }
                 input {
@@ -347,7 +347,7 @@ fn ConfirmModal(title: String, message: String, confirm: String, action: Pending
     rsx! {
         div {
             id: "confirmationModal",
-            class: "modal",
+            class: "modal", role: "dialog", aria_modal: "true",
             style: "display: flex;",
             tabindex: "-1",
             onmounted: focus,

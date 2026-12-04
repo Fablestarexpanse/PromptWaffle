@@ -19,7 +19,7 @@ pub struct Panel {
     /// the board or its first character changes.
     closed: Option<(String, String)>,
     /// The picture open full size: (label, src).
-    view: Option<(String, String)>,
+    pub(crate) view: Option<(String, String)>,
 }
 
 /// What the panel shows: the character it is for, and its thumbs.
@@ -143,6 +143,8 @@ pub fn CharacterImageViewer() -> Element {
     rsx! {
         div {
             class: "image-viewer-modal",
+            role: "dialog",
+            aria_modal: "true",
             tabindex: "-1",
             style: "position: fixed; top: 0px; left: 0px; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.9); display: flex; align-items: center; justify-content: center; z-index: 10000; cursor: pointer;",
             onmounted: move |e| async move {

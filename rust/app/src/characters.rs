@@ -159,7 +159,7 @@ pub fn open(mut ui: Ui) {
     );
 }
 
-fn close(mut ui: Ui) {
+pub(crate) fn close(mut ui: Ui) {
     let mut b = ui.builder.write();
     b.open = false;
     b.closed_once = true;
@@ -582,13 +582,16 @@ pub fn CharacterBuilder() -> Element {
     }
     let preview = ch::prompt(&b.form);
     let current_id = b.current.id().to_string();
+    // Update and Add to Board act on a saved, selected character (a new
+    // one already has an id, but no file yet).
+    let none_selected = b.current.get("filePath").is_empty();
     let characters = b.characters.clone();
     let form = b.form.clone();
     let content_style = b.closed_once.then_some("transform: translate(0px, 0px);");
     rsx! {
         div {
             id: "characterBuilderModal",
-            class: "character-builder-modal",
+            class: "character-builder-modal", role: "dialog", aria_modal: "true",
             style: "display: block;",
             onclick: move |_| close(ui),
             div {
@@ -681,6 +684,8 @@ pub fn CharacterBuilder() -> Element {
                                     button {
                                         id: "updateCharacterBtn",
                                         class: "character-builder-btn character-builder-btn-secondary",
+                                        disabled: none_selected,
+                                        title: if none_selected { "Select a character in the library first" } else { "" },
                                         onclick: move |_| update(ui),
                                         "Update Character"
                                     }
@@ -693,6 +698,8 @@ pub fn CharacterBuilder() -> Element {
                                     button {
                                         id: "addToBoardBtn",
                                         class: "character-builder-btn character-builder-btn-secondary",
+                                        disabled: none_selected,
+                                        title: if none_selected { "Select a character in the library first" } else { "" },
                                         onclick: move |_| add_to_board(ui),
                                         "Add to Board"
                                     }

@@ -472,11 +472,25 @@ fn remove_card(mut ui: Ui, id: &str) {
         return;
     }
     let active = ui.active_board_id.peek().clone();
-    if !ui.boards.write().remove_card(&active, id) {
+    let Some((i, removed)) = ui.boards.write().take_card(&active, id) else {
+        return;
+    };
+    if save(ui) {
+        ui.last_removed.set(Some((active, i, removed)));
+        ui.toast("success", "Card removed. Press Ctrl+Z to undo.");
+    }
+}
+
+/// Ctrl+Z: put back the last removed card, on whichever board it was.
+pub fn undo_remove(mut ui: Ui) {
+    let Some((board, i, card)) = ui.last_removed.take() else {
+        return;
+    };
+    if !ui.boards.write().restore_card(&board, i, card) {
         return;
     }
     if save(ui) {
-        ui.toast("success", "Card removed from board");
+        ui.toast("success", "Card restored");
     }
 }
 
@@ -1161,6 +1175,8 @@ pub fn ColorPicker() -> Element {
         div {
             id: "colorPickerModal",
             class: "color-picker-modal",
+            role: "dialog",
+            aria_modal: "true",
             style: "display: flex;",
             onclick: move |e: MouseEvent| {
                 e.stop_propagation();
