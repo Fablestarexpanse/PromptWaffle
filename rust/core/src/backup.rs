@@ -1,0 +1,251 @@
+//! Backup ZIPs (electron/ipc/backup.js): export the data folder's
+//! `snippets`, `boards`, `profiles` and `wildcards` with an
+//! `export_manifest.json`, import one over the data folder (after copying
+//! the current folders to `backup_before_import_<ms>`), and verify one.
+
+use serde_json::{json, Map, Value};
+use std::fs;
+use std::io::{self, Read, Seek, Write};
+use std::path::{Path, PathBuf};
+use zip::write::SimpleFileOptions;
+
+/// The folders a backup holds, in Electron's order.
+pub const FOLDERS: [&str; 4] = ["snippets", "boards", "profiles", "wildcards"];
+
+/// `PromptWaffle_Backup_<yyyymmdd>.zip`, the UTC date of `ms`.
+pub fn file_name(ms: i64) -> String {
+    let date = crate::store::iso_time(ms)[..10].replace('-', "");
+    format!("PromptWaffle_Backup_{date}.zip")
+}
+
+/// The manifest: format version, export time, app version and the folders
+/// the backup holds (Electron lists all four, present or not: its filter
+/// is async, so every entry passes).
+pub fn manifest(data: &Path, ms: i64, app_version: &str) -> Value {
+    let folders: Vec<&str> = FOLDERS
+        .into_iter()
+        .filter(|f| data.join(f).is_dir())
+        .collect();
+    json!({
+        "version": "1.0",
+        "exportDate": crate::store::iso_time(ms),
+        "appVersion": app_version,
+        "folders": folders,
+    })
+}
+
+/// adm-zip's addLocalFolder walk: every folder ("name/") and file under
+/// `dir`, parents before children, in directory order.
+fn walk(dir: &Path, zip_dir: &str, out: &mut Vec<(String, Option<PathBuf>)>) -> io::Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = format!("{zip_dir}/{}", entry.file_name().to_string_lossy());
+        if entry.file_type()?.is_dir() {
+            out.push((format!("{name}/"), None));
+            walk(&entry.path(), &name, out)?;
+        } else {
+            out.push((name, Some(entry.path())));
+        }
+    }
+    Ok(())
+}
+
+/// Write the backup of `data` to `out`.
+pub fn export(data: &Path, out: &Path, ms: i64, app_version: &str) -> io::Result<()> {
+    let mut entries = Vec::new();
+    for folder in FOLDERS {
+        let dir = data.join(folder);
+        if dir.is_dir() {
+            walk(&dir, folder, &mut entries)?;
+        }
+    }
+    // Build in memory first, so a failure leaves no half-written file.
+    let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+    let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    for (name, file) in entries {
+        match file {
+            None => zip
+                .add_directory(name.trim_end_matches('/'), opts)
+                .map_err(io::Error::other)?,
+            Some(path) => {
+                zip.start_file(name, opts).map_err(io::Error::other)?;
+                zip.write_all(&fs::read(path)?)?;
+            }
+        }
+    }
+    zip.start_file("export_manifest.json", opts)
+        .map_err(io::Error::other)?;
+    zip.write_all(crate::store::to_json(&manifest(data, ms, app_version)).as_bytes())?;
+    let bytes = zip.finish().map_err(io::Error::other)?.into_inner();
+    fs::write(out, bytes)
+}
+
+/// Where an entry goes under `data`, or None when it would land outside
+/// the backup folders (absolute paths, "..", the manifest, anything else).
+fn target(data: &Path, name: &str) -> Option<PathBuf> {
+    let parts: Vec<&str> = name.split(['/', '\\']).filter(|p| !p.is_empty()).collect();
+    if !FOLDERS.contains(parts.first()?) {
+        return None;
+    }
+    let mut out = data.to_path_buf();
+    for part in parts {
+        match Path::new(part).components().next() {
+            Some(std::path::Component::Normal(_)) if !part.contains(':') => out.push(part),
+            _ => return None,
+        }
+    }
+    Some(out)
+}
+
+/// What an import did.
+#[derive(Debug, PartialEq)]
+pub struct Imported {
+    /// `backup_before_import_<ms>` under the data folder.
+    pub backup: PathBuf,
+    pub files: usize,
+    /// Entries left out (outside the backup folders).
+    pub skipped: Vec<String>,
+}
+
+/// Copy the current folders to `backup_before_import_<ms>`, then write
+/// every entry of `zip_file` over the data folder (files not in the backup
+/// stay, as with Electron's extractAllTo).
+pub fn import(data: &Path, zip_file: &Path, ms: i64) -> io::Result<Imported> {
+    let mut zip = zip::ZipArchive::new(fs::File::open(zip_file)?).map_err(io::Error::other)?;
+    let backup = data.join(format!("backup_before_import_{ms}"));
+    fs::create_dir_all(&backup)?;
+    for folder in FOLDERS {
+        let dir = data.join(folder);
+        if dir.is_dir() {
+            crate::paths::copy_dir(&dir, &backup.join(folder))?;
+        }
+    }
+    let (mut files, mut skipped) = (0, Vec::new());
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).map_err(io::Error::other)?;
+        let name = entry.name().map_err(io::Error::other)?.to_string();
+        let Some(to) = target(data, &name) else {
+            if name != "export_manifest.json" {
+                skipped.push(name);
+            }
+            continue;
+        };
+        if entry.is_dir() {
+            fs::create_dir_all(&to)?;
+            continue;
+        }
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes)?;
+        fs::write(&to, bytes)?;
+        files += 1;
+    }
+    Ok(Imported {
+        backup,
+        files,
+        skipped,
+    })
+}
+
+/// verify-backup's answer.
+#[derive(Debug, PartialEq)]
+pub struct Verified {
+    pub issues: Vec<String>,
+    pub warnings: Vec<String>,
+    /// snippets, boards, characters, characterImages, boardImages,
+    /// profiles, wildcards (in that order).
+    pub summary: Map<String, Value>,
+}
+
+impl Verified {
+    pub fn valid(&self) -> bool {
+        self.issues.is_empty()
+    }
+
+    pub fn count(&self, key: &str) -> u64 {
+        self.summary.get(key).and_then(Value::as_u64).unwrap_or(0)
+    }
+}
+
+/// Check a backup: counts by kind, JSON that does not parse, the required
+/// `snippets` and `boards` folders, and the manifest.
+pub fn verify(zip_file: &Path) -> Verified {
+    match fs::File::open(zip_file)
+        .map_err(io::Error::other)
+        .and_then(verify_reader)
+    {
+        Ok(v) => v,
+        Err(e) => Verified {
+            issues: vec![format!("Verification error: {e}")],
+            warnings: Vec::new(),
+            summary: Map::new(),
+        },
+    }
+}
+
+fn verify_reader(file: impl Read + Seek) -> io::Result<Verified> {
+    let mut zip = zip::ZipArchive::new(file).map_err(io::Error::other)?;
+    let keys = [
+        "snippets",
+        "boards",
+        "characters",
+        "characterImages",
+        "boardImages",
+        "profiles",
+        "wildcards",
+    ];
+    let mut counts = [0u64; 7];
+    let mut issues = Vec::new();
+    let mut folders = std::collections::HashSet::new();
+    let mut manifest = false;
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).map_err(io::Error::other)?;
+        let name = entry.name().map_err(io::Error::other)?.to_string();
+        folders.insert(name.split('/').next().unwrap_or("").to_string());
+        manifest |= name == "export_manifest.json";
+        let json = name.ends_with(".json");
+        if name.starts_with("snippets/") && json {
+            counts[0] += 1;
+            if name.contains("characters/") && !name.contains("images/") {
+                counts[2] += 1;
+            }
+        }
+        // Files only: Electron also counts the images/ folder entry.
+        let file = !entry.is_dir();
+        counts[3] += u64::from(file && name.starts_with("snippets/characters/images/"));
+        counts[4] += u64::from(file && name.starts_with("snippets/boards/images/"));
+        counts[1] += u64::from(name.starts_with("boards/") && json);
+        counts[5] += u64::from(name.starts_with("profiles/") && json);
+        counts[6] += u64::from(name.starts_with("wildcards/") && name.ends_with(".txt"));
+        if json && !entry.is_dir() {
+            let mut bytes = Vec::new();
+            let parsed = entry.read_to_end(&mut bytes).is_ok()
+                && serde_json::from_str::<Value>(&String::from_utf8_lossy(&bytes)).is_ok();
+            if !parsed {
+                issues.push(format!("Invalid JSON: {name}"));
+            }
+        }
+    }
+    for folder in ["snippets", "boards"] {
+        if !folders.contains(folder) {
+            issues.push(format!("Missing required folder: {folder}"));
+        }
+    }
+    let warnings = if manifest {
+        Vec::new()
+    } else {
+        vec!["No export manifest found (may be from older version)".to_string()]
+    };
+    let summary = keys
+        .iter()
+        .zip(counts)
+        .map(|(k, n)| (k.to_string(), json!(n)))
+        .collect();
+    Ok(Verified {
+        issues,
+        warnings,
+        summary,
+    })
+}

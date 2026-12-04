@@ -1,0 +1,481 @@
+//! Shared UI state: one `Ui` of signals, provided at the root and read by
+//! every component. The tree is always re-read from disk after a write, so
+//! what the sidebar shows is what is in the data folder.
+
+use dioxus::prelude::*;
+use pw_core::store::Store;
+use pw_core::tree::{build_tree, Entry};
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::time::Duration;
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum Modal {
+    None,
+    /// Create Snippet, with the folder preselected (a tree path, "" = root).
+    NewSnippet {
+        folder: String,
+        text: String,
+        tags: String,
+        /// Opened by "Save as Snippet": its title and button text.
+        compiled: bool,
+    },
+    /// Create Board, with the folder preselected.
+    NewBoard {
+        folder: String,
+    },
+    /// Edit Snippet: path relative to snippets/, current text and tags.
+    EditSnippet {
+        path: String,
+        text: String,
+        tags: String,
+    },
+    /// Create Folder (always at the top level, as in Electron).
+    NewFolder,
+    /// Delete confirmation.
+    Confirm {
+        title: String,
+        message: String,
+        /// The confirm button's text.
+        confirm: String,
+        action: Pending,
+    },
+}
+
+impl Modal {
+    /// Plain Create Snippet in `folder`.
+    pub fn new_snippet(folder: impl Into<String>) -> Modal {
+        Modal::NewSnippet {
+            folder: folder.into(),
+            text: String::new(),
+            tags: String::new(),
+            compiled: false,
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum Pending {
+    DeleteSnippet(String),
+    DeleteFolder(String),
+    /// Clear every card of this board.
+    ClearBoard(String),
+    /// Delete the character with this id.
+    DeleteCharacter(String),
+    /// Remove the Character Builder's image 1 or 2.
+    RemoveCharacterImage(u8),
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum MenuKind {
+    /// Right-click menu on a snippet.
+    Context,
+    /// Left-click quick actions under a snippet.
+    Quick,
+    /// Right-click menu on a board card (card id; `path` is its snippet).
+    Card(String),
+    /// Right-click menu on the empty board (showContextMenu).
+    Board,
+}
+
+/// A card being moved or resized with the mouse (board/card-drag.js).
+/// Rects are client px: (left, top, width, height).
+#[derive(Clone, PartialEq, Debug)]
+pub struct Gesture {
+    pub resize: bool,
+    pub card_id: String,
+    pub mouse: (f64, f64),
+    /// Move: pointer offset inside the card. Unused for resize.
+    pub offset: (f64, f64),
+    pub board: (f64, f64, f64, f64),
+    /// Card x, y, width, height when the gesture started (data values).
+    pub start: (f64, f64, f64, f64),
+    /// The card's rendered size (Electron's offsetWidth/Height).
+    pub size: (f64, f64),
+}
+
+/// The colour picker modal (ui/menus/color.js), open for a card, or for
+/// the board background when `card_id` is None.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Picker {
+    pub card_id: Option<String>,
+    /// currentColorPickerColor: what Apply writes.
+    pub color: String,
+    /// What the hex box shows (typed text is left as typed).
+    pub input: String,
+    pub pointer: Option<(f64, f64)>,
+    pub preset: Option<String>,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Menu {
+    pub kind: MenuKind,
+    pub x: f64,
+    pub y: f64,
+    pub path: String,
+    pub promptkit: bool,
+}
+
+/// What a sidebar drag is carrying (Electron's `snippet-drag`,
+/// `board-drag`, `folder-drag`). Paths are relative to snippets/.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Drag {
+    Snippet(String),
+    Board {
+        path: String,
+        id: String,
+        name: String,
+    },
+    Folder(String),
+}
+
+/// Drop target keys for the `drag-over` highlight, besides folder paths.
+/// `<` cannot appear in a Windows folder name, so these never clash.
+pub const ROOT_TARGET: &str = "<root>";
+pub const TRASH_TARGET: &str = "<trash>";
+pub const BOARD_TARGET: &str = "<board>";
+
+/// Text selected inside a card, as Electron's handleTextSelection keeps it:
+/// UTF-16 offsets into the card's text (start is -1 if not found).
+#[derive(Clone, PartialEq, Debug)]
+pub struct Selection {
+    pub card_id: String,
+    pub start: i64,
+    pub end: i64,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Toast {
+    pub id: u64,
+    pub kind: &'static str,
+    pub message: String,
+}
+
+#[derive(Clone, Copy)]
+pub struct Ui {
+    pub data: Signal<PathBuf>,
+    pub tree: Signal<Vec<Entry>>,
+    pub expanded: Signal<HashSet<String>>,
+    pub modal: Signal<Modal>,
+    pub menu: Signal<Option<Menu>>,
+    pub toasts: Signal<Vec<Toast>>,
+    /// Sidebar "New Folder Name" row: Some(parent folder path) while open.
+    pub inline_folder: Signal<Option<String>>,
+    pub sort_ascending: Signal<bool>,
+    /// Sort menu field ("name", "modifiedAt", "createdAt"); saved, but only
+    /// the direction changes the order (see `StartupState::sort_field`).
+    pub sort_field: Signal<String>,
+    pub sort_menu_open: Signal<bool>,
+    /// Sidebar search box text.
+    pub search: Signal<String>,
+    /// Last "toggle all" expanded everything (sets its icon and title).
+    pub all_expanded: Signal<bool>,
+    pub active_board_id: Signal<String>,
+    /// Boards and snippets as the board view sees them (pw_core::board).
+    pub boards: Signal<pw_core::board::Boards>,
+    /// `.compiled-prompt.expanded`.
+    pub compiled_expanded: Signal<bool>,
+    /// The compiled colours button was clicked this session (until then
+    /// Electron's button reads "Toggle Colors" whatever the setting).
+    pub compiled_colors_toggled: Signal<bool>,
+    pub gesture: Signal<Option<Gesture>>,
+    pub picker: Signal<Option<Picker>>,
+    /// Mounted #promptBoard and cards, for their on-screen rects.
+    pub board_el: Signal<Option<std::rc::Rc<MountedData>>>,
+    pub card_els: Signal<std::collections::HashMap<String, std::rc::Rc<MountedData>>>,
+    /// Snippet hover text: (x, y, text).
+    pub tooltip: Signal<Option<(f64, f64, String)>>,
+    pub drag: Signal<Option<Drag>>,
+    /// The drop target under the pointer, highlighted with `drag-over`.
+    pub drag_over: Signal<Option<String>>,
+    /// The sidebar board item under the mouse (its path); kept here so a
+    /// redraw of the item does not lose it.
+    pub hovered_board: Signal<Option<String>>,
+    pub selection: Signal<Option<Selection>>,
+    /// The "Image Limit Reached" warning's message while shown.
+    pub warning: Signal<Option<String>>,
+    /// Wildcard Studio (#promptKitModal).
+    pub studio: Signal<crate::wildcards::Studio>,
+    pub builder: Signal<crate::characters::Builder>,
+    /// The board's Active Character panel.
+    pub char_panel: Signal<crate::character_panel::Panel>,
+    /// Update check and self-update.
+    pub updater: Signal<crate::update::Updater>,
+    /// The sidebar board image hover preview.
+    pub image_preview: Signal<Option<crate::images::Preview>>,
+    /// The reference image open in the full-size viewer.
+    pub viewer: Signal<Option<crate::images::Viewer>>,
+    /// The watched folder and its newest picture.
+    pub live: Signal<Option<crate::live::Live>>,
+    /// Monitoring was stopped this session (the button then reads "Set
+    /// Folder", as Electron's stopLivePreview rewrites it).
+    pub stopped_live: Signal<bool>,
+    /// Every board's metadata panel values (boards/metadata.json).
+    pub meta: Signal<pw_core::metadata::Saved>,
+    /// The metadata panel is folded away (not saved, as in Electron).
+    pub meta_collapsed: Signal<bool>,
+    next_toast: Signal<u64>,
+}
+
+impl Ui {
+    pub fn new(
+        data: PathBuf,
+        tree: Vec<Entry>,
+        startup: &pw_core::state::StartupState,
+        boards: pw_core::board::Boards,
+    ) -> Self {
+        Ui {
+            data: Signal::new(data.clone()),
+            tree: Signal::new(tree),
+            expanded: Signal::new(startup.expanded_folders.iter().cloned().collect()),
+            modal: Signal::new(Modal::None),
+            menu: Signal::new(None),
+            toasts: Signal::new(Vec::new()),
+            inline_folder: Signal::new(None),
+            sort_ascending: Signal::new(startup.sort_ascending),
+            sort_field: Signal::new(startup.sort_field.clone()),
+            sort_menu_open: Signal::new(false),
+            search: Signal::new(startup.search_term.clone()),
+            all_expanded: Signal::new(false),
+            active_board_id: Signal::new(boards.first_id()),
+            compiled_expanded: Signal::new(boards.settings.compiled_expanded),
+            compiled_colors_toggled: Signal::new(false),
+            boards: Signal::new(boards),
+            gesture: Signal::new(None),
+            picker: Signal::new(None),
+            board_el: Signal::new(None),
+            card_els: Signal::new(Default::default()),
+            tooltip: Signal::new(None),
+            drag: Signal::new(None),
+            drag_over: Signal::new(None),
+            hovered_board: Signal::new(None),
+            selection: Signal::new(None),
+            warning: Signal::new(None),
+            studio: Signal::new(Default::default()),
+            builder: Signal::new(Default::default()),
+            char_panel: Signal::new(Default::default()),
+            updater: Signal::new(Default::default()),
+            image_preview: Signal::new(None),
+            viewer: Signal::new(None),
+            live: Signal::new(None),
+            stopped_live: Signal::new(false),
+            meta: Signal::new(pw_core::metadata::Saved::load(&data)),
+            meta_collapsed: Signal::new(false),
+            next_toast: Signal::new(0),
+        }
+    }
+
+    pub fn store(&self) -> Store {
+        Store::new(self.data.peek().clone())
+    }
+
+    /// Re-read the sidebar tree from disk.
+    pub fn reload(&mut self) {
+        let mut errors = Vec::new();
+        let tree = build_tree(&self.store().snippets_dir(), &mut errors);
+        for e in errors {
+            eprintln!("[pw] skipped {e}");
+        }
+        self.tree.set(tree);
+    }
+
+    /// Notyf-style toast for 3 s, top right (src/utils/toast.js).
+    pub fn toast(&mut self, kind: &'static str, message: impl Into<String>) {
+        let id = *self.next_toast.peek();
+        self.next_toast.set(id + 1);
+        self.toasts.write().push(Toast {
+            id,
+            kind,
+            message: message.into(),
+        });
+        let mut toasts = self.toasts;
+        spawn(async move {
+            tokio::time::sleep(Duration::from_millis(3000)).await;
+            toasts.write().retain(|t| t.id != id);
+        });
+    }
+
+    /// Run a store write; on success reload the tree and toast `ok`, on
+    /// failure toast the error. Returns the write's result.
+    pub fn write<T>(
+        &mut self,
+        ok: impl Into<String>,
+        f: impl FnOnce(&Store) -> std::io::Result<T>,
+    ) -> Option<T> {
+        let v = self.try_write(f)?;
+        self.toast("success", ok);
+        Some(v)
+    }
+
+    /// `write` without the success toast, for callers whose message
+    /// depends on the result.
+    pub fn try_write<T>(&mut self, f: impl FnOnce(&Store) -> std::io::Result<T>) -> Option<T> {
+        match f(&self.store()) {
+            Ok(v) => {
+                self.reload();
+                Some(v)
+            }
+            Err(e) => {
+                self.toast("error", e.to_string());
+                None
+            }
+        }
+    }
+
+    /// The tree as the sidebar shows it: search applied, not yet sorted.
+    pub fn shown_tree(&self) -> Vec<Entry> {
+        pw_core::tree::filter_tree(&self.tree.read(), &self.search.read())
+    }
+
+    /// `collapseAllFolders`: if every shown folder is closed, open them all,
+    /// else close them all. Folders hidden by the search keep their state.
+    pub fn toggle_all(&mut self) {
+        fn walk(entries: &[Entry], out: &mut Vec<String>, parent: &str) {
+            for e in entries {
+                if let Entry::Folder { name, children, .. } = e {
+                    let p = if parent.is_empty() {
+                        name.clone()
+                    } else {
+                        format!("{parent}/{name}")
+                    };
+                    walk(children, out, &p);
+                    out.push(p);
+                }
+            }
+        }
+        let mut shown = Vec::new();
+        walk(&self.shown_tree(), &mut shown, "");
+        let mut set = self.expanded.write();
+        let all_closed = shown.iter().all(|p| !set.contains(p));
+        for p in shown {
+            if all_closed {
+                set.insert(p);
+            } else {
+                set.remove(&p);
+            }
+        }
+        self.all_expanded.set(all_closed);
+    }
+
+    /// What app-state.json should hold for the sidebar now.
+    pub fn sidebar_state(&self) -> pw_core::state::SidebarState {
+        let mut expanded: Vec<String> = self.expanded.read().iter().cloned().collect();
+        expanded.sort();
+        pw_core::state::SidebarState {
+            expanded_folders: expanded,
+            search_term: self.search.read().clone(),
+            sort_field: self.sort_field.read().clone(),
+            sort_ascending: *self.sort_ascending.read(),
+        }
+    }
+
+    /// End of a drag, dropped or not.
+    pub fn drag_end(&mut self) {
+        self.drag.set(None);
+        self.drag_over.set(None);
+    }
+
+    /// Drop the dragged item into folder `target` ("" = top level), as
+    /// drop-handlers.js does, with its toasts.
+    pub fn drop_into(&mut self, target: &str) {
+        let Some(drag) = self.drag.peek().clone() else {
+            return;
+        };
+        self.drag_end();
+        let (moved, ok, failed) = match &drag {
+            Drag::Snippet(p) => (
+                self.try_write(|s| s.move_snippet(p, target)),
+                "Snippet moved successfully!".to_string(),
+                "Failed to move snippet",
+            ),
+            Drag::Board { path, name, .. } => (
+                self.try_write(|s| s.move_board(path, target)),
+                format!("Board \"{name}\" moved successfully"),
+                "Error moving board",
+            ),
+            Drag::Folder(p) => {
+                if same_path(p, target) {
+                    return;
+                }
+                let (p, t) = (p.replace('\\', "/"), target.replace('\\', "/"));
+                if t.starts_with(&format!("{p}/")) {
+                    self.toast(
+                        "error",
+                        "Cannot move a folder into itself or its subfolders",
+                    );
+                    return;
+                }
+                (
+                    self.try_write(|s| s.move_folder(&p, &t)),
+                    "Folder moved successfully".to_string(),
+                    "Error moving folder",
+                )
+            }
+        };
+        match moved {
+            Some(Some(_)) => self.toast("success", ok),
+            Some(None) => {}
+            // try_write has already shown the reason; Electron showed this.
+            None => self.toast("error", failed),
+        }
+    }
+
+    /// Drop on the Trash header tool: a snippet is deleted at once, with no
+    /// confirmation, as in Electron. Boards wait for M2.
+    pub fn drop_on_trash(&mut self) {
+        let Some(drag) = self.drag.peek().clone() else {
+            return;
+        };
+        self.drag_end();
+        match drag {
+            Drag::Snippet(p) => {
+                self.write("Snippet deleted successfully", |s| s.delete_file(&p));
+            }
+            Drag::Board { id, name, .. } if name == "Default Board" || id == "board-default" => {
+                self.toast("error", "Cannot delete the default board");
+            }
+            Drag::Board { path, id, .. } => crate::board::delete_board(*self, &path, &id),
+            Drag::Folder(_) => {}
+        }
+    }
+
+    /// The snippet at `path` (relative to snippets/), as last read from disk.
+    pub fn find_snippet(&self, path: &str) -> Option<pw_core::model::Snippet> {
+        fn walk(entries: &[Entry], path: &str) -> Option<pw_core::model::Snippet> {
+            entries.iter().find_map(|e| match e {
+                Entry::Snippet {
+                    path: p, snippet, ..
+                } if same_path(p, path) => Some(snippet.clone()),
+                Entry::Folder { children, .. } => walk(children, path),
+                _ => None,
+            })
+        }
+        walk(&self.tree.peek(), path)
+    }
+
+    /// Every folder in disk order with its depth, for the folder dropdowns
+    /// (`getAllFolders` in item-actions.js).
+    pub fn all_folders(&self) -> Vec<(String, String, usize)> {
+        fn walk(entries: &[Entry], depth: usize, out: &mut Vec<(String, String, usize)>) {
+            for e in entries {
+                if let Entry::Folder {
+                    name,
+                    path,
+                    children,
+                } = e
+                {
+                    out.push((name.clone(), path.clone(), depth));
+                    walk(children, depth + 1, out);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(&self.tree.read(), 0, &mut out);
+        out
+    }
+}
+
+/// Paths compare equal whatever separator they use.
+pub fn same_path(a: &str, b: &str) -> bool {
+    a.replace('\\', "/") == b.replace('\\', "/")
+}

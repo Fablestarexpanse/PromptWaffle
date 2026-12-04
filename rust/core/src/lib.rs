@@ -1,0 +1,18 @@
+//! PromptWaffle data layer: where data lives, what the files look like, and
+//! the sidebar tree built from them. Reads and writes the same folder and the
+//! same JSON as the Electron app, so both can run against one data folder.
+
+pub mod backup;
+pub mod board;
+pub mod characters;
+pub mod color;
+pub mod images;
+pub mod metadata;
+pub mod model;
+pub mod paths;
+pub mod state;
+pub mod store;
+pub mod tree;
+pub mod txt;
+pub mod update;
+pub mod wildcards;

@@ -1,0 +1,166 @@
+use pw_core::backup;
+use std::fs;
+use std::io::Write;
+use std::path::Path;
+
+fn data() -> tempfile::TempDir {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    fs::create_dir_all(p.join("snippets/characters/images")).unwrap();
+    fs::create_dir_all(p.join("snippets/boards/images")).unwrap();
+    fs::create_dir_all(p.join("boards")).unwrap();
+    fs::create_dir_all(p.join("wildcards")).unwrap();
+    fs::write(p.join("snippets/a.json"), r#"{"text":"a"}"#).unwrap();
+    fs::write(p.join("snippets/characters/Ann.json"), "{}").unwrap();
+    fs::write(p.join("snippets/characters/images/ann_1.png"), [1, 2, 3]).unwrap();
+    fs::write(p.join("snippets/boards/images/b.png"), [4]).unwrap();
+    fs::write(p.join("boards/app-state.json"), "{}").unwrap();
+    fs::write(p.join("wildcards/colors.txt"), "red\nblue").unwrap();
+    fs::write(p.join("stray.txt"), "not backed up").unwrap();
+    d
+}
+
+fn names(zip: &Path) -> Vec<String> {
+    let mut z = zip::ZipArchive::new(fs::File::open(zip).unwrap()).unwrap();
+    (0..z.len())
+        .map(|i| z.by_index(i).unwrap().name().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn file_name_is_the_utc_date() {
+    // 2025-12-24T02:15:05Z
+    assert_eq!(
+        backup::file_name(1_766_542_505_000),
+        "PromptWaffle_Backup_20251224.zip"
+    );
+}
+
+#[test]
+fn export_holds_the_four_folders_and_a_manifest() {
+    let d = data();
+    let out = d.path().join("out.zip");
+    backup::export(d.path(), &out, 1_766_542_505_000, "9.9.9").unwrap();
+    let mut n = names(&out);
+    assert_eq!(n.pop().unwrap(), "export_manifest.json");
+    assert!(n.contains(&"snippets/characters/".to_string()));
+    assert!(n.contains(&"snippets/characters/images/ann_1.png".to_string()));
+    assert!(n.contains(&"wildcards/colors.txt".to_string()));
+    assert!(!n
+        .iter()
+        .any(|x| x.contains("stray") || x.contains("out.zip")));
+    // Parents before children.
+    let dir = n.iter().position(|x| x == "snippets/characters/").unwrap();
+    let file = n
+        .iter()
+        .position(|x| x == "snippets/characters/Ann.json")
+        .unwrap();
+    assert!(dir < file);
+    // The manifest lists only folders that exist (no profiles here).
+    let m = backup::manifest(d.path(), 1_766_542_505_000, "9.9.9");
+    assert_eq!(
+        m["folders"],
+        serde_json::json!(["snippets", "boards", "wildcards"])
+    );
+    assert_eq!(m["exportDate"], "2025-12-24T02:15:05.000Z");
+    assert_eq!(m["appVersion"], "9.9.9");
+}
+
+#[test]
+fn verify_counts_like_electron() {
+    let d = data();
+    let out = d.path().join("out.zip");
+    backup::export(d.path(), &out, 0, "x").unwrap();
+    let v = backup::verify(&out);
+    assert!(v.valid(), "{:?}", v.issues);
+    assert!(v.warnings.is_empty());
+    let got: Vec<u64> = [
+        "snippets",
+        "boards",
+        "characters",
+        "characterImages",
+        "boardImages",
+        "profiles",
+        "wildcards",
+    ]
+    .iter()
+    .map(|k| v.count(k))
+    .collect();
+    assert_eq!(got, [2, 1, 1, 1, 1, 0, 1]);
+}
+
+#[test]
+fn verify_reports_bad_json_missing_folders_and_no_manifest() {
+    let d = tempfile::tempdir().unwrap();
+    let out = d.path().join("bad.zip");
+    let mut z = zip::ZipWriter::new(fs::File::create(&out).unwrap());
+    z.start_file("snippets/x.json", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    z.write_all(b"{nope").unwrap();
+    z.finish().unwrap();
+    let v = backup::verify(&out);
+    assert_eq!(
+        v.issues,
+        [
+            "Invalid JSON: snippets/x.json",
+            "Missing required folder: boards"
+        ]
+    );
+    assert_eq!(
+        v.warnings,
+        ["No export manifest found (may be from older version)"]
+    );
+    fs::write(&out, b"not a zip").unwrap();
+    let v = backup::verify(&out);
+    assert!(!v.valid());
+    assert!(v.issues[0].starts_with("Verification error: "));
+}
+
+#[test]
+fn import_backs_up_then_writes_over_and_refuses_paths_outside() {
+    let d = data();
+    let out = d.path().join("out.zip");
+    backup::export(d.path(), &out, 0, "x").unwrap();
+    // Change the data after the export; the import brings the old text back.
+    fs::write(d.path().join("snippets/a.json"), r#"{"text":"changed"}"#).unwrap();
+    fs::write(d.path().join("snippets/new.json"), "{}").unwrap();
+    // A hostile backup entry is left out.
+    let evil = d.path().join("evil.zip");
+    {
+        let mut z = zip::ZipWriter::new(fs::File::create(&evil).unwrap());
+        let o = zip::write::SimpleFileOptions::default();
+        z.start_file("snippets/ok.json", o).unwrap();
+        z.write_all(b"{}").unwrap();
+        z.start_file("../escape.txt", o).unwrap();
+        z.write_all(b"x").unwrap();
+        z.start_file("snippets/../../escape2.txt", o).unwrap();
+        z.write_all(b"x").unwrap();
+        z.start_file("other/x.txt", o).unwrap();
+        z.write_all(b"x").unwrap();
+        z.finish().unwrap();
+    }
+    let r = backup::import(d.path(), &out, 42).unwrap();
+    assert_eq!(r.backup, d.path().join("backup_before_import_42"));
+    assert!(r.skipped.is_empty());
+    assert_eq!(
+        fs::read_to_string(d.path().join("snippets/a.json")).unwrap(),
+        r#"{"text":"a"}"#
+    );
+    assert!(
+        d.path().join("snippets/new.json").exists(),
+        "files not in the backup stay"
+    );
+    assert_eq!(
+        fs::read_to_string(r.backup.join("snippets/a.json")).unwrap(),
+        r#"{"text":"changed"}"#
+    );
+    assert!(!d.path().join("export_manifest.json").exists());
+    let r = backup::import(d.path(), &evil, 43).unwrap();
+    assert_eq!(r.files, 1);
+    assert_eq!(
+        r.skipped,
+        ["../escape.txt", "snippets/../../escape2.txt", "other/x.txt"]
+    );
+    assert!(!d.path().parent().unwrap().join("escape.txt").exists());
+    assert!(!d.path().join("other").exists());
+}

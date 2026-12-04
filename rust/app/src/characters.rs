@@ -1,0 +1,836 @@
+//! Character Builder (#characterBuilderModal, src/utils/characterBuilder.js):
+//! the character library on the left, the editor with its live prompt
+//! preview on the right.
+
+use crate::icons::Icon;
+use crate::ui::Ui;
+use dioxus::prelude::*;
+use pw_core::characters::{self as ch, Character, Form, Picked};
+use std::collections::HashMap;
+
+#[derive(Clone, Default, PartialEq)]
+pub struct Builder {
+    pub open: bool,
+    pub characters: Vec<Character>,
+    /// The character being edited (currentCharacter).
+    current: Character,
+    form: Form,
+    /// closeModal leaves `transform: translate(0px, 0px)` on the content.
+    closed_once: bool,
+    /// Images picked for slots 1 and 2, written at the next save.
+    pending: [Option<Picked>; 2],
+    /// Slots emptied by Remove (Electron leaves the preview blank).
+    cleared: [bool; 2],
+    /// Each character image as a data: URL (None: no such file).
+    urls: HashMap<String, Option<String>>,
+}
+
+impl Builder {
+    /// A fresh editor: nothing picked or removed.
+    fn reset_editor(&mut self, current: Character) {
+        self.form = current.form();
+        self.current = current;
+        self.pending = Default::default();
+        self.cleared = Default::default();
+    }
+
+    /// Re-read the image files the characters point at.
+    fn refresh_urls(&mut self, data: &std::path::Path) {
+        self.urls.clear();
+        let paths: Vec<String> = self
+            .characters
+            .iter()
+            .chain(std::iter::once(&self.current))
+            .flat_map(|c| {
+                [
+                    c.get("imagePath1").to_string(),
+                    c.get("imagePath2").to_string(),
+                ]
+            })
+            .filter(|p| !p.is_empty())
+            .collect();
+        for p in paths {
+            let url = ch::image_file(data, &p).and_then(|f| crate::images::file_data_url(&f, &p));
+            self.urls.insert(p, url);
+        }
+    }
+
+    /// What slot `n` (1 or 2) shows: an image URL, or None.
+    fn slot_url(&self, n: usize) -> Option<String> {
+        if let Some(p) = &self.pending[n - 1] {
+            return Some(format!(
+                "data:{};base64,{}",
+                pw_core::images::mime_for(&p.name),
+                base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &p.bytes)
+            ));
+        }
+        if self.cleared[n - 1] {
+            return None;
+        }
+        let path = self.current.get(&format!("imagePath{n}"));
+        self.urls.get(path).cloned().flatten()
+    }
+}
+
+/// Electron's form: label, id, placeholder, in page order (FIELDS index).
+const INPUTS: [(&str, &str, &str, usize); 10] = [
+    (
+        "Character Name:",
+        "characterName",
+        "Enter character name...",
+        0,
+    ),
+    (
+        "Gender:",
+        "characterGender",
+        "e.g., male, female, non-binary...",
+        1,
+    ),
+    (
+        "Age:",
+        "characterAge",
+        "e.g., young adult, middle-aged, elderly...",
+        2,
+    ),
+    (
+        "Hair:",
+        "characterHair",
+        "e.g., long blonde hair, short black hair...",
+        3,
+    ),
+    (
+        "Eyes:",
+        "characterEyes",
+        "e.g., blue eyes, cybernetic eyes...",
+        4,
+    ),
+    (
+        "Clothing:",
+        "characterClothing",
+        "e.g., leather jacket, formal suit...",
+        5,
+    ),
+    (
+        "Style/Theme:",
+        "characterStyle",
+        "e.g., cyberpunk, medieval, modern...",
+        6,
+    ),
+    (
+        "Personality:",
+        "characterPersonality",
+        "e.g., confident, mysterious, cheerful...",
+        7,
+    ),
+    (
+        "Genitals:",
+        "characterGenitals",
+        "e.g., penis, vagina, both, none...",
+        8,
+    ),
+    (
+        "Tags:",
+        "characterTags",
+        "e.g., warrior, mage, engineer (comma separated)",
+        9,
+    ),
+];
+
+/// openModal: the library read from disk, a new empty character, the
+/// name field focused. (Electron reads the library once at startup.)
+pub fn open(mut ui: Ui) {
+    let data = ui.data.peek().clone();
+    let characters = ch::load(&data);
+    {
+        let mut b = ui.builder.write();
+        b.characters = characters;
+        b.reset_editor(ch::new_character());
+        b.refresh_urls(&data);
+        b.open = true;
+    }
+    document::eval(
+        "const t = setInterval(() => {
+           const n = document.getElementById('characterName');
+           if (!n) return;
+           clearInterval(t);
+           n.focus();
+         }, 20);
+         setTimeout(() => clearInterval(t), 2000);",
+    );
+}
+
+fn close(mut ui: Ui) {
+    let mut b = ui.builder.write();
+    b.open = false;
+    b.closed_once = true;
+}
+
+fn select(mut ui: Ui, i: usize) {
+    let mut b = ui.builder.write();
+    if let Some(c) = b.characters.get(i).cloned() {
+        b.reset_editor(c);
+    }
+}
+
+/// clearEditor: a new empty character.
+fn clear(mut ui: Ui) {
+    ui.builder.write().reset_editor(ch::new_character());
+}
+
+/// saveCharacter: write the file, put it in the library and the sidebar.
+fn save(mut ui: Ui) -> bool {
+    let (mut current, form, pending, refused) = {
+        let b = ui.builder.peek();
+        let refused = ch::check_save(&b.form, b.current.id(), &b.characters).err();
+        (
+            b.current.clone(),
+            b.form.clone(),
+            b.pending.clone(),
+            refused,
+        )
+    };
+    if let Some(message) = refused {
+        ui.toast("warning", message);
+        return false;
+    }
+    let data = ui.data.peek().clone();
+    if let Err(e) = ch::save(&data, &mut current, &form, &pending) {
+        eprintln!("Error saving character: {e}");
+        ui.toast("error", "Error saving character");
+        return false;
+    }
+    {
+        let mut b = ui.builder.write();
+        match b.characters.iter().position(|c| c.id() == current.id()) {
+            Some(i) => b.characters[i] = current.clone(),
+            None => b.characters.push(current.clone()),
+        }
+        b.current = current;
+        // The picked images are on disk now.
+        for n in 0..2 {
+            if b.pending[n].take().is_some() {
+                b.cleared[n] = false;
+            }
+        }
+        b.refresh_urls(&data);
+    }
+    ui.reload();
+    let name = if form[0].is_empty() {
+        "Unnamed"
+    } else {
+        &form[0]
+    };
+    ui.toast(
+        "success",
+        format!("Character \"{name}\" added successfully!"),
+    );
+    true
+}
+
+/// updateCharacter: save, then the board shows the new text. Stops at a
+/// refusal (Electron toasts "updated" anyway).
+fn update(mut ui: Ui) {
+    if ui.builder.peek().form[0].trim().is_empty() {
+        ui.toast(
+            "warning",
+            "Please enter a character name before updating the character",
+        );
+        return;
+    }
+    if !save(ui) {
+        return;
+    }
+    let name = ui.builder.peek().current.get("name").to_string();
+    let name = if name.is_empty() {
+        "Unnamed".to_string()
+    } else {
+        name
+    };
+    ui.toast(
+        "success",
+        format!("Character \"{name}\" updated successfully!"),
+    );
+}
+
+fn copy(mut ui: Ui) {
+    let prompt = ch::prompt(&ui.builder.peek().form);
+    if prompt.trim().is_empty() {
+        ui.toast("error", "No character data to copy");
+        return;
+    }
+    crate::board::write_clipboard(&prompt);
+    ui.toast("success", "Character prompt copied to clipboard!");
+}
+
+/// addCharacterToBoard: a card for the saved character at a random spot.
+fn add_to_board(mut ui: Ui) {
+    let (prompt, file) = {
+        let b = ui.builder.peek();
+        (ch::prompt(&b.form), b.current.get("filePath").to_string())
+    };
+    if prompt.trim().is_empty() {
+        ui.toast("error", "Character has no content to add to board");
+        return;
+    }
+    let Some(rel) = file.strip_prefix("snippets/").map(String::from) else {
+        ui.toast("error", "Save the character before adding it to the board");
+        return;
+    };
+    let (x, y) = (100.0 + random() * 200.0, 100.0 + random() * 200.0);
+    crate::board::add_card(ui, &rel, x, y);
+    close(ui);
+    ui.toast("success", "Character added to board successfully!");
+}
+
+/// deleteCharacter's confirmation.
+fn ask_delete(mut ui: Ui, id: String) {
+    let name = ui
+        .builder
+        .peek()
+        .characters
+        .iter()
+        .find(|c| c.id() == id)
+        .map(|c| c.get("name").to_string());
+    let Some(name) = name else { return };
+    let name = if name.is_empty() {
+        "this character".to_string()
+    } else {
+        name
+    };
+    ui.modal.set(crate::dialogs::delete_confirmation(
+        &name,
+        "character",
+        crate::ui::Pending::DeleteCharacter(id),
+    ));
+}
+
+/// deleteCharacter after the confirmation: the file (not its images), the
+/// library entry, the sidebar entry; the editor starts over if it held it.
+pub fn delete(mut ui: Ui, id: &str) {
+    let Some(c) = ui
+        .builder
+        .peek()
+        .characters
+        .iter()
+        .find(|c| c.id() == id)
+        .cloned()
+    else {
+        return;
+    };
+    let data = ui.data.peek().clone();
+    if let Err(e) = ch::delete(&data, &c) {
+        eprintln!("Could not delete character file: {e}");
+    }
+    {
+        let mut b = ui.builder.write();
+        b.characters.retain(|c| c.id() != id);
+        if b.current.id() == id {
+            b.reset_editor(ch::new_character());
+        }
+    }
+    ui.reload();
+    let name = match c.get("name") {
+        "" => "Unnamed",
+        n => n,
+    };
+    ui.toast(
+        "success",
+        format!("Character \"{name}\" deleted successfully!"),
+    );
+}
+
+fn duplicate(mut ui: Ui, id: String) {
+    let (original, names) = {
+        let b = ui.builder.peek();
+        let names: Vec<String> = b
+            .characters
+            .iter()
+            .map(|c| c.get("name").to_string())
+            .collect();
+        (b.characters.iter().find(|c| c.id() == id).cloned(), names)
+    };
+    let Some(original) = original else { return };
+    let data = ui.data.peek().clone();
+    let taken: Vec<&str> = names.iter().map(String::as_str).collect();
+    match ch::duplicate(&data, &original, &taken) {
+        Ok(copy) => {
+            let name = copy.get("name").to_string();
+            {
+                let mut b = ui.builder.write();
+                b.characters.push(copy);
+                b.refresh_urls(&data);
+            }
+            ui.reload();
+            // Electron redraws the library, dropping the clicked button's focus.
+            document::eval("document.activeElement?.blur()");
+            ui.toast(
+                "success",
+                format!("Character \"{name}\" duplicated successfully!"),
+            );
+        }
+        Err(e) => ui.toast("error", format!("Error duplicating character: {e}")),
+    }
+}
+
+/// Image file types the picker takes (`file.type.startsWith('image/')`).
+const IMAGE_TYPES: [&str; 12] = [
+    "png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "avif", "ico", "tif", "tiff", "jfif",
+];
+
+/// handleImageUpload: an image of 5 MB at most, kept for the next save.
+fn picked(ui: Ui, n: usize, files: Vec<dioxus::html::FileData>) {
+    let Some(file) = files.into_iter().next() else {
+        return;
+    };
+    spawn(async move {
+        let name = file.name();
+        let size = file.size();
+        let bytes = if accept(&name, size) {
+            file.read_bytes()
+                .await
+                .map(|b| b.to_vec())
+                .map_err(|e| e.to_string())
+        } else {
+            return;
+        };
+        keep_pick(ui, n, name, bytes);
+    });
+}
+
+/// handleImageUpload's checks: an image type, 5 MB at most.
+fn accept(name: &str, size: u64) -> bool {
+    let ext = name.rsplit('.').next().unwrap_or("").to_lowercase();
+    if !name.contains('.') || !IMAGE_TYPES.contains(&ext.as_str()) {
+        document::eval("alert('Please select a valid image file.')");
+        return false;
+    }
+    if size > 5 * 1024 * 1024 {
+        document::eval(
+            "alert('Image file is too large. Please select an image smaller than 5MB.')",
+        );
+        return false;
+    }
+    true
+}
+
+fn keep_pick(mut ui: Ui, n: usize, name: String, bytes: Result<Vec<u8>, String>) {
+    match bytes {
+        Ok(bytes) => {
+            let mut b = ui.builder.write();
+            b.pending[n - 1] = Some(Picked { bytes, name });
+            b.cleared[n - 1] = false;
+        }
+        Err(e) => {
+            eprintln!("Error handling image upload: {e}");
+            document::eval("alert('Error uploading image. Please try again.')");
+        }
+    }
+}
+
+/// A file put on the input by the page itself (not through Dioxus's own
+/// file dialog, which reaches `picked`): read in the page and sent over.
+fn watch_input(ui: Ui, n: usize) {
+    spawn(async move {
+        let mut ev = document::eval(&format!(
+            "const input = document.getElementById('characterImage{n}');
+             input.addEventListener('change', () => {{
+               const f = input.files && input.files[0];
+               if (!f) return;
+               const r = new FileReader();
+               r.onload = () => dioxus.send([f.name, f.size, String(r.result).split(',')[1] || '']);
+               r.readAsDataURL(f);
+             }});"
+        ));
+        while let Ok((name, size, b64)) = ev.recv::<(String, u64, String)>().await {
+            if accept(&name, size) {
+                let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, b64)
+                    .map_err(|e| e.to_string());
+                keep_pick(ui, n, name, bytes);
+            }
+        }
+    });
+}
+
+fn ask_remove_image(mut ui: Ui, n: u8) {
+    ui.modal.set(crate::ui::Modal::Confirm {
+        title: "Delete Image".into(),
+        message: format!(
+            "Are you sure you want to permanently delete Image {n}? This action cannot be undone."
+        ),
+        confirm: "Confirm".into(),
+        action: crate::ui::Pending::RemoveCharacterImage(n),
+    });
+}
+
+/// removeCharacterImage after the confirmation: the file, the slot, then a
+/// save (with its own refusals).
+pub fn remove_image(mut ui: Ui, n: u8) {
+    let key = format!("imagePath{n}");
+    let path = ui.builder.peek().current.get(&key).to_string();
+    let data = ui.data.peek().clone();
+    {
+        let mut b = ui.builder.write();
+        if !path.is_empty() && ch::delete_image(&data, &path) {
+            b.current.data.insert(key, serde_json::Value::Null);
+        }
+        let i = usize::from(n) - 1;
+        b.pending[i] = None;
+        b.cleared[i] = true;
+    }
+    save(ui);
+}
+
+/// The slots' Update: refuses for an unsaved character; with a picked
+/// image, Update Character.
+fn update_images(mut ui: Ui) {
+    let (saved, picked) = {
+        let b = ui.builder.peek();
+        (
+            !b.current.get("filePath").is_empty(),
+            b.pending.iter().any(Option::is_some),
+        )
+    };
+    if !saved {
+        ui.toast(
+            "warning",
+            "Please save the character first before updating images",
+        );
+    } else if picked {
+        update(ui);
+    }
+}
+
+/// exportToMarkdown: the prompt and fields as `<name>_export.md`, where
+/// the save dialog says.
+fn export_markdown(mut ui: Ui) {
+    let form = ui.builder.peek().form.clone();
+    if ch::prompt(&form).trim().is_empty() {
+        ui.toast("error", "No character data to export");
+        return;
+    }
+    let date = pw_core::store::iso_time(pw_core::store::now_ms())[..10].to_string();
+    let md = ch::markdown(&form, &date);
+    let name = if form[0].is_empty() {
+        "character"
+    } else {
+        &form[0]
+    };
+    let file_name = format!("{name}_export.md");
+    spawn(async move {
+        let Some(file) = rfd::AsyncFileDialog::new()
+            .set_file_name(file_name)
+            .add_filter("Markdown", &["md"])
+            .save_file()
+            .await
+        else {
+            return;
+        };
+        match std::fs::write(file.path(), md) {
+            Ok(()) => ui.toast("success", "Character exported to markdown!"),
+            Err(e) => {
+                eprintln!("Error exporting to markdown: {e}");
+                ui.toast("error", "Failed to export to markdown");
+            }
+        }
+    });
+}
+
+/// setupDraggable: the header moves the box (`transform: translate`).
+const DRAG_JS: &str = "if (!window.__pwCharacterDrag) {
+  window.__pwCharacterDrag = true;
+  let dragging = false, ix = 0, iy = 0, x = 0, y = 0;
+  const header = () => document.querySelector('#characterBuilderModal .character-builder-header');
+  document.addEventListener('mousedown', e => {
+    const h = header();
+    if (!h || !h.contains(e.target) || e.target.classList.contains('close-btn')) return;
+    const content = h.closest('.character-builder-modal-content');
+    const m = /translate\\((-?[\\d.]+)px, (-?[\\d.]+)px\\)/.exec(content.style.transform || '');
+    x = m ? +m[1] : 0; y = m ? +m[2] : 0;
+    ix = e.clientX - x; iy = e.clientY - y;
+    dragging = true;
+    h.style.cursor = 'grabbing';
+  });
+  document.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    e.preventDefault();
+    x = e.clientX - ix; y = e.clientY - iy;
+    const content = document.querySelector('#characterBuilderModal .character-builder-modal-content');
+    if (content) content.style.transform = `translate(${x}px, ${y}px)`;
+  });
+  document.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false;
+    const h = header();
+    if (h) h.style.cursor = 'move';
+  });
+}";
+
+/// A number in [0, 1).
+fn random() -> f64 {
+    use std::hash::{BuildHasher, Hasher};
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_u8(0);
+    (h.finish() >> 11) as f64 / (1u64 << 53) as f64
+}
+
+#[component]
+pub fn CharacterBuilder() -> Element {
+    let mut ui = use_context::<Ui>();
+    let b = ui.builder.read();
+    if !b.open {
+        return rsx! {};
+    }
+    let preview = ch::prompt(&b.form);
+    let current_id = b.current.id().to_string();
+    let characters = b.characters.clone();
+    let form = b.form.clone();
+    let content_style = b.closed_once.then_some("transform: translate(0px, 0px);");
+    rsx! {
+        div {
+            id: "characterBuilderModal",
+            class: "character-builder-modal",
+            style: "display: block;",
+            onclick: move |_| close(ui),
+            div {
+                class: "character-builder-modal-content",
+                style: content_style,
+                onmounted: move |_| {
+                    document::eval(DRAG_JS);
+                },
+                onclick: move |e| e.stop_propagation(),
+                div { class: "character-builder-header",
+                    h2 { "Character Builder" }
+                    button { class: "close-btn", id: "closeCharacterBuilder", onclick: move |_| close(ui), "×" }
+                }
+                div { class: "character-builder-body",
+                    div { class: "character-builder-left",
+                        div { class: "character-builder-section",
+                            h3 { "Character Library" }
+                            div { id: "characterLibrary", class: "character-library",
+                                if characters.is_empty() {
+                                    div { class: "character-item",
+                                        div { class: "character-info",
+                                            div { class: "character-name", "No characters yet" }
+                                            div { class: "character-description",
+                                                "Use the Character Editor to create your first character"
+                                            }
+                                        }
+                                    }
+                                }
+                                for (i, c) in characters.into_iter().enumerate() {
+                                    LibraryItem { key: "{c.id()}", i, selected: c.id() == current_id, character: c }
+                                }
+                            }
+                        }
+                    }
+                    div { class: "character-builder-right",
+                        div { class: "character-builder-section",
+                            h3 { "Character Editor" }
+                            div { id: "characterEditor", class: "character-editor",
+                                div { class: "character-form-section",
+                                    for (label, id, placeholder, f) in INPUTS {
+                                        div { class: "form-group",
+                                            label { r#for: id, "{label}" }
+                                            input {
+                                                r#type: "text",
+                                                id,
+                                                placeholder,
+                                                value: "{form[f]}",
+                                                oninput: move |e| ui.builder.write().form[f] = e.value(),
+                                            }
+                                        }
+                                    }
+                                }
+                                div { class: "form-group",
+                                    label { "Reference Images:" }
+                                    div { class: "character-image-sections",
+                                        ImageSlot { n: 1 }
+                                        ImageSlot { n: 2 }
+                                    }
+                                }
+                                div { class: "character-preview-section",
+                                    h4 { "Preview:" }
+                                    div { id: "characterPreview", class: "character-preview-text", "{preview}" }
+                                    div { class: "preview-actions",
+                                        button {
+                                            id: "copyToClipboardBtn",
+                                            class: "character-builder-btn character-builder-btn-info",
+                                            onclick: move |_| copy(ui),
+                                            "Copy to Clipboard"
+                                        }
+                                        button {
+                                            id: "exportMarkdownBtn",
+                                            class: "character-builder-btn character-builder-btn-warning",
+                                            onclick: move |_| export_markdown(ui),
+                                            "Export Markdown"
+                                        }
+                                    }
+                                }
+                            }
+                            div { class: "character-builder-actions",
+                                div { class: "image-controls" }
+                                div { class: "main-actions",
+                                    button {
+                                        id: "saveCharacterBtn",
+                                        class: "character-builder-btn character-builder-btn-primary",
+                                        onclick: move |_| {
+                                            save(ui);
+                                        },
+                                        "Add Character"
+                                    }
+                                    button {
+                                        id: "updateCharacterBtn",
+                                        class: "character-builder-btn character-builder-btn-secondary",
+                                        onclick: move |_| update(ui),
+                                        "Update Character"
+                                    }
+                                    button {
+                                        id: "clearCharacterBtn",
+                                        class: "character-builder-btn character-builder-btn-warning",
+                                        onclick: move |_| clear(ui),
+                                        "Clear"
+                                    }
+                                    button {
+                                        id: "addToBoardBtn",
+                                        class: "character-builder-btn character-builder-btn-success",
+                                        onclick: move |_| add_to_board(ui),
+                                        "Add to Board"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn LibraryItem(i: usize, selected: bool, character: Character) -> Element {
+    let ui = use_context::<Ui>();
+    let name = match character.get("name") {
+        "" => "Unnamed Character".to_string(),
+        n => n.to_string(),
+    };
+    let image = character.get("imagePath1").to_string();
+    // loadCharacterImage: shown once loaded, hidden if the file is gone.
+    let url = ui.builder.read().urls.get(&image).cloned().flatten();
+    let (src, shown) = match url {
+        Some(u) => (u, "display: block;"),
+        None => (String::new(), "display: none;"),
+    };
+    let id = character.id().to_string();
+    let (dup_id, del_id) = (id.clone(), id.clone());
+    rsx! {
+        div {
+            class: if selected { "character-item selected" } else { "character-item" },
+            onclick: move |_| select(ui, i),
+            div { class: "character-image-container",
+                if image.is_empty() {
+                    div { class: "character-library-image-placeholder",
+                        i { "data-feather": "user", Icon { name: "user" } }
+                    }
+                } else {
+                    img {
+                        src: "{src}",
+                        alt: "{name}",
+                        class: "character-library-image",
+                        "data-image-path": "{image}",
+                        style: shown,
+                    }
+                }
+            }
+            div { class: "character-info",
+                div { class: "character-name", "{name}" }
+                div { class: "character-description", "{character.description()}" }
+            }
+            div { class: "character-actions",
+                button {
+                    class: "character-action-btn secondary",
+                    "data-action": "duplicate",
+                    "data-character-id": "{id}",
+                    onclick: move |e| {
+                        e.stop_propagation();
+                        duplicate(ui, dup_id.clone());
+                    },
+                    "Duplicate"
+                }
+                button {
+                    class: "character-action-btn danger",
+                    "data-action": "delete",
+                    "data-character-id": "{id}",
+                    onclick: move |e| {
+                        e.stop_propagation();
+                        ask_delete(ui, del_id.clone());
+                    },
+                    "Delete"
+                }
+            }
+        }
+    }
+}
+
+/// One reference image slot (1 or 2).
+#[component]
+fn ImageSlot(n: u8) -> Element {
+    let ui = use_context::<Ui>();
+    let (url, cleared) = {
+        let b = ui.builder.read();
+        (b.slot_url(usize::from(n)), b.cleared[usize::from(n) - 1])
+    };
+    let shown = url.is_some();
+    rsx! {
+        div { class: "character-image-section",
+            div { class: "character-image-preview", id: "characterImagePreview{n}",
+                if let Some(src) = url {
+                    img {
+                        src: "{src}",
+                        alt: "Character preview {n}",
+                        style: "width: 100%; height: 300px; object-fit: cover; border-radius: 4px; border: 1px solid #555;",
+                    }
+                } else if !cleared {
+                    // feather.replace() swaps the <i> for the <svg>.
+                    div { class: "image-placeholder",
+                        Icon { name: "image" }
+                        span { "No image" }
+                    }
+                }
+            }
+            input {
+                r#type: "file",
+                id: "characterImage{n}",
+                accept: "image/*",
+                style: "display: none",
+                onchange: move |e| picked(ui, usize::from(n), e.files()),
+                onmounted: move |_| watch_input(ui, usize::from(n)),
+            }
+            div { class: "image-section-buttons",
+                button {
+                    r#type: "button",
+                    id: "characterImageBtn{n}",
+                    class: "character-image-btn",
+                    onclick: move |_| {
+                        document::eval(&format!("document.getElementById('characterImage{n}').click()"));
+                    },
+                    if shown { "Change Image {n}" } else { "Choose Image {n}" }
+                }
+                button {
+                    r#type: "button",
+                    id: "removeImageBtn{n}",
+                    class: "character-image-remove",
+                    style: if shown { "display: inline-block;" } else { "display: none" },
+                    onclick: move |_| ask_remove_image(ui, n),
+                    "Remove"
+                }
+                button {
+                    r#type: "button",
+                    id: "updateImageBtn{n}",
+                    class: "character-image-btn",
+                    onclick: move |_| update_images(ui),
+                    "Update"
+                }
+            }
+        }
+    }
+}

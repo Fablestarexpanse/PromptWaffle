@@ -1,0 +1,928 @@
+//! Boards as the Electron app has them in memory after startup
+//! (src/bootstrap/state.js loadApplicationState, load-initial-data.js
+//! populateSnippetCache, sidebar.js migrateBoardCardSnippetPaths), and the
+//! compiled prompt (board/compiled-prompt.js).
+//!
+//! Boards stay JSON objects so fields this app does not know survive a save.
+
+use crate::model::{Snippet, Tags};
+use crate::store::{iso_time, now_ms};
+use crate::tree::Entry;
+use serde_json::{json, Map, Value};
+use std::collections::HashMap;
+use std::path::Path;
+
+/// One card, read from its board's JSON with Electron's defaults applied
+/// (`card.x || 50` and so on: 0 counts as missing, as in JS).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Card {
+    pub id: String,
+    pub snippet_path: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub locked: bool,
+    pub color: Option<String>,
+    pub custom_text: Option<String>,
+}
+
+fn num_or(v: &Value, default: f64) -> f64 {
+    match v.as_f64() {
+        Some(n) if n != 0.0 && !n.is_nan() => n,
+        _ => default,
+    }
+}
+
+fn nonempty(v: &Value) -> Option<String> {
+    v.as_str().filter(|s| !s.is_empty()).map(String::from)
+}
+
+impl Card {
+    pub fn from_value(v: &Value) -> Card {
+        Card {
+            id: v["id"].as_str().unwrap_or_default().to_string(),
+            snippet_path: v["snippetPath"].as_str().unwrap_or_default().to_string(),
+            x: num_or(&v["x"], 50.0),
+            y: num_or(&v["y"], 50.0),
+            width: num_or(&v["width"], 220.0),
+            height: num_or(&v["height"], 120.0),
+            locked: v["locked"].as_bool().unwrap_or(false),
+            color: nonempty(&v["color"]),
+            custom_text: nonempty(&v["customText"]),
+        }
+    }
+
+    /// Card colour on the board and in the compiled prompt.
+    pub fn color_or_default(&self) -> &str {
+        self.color.as_deref().unwrap_or("#40444b")
+    }
+}
+
+/// `settings` and `uiState` fields the board view reads, with Electron's
+/// DEFAULT_STATE values for missing ones.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BoardSettings {
+    pub show_card_colors: bool,
+    pub show_compiled_colors: bool,
+    /// None when the saved value is null or empty: the board keeps its CSS colour.
+    pub background: Option<String>,
+    pub compiled_expanded: bool,
+    /// The live preview's folder (settings.monitoredFolder).
+    pub monitored_folder: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Boards {
+    /// Board objects in Electron's order: app-state's, then new board files.
+    pub boards: Vec<Map<String, Value>>,
+    /// Snippets keyed by their '/'-joined path under snippets/.
+    pub snippets: HashMap<String, Snippet>,
+    /// Snippet keys in tree order (for the path migration's first match).
+    pub snippet_order: Vec<String>,
+    pub settings: BoardSettings,
+    /// Cards whose snippet is missing: Electron deletes them from the board
+    /// and saves; this app leaves the files alone and does not draw them.
+    pub orphans: Vec<String>,
+}
+
+fn default_card(id: &str, file: &str, x: i64, y: i64, w: i64, h: i64, color: &str) -> Value {
+    json!({
+        "id": id, "snippetPath": format!("snippets/Start Here/{file}"),
+        "x": x, "y": y, "width": w, "height": h, "locked": false, "color": color,
+    })
+}
+
+fn new_board(id: &str, name: &str, cards: Vec<Value>) -> Map<String, Value> {
+    let now = iso_time(now_ms());
+    let Value::Object(m) = json!({
+        "id": id, "name": name, "tags": [], "cards": cards, "groups": [],
+        "images": [], "createdAt": now, "modifiedAt": now,
+    }) else {
+        unreachable!()
+    };
+    m
+}
+
+fn array_or_empty(v: Option<&Value>) -> Value {
+    match v {
+        Some(Value::Array(a)) => Value::Array(a.clone()),
+        _ => Value::Array(Vec::new()),
+    }
+}
+
+impl Boards {
+    /// Read app-state (or boards.json) and sync it with the board files in
+    /// `tree`, as Electron's startup does. Reads only.
+    pub fn load(data: &Path, tree: &[Entry]) -> Boards {
+        let read = |name: &str| -> Option<Value> {
+            let s = std::fs::read_to_string(data.join("boards").join(name)).ok()?;
+            serde_json::from_str::<Value>(&s)
+                .ok()
+                .filter(Value::is_object)
+        };
+        let state = read("app-state.json")
+            .or_else(|| read("boards.json"))
+            .unwrap_or(Value::Null);
+
+        let mut boards: Vec<Map<String, Value>> = state["boards"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|b| b.as_object().cloned()).collect())
+            .unwrap_or_default();
+        if boards.is_empty() {
+            boards.push(new_board(
+                "board-default",
+                "Default Board",
+                vec![
+                    default_card(
+                        "card-default-photorealistic",
+                        "default_photorealistic.json",
+                        100,
+                        100,
+                        457,
+                        152,
+                        "#E74C3C",
+                    ),
+                    default_card(
+                        "card-default-cyberpunk",
+                        "default_cyberpunk.json",
+                        572,
+                        101,
+                        352,
+                        129,
+                        "#3498DB",
+                    ),
+                    default_card(
+                        "card-default-space",
+                        "default_space.json",
+                        936,
+                        96,
+                        372,
+                        79,
+                        "#2ECC71",
+                    ),
+                ],
+            ));
+        }
+
+        let mut out = Boards {
+            boards,
+            snippets: HashMap::new(),
+            snippet_order: Vec::new(),
+            settings: settings(&state),
+            orphans: Vec::new(),
+        };
+        out.sync_tree(tree);
+        if !out
+            .boards
+            .iter()
+            .any(|b| b["id"] == "board-default" || b["name"] == "Default Board")
+        {
+            out.boards
+                .push(new_board("board-default", "Default Board", Vec::new()));
+        }
+        out.migrate_card_paths();
+        out
+    }
+
+    /// populateSnippetCache: snippets into the map; each board file replaces
+    /// the cards, groups, tags and images of the board with the same name,
+    /// or is added at the end.
+    fn sync_tree(&mut self, tree: &[Entry]) {
+        for e in tree {
+            match e {
+                Entry::Snippet { path, snippet, .. } => {
+                    let key = path.replace('\\', "/");
+                    if self.snippets.insert(key.clone(), snippet.clone()).is_none() {
+                        self.snippet_order.push(key);
+                    }
+                }
+                Entry::Board { path, board, .. } => {
+                    let content = serde_json::to_value(board).unwrap_or(Value::Null);
+                    let file_path = Value::String(path.clone());
+                    if let Some(existing) = self
+                        .boards
+                        .iter_mut()
+                        .find(|b| b.get("name") == content.get("name"))
+                    {
+                        for k in ["cards", "groups", "tags", "images"] {
+                            existing.insert(k.into(), array_or_empty(content.get(k)));
+                        }
+                        existing.insert("filePath".into(), file_path);
+                    } else {
+                        let now = iso_time(now_ms());
+                        let pick = |k: &str, d: Value| match content.get(k) {
+                            Some(v) if v.as_str().is_some_and(|s| !s.is_empty()) => v.clone(),
+                            _ => d,
+                        };
+                        let mut b = Map::new();
+                        b.insert(
+                            "id".into(),
+                            pick("id", json!(format!("board-{}", now_ms()))),
+                        );
+                        b.insert("name".into(), pick("name", json!("Untitled Board")));
+                        b.insert("tags".into(), array_or_empty(content.get("tags")));
+                        b.insert("cards".into(), array_or_empty(content.get("cards")));
+                        b.insert("groups".into(), array_or_empty(content.get("groups")));
+                        b.insert("images".into(), array_or_empty(content.get("images")));
+                        b.insert("createdAt".into(), pick("createdAt", json!(now)));
+                        b.insert("modifiedAt".into(), pick("modifiedAt", json!(now)));
+                        b.insert("filePath".into(), file_path);
+                        self.boards.push(b);
+                    }
+                }
+                Entry::Folder { children, .. } => self.sync_tree(children),
+            }
+        }
+    }
+
+    /// migrateBoardCardSnippetPaths, in memory only: a card whose path is
+    /// not a snippet key takes the first key equal to it or ending in
+    /// "/" + it. Cards still unmatched are listed in `orphans`.
+    fn migrate_card_paths(&mut self) {
+        let mut orphans = Vec::new();
+        for b in &mut self.boards {
+            let Some(Value::Array(cards)) = b.get_mut("cards") else {
+                continue;
+            };
+            for card in cards {
+                let Some(p) = card.get("snippetPath").and_then(Value::as_str) else {
+                    orphans.push(String::new());
+                    continue;
+                };
+                if self.snippets.contains_key(p) {
+                    continue;
+                }
+                let n = p.replace('\\', "/");
+                let tail = format!("/{n}");
+                match self
+                    .snippet_order
+                    .iter()
+                    .find(|k| k.ends_with(&tail) || **k == n)
+                {
+                    Some(k) => card["snippetPath"] = Value::String(k.clone()),
+                    None => orphans.push(p.to_string()),
+                }
+            }
+        }
+        self.orphans = orphans;
+    }
+
+    /// The board shown at startup: Electron takes the first one.
+    pub fn first_id(&self) -> String {
+        self.boards
+            .first()
+            .and_then(|b| b["id"].as_str())
+            .unwrap_or("board-default")
+            .to_string()
+    }
+
+    pub fn get(&self, id: &str) -> Option<&Map<String, Value>> {
+        self.boards.iter().find(|b| b["id"] == id)
+    }
+
+    /// Cards of a board that have a snippet, in board order, with it.
+    pub fn renderable<'a>(&'a self, board: &Map<String, Value>) -> Vec<(Card, &'a Snippet)> {
+        cards(board)
+            .into_iter()
+            .filter_map(|c| {
+                let s = self.snippets.get(&c.snippet_path)?;
+                Some((c, s))
+            })
+            .collect()
+    }
+
+    /// generateCompiledPrompt: (text, colour) per card, top to bottom with a
+    /// 30 px same-row tolerance, then left to right; cards with no text are
+    /// left out.
+    pub fn compiled(&self, board: &Map<String, Value>) -> Vec<(String, String)> {
+        let raw: Vec<&Value> = board
+            .get("cards")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().collect())
+            .unwrap_or_default();
+        let pos = |v: &Value, k: &str| v[k].as_f64().unwrap_or(0.0);
+        let mut sorted = raw.clone();
+        // JS sort with this comparator; a stable sort gives the same result
+        // for the consistent cases and the same input order for ties.
+        sorted.sort_by(|a, b| {
+            let dy = pos(a, "y") - pos(b, "y");
+            let d = if dy.abs() < 30.0 {
+                pos(a, "x") - pos(b, "x")
+            } else {
+                dy
+            };
+            d.partial_cmp(&0.0).unwrap_or(std::cmp::Ordering::Equal)
+        });
+        sorted
+            .into_iter()
+            .filter_map(|v| {
+                let c = Card::from_value(v);
+                let s = self.snippets.get(&c.snippet_path)?;
+                let text = c
+                    .custom_text
+                    .clone()
+                    .or_else(|| s.text.clone().filter(|t| !t.is_empty()))?;
+                Some((text, c.color_or_default().to_string()))
+            })
+            .collect()
+    }
+}
+
+/// The cards of a board object.
+pub fn cards(board: &Map<String, Value>) -> Vec<Card> {
+    board
+        .get("cards")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().map(Card::from_value).collect())
+        .unwrap_or_default()
+}
+
+/// A board's tags as text (non-string tags as JSON, like JS would print most).
+pub fn board_tags(board: &Map<String, Value>) -> Vec<String> {
+    board
+        .get("tags")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .map(|t| {
+                    t.as_str()
+                        .map(String::from)
+                        .unwrap_or_else(|| t.to_string())
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Snippet tags for a card header: only a list counts, as in renderBoard.
+pub fn card_tags(s: &Snippet) -> &[String] {
+    match &s.tags {
+        Some(Tags::List(l)) => l,
+        _ => &[],
+    }
+}
+
+fn settings(state: &Value) -> BoardSettings {
+    let s = &state["settings"];
+    let flag = |v: &Value| v.as_bool().unwrap_or(true);
+    BoardSettings {
+        show_card_colors: flag(&s["showCardColors"]),
+        show_compiled_colors: flag(&s["showCompiledColors"]),
+        background: match s.get("boardBackgroundColor") {
+            None => Some("#2F3136".into()),
+            Some(v) => nonempty(v),
+        },
+        compiled_expanded: state["uiState"]["compiledPromptExpanded"] == true,
+        monitored_folder: s["monitoredFolder"]
+            .as_str()
+            .filter(|f| !f.is_empty())
+            .map(String::from),
+    }
+}
+
+/// A number as JS would store it: integral values become JSON integers, so
+/// `JSON.stringify` and this app print the same digits.
+pub fn js_num(n: f64) -> Value {
+    if n.fract() == 0.0 && n.abs() < 9_007_199_254_740_992.0 {
+        json!(n as i64)
+    } else {
+        json!(n)
+    }
+}
+
+impl Boards {
+    /// A card object of a board, for editing in place.
+    pub fn card_mut(&mut self, board_id: &str, card_id: &str) -> Option<&mut Map<String, Value>> {
+        self.boards
+            .iter_mut()
+            .find(|b| b["id"] == board_id)?
+            .get_mut("cards")?
+            .as_array_mut()?
+            .iter_mut()
+            .find(|c| c["id"] == card_id)?
+            .as_object_mut()
+    }
+
+    /// removeCardFromBoard's filter; false if no such card.
+    pub fn remove_card(&mut self, board_id: &str, card_id: &str) -> bool {
+        let Some(Value::Array(cards)) = self
+            .boards
+            .iter_mut()
+            .find(|b| b["id"] == board_id)
+            .and_then(|b| b.get_mut("cards"))
+        else {
+            return false;
+        };
+        let before = cards.len();
+        cards.retain(|c| c["id"] != card_id);
+        cards.len() != before
+    }
+
+    /// saveApplicationState: boards/boards.json (the board list),
+    /// boards/app-state.json, and every board that has a `filePath`, with
+    /// Electron's eight board-file keys. app-state.json is edited in place
+    /// (Electron rebuilt it), so fields this app does not know survive;
+    /// the sidebar fields are saved on their own (state.rs).
+    pub fn save(
+        &self,
+        data: &Path,
+        current_board_id: &str,
+        compiled_expanded: bool,
+    ) -> std::io::Result<()> {
+        use crate::store::Store;
+        let list = Value::Array(self.boards.iter().cloned().map(Value::Object).collect());
+        Store::write_json(&data.join("boards").join("boards.json"), &list)?;
+
+        let path = crate::state::app_state_path(data);
+        let mut root = match Store::read_object(&path) {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => app_state_template(),
+            Err(e) => return Err(e),
+        };
+        root.insert("timestamp".into(), json!(now_ms()));
+        root.insert("boards".into(), list);
+        let s = &self.settings;
+        let section = |root: &mut Map<String, Value>, k: &str| -> std::io::Result<()> {
+            let v = root.entry(k.to_string()).or_insert_with(|| json!({}));
+            if v.is_object() {
+                Ok(())
+            } else {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!("app-state.json: {k} is not an object"),
+                ))
+            }
+        };
+        section(&mut root, "settings")?;
+        section(&mut root, "uiState")?;
+        let settings = root["settings"].as_object_mut().expect("checked");
+        settings.insert("showCompiledColors".into(), json!(s.show_compiled_colors));
+        settings.insert("showCardColors".into(), json!(s.show_card_colors));
+        settings.insert("monitoredFolder".into(), json!(s.monitored_folder));
+        settings.insert("boardBackgroundColor".into(), json!(s.background));
+        let ui = root["uiState"].as_object_mut().expect("checked");
+        ui.insert("currentBoardId".into(), json!(current_board_id));
+        ui.insert("compiledPromptExpanded".into(), json!(compiled_expanded));
+        Store::write_json(&path, &Value::Object(root))?;
+
+        let store = Store::new(data);
+        for b in &self.boards {
+            let Some(fp) = b
+                .get("filePath")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+            else {
+                continue;
+            };
+            let rel = fp.replace(char::from(92), "/");
+            let rel = rel.strip_prefix("snippets/").unwrap_or(&rel);
+            let or_empty = |k: &str| match b.get(k) {
+                Some(v) if truthy(v) => v.clone(),
+                _ => json!([]),
+            };
+            let mut file = Map::new();
+            for k in ["id", "name"] {
+                if let Some(v) = b.get(k) {
+                    file.insert(k.into(), v.clone());
+                }
+            }
+            for k in ["tags", "cards", "groups", "images"] {
+                file.insert(k.into(), or_empty(k));
+            }
+            for k in ["createdAt", "modifiedAt"] {
+                if let Some(v) = b.get(k) {
+                    file.insert(k.into(), v.clone());
+                }
+            }
+            Store::write_json(&store.resolve(rel)?, &Value::Object(file))?;
+        }
+        Ok(())
+    }
+}
+
+fn truthy(v: &Value) -> bool {
+    match v {
+        Value::Null | Value::Bool(false) => false,
+        Value::String(s) => !s.is_empty(),
+        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
+        _ => true,
+    }
+}
+
+/// captureApplicationState's shape, for a data folder with no app-state.json.
+fn app_state_template() -> Map<String, Value> {
+    let Value::Object(m) = json!({
+        "version": "1.0.0",
+        "timestamp": 0,
+        "boards": [],
+        "settings": {
+            "sortConfig": {"field": "name", "direction": "asc"},
+            "showCompiledColors": true,
+            "showCardColors": true,
+            "autosaveEnabled": true,
+            "autosaveInterval": 30000,
+            "monitoredFolder": null,
+            "boardBackgroundColor": "#2F3136"
+        },
+        "uiState": {
+            "expandedFolders": [],
+            "currentBoardId": null,
+            "searchTerm": "",
+            "compiledPromptExpanded": false
+        },
+        "tutorial": {"tutorialShown": false, "currentTutorialStep": 0},
+        "performance": {
+            "enableImageLazyLoading": true,
+            "enableDOMPooling": true,
+            "enableSearchDebouncing": true,
+            "cacheSize": 50
+        }
+    }) else {
+        unreachable!()
+    };
+    m
+}
+
+/// UI_CONSTANTS.CARD_COLOR_PALETTE.
+pub const PALETTE: [&str; 15] = [
+    "#E74C3C", "#3498DB", "#2ECC71", "#F39C12", "#9B59B6", "#1ABC9C", "#F1C40F", "#E91E63",
+    "#FF5722", "#607D8B", "#8BC34A", "#FF9800", "#795548", "#9C27B0", "#00BCD4",
+];
+
+/// JS string length (UTF-16 code units).
+fn js_len(s: &str) -> usize {
+    s.encode_utf16().count()
+}
+
+/// calculateOptimalCardSize: a size from the text's longest line and line
+/// count, 220x140 to 800x600.
+pub fn optimal_card_size(text: &str) -> (i64, i64) {
+    let (min_w, min_h, max_w, max_h) = (220.0_f64, 140.0_f64, 800.0_f64, 600.0_f64);
+    if text.trim().is_empty() {
+        return (min_w as i64, min_h as i64);
+    }
+    let (char_w, line_h, pad) = (7.5_f64, 17.0, 24.0);
+    let lines: Vec<&str> = text.split('\n').collect();
+    let longest = lines.iter().map(|l| js_len(l)).max().unwrap_or(0) as f64;
+    let target = 70.0 * char_w + pad + 20.0;
+    let width = max_w.min(min_w.max(target.max(longest * char_w + pad + 30.0)));
+    let per_line = ((width - pad - 20.0) / char_w).floor();
+    let total: f64 = lines
+        .iter()
+        .map(|l| {
+            let n = js_len(l) as f64;
+            if n <= per_line {
+                1.0
+            } else {
+                (n / per_line).ceil()
+            }
+        })
+        .sum();
+    let height = max_h.min(min_h.max(36.0 + total * line_h + 20.0 + 32.0));
+    ((width + 0.5).floor() as i64, (height + 0.5).floor() as i64)
+}
+
+impl Boards {
+    /// Re-read the snippets from a fresh tree (after a sidebar write); the
+    /// boards are left as they are.
+    pub fn refresh_snippets(&mut self, tree: &[Entry]) {
+        self.snippets.clear();
+        self.snippet_order.clear();
+        walk_snippets(tree, &mut self.snippets, &mut self.snippet_order);
+    }
+
+    /// addCardToBoard: a new card at (x, y), sized for its text, in the
+    /// first palette colour the board does not use yet. None if the
+    /// snippet or board is unknown.
+    pub fn add_card(
+        &mut self,
+        board_id: &str,
+        snippet_path: &str,
+        x: f64,
+        y: f64,
+        id: String,
+    ) -> Option<Value> {
+        let text = {
+            let s = self.snippets.get(snippet_path)?;
+            s.text.clone().unwrap_or_default()
+        };
+        let board = self.boards.iter_mut().find(|b| b["id"] == board_id)?;
+        let cards = board.entry("cards").or_insert_with(|| json!([]));
+        if !cards.is_array() {
+            *cards = json!([]);
+        }
+        let cards = cards.as_array_mut().expect("just made an array");
+        let used: std::collections::HashSet<&str> = cards
+            .iter()
+            .filter_map(|c| c["color"].as_str())
+            .filter(|c| !c.is_empty())
+            .collect();
+        let color = if used.len() >= PALETTE.len() {
+            PALETTE[cards.len() % PALETTE.len()]
+        } else {
+            PALETTE
+                .iter()
+                .copied()
+                .find(|c| !used.contains(c))
+                .unwrap_or(PALETTE[0])
+        };
+        let (w, h) = optimal_card_size(&text);
+        let card = json!({
+            "id": id, "snippetPath": snippet_path, "x": js_num(x), "y": js_num(y),
+            "width": w, "height": h, "locked": false, "color": color,
+        });
+        cards.push(card.clone());
+        Some(card)
+    }
+}
+
+fn walk_snippets(entries: &[Entry], map: &mut HashMap<String, Snippet>, order: &mut Vec<String>) {
+    for e in entries {
+        match e {
+            Entry::Snippet { path, snippet, .. } => {
+                let key = path.replace('\\', "/");
+                if map.insert(key.clone(), snippet.clone()).is_none() {
+                    order.push(key);
+                }
+            }
+            Entry::Folder { children, .. } => walk_snippets(children, map, order),
+            Entry::Board { .. } => {}
+        }
+    }
+}
+
+/// createNewBoard: check the name and tags as Electron does, write
+/// `snippets/<folder>/<safe name>_<ms>.json`, and return the board with its
+/// `filePath` (tree style: the folder path and the OS separator).
+pub fn create_board_file(
+    data: &Path,
+    folder: &str,
+    name: &str,
+    tags_text: &str,
+) -> std::io::Result<Map<String, Value>> {
+    let bad = |m: &str| std::io::Error::new(std::io::ErrorKind::InvalidInput, m.to_string());
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(bad("Please enter a board name"));
+    }
+    if js_len(name) > 100 {
+        return Err(bad("Board name is too long (max 100 characters)"));
+    }
+    let tags: Vec<String> = tags_text
+        .trim()
+        .split(',')
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty() && js_len(t) <= 50)
+        .collect();
+    if tags.len() > 20 {
+        return Err(bad("Too many tags (max 20)"));
+    }
+    let ms = now_ms();
+    let now = iso_time(ms);
+    let safe: String = name
+        .chars()
+        .flat_map(|c| {
+            if c.is_ascii_alphanumeric() {
+                vec![c.to_ascii_lowercase()]
+            } else {
+                vec!['_'; c.len_utf16()]
+            }
+        })
+        .collect();
+    let file = format!("{safe}_{ms}.json");
+    let Value::Object(mut board) = json!({
+        "id": format!("board-{ms}"), "name": name, "tags": tags, "cards": [], "groups": [],
+        "images": [], "createdAt": now, "modifiedAt": now,
+    }) else {
+        unreachable!()
+    };
+    let folder = folder.trim();
+    let rel = if folder.is_empty() {
+        file.clone()
+    } else {
+        format!("{folder}/{file}")
+    };
+    let store = crate::store::Store::new(data);
+    let path = store.resolve(&rel)?;
+    crate::store::Store::write_json(&path, &Value::Object(board.clone()))?;
+    let tree_path = if folder.is_empty() {
+        file
+    } else {
+        format!("{folder}{}{file}", std::path::MAIN_SEPARATOR)
+    };
+    board.insert("filePath".into(), json!(tree_path));
+    Ok(board)
+}
+
+/// The compiled prompt as text (the element's textContent): parts joined by ",".
+pub fn compiled_text(parts: &[(String, String)]) -> String {
+    parts
+        .iter()
+        .map(|(t, _)| t.as_str())
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// getPlainTextPrompt: whitespace runs to one space, trimmed.
+pub fn plain_prompt(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// saveExportToFile's default name: letters, digits, spaces and '-' kept.
+pub fn export_file_name(board_name: &str) -> String {
+    let kept: String = board_name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || c.is_whitespace() || *c == '-')
+        .collect();
+    let kept = kept.trim();
+    format!("{}.md", if kept.is_empty() { "Untitled" } else { kept })
+}
+
+/// formatForObsidian, without generation parameters (the metadata panel is
+/// not ported; with every field empty Electron leaves that section out too).
+/// `local` is `new Date(created).toLocaleString()`.
+pub fn export_markdown(
+    board_name: &str,
+    tags: &[String],
+    compiled: &str,
+    created_iso: &str,
+    local: &str,
+) -> String {
+    let tag_list = if tags.is_empty() {
+        "[]".to_string()
+    } else {
+        format!(
+            "[{}]",
+            tags.iter()
+                .map(|t| format!("\"{t}\""))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
+    let tag_line = if tags.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "**Tags:** {}\n\n",
+            tags.iter()
+                .map(|t| format!("#{t}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        )
+    };
+    let prompt = if compiled.is_empty() {
+        "*No prompt compiled*"
+    } else {
+        compiled
+    };
+    format!(
+        "---\ntitle: \"{board_name}\"\ncreated: \"{created_iso}\"\ntags: {tag_list}\n---\n\n# \u{1F3A8} {board_name}\n\n> [!info] Export Info\n> **Created:** {local}\n> **Source:** PromptWaffle\n> **Type:** AI Image Generation Prompt\n\n{tag_line}\n## \u{1F4DD} Compiled Prompt\n\n> [!quote] Generated Prompt\n> {prompt}\n\n\n\n\n\n---\n\n"
+    )
+}
+
+/// JS `substring` on UTF-16 offsets.
+fn js_substring(s: &[u16], from: usize, to: usize) -> String {
+    String::from_utf16_lossy(&s[from.min(s.len())..to.min(s.len())])
+}
+
+impl Boards {
+    /// splitSelectedText: the UTF-16 range `start..end` of a card's text
+    /// becomes `Cut Snippets/snippet_<ms>.json` and a new card 20 px down
+    /// and right; the rest stays as the card's custom text, or the card
+    /// goes if nothing is left. Returns the new snippet's path; the error
+    /// is Electron's toast. The new card's colour is the first palette
+    /// colour unlike the card's (Electron picks one at random).
+    pub fn split_card(
+        &mut self,
+        data: &Path,
+        board_id: &str,
+        card_id: &str,
+        (start, end): (usize, usize),
+        ms: i64,
+        new_card_id: String,
+    ) -> Result<String, &'static str> {
+        let board = self
+            .boards
+            .iter()
+            .find(|b| b["id"] == board_id)
+            .ok_or("No active board found")?;
+        let card = board["cards"]
+            .as_array()
+            .and_then(|cs| cs.iter().find(|c| c["id"] == card_id))
+            .and_then(|c| c.as_object())
+            .cloned()
+            .ok_or("Card not found in board")?;
+        let path = card
+            .get("snippetPath")
+            .and_then(|p| p.as_str())
+            .unwrap_or("");
+        let snippet = self
+            .snippets
+            .get(path)
+            .map(|s| serde_json::to_value(s).unwrap_or(Value::Null));
+        let truthy = |v: Option<&Value>| {
+            v.and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+        };
+        let text = truthy(card.get("customText"))
+            .or_else(|| truthy(snippet.as_ref().and_then(|s| s.get("text"))))
+            .ok_or("No text content found in card")?;
+        let units: Vec<u16> = text.encode_utf16().collect();
+        if end <= start || end > units.len() {
+            return Err("Invalid text selection range");
+        }
+        let selected = js_substring(&units, start, end);
+        let rest = format!(
+            "{}{}",
+            js_substring(&units, 0, start),
+            js_substring(&units, end, units.len())
+        );
+        let rest = rest.trim();
+        if selected.trim().is_empty() {
+            return Err("Selected text is empty");
+        }
+        // `[...(snippet.tags || [])]`: a string spreads into characters.
+        let tags: Vec<Value> = match snippet.as_ref().and_then(|s| s.get("tags")) {
+            Some(Value::Array(a)) => a.clone(),
+            Some(Value::String(s)) => s.chars().map(|c| json!(c.to_string())).collect(),
+            _ => Vec::new(),
+        };
+        let category = truthy(snippet.as_ref().and_then(|s| s.get("category"))).unwrap_or_default();
+        let title_end = units.len().min(start + 50).min(end);
+        let rel = format!("Cut Snippets/snippet_{ms}.json");
+        let file = json!({
+            "id": format!("snippet_{ms}"), "text": selected, "tags": tags,
+            "created": ms, "modified": ms,
+            "title": js_substring(&units, start, title_end),
+            "description": "", "category": category, "version": "1.0",
+        });
+        let store = crate::store::Store::new(data);
+        store
+            .resolve(&rel)
+            .and_then(|p| crate::store::Store::write_json(&p, &file))
+            .map_err(|_| "Error creating new snippet file")?;
+
+        let old = card.get("color").and_then(|c| c.as_str()).unwrap_or("");
+        let color = if PALETTE.contains(&old) {
+            PALETTE
+                .iter()
+                .copied()
+                .find(|c| *c != old)
+                .unwrap_or(PALETTE[0])
+        } else {
+            PALETTE[0]
+        };
+        let plus20 = |k: &str| {
+            card.get(k)
+                .and_then(|v| v.as_f64())
+                .map_or(Value::Null, |v| js_num(v + 20.0))
+        };
+        let mut new_card = Map::new();
+        new_card.insert("id".into(), json!(new_card_id));
+        new_card.insert("snippetPath".into(), json!(rel));
+        new_card.insert("x".into(), plus20("x"));
+        new_card.insert("y".into(), plus20("y"));
+        for k in ["width", "height"] {
+            if let Some(v) = card.get(k) {
+                new_card.insert(k.into(), v.clone());
+            }
+        }
+        new_card.insert("color".into(), json!(color));
+        new_card.insert("locked".into(), json!(false));
+        new_card.insert("customText".into(), json!(selected));
+
+        let board = self
+            .boards
+            .iter_mut()
+            .find(|b| b["id"] == board_id)
+            .expect("found above");
+        let cards = board
+            .get_mut("cards")
+            .and_then(|c| c.as_array_mut())
+            .expect("found above");
+        if rest.is_empty() {
+            cards.retain(|c| c["id"] != card_id);
+        } else if let Some(c) = cards
+            .iter_mut()
+            .find(|c| c["id"] == card_id)
+            .and_then(|c| c.as_object_mut())
+        {
+            c.insert("customText".into(), json!(rest));
+        }
+        cards.push(Value::Object(new_card));
+        Ok(rel)
+    }
+
+    /// deleteBoardFileImmediate: the board leaves the list. None for the
+    /// default board.
+    pub fn remove_board(&mut self, id: &str) -> Option<Map<String, Value>> {
+        let i = self.boards.iter().position(|b| b["id"] == id)?;
+        let b = &self.boards[i];
+        if b["name"] == "Default Board" || b["id"] == "board-default" {
+            return None;
+        }
+        Some(self.boards.remove(i))
+    }
+}

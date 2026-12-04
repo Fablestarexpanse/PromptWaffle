@@ -1,0 +1,1071 @@
+# Rust port log
+
+NEXT: 2.0.0 prepared on `rust-port` (Electron removed, tag
+`v1-electron-final` = last commit with it, version 2.0.0, installer built
+in dist-rust/). A PR rust-port -> main is open for Ronan to review and
+merge; Ronan publishes the GitHub release himself (attach
+PromptWaffle-Setup-2.0.0.exe, .blockmap and latest.yml). The dist-rust
+installer is STALE: it predates the critique fixes (2f10a88). Rebuild it
+before release with `npm run build`; Ronan said not now. Not done: macOS/
+Linux builds; a real update from a GitHub release.
+
+## How to run
+
+```
+cargo run --manifest-path rust/Cargo.toml                      # your real data folder
+cargo run --manifest-path rust/Cargo.toml -- --user-data-dir=X # X/data/prompt-waffle
+PW_TEST_DATA=<data folder> cargo test --manifest-path rust/Cargo.toml
+node scripts/build-rust-installer.js   # dist-rust\PromptWaffle-Setup-<version>.exe + latest.yml
+```
+
+The Electron-vs-Rust compare scripts (scripts/compare-*.js, scripts/lib/
+pw-cdp.js) and the index.html -> rsx generator were removed with Electron
+in 2.0.0; check out tag `v1-electron-final` to run them.
+
+## M0 (2026-12-03): skeleton + read-only sidebar
+
+- `rust/core`: data folder (same path as Electron), first-run seeding (never
+  overwrites), snippet/board models keeping unknown fields, `.txt` snippet
+  parser, sidebar tree + sort order, startup state from app-state.json.
+- `rust/app`: Dioxus 0.7 desktop window, Electron's `style.css` and logo
+  compiled in, feather icons from the vendored icons.json, sidebar shell and
+  tree; folders open/close.
+- Proof:
+  - `cargo test`: 7 pass; 17 real files (bundled defaults + the user's data)
+    round-trip to identical JSON.
+  - `scripts/compare-sidebar.js` on a copy of the user's data: Electron and
+    Rust sidebars identical, 224 nodes (tags, classes, ids, data-paths,
+    browser-normalised inline styles, text). A deliberate 80→79 truncation
+    change was caught, so the check can fail.
+  - Screenshot: docs/screenshots/rust-m0-sidebar.png.
+
+## M1b (2026-12-03): snippet and folder actions in the UI
+
+- `rust/app`: `Ui` (all signals, one context), modals with Electron's ids
+  (snippetModal, editSnippetModal, folderModal, confirmationModal), sidebar
+  "New Folder Name" row, right-click and left-click snippet menus, tooltip,
+  Notyf toasts (vendored CSS), folder action buttons. Every write re-reads
+  the tree from disk, so the sidebar is what is on disk.
+- `scripts/compare-actions.js` (shares `scripts/lib/pw-cdp.js` with
+  compare-sidebar): 24 steps by element id in both apps on data copies -
+  create folder, root snippet, folder snippet, subfolder; restart; edit,
+  delete; restart. Compares every non-board file under snippets/ (new
+  files' names and times masked), the toasts, and the final sidebar.
+- Proof (copy of the user's data): `ACTIONS IDENTICAL`, 19 files;
+  `SIDEBAR IDENTICAL` 224 nodes. Rust-only fixes run by hand on a copy:
+  Duplicate 5 -> 6 files, folder delete removes the folder, quick menu opens.
+- Found while building it: Rust toggled a folder from its whole header;
+  Electron only from `.folder-header-left` (fixed to match).
+
+## M1c (2026-12-03): search, sort, toggle all, sidebar state
+
+- `rust/core`: `filter_tree` (search.js `filterTreeBySearch`),
+  `save_sidebar_state` (writes only `uiState.expandedFolders`,
+  `uiState.searchTerm`, `settings.sortConfig`; every other field and the
+  key order kept; refuses a file whose `uiState`/`settings` is not an
+  object). 3 new tests, 21 in all.
+- `rust/app`: search box + clear button, board tag click fills the search,
+  `#sortMenu` with Electron's six links, toggle-all; the sidebar fields are
+  written whenever they change.
+- compare-actions.js: session 3 searches (match, no match, clear), sorts
+  Z to A and back, toggles twice; 7 mid-session snapshots of sidebar and
+  header. Proof: `ACTIONS IDENTICAL` (41 steps), `SIDEBAR IDENTICAL`.
+  By hand on a copy: open folder, search "a", sort Z to A, restart: all
+  three restored, other app-state.json fields unchanged.
+- Kept for parity: the Sort menu's time choices sort by name (only the
+  direction applies), as in Electron. Fix later with real dates.
+
+## M1d (2026-12-03): sidebar drag-and-drop
+
+- `rust/core`: `move_snippet`, `move_board`, `move_folder`. Moving a snippet
+  or folder also rewrites board card `snippetPath`s in board files,
+  app-state.json `boards` and boards.json, in place (only changed files are
+  written), as Electron did through its board autosave. Moves refuse to
+  overwrite an existing file or folder (Electron's rename replaced a file
+  silently) and refuse a folder into itself. 5 tests, 26 in all.
+- `rust/app`: folder headers, `#rootDropZone` and the Trash tool are drop
+  targets with Electron's `drag-over` highlight; snippets, boards and
+  folder headers drag. Board onto Trash: default board refused as in
+  Electron, others wait for M2. Needs `with_disable_drag_drop_handler`:
+  wry's file-drop handler swallows HTML drag events on Windows.
+- compare-actions.js session 4: snippet to root, folder into itself
+  (refused), snippet into a subfolder and onto its own folder (no-op),
+  board out and back, snippet to Trash; 6 more snapshots. Proof:
+  `ACTIONS IDENTICAL` (54 steps, 13 snapshots, 18 files),
+  `SIDEBAR IDENTICAL`. One real mouse drag (snippet onto a folder) in the
+  Rust window on a data copy: moved, toast shown.
+
+## M2a (2026-12-03): boards load and render
+
+- `rust/core` `board.rs`: `Boards::load` does Electron's startup in memory:
+  app-state.json (or boards.json) boards, then each board file in the tree
+  replaces cards/groups/tags/images of the board with the same name (or is
+  added), the default board is ensured, card paths migrate as
+  migrateBoardCardSnippetPaths does. Reads only; nothing is written at
+  load. Compiled prompt: rows within 30 px, then x. 4 tests, 30 in all.
+- `rust/app`: `board_markup.rs` is generated from index.html's
+  main-content by `scripts/html-to-rsx.js` (slots for the dynamic parts,
+  every `button[id]` routed to `board::click`); `board.rs` draws the slots:
+  board select, card colours button, board tags, #promptBoard with board
+  name, placeholder and cards, the compiled prompt.
+- compare-board.js: a fixture board (tags, no tags, string tags, empty
+  text, customText, locked, narrow, no colour, backslash path, missing
+  snippet) put first in a data copy. Proof: `BOARD IDENTICAL` (372 nodes),
+  screenshots at 1400x900 match in the main content; the sidebar header
+  differs only by Electron's update/export/Ko-fi buttons (later milestone).
+  ACTIONS IDENTICAL and SIDEBAR IDENTICAL still hold.
+- Static startup styles Electron's scripts add (metadata panel unlocked)
+  are set in the generator; `#currentBoardInfo` stays empty because
+  Electron never calls updateCurrentBoardInfo.
+
+## M2b (2026-12-03): card actions
+
+- `rust/core`: `Boards::card_mut`, `remove_card`, `save` (boards.json =
+  the board list; app-state.json edited in place: timestamp, boards, card
+  colour/compiled colour/background settings, currentBoardId,
+  compiledPromptExpanded; each board with a `filePath` written with
+  Electron's eight keys, undefined ones left out). `js_num` keeps whole
+  numbers as JSON integers. `color.rs`: the picker's maths, checked
+  against values node printed from color.js. 34 tests.
+- `rust/app`: card header drag and resize handle through a full-window
+  layer while the mouse is down (Electron listens on document); same
+  clamps, rounding (move: Math.round; resize: parseInt, min 220x140),
+  `dragging`/`resizing` classes. Lock/remove/colour buttons, the card
+  right-click menu, the colour picker modal, card colours toggle; same
+  toasts.
+- compare-cards.js: 14 steps with CDP mouse events in both apps at
+  1800x1000 (at 1400 the metadata panel covers cards), DOM and toasts
+  after each, then the five board files. Every step must change the board
+  except the three refused ones, so a step both apps skip cannot pass.
+  Proof: `CARDS IDENTICAL` three runs in a row; BOARD, SIDEBAR, ACTIONS
+  IDENTICAL still.
+- Harness note: Electron applies drag moves in requestAnimationFrame and
+  cancels the pending frame on mouseup, so a release right after the last
+  move loses it (1 run in 5 before the script waited 300 ms). Rust applies
+  every move.
+- Known gap: a move/resize starts once the webview returns the card and
+  board rects (async); a press-and-release faster than that starts the
+  gesture after the release, and the next click ends it.
+
+## M2c1 (2026-12-03): compiled prompt and board actions
+
+- `rust/core` (board.rs): `optimal_card_size` (calculateOptimalCardSize,
+  checked against Electron's own function run in node), `PALETTE`,
+  `Boards::add_card` (first unused palette colour, else by card count),
+  `refresh_snippets`, `create_board_file` (Electron's name/tag checks and
+  file name), `compiled_text`, `plain_prompt`, `export_file_name`,
+  `export_markdown` (formatForObsidian's text). tests/board_actions.rs:
+  4 tests; 38 in all.
+- `rust/app`: the five compiled prompt buttons; #boardModal; sidebar board
+  click switches (to the loaded board of that name, as Electron's
+  fullBoardData); clear board with its locked-card refusal and confirm
+  modal (the confirm button text is now per modal); the colour picker
+  serves the board background (title, reset #2F3136, current colour or
+  --bg-app). Every snippet create adds a card at 100,100 and saves; the
+  toast order is Electron's ("Card added..." before "Created snippet").
+  Export uses a native save dialog (rfd) and the webview's
+  toLocaleString.
+- Sidebar fixes the new fixture exposed (compare-sidebar never saw a
+  board with tags or a snippet with string tags): board tags container
+  style, string tags hidden for non-character snippets, board counts from
+  the loaded board, board hover background, folder dropdown "(in parent)"
+  only for "/" paths (so never on Windows, as Electron), the snippet
+  modal's hidden inline-folder row always in the page.
+- compare-m2c.js: 17 steps with real mouse and key input: compiled
+  colours off/on, copy, ComfyUI, save as snippet, background preset, new
+  board, switch both ways, clear refused, unlock, clear. Compares main
+  content, sidebar, open modals and toasts after each step and every file
+  under boards/, snippets/ and comfyui/ at the end (Date.now() masked).
+  Proof: `M2C IDENTICAL` four runs in a row; BOARD, ACTIONS, SIDEBAR
+  IDENTICAL; CARDS IDENTICAL 3 of 4 (the miss was a card x after a drag,
+  the Electron requestAnimationFrame race noted under M2b).
+- Harness: compare-cards' `at()` scrolls the target into view first (the
+  compiled prompt buttons sit below a 1000 px viewport); compare-cards
+  exports its helpers and `run` takes steps, a file reader and extra
+  snapshots.
+- Not checked in the app: Export to Markdown (native dialog; the text is
+  unit-tested) and the clipboard contents after Copy (only the toast is
+  compared).
+
+## M2c2 (2026-12-03): split, drops on the board, board Trash-drop
+
+- `rust/core`: `Boards::split_card` (UTF-16 offsets as JS; snippet file
+  in `Cut Snippets/` with Electron's keys and order, a string of tags
+  spread into characters as `[...tags]` does; the card keeps the rest or
+  goes; new card 20 px down/right), `remove_board` (never the default).
+  2 more tests, 40 in all.
+- `rust/app`: #promptBoard takes drops (`drag-over-board` while over):
+  a snippet becomes a card at the drop point, a board becomes active
+  ("Switched to board: ..."). The drop point is measured in the page
+  after the highlight class is removed, as onBoardDrop does. Electron's
+  injected drag styles (`.drag-over-board` scale 1.02 etc.) are now in the
+  Rust head too. A board dropped on Trash deletes its file, leaves the
+  list, switches to the first board if it was active, saves. Text
+  selection: a document listener in the page (`SELECTION_JS`, Electron's
+  handleTextSelection/showSelectionToolbar) posts the card, start and end
+  to Rust; #textSelectionToolbar / #splitTextBtn split it.
+- compare-m2c.js: 7 more steps (24): snippet dropped on the board, board
+  dropped on the board both ways, a real mouse text selection in card-a,
+  split, Trash-drop of the default board (refused) and of Parity Board.
+  The toolbar is in every snapshot. Proof: `M2C IDENTICAL` four runs in a
+  row; CARDS, BOARD, ACTIONS, SIDEBAR IDENTICAL; 40 tests; clippy clean.
+- Harness notes: each step waits 500 ms more (Electron's sidebar redraw
+  is debounced); drops turn CSS transitions off in both apps (mid-
+  transition the board's rect depends on whether a frame was painted);
+  Math.random is pinned to 0 for split (see below); the text selection
+  scrolls the page to the top first.
+- Known gap: after the compiled prompt buttons are scrolled into view the
+  page is scrolled 113 px in Electron and 114 px in Rust, so somewhere
+  the page is 1 px taller. Not found yet.
+
+## M3a (2026-12-03): board reference images
+
+- `rust/core/src/images.rs`: `image_file` (relative paths stay inside the
+  data folder; absolute ones as given), `drop_missing`
+  (validateAndCleanupImages: an image whose `path` is not a file leaves
+  the board, legacy `imagePath`-only entries too), `add_image` (copies to
+  `snippets/boards/images/<board>/<image id>.<ext>`, Electron's entry
+  keys; refuses board ids with a slash, a backslash or a leading dot, and
+  copies nothing when the board does not exist), `remove_image` (deletes
+  the file and the folder once empty; never the picked source).
+  `core/tests/images.rs`: 5 tests, 45 in all.
+- `rust/app/src/images.rs`: #referenceImagesContainer (up to six 120 px
+  thumbnails as data: URLs, Expand and Remove buttons on hover), cleanup
+  on start and on every board switch ("Removed N missing image(s)"),
+  Images button upload (native dialog, then the 6-image limit with
+  Electron's centered "Image Limit Reached" warning and texts, then per
+  file "Processing/Saving/Added reference image" toasts), sidebar
+  `.board-image-indicator` and the hover preview (#imagePreviewTooltip,
+  right of the board item). Expand and a preview click toast "The image
+  viewer is not in the Rust app yet" until M3b.
+- compare-m3.js: the fixture board gets six coloured PNGs, one entry whose
+  file is missing and one legacy entry. Checks start-up render, sidebar
+  hover, leaving it, removing an image; board/snippet files and which
+  image files remain. Proof: `M3A IDENTICAL` five runs; M2C, CARDS, BOARD,
+  ACTIONS, SIDEBAR IDENTICAL; 45 tests; clippy clean.
+- Not driven by the script: upload and the limit warning (both apps open
+  the native file dialog first; CDP cannot answer it). Covered by the
+  core tests and the warning markup copied from showCenteredWarning.
+
+## M3b (2026-12-03): reference image viewer
+
+- `rust/app/src/images.rs`: `ImageViewer` (viewFullImage): overlay with
+  the file name, a close X, the picture (data: URL, at most 70vh, never
+  scaled up) and "Path: ...". Closes on X or a click outside the box.
+  Opened by a thumbnail's Expand button and by a click in the sidebar
+  hover preview (`Ui::viewer`).
+- The floating image viewer window (electron/image-viewer.js) is opened
+  only by the live preview thumbnail, so it moves to M3c with its caller.
+- compare-m3b.js (fixture of compare-m3): open picture 2, close with X,
+  open picture 5, close by clicking outside. Main content, viewer markup
+  and toasts compared; what fills the picture slot is checked per app
+  (Electron "Image not found", Rust a decoded picture). Proof: `M3B
+  IDENTICAL` three runs; M3A, M2C IDENTICAL; 45 tests; clippy clean.
+- Electron's thumbnails never load, so its Expand button is never shown;
+  the script calls viewFullImage directly there. The sidebar preview
+  click cannot be compared: Electron never shows the preview, and the
+  tooltip's CSS has `pointer-events: none`, so in both apps the mouse
+  leaves the board item (hiding it) before it reaches a picture. Kept
+  as Electron's CSS; the handler is there for when that is fixed.
+
+## M3c (2026-12-03): live preview and the floating image viewer
+
+- `rust/core`: `images::newest_image` (updateLivePreview's scan: plain
+  files with an image extension, any case, newest mtime first, ties in
+  directory order; path `<folder>/<name>` with `/`), `LiveImage::key`
+  (name + mtime, the change test), `folder_name`. `BoardSettings` keeps
+  `monitoredFolder` and saves it. 1 more test, 46 in all.
+- `rust/app/src/live.rs`: #setFolderBtn (pick a folder, or stop:
+  "Started monitoring folder: X" / "Stopped monitoring folder"; button
+  text, title and `monitoring` class as Electron rewrites them, "Set
+  Folder" after a stop), #livePreviewContainer (the LIVE thumbnail, red
+  "NO IMAGES" / "ERROR" boxes, hover controls with "View full size"),
+  a 3 s check, the saved folder watched again at start when it still
+  exists. "View full size" opens the in-page viewer titled
+  "<name> (Live Preview)" (`images::Viewer` now carries title, alt, path
+  and picture for both callers). A click elsewhere on the thumbnail
+  opens the floating viewer window: frameless 600x500 (min 300x200),
+  src/image-viewer.html's styles, drag by the header, minimise /
+  maximise / close, the picture and "Size | Modified | Path"; one window,
+  reused for the next picture, closed when monitoring stops.
+- compare-m3c.js: the fixture's app-state names a folder with one picture
+  (and a .txt), so both apps start watching it; a newer picture lands,
+  hover, view full size, close, click the thumbnail, stop. Live
+  thumbnail, button, viewer and toasts per step; board files at the end.
+  Inline styles are compared by meaning (each element's own longhands,
+  sorted, computed values): Electron sets them property by property and
+  Dioxus in another order, and `border: none` reads back differently
+  depending on how it was set. The Rust floating window is checked
+  through its own DevTools target. Proof: `M3C IDENTICAL` three runs;
+  M3B, M3A, M2C, CARDS, BOARD IDENTICAL; 46 tests; clippy clean.
+- Not driven by the script: the folder dialog (native), an empty or
+  unreadable folder (unit-tested scan; the boxes follow Electron's
+  markup).
+- Harness: `boot()` now also returns the DevTools `port`.
+
+## M3d (2026-12-03): image metadata panel
+
+- Storage (Ronan's choice): Electron keeps the panel in browser
+  localStorage (`promptWaffle_metadata_board_<id>`,
+  `promptWaffle_metadata_locked_board_<id>`), outside the data folder. The
+  Rust app keeps it in `boards/metadata.json` (`{"boards": {"<id>":
+  {"metadata": {...}, "locked": bool}}}`), so it travels with the data
+  folder and its backups. While that file does not exist, startup copies
+  Electron's values out of `<userData>/Local Storage/leveldb`, from a
+  temporary copy (the original is never opened, never written). Nothing
+  found: nothing written, so a later start can still import.
+- `rusty-leveldb` (pure Rust) reads that database: Chromium compacts
+  localStorage into snappy-compressed .ldb tables, which a parser of the
+  .log file alone would miss. Keys are `_file://\0` + a 0x01 (Latin-1) or
+  0x00 (UTF-16LE) prefixed string; values likewise.
+- `rust/core/src/metadata.rs`: the nine fields, copy text ("Label: value"
+  lines), paste parsing (Electron's label regexes; a later line wins),
+  `Saved` load/save, `read_electron`, `import_once`. 5 tests (one makes a
+  real leveldb with Latin-1 and UTF-16 values) plus an ignored test that
+  reads a real profile through `PW_ELECTRON_USER_DATA`. Ronan's profile:
+  4 boards, all fields empty, unlocked.
+- `rust/app/src/metadata.rs`: the panel (.metadata-panel slot in
+  html-to-rsx): collapse, lock (inputs, Paste and Clear disabled with
+  updateInputFieldsState's opacity/cursor), the nine inputs saved on each
+  input, Paste / Clear / Copy with Electron's toasts, values per board.
+  Number inputs and selects show only what they can hold, as the HTML
+  controls do.
+- Clipboard: copy and paste now use the system clipboard (`arboard`,
+  no image support). The webview's `navigator.clipboard` fails when the
+  page is not focused (seen under the parity harness: nothing written,
+  reads refused). Also used by the compiled prompt's Copy and Copy as
+  Markdown.
+- compare-m3d.js: type fields, choose sampler and scheduler, lock, Clear
+  while locked, unlock, Copy (system clipboard read back), Clear, Paste
+  (good text, then junk), collapse, expand, switch board, type there,
+  switch back. Panel DOM (inline styles by computed meaning, `disabled`
+  by presence), input values and toasts per step; the copied text; what
+  each app saved (Electron's localStorage vs metadata.json, one shape);
+  then Rust started on Electron's own profile must import and show
+  Electron's values. Rust's board files must be untouched. Electron is
+  closed through its window so Chromium writes localStorage to disk (a
+  killed Electron loses the last writes). The user's clipboard is saved
+  and put back. Proof: `M3D IDENTICAL`; every earlier script IDENTICAL;
+  tests pass; clippy clean.
+- Harness: compare-cards `run()` also returns `eval`.
+
+## M4a (2026-12-03): Wildcard Studio
+
+- M4 is split: M4a the studio itself (reads, rolls, assembles); M4b what
+  it writes (Save Snippet, Create Profile, the snippet menus' "Create
+  Wildcard Studio Profile" and "Edit with PromptKit").
+- `rust/core/src/wildcards.rs`: categories (folders of `wildcards/`,
+  directory order, kept when empty) and their lists (`.txt`, one item per
+  line, blanks and `#` lines dropped, a leading `-`/`*` removed, empty
+  lists skipped), display names ("hair_color" -> "Hair Color"), the
+  default lists written only when `wildcards/` is missing, profiles
+  (`profiles/*.json` and the name/description/`positive:`/`negative:`
+  `.txt` form; a file that does not parse is skipped and logged), and
+  assemblePrompts (profile terms + top items, middle, bottom; joined and
+  de-duplicated case-insensitively; the negative from the profile). 5
+  tests.
+- `rust/app/src/wildcards.rs`: #promptKitModal as Electron builds it
+  (feather `<i>` wrappers kept round each icon `<svg>`): profile select,
+  categories (first unfolded, header folds), per list lock / section /
+  dice with Electron's titles, toasts and the 200 ms scale "pulse" left
+  as `transform: scale(1)`, category shuffle (locks respected, its three
+  messages, "No wildcards to randomize in this category"), the four
+  read-only prompt boxes, the profile form with Clear Form, the save
+  options (name, tags, folder select from the sidebar tree with native
+  paths), Clear All, Cancel. Opened from #promptKitBtn and
+  #openWildcardStudioBtn. Each open reloads lists and profiles, toasts
+  categories that came or went since the last open, clears the rolls,
+  the profile, the sections and the folder; locks and typed form text
+  stay, as in Electron. Create Profile and Save Snippet toast "not in the
+  Rust app yet" until M4b.
+- Dice use a random pick from std's RandomState (no rand crate).
+- compare-m4.js: a fixture holding exactly Electron's default lists (its
+  rewrite then changes nothing), a `zz_fixed` category of one-item lists
+  (so both apps roll the same), an empty category, one profile, a broken
+  one and a README. Steps: open, fold, unfold, roll, re-roll, move lists
+  to top/bottom, duplicate item (de-duplicated), lock, roll locked,
+  shuffle, shuffle empty, unlock, fill and clear the forms, Clear All,
+  lock, Cancel, then a category added and one removed on disk and the
+  studio reopened from the controls button, roll the new list. Modal DOM
+  (styles by computed meaning, `readonly` by presence, profile select
+  masked to its placeholder), field values and toasts per step; wildcard
+  files the same in both; Rust's board files untouched. Rust alone: the
+  profile list and a profile's terms in the top section. Proof: `M4A
+  IDENTICAL`.
+
+## M4b (2026-12-03): what Wildcard Studio writes
+
+- `rust/core`: `Store::save_studio_snippet` (file `<name>_<ms>.json`, `[^a-zA-Z0-9]`
+  -> `_` per UTF-16 unit, in the chosen folder; keys and order as
+  Electron: id, text, tags, created, modified, title, description
+  "Generated with PromptKit", category, version), `wildcards::check_profile`
+  / `create_profile` (`profiles/<lower name>.json`, id `profile_<ms>`,
+  terms split on commas, empties dropped, negative `[]`, description
+  "Custom profile" when empty), `profile_from_snippet` (name from the first
+  three words, cut to 30 UTF-16 units; description quotes the first 100
+  units and adds "..." past that). 4 new tests.
+- `rust/app`: Save Snippet (refuses without a name, saves the positive
+  prompt, redraws the sidebar, closes, toasts), Create Profile (its two
+  refusals, then the file, the list reloaded, the form cleared), "Create
+  Wildcard Studio Profile" from the right-click and click menus (empty
+  snippet: "No snippet content to create profile from"; otherwise the
+  form filled, scrolled to and the name selected), "Edit with PromptKit"
+  opens the studio.
+- compare-m4b.js: save without a name, roll two lists, save into
+  `Fixture\Deep` with a non-ASCII name and loose tags, reopen, the two
+  profile refusals and a profile, the profile form from a long snippet's
+  right-click menu and from an empty snippet's click menu. Modal, fields,
+  focus, sidebar and toasts per step; the written snippet and profile
+  files byte-identical (times masked); Rust's board files untouched but
+  for `uiState.expandedFolders` (saved on change since M1c). Proof:
+  `M4B IDENTICAL` three runs in a row.
+- Found in the screenshot, not by the scripts (they compare DOM, not
+  `::after` text): the page head had no charset, so WebView2 read
+  style.css's '▼' category arrow as Windows-1252 ("â–¼"). Every
+  non-ASCII character in style.css was affected since M0. Fixed with
+  `<meta charset="UTF-8">` first in the custom head.
+
+## M5a (2026-12-03): Character Builder
+
+- M5 is split: M5a the builder (library, editor, preview, Add / Update /
+  Clear, Copy, Add to Board); M5b Delete, Duplicate, reference images,
+  Export Markdown, header drag; M5c the board's character images panel.
+- `rust/core/src/characters.rs`: load `snippets/characters/*.json` (made if
+  missing; `characterData` of a `type: "character"` snippet, or an older
+  file that is the character itself; unparseable files skipped and
+  logged; `filePath` set to "snippets/characters/<file>" in place), the
+  prompt (every field but the name, then the comma-split tags), the
+  library description, new characters (`char_<ms>_<9 base-36>`, keys in
+  createNewCharacter's order), the save refusals (no name; the name of
+  another saved character) and the save itself (form fields assigned in
+  getCharacterFromForm's order, so `genitals` lands after `modified` as in
+  Electron's files; `<name stripped to [A-Za-z0-9 -]>_<id>.json` for a new
+  one; snippet keys name, text, tags, type, created, modified,
+  characterData). 5 tests.
+- `rust/app/src/characters.rs`: #characterBuilderModal as Electron builds
+  it; opened from #openCharacterBuilderBtn with a new empty character and
+  the name focused; library click selects; inputs drive the preview; Add
+  Character, Update Character ("added" then "updated", as Electron), Clear,
+  Copy to Clipboard, Add to Board (random spot 100-300, modal closes);
+  closes from x and the backdrop, leaving `transform: translate(0px, 0px)`
+  on the content as Electron's closeModal does. Delete, Duplicate, images
+  and Export Markdown toast "not in the Rust app yet" until M5b.
+- The library is read from disk on each open (Electron reads it once at
+  startup).
+- compare-m5.js: fixture adds a new-format character, an old-format one
+  and a broken file to the user's own. Steps: open, add without a name,
+  type, add, clear, update without a name, copy with nothing, duplicate
+  name, add to board with no content, add to board unsaved, select,
+  edit and update, copy, select the old-format one, select and add to
+  board, reopen, close by the backdrop. Modal DOM, field values, preview,
+  focus, board card texts, sidebar and toasts per step; the character
+  files byte-identical (times and ids masked); the cards on the board.
+  Proof: `M5A IDENTICAL` three runs in a row.
+
+## M5b (2026-12-03): Character Builder deletes, duplicates, images
+
+- `rust/core/src/characters.rs`: `save` takes the picked images and writes
+  them as `snippets/characters/images/<id>_<slot>.<ext>` (ext as the file
+  name has it) before the JSON, setting `imagePathN` (after `filePath`
+  for a new key, as Electron); `duplicate_name` (generateDuplicateName's
+  regex: "Ann" -> "Ann_01", "Ann_07" -> "Ann_08", the first not taken);
+  `duplicate` (new id and name, `<name>_copy_<ms>_<suffix>.json`, images
+  copied byte for byte to the new id, `imagePath1/2` null when absent);
+  `delete` (the JSON only; images stay, as in Electron); `delete_image`;
+  `markdown` (generateMarkdown). 8 tests in all.
+- `rust/app/src/characters.rs`: Duplicate and Delete in the library
+  (Delete through the shared confirmation, "Delete Character"); the image
+  slots (Choose / Change Image N, Remove through "Delete Image" with
+  Confirm, Update), library thumbnails (hidden when the file is gone);
+  Export Markdown through the save dialog; dragging the header moves the
+  box (`transform: translate`, cursor grabbing/move).
+- A picked file reaches Rust two ways: Dioxus's own file dialog (a real
+  click) and a page listener that reads a file put on the input by other
+  means (what CDP's DOM.setFileInputFiles does), so the parity script can
+  pick images in both apps.
+- The studio and builder now render before the dialogs, as in Electron's
+  page order, so the confirmation box covers the builder.
+- Harness: Electron's loading screen fades out over 0.5 s; in a covered
+  window the fade stalled and it kept swallowing clicks (compare-m5 failed
+  with "not shown"). compare-cards `run` now ends the fade once the screen
+  is marked hidden.
+- compare-m5b.js: fixture adds a character with an image on disk and one
+  whose image is gone. Steps: open, select both, Update unsaved, pick an
+  image into slot 2 and Update, remove image 1 (cancel, confirm),
+  duplicate twice, delete a copy (cancel, confirm), delete the one in the
+  editor, drag the header. Modal, fields, confirmation box, transform,
+  cursor, toasts, sidebar per step; character JSON byte-identical (times,
+  ids, copy names masked); image file names; Rust's copies equal the
+  picked bytes. Proof: `M5B IDENTICAL` three runs in a row (Electron
+  damaged both of its copies each time).
+- Export Markdown's text is covered by `markdown_export`; the native save
+  dialog cannot be driven by CDP.
+
+## M5c (2026-12-03): the board's Active Character panel
+
+- `rust/app/src/character_panel.rs`: #characterImagesDisplay shows the
+  reference images of the first character card on the active board
+  (characterDisplay.js's updateCharacterDisplayForBoard): one thumb per
+  `imagePathN` whose file exists, "No reference images for this
+  character" when the character names none, nothing when no card is a
+  character. A thumb opens the full-size viewer (`.image-viewer-modal`,
+  title, picture, red close button); the backdrop, the close button and
+  Escape close it, clicks on the title or picture do not. The panel's
+  close button hides it until the board or its first character changes
+  (Electron would have re-shown it on the next board update; it never
+  ran, so there is no Electron behaviour to match here).
+- Thumbs are data: URLs read once per board change (a memo over the
+  boards and the active board id), not on every builder keystroke.
+- compare-m5c.js: with a character card on the fixture board, both apps
+  render the same board once the panel is set aside, and Electron's panel
+  stays hidden (the bug below). Then the Rust panel step by step against
+  characterDisplay.js: Ann (two images: thumbs, viewer for each, title and
+  picture clicks, Escape, backdrop, close button, panel close), Ghost (its
+  image file is gone: empty panel), Plain (no images: the note), no
+  character card (hidden). Test pictures are 64x64 so a click on the
+  picture lands on it. Proof: `M5C IDENTICAL`.
+
+## M6a (2026-12-03): backup export, import, verify
+
+M6 is split: M6a backup ZIPs, M6b update check and self-update, M6c the
+Windows installer and smoke test.
+
+- `rust/core/src/backup.rs` (new dependency: `zip`, deflate only):
+  `export` writes `snippets`, `boards`, `profiles`, `wildcards` (folders as
+  "name/" entries, parents first, as adm-zip's addLocalFolder walks) and
+  `export_manifest.json` (version, exportDate, appVersion, folders);
+  `file_name` is `PromptWaffle_Backup_<utc yyyymmdd>.zip`; `import` copies
+  the four folders to `backup_before_import_<ms>` then writes every entry
+  over the data folder (files not in the backup stay, as extractAllTo);
+  `verify` counts snippets, boards, characters, character and board
+  images, profiles, wildcards, and reports invalid JSON, a missing
+  `snippets`/`boards` folder, and a missing manifest. 5 tests.
+- Import writes only entries under the four folders, each part a plain
+  name: `..`, absolute paths, drive letters and other top-level entries
+  are left out (and logged). adm-zip's extractAllTo writes whatever the
+  ZIP names.
+- `rust/app/src/backup.rs`: the three sidebar buttons and the Ko-fi link
+  (opens the page in the default browser; not driven by the script, which
+  would open a real browser). Confirm and alert are the page's own, as in
+  Electron. After an import the restart question rebuilds the whole UI
+  from the data folder: `App` renders `Main` as a one-item keyed list and
+  bumps the key (a key on a lone child only updates it, so hooks kept the
+  old data; found by the script's imported-folder check).
+- The sidebar logo block now has Check for Updates (wired in M6b), the
+  three data buttons and the Ko-fi link, so it matches Electron's.
+  Their labels start with a space, as Electron's HTML whitespace draws
+  one between icon and text; the DOM compare trims text, so screenshots
+  of both apps caught it.
+- Test seam: with `PW_TEST_DIALOG_FILE` set, the backup file dialogs
+  answer with that file's text (empty: cancelled). Harness: `boot` takes
+  `opts.env` and `opts.inspectMain` (Electron's `--inspect=0`, `main(expr)`
+  evaluates in its main process, where the script replaces
+  dialog.showSaveDialog/showOpenDialog); compare-cards `run` takes `boot`
+  options and a `setup` hook, and exports `ready` (tutorial and loading
+  screen, also needed after Electron's reload).
+- compare-m6a.js: export cancelled and saved, verify cancelled / the
+  export / bad JSON without boards / not a ZIP, import declined, import
+  over changed data (a snippet edited, one deleted, a folder only the
+  backup has) and restart. Toasts, confirm/alert text and the toasts
+  showing when each opened, board, sidebar and logo block per step; the
+  two ZIPs entry by entry; the data folder after import, the pre-import
+  copy, and the imported folder in the restarted Rust sidebar. Masked:
+  ZIP entry order (adm-zip sorts by localeCompare when writing; Rust
+  writes parents before children), the manifest's time and app version,
+  the not-a-ZIP error text, app-state.json and the board files Electron
+  rewrites at startup (M2a: Rust writes nothing at load). Proof:
+  `M6A IDENTICAL`.
+
+## M6b (2026-12-03): update check and self-update
+
+Ronan's call: the Rust app reads the same release files as Electron 1.x,
+so 1.x installs update straight into 2.0 once a Rust release with an NSIS
+installer and latest.yml is published (M6c).
+
+- `rust/core/src/update.rs` (new dependencies: `sha2`, `base64`):
+  electron-updater's GitHub protocol: `<repo>/releases/latest` asked for
+  as JSON gives `tag_name`, `<repo>/releases/download/<tag>/latest.yml`
+  names the installer (first `files` entry, else `path`) and its base64
+  sha512; semver compare with pre-releases (2.0.0 > 2.0.0-alpha.0);
+  refuses latest.yml naming an installer outside the release folder, and
+  tags with slashes. 5 tests.
+- `rust/app/src/update.rs` (new dependency: `ureq`): the button (class
+  `loading`, disabled while checking); "Update Available", "Downloading
+  Update" (percent) and "Update Ready", markup as auto-updater-ui.js
+  builds them; the installer is saved to
+  %LOCALAPPDATA%\promptwaffle-updater\pending after its sha512 matches;
+  Install & Restart runs it with `--updated --force-run` and quits; Install
+  Later runs it with `--updated /S` when the window closes
+  (electron-updater's autoInstallOnAppQuit). Outcomes: newer release ->
+  Update Available; same or older, or no latest.yml -> "You are running the
+  latest version!"; failure -> "Update check failed: <error>"; bad
+  download -> "Download failed: <error>".
+- Startup check 3 s after launch, once per launch, showing only an
+  available update. Debug builds skip it unless `PW_UPDATE_BASE` is set
+  (Electron skips it when not packaged). `PW_UPDATE_BASE` replaces the
+  repository URL (the parity script's server).
+- Not ported: Electron's fallback when the updater fails, which asks the
+  GitHub API and, for a newer release, toasts "New version available" and
+  opens `#updateModal` (changelog, Download opens the release page, Remind
+  Me Later). It only matters for a newer release without latest.yml
+  (portable-only); Rust says "latest version" then. Candidate for M7.
+- compare-m6b.js: a local server plays GitHub; Electron's updater is
+  pointed at it over the main-process inspector (forceDevUpdateConfig,
+  generic provider) and its GitHub API fallback answers from the same
+  server; the installer is `fake_installer` (rust/app/examples), which logs
+  its arguments; LOCALAPPDATA is a temp folder; the window is closed with
+  WM_CLOSE (taskkill without /F) so both apps see a real quit. Steps:
+  older release, no latest.yml, server failing, newer release, Skip, wrong
+  sha512, download to Update Ready, Install Later + close, and a second
+  run with Install & Restart; Rust only, the startup check. Toasts, the
+  visible update boxes (icons reduced to a marker), the button, and the
+  installer's arguments. Masked: Electron's extra toasts (below) and the
+  error texts after "Update check failed:" / "Download failed:". Proof:
+  `M6B IDENTICAL`.
+- Flake seen: in the M6b sweep compare-cards once differed by a card's x
+  after a drag (Rust 182); it passed alone twice right after. A drag under
+  load; watch for it.
+
+## M6c (2026-12-04): Windows installer
+
+Ronan dropped the smoke test from M6 ("focus on the function you are
+moving/fixing"); steps now run only their own checks.
+
+- `scripts/build-rust-installer.js`: `cargo build --release`, stages
+  `dist-rust/win-unpacked/PromptWaffle.exe` (the NSIS script starts and
+  closes `<productName>.exe`) and `resources/{boards,snippets,profiles,
+  wildcards}` (the first-run seed `bundled_dir` looks for beside the exe),
+  then runs electron-builder `--win nsis --prepackaged` with package.json's
+  build config: appId com.promptwaffle.app, one-click per-user install to
+  %LOCALAPPDATA%\Programs\promptwaffle, artifact
+  `PromptWaffle-Setup-<version>.exe`, version from rust/Cargo.toml. Same
+  installer family as 1.x, so installing over 1.x replaces it in place and
+  %APPDATA%\promptwaffle stays.
+- electron-builder writes latest.yml even for 2.0.0-alpha.0 (not
+  alpha.yml). Both updaters find releases through GitHub's
+  /releases/latest, which skips releases marked pre-release; an alpha or
+  beta must be published as a GitHub pre-release or 1.x installs will
+  update to it.
+- Checked without installing: the installer's payload (7za from
+  electron-builder's cache) holds an exe byte-identical to
+  target/release/promptwaffle.exe and the four seed folders identical to
+  the repo's; latest.yml's sha512 and size match the installer (3.7 MB);
+  its layout is the one pw_core::update::parse_latest reads (files/url/
+  sha512/size, path, releaseDate).
+- Installed for real (Ronan: "Install it"), 2026-12-03: the installer
+  exits 0; %LOCALAPPDATA%\Programs\promptwaffle holds PromptWaffle.exe,
+  "Uninstall PromptWaffle.exe" and resources\{boards,profiles,snippets,
+  wildcards}; HKCU uninstall entry "PromptWaffle 2.0.0-alpha.0" with
+  UninstallString `... /currentuser`; desktop and Start Menu shortcuts;
+  the installed app starts on the real data folder and shows its boards.
+  Its startup update check reaches GitHub (1.5.1 has no latest.yml, so it
+  stays silent).
+- Not checked: an update from a real GitHub release.
+
+## M7a (2026-12-04): README checklist, board menu, sidebar expand
+
+Every bullet under README "Features", against the Rust app.
+
+| README feature | Rust | Checked by |
+|---|---|---|
+| Create & edit snippets, tags | M1b | compare-actions |
+| Nested folders, drag-and-drop | M1b, M1d | compare-actions, compare-sidebar |
+| Tag search | M1c | compare-sidebar |
+| Duplicate & split | M1b, M2c2 | compare-actions, compare-m2c |
+| Import from clipboard (board menu "Create from Clipboard") | **M7a** | compare-m7a |
+| Drag snippets onto boards, multiple boards | M2a, M2c2 | compare-board, compare-m2c |
+| Card colours, resize, lock | M2b | compare-cards |
+| Compiled prompt, colour toggle, live update, save as snippet | M2c1 | compare-m2c |
+| Text selection → new snippet | M2c2 | compare-m2c |
+| Wildcard Studio: profiles, dice, sections, dedup, profile creation, auto-refresh | M4a, M4b | compare-m4, compare-m4b |
+| Character Builder: create, images, library, prompt, duplicate, copy, Markdown, sidebar, drag to board | M5a-c | compare-m5, compare-m5b, compare-m5c |
+| Board reference images, thumbnails, viewer, expand/remove | M3a, M3b | compare-m3, compare-m3b |
+| Live image preview folder | M3c | compare-m3c |
+| Image metadata panel | M3d | compare-m3d |
+| Move snippets/boards between folders | M1d | compare-sidebar |
+| Sorting | M1c | compare-sidebar |
+| Collapse all, clear board | M1c, M2c1 | compare-sidebar, compare-m2c |
+| Snippet/card context menus | M1b, M2b | compare-actions, compare-cards |
+| Board context menu (new snippet/board, image) | **M7a** | compare-m7a |
+| Dark theme, responsive layout | style.css reused as-is | every compare script |
+| Expandable sidebar (#sidebarExpandBtn) | **M7a** | compare-m7a |
+| Keyboard shortcuts | Escape/Enter in dialogs, viewers, menus; Ctrl+Shift+T / U (**M7b**) | compare-m7b |
+| Toasts | everywhere | every compare script (toasts compared) |
+| Local JSON files, saved on change | M0-M2 | compare-actions, compare-cards (files) |
+| Cross-platform (macOS, Linux) | **not built or run yet** | M7 later |
+| Backup export/import/verify (README Quick Start / 1.5 notes) | M6a | compare-m6a |
+| Update check, self-update, installer | M6b, M6c | compare-m6b, real install |
+| Welcome tutorial (README "First Launch") | **M7b** | compare-m7b |
+| Loading screen (1.3.1 notes; fake progress) | dropped in M7b (Ronan, 2026-12-04) | n/a |
+
+- Board menu (`menus::BoardMenu`, `MenuKind::Board`): right click on
+  #promptBoard or its placeholder (cards stop it; the board name has
+  pointer-events: none, so it opens there too, as in Electron). Items as
+  Electron: Create New Snippet, Create from Clipboard (clipboard text in
+  Create Snippet, all selected; "Clipboard is empty. Please copy some text
+  first." for blank text), Create New Board, Add Reference Image.
+- Found while testing: `images::upload` spawned its task in the caller's
+  scope; from the menu, that scope unmounts as the menu closes and the
+  task was dropped (no dialog, no image). It now uses `spawn_forever`.
+- `images::upload` honours `PW_TEST_DIALOG_FILE` (one path per line, empty
+  = cancel), as the backup dialogs do, so a script can add images.
+- Harness: Rust boots get their own WebView2 profile
+  (`WEBVIEW2_USER_DATA_FOLDER` under the run's temp folder). With the
+  installed PromptWaffle running, a test instance joined its WebView2
+  browser, which has no debugging port ("rust: no page target").
+- `scripts/compare-m7a.js`: both apps on their own fixture copy; menu
+  markup, close on click, each item (modal state incl. textarea selection,
+  toasts, the added image), card and board-name right clicks, sidebar
+  expand twice. M7A IDENTICAL. compare-m3 re-run (shares upload and the
+  harness): M3A IDENTICAL.
+
+## M7b (2026-12-04): first-run tour, Ctrl+Shift+T/U, no loading screen
+
+- `tutorial::Tutorial` (src/tutorial.js): the nine steps (text and images
+  copied into `assets/tutorial-steps.json`), shown 1 s after start when
+  app-state.json's `tutorial.tutorialShown` is not true; starting it sets
+  the flag (`pw_core::state::save_tutorial_shown`, other fields kept).
+  Next/Previous, ArrowRight/Enter, ArrowLeft, Escape, Skip and a backdrop
+  click as in Electron; Finish/Skip toast "Tutorial completed! Welcome to
+  PromptWaffle!".
+- Electron also kept the flag in localStorage and wrote app-state.json
+  only with its next board autosave. A 1.x user has the flag in
+  app-state.json once any board was saved after the tour, so upgrades do
+  not see it again; the leveldb import is not used for it.
+- One page keydown listener (replaced, not doubled, after an import
+  restart) sends Ctrl+Shift+T, Ctrl+Shift+U and the tour keys to Rust.
+  Ctrl+Shift+U runs the same check as Check for Updates (Electron's
+  shortcut used its older GitHub version checker and modal).
+- Ctrl+Shift+T clears the flag on disk and toasts "Tutorial reset!
+  Restart the app to see it again." Electron says to refresh the page,
+  which its window cannot do.
+- Loading screen (src/utils/loading-screen.js) dropped, Ronan 2026-12-04:
+  its bar is timed (seven 300 ms stages), not tied to loading, and hid the
+  window for about 3 s. The Rust window draws at once.
+- `scripts/compare-m7b.js`: own boot (compare-cards' ready() clicks Skip
+  and would close Electron's tour). Runs A (steps and keys to Finish, then
+  a restart: no tour), B (Escape, Ctrl+Shift+T, restart), C (backdrop),
+  and Ctrl+Shift+U in Rust only against a closed port.
+
+## Impeccable critique of the main window (2026-12-04): decisions
+
+Score 17/40, 42 findings (P0 5, P1 11, P2 15, P3 11). The full report is in
+`.impeccable/critique/2026-12-04T07-56-22Z__rust-app-src-main-rs.md`, which is not committed.
+
+Ronan's rulings:
+- **Defects now, design after 2.0.** These are fixed before the redesign because they
+  are bugs, not parity choices:
+  - F9: the snippet context menu and quick menu are not clamped to the viewport, so
+    Duplicate and Delete can render off-screen.
+  - F10: the Wildcard Studio footer sits on top of the content.
+  - F5: the sidebar scrolls away and leaves a black void.
+  - F11: Escape does not close the menus or Wildcard Studio.
+
+  Layout and visual changes wait until 2.0 has shipped.
+- **Post-2.0 direction: a quiet tool, prompt first.**
+  - The chrome is neutral.
+  - The board and a docked, always-visible compiled prompt dominate the window.
+  - Send to ComfyUI is the only primary button.
+- **First fix pass: P0 and P1.** The 16 issues are F1-F11, F15, F21, F22, F24 and F28.
+- **Image Metadata: collapsed until used.**
+
+## 2.0.0 (2026-12-04): decisions
+
+Ronan, asked before any change ("Go to 2.0.0"):
+- Remove all Electron code, after tagging the last commit that has it
+  (`v1-electron-final`, rust-port bc8a0f7: Electron app plus every
+  compare script). The compare scripts go too; they need Electron.
+- Reach main through a PR from rust-port that Ronan reviews and merges.
+- Build the 2.0.0 installer and latest.yml only; Ronan publishes the
+  GitHub release himself (a published release with latest.yml makes every
+  1.x install offer the update).
+
+Done:
+- Removed main.js, preload.js, electron/, src/ (its style.css,
+  image-viewer.html and logos moved to rust/app/assets/, which the app
+  compiles in and the installer takes its icon from), eslint config, the
+  compare/smoke/release/html-to-rsx scripts, and every npm dependency but
+  electron-builder and prettier. `npm run build` builds the installer,
+  `npm test` runs cargo test.
+- Removed `.github/workflows/release.yml` (electron-builder on three
+  OSes on any pushed `v*` tag) and the Electron-only docs (API_REFERENCE,
+  ARCHITECTURE, AUTO_UPDATER, DEVELOPMENT, SECURITY: they describe main.js,
+  preload.js and IPC). Found the hard way: pushing tag
+  `v1-electron-final` matched `v*` and ran it; electron-builder created
+  an unpublished draft release "1.5.2" (Electron 1.5.2 for Windows, macOS
+  and Linux, no git tag v1.5.2). Users never see a draft; Ronan said
+  delete it, and it was deleted 2026-12-04. No workflow runs on tags now.
+- electron-builder still asks for an Electron version with
+  --prepackaged; build-rust-installer.js passes `electronVersion` (nothing
+  of Electron is packaged).
+- Version 2.0.0 (rust/Cargo.toml, package.json); README (build from
+  source with cargo, Windows only) and CHANGELOG 2.0.0.
+- Checked: 81 Rust tests, clippy clean; installer 3,745,260 bytes, sha512
+  equals latest.yml's, payload exe byte-identical to
+  target/release/promptwaffle.exe, seed folders identical to the repo's.
+
+## Electron bugs the Rust app does not copy
+
+- **Menus ran off the window (critique F9).** Every menu opened at the click
+  point with nothing to stop it at the edge, so on low snippets Duplicate and
+  Delete were off-screen. Menus are now pulled back inside the window, 4px from
+  the edge (`menus.rs` CLAMP). Near the edge a menu shrinks to the space that is
+  left, so it is measured at the left edge before it is placed.
+- **The sidebar scrolled away and left an empty strip (F5).**
+  - `.main-content` was fixed at 100vh while its content ran past one screen.
+  - It now uses `min-height`, and the sidebar is `position: sticky`.
+- **The Wildcard Studio buttons sat on top of its content (F10).**
+  - A `1fr` grid row was squeezed to fit `max-height`, and its columns spilled
+    over the Clear All, Cancel and Save buttons.
+  - The rows now size to their content, and the studio scrolls.
+- **Escape did nothing outside the tour (F11).** It now closes the open menu,
+  or Wildcard Studio if no menu is open. A header × is post-2.0 design work.
+
+Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
+
+- Tutorial reset (Ctrl+Shift+T) does not survive a restart: app-state.json
+  still says shown, and Electron restores that. Its Skip button is in the
+  page while the tour is hidden, so a click there toasts "Tutorial
+  completed!" with no tour open. Rust does neither (compare-m7b).
+- A snippet created this session keeps a `snippets/` prefix on its in-memory
+  path. Until a restart: Edit writes a new copy under
+  `snippets/snippets/<folder>/` and leaves the original; Delete removes
+  nothing but toasts "Snippet deleted successfully". Likely the source of
+  the `snippets/snippets/characters/Remi` file below.
+- Edit does not redraw the snippet's sidebar text until a restart.
+- Its tutorial can finish on a timer mid-session and toast "Tutorial
+  completed!"; compare-actions ignores that toast (tutorial not ported yet).
+- Duplicate only toasts "coming soon"; Rust duplicates.
+- Folder delete calls `deleteFolderRecursive`, which does not exist; Rust
+  deletes the folder (never the snippets root).
+- "Create new folder" inside the snippet modal opens the sidebar's row, not
+  the modal's own; Rust opens the modal's.
+- After a folder toggle, feather leaves both chevron classes on the icon.
+- Search lowercases tags and text but not the term, so a capital in the
+  search never matched; Rust ignores case both sides.
+- A search that hides an open folder makes Electron forget it was open
+  (it reads open folders from the page, which has none at that moment).
+- Sidebar state (open folders, search, sort) is saved only as a side effect
+  of a board autosave, so it was often lost; Rust saves it on change. A
+  saved search is put back in the box but not applied until the next
+  redraw; Rust applies it and shows the clear button.
+- Toggle-all changes its title but its icon never flips; Rust flips both.
+- Folder drag-and-drop always fails ("Error moving folder"): the rename
+  IPC only accepts paths with a file extension. Rust moves folders.
+- A drop on the Trash button runs the delete twice (button, then its
+  parent) and toasts twice; compare-actions drops on the parent.
+- Board onto Trash deletes under `boards/` and misses the file.
+- Startup deletes every card whose snippet is not found, and saves. A
+  `snippets/`-prefixed card path never matches (keys are relative to
+  snippets/ and the migration only tries "ends with /<path>"), so Electron's
+  own default board loses its three cards on first start. Rust keeps such
+  cards in the board and only skips drawing them (`Boards::orphans`).
+- `restoreUIState` is never called, so the saved board background colour
+  and the expanded compiled prompt are saved but never put back at
+  startup. Rust restores both; compare-board sets them to "nothing to
+  restore" so the two renders compare like for like.
+- The colour picker binds its Apply callback on first open only. Opened
+  first from the card menu (no callback), Apply does nothing for the rest
+  of the session; opened first for a card, a later board background Apply
+  would call the card callback. Rust applies to what the picker was
+  opened for.
+- The card colours toggle is not saved until some later board save.
+  Rust saves it at once.
+- Export to Markdown always fails: the writeFile guard strips the drive
+  colon and refuses .md outside exports/. Rust writes where the save dialog
+  says and copies the text.
+- createSnippet keeps the new snippet at "snippets/<folder>/<file>" in the
+  tree and in the card it adds, so that card is dropped as an orphan at
+  the next refresh ("Cleaned up 1 orphaned card") and after a restart.
+  Rust uses the real path and keeps the card. compare-m2c removes the card
+  right after checking it, and masks the tree path.
+- The compiled colours toggle is never saved; Rust saves it.
+- New board: app-state.json is only written by a later save; Rust saves
+  at once. The modal's folder button opens the sidebar's inline row (kept,
+  harmless).
+- Split keeps the new snippet at "snippets/Cut Snippets/..." in memory
+  and in the new card (an orphan at the next refresh), writes the board
+  file to `<data>/<filePath>` (outside snippets/) and saves no app-state.
+  Rust uses the real paths and saves. Its new card gets a random palette
+  colour unlike the card's; Rust takes the first one (compare-m2c pins
+  Math.random to 0 so Electron picks the same).
+- Board Trash-drop removes `boards/<path>` (so the file stays and the board
+  is back after a restart), saves nothing, and never refills #boardSelect
+  (the deleted board stays listed). Rust deletes the file, saves, and
+  drops it from the list; compare-m2c allows those two differences only.
+- Toasts render their text as HTML: "Switched to board: Fixture & <Board>"
+  shows "Fixture &". Rust shows the text; compare-m2c compares toasts
+  without tags.
+- Sidebar board hover shading is lost whenever the sidebar redraws under a
+  still mouse; compare-m2c ignores the hover alpha.
+- The board dropdown switches boards from its click handler and resets to
+  "Select Board..." after 100 ms; Rust switches on change. (Not compared.)
+- Reference images never show: `load-image` returns a Buffer, the
+  renderer only accepts an Array, and its `file:///<relative path>`
+  fallback fails, so every thumbnail turns into "Missing Image" without
+  its Expand/Remove buttons, and no image can be removed from the UI.
+  Rust shows them; compare-m3 compares the thumbnails' own markup only
+  and calls Electron's removeReferenceImage directly.
+- The reference images grid is rendered twice (overlapping
+  renderBoardImages calls each clear, await, then append). Rust renders
+  one; compare-m3 keeps Electron's first.
+- The sidebar image hover preview never appears: Board.js is handed a
+  no-op showImagePreview, and addImagePreviewToSidebar looks for
+  `.board-element`, which nothing renders. Even if shown, it only knows
+  the legacy imagePath/thumbnail fields, so new images would be "Image
+  Not Found". Rust shows the preview with the pictures; compare-m3
+  checks Rust's preview on its own.
+- The Remove button toasts "Removed image: ..." twice (the button and
+  removeReferenceImage both do). Rust toasts once.
+- The image viewer always shows "Image not found" (same Buffer/Array
+  mismatch as the thumbnails) and puts the file name in as HTML. Rust
+  shows the picture and the name as text; compare-m3b checks each.
+- The floating image viewer window never works: its inline script calls
+  `require('electron')` with node integration off (and the page's CSP
+  blocks inline scripts), so it stays on "Loading image...", and as a
+  frameless window with dead buttons it cannot be closed from itself.
+  It is also never opened from the UI: the live thumbnail's
+  .controls-overlay covers the whole thumbnail and the click handler
+  ignores clicks inside it. Rust opens it on a thumbnail click and it
+  works; compare-m3c checks Rust's window on its own.
+- Watching an empty folder shows nothing until a board switch (the first
+  check only draws when the newest picture changes, and "none" is the
+  starting value); Rust shows the "NO IMAGES" box at once.
+- When the last picture leaves the folder the thumbnail's insides become
+  "LIVE NO IMAGES" but it keeps its class, so the next picture only
+  changes its title and the box stays "NO IMAGES" until a board switch.
+  A click on the thumbnail also keeps the first picture it was drawn
+  with. Rust redraws from the newest picture each time.
+- startLivePreview looks for `.folder-monitor-description`, which does not
+  exist, so the text under Monitor never changes. Kept (harmless).
+- Metadata panel: the lock and collapse buttons never change their icon
+  (updateLockButton and togglePanel look for the `<i>` that feather has
+  already replaced with an `<svg>`; the collapsed rotation in style.css
+  targets the same missing `<i>`). Rust shows lock/unlock and
+  chevron-right/left; compare-m3d masks the two icons and checks Rust's.
+- The late "Tutorial completed!" toast (from Skip Tutorial) sits over the
+  metadata panel's lock button and swallows clicks for its lifetime.
+  compare-m3d removes Electron's toasts before each click.
+- Wildcard Studio (M4) never sees the `wildcards/` or `profiles/` folder:
+  `exists()` runs the path through validateAndSanitizePath with the file
+  extension allow-list, and a folder has no extension, so it is false.
+  Results: the profile list is always empty (Create Profile writes the
+  file and still shows nothing), and every time the studio opens
+  createDefaultWildcardStructure rewrites `character/gender.txt`, `age.txt`,
+  `hair_color.txt`, `hair_style.txt`, `eye_color.txt`, `clothing/style.txt`,
+  `type.txt`, `scene/setting.txt`, `lighting.txt`, `art_style/style.txt`
+  and `quality.txt` with its built-in lists, losing the user's edits
+  (checked: a custom age.txt came back as "young/adult/elderly"). Rust
+  creates the defaults only when `wildcards/` is missing and loads the
+  profiles.
+- Reopening Wildcard Studio resets the profile select and each list's
+  section select on screen but keeps the old profile and sections in
+  use, so the prompt follows choices the screen no longer shows. Rust
+  clears them on open. (Not reachable in Electron today for the profile,
+  which never loads.)
+- The new/removed category toast says "categoryies" for more than one.
+  Rust says "categories"; compare-m4 adds and removes one of each.
+- Profiles load once per session; Rust reloads them on each open.
+- "Edit with PromptKit" (both snippet menus) calls
+  `promptKitUI.loadFromSnippet`, which does not exist, so it only toasts
+  "Error opening PromptKit". Rust opens the studio.
+- Character Builder keeps every character at "snippets/characters/<file>"
+  (createSnippet's prefix bug): Add to Board makes a card with that path,
+  an orphan at the next refresh; a saved character is drawn first in the
+  sidebar, and updating one already listed adds a second entry until a
+  restart. Rust uses the real path. compare-m5 strips the prefix, drops
+  Electron's stale entry and sorts the characters folder.
+- Add to Board for a character not yet saved fails with Electron's IPC
+  error ("Error invoking remote method 'fs-readFile': Error: Invalid file
+  path") and copies the prompt instead; Rust says "Save the character
+  before adding it to the board".
+- Update Character after a refusal (duplicate name) still toasts
+  "updated successfully"; Rust stops at the refusal.
+- The library writes names into innerHTML, so markup in a name renders;
+  Rust shows the text.
+- The library's placeholder user icon is never drawn (no feather.replace
+  after the library is built); Rust draws it. compare-m5 ignores the
+  placeholder's contents.
+- The library is read once at startup, so characters written elsewhere
+  (sidebar edit or delete) stay stale in it; Rust re-reads on open.
+- Duplicate copies a character's images through the text file read/write,
+  so every copy is damaged (compare-m5b checks: 2 of 2). Rust copies bytes.
+- A duplicate never reaches the sidebar until a restart (Electron refreshes
+  the character in the editor instead); deleting a character that was
+  updated this session leaves its old sidebar entry. Rust's sidebar is the
+  disk. compare-m5b compares only entries whose file exists.
+- Images picked for one character stay pending when another is selected
+  (only Clear drops them), so the next save writes them into the other
+  character. Rust drops them on open, select and Clear.
+- Selecting a character without image N after one with it leaves "Change
+  Image N" and Remove showing over the placeholder; Rust shows "Choose".
+  compare-m5b resets Electron's two controls before each snapshot.
+- After a close, the next header drag jumps by the previous drag's offset
+  (closeModal resets the transform, not the stored offset). Rust starts
+  each drag from where the box is.
+- Duplicate names its file from the raw character name; characters a
+  Windows file name cannot hold make the write fail. Rust replaces them
+  with "_".
+- The board's Active Character panel never shows: app.js imports
+  CharacterDisplay but nothing calls updateCharacterDisplayForBoard or
+  showCharacterImages. Had it run, its thumbs would be broken too
+  (`img.src` is set to the raw Buffer `load-image` returns). Rust shows
+  the panel with working thumbs; compare-m5c sets the panel aside when
+  comparing the board and checks Electron's is still hidden.
+- Its full-size viewer's close button would show no "x": the global
+  `button` padding (8px 16px) leaves the 24px icon 0px wide in the 32px
+  button. Rust sets `padding: 0px` on it; compare-m5c checks the icon has
+  a width.
+- Cancelling Export Data's save dialog toasts "Export failed: Unknown
+  error". Rust says nothing.
+- The export manifest's `folders` lists all four folders whether they
+  exist or not (an async filter callback, so every entry passes). Rust
+  lists the ones it wrote.
+- Verify Backup counts the `snippets/characters/images/` and
+  `snippets/boards/images/` folder entries as images (one too many each).
+  Rust counts files.
+- Import extracts `export_manifest.json` into the data folder, and any
+  other entry wherever it points. Rust writes only the four folders.
+- Check for Updates toasts "You are running the latest version!" whatever
+  the updater then finds (its result has no isOutdated), so a newer
+  release gets that toast and the Update Available box. A failing check
+  toasts twice ("Update error: ..." from the updater's event and "Update
+  check failed: ..." from the button). Rust shows one message per outcome.
+- The startup check toasts "You are running the latest version!" at every
+  launch once a release has latest.yml (the update-not-available event
+  toasts whoever asked). Rust's startup check shows only an available
+  update.
+- The update boxes are built with innerHTML and feather.replace is never
+  called on them, so their icons stay empty; their close buttons use
+  inline onclick, which the page's CSP (no 'unsafe-inline') blocks. Rust
+  draws the icons and its close buttons work.
+- Update Available stays open under the download box, and the download box
+  stays open under Update Ready. Rust shows one box at a time.
+
+## Deferred to M2 (boards)
+
+- Done in M2c1: createSnippet's card at 100,100. compare-actions still
+  masks board counts and skips board files, since Electron loses that card
+  at its restarts (see above); compare-m2c covers it.
+
+## Electron behaviour kept for parity (fix later, on purpose)
+
+- A click on a card's resize handle with no move still applies the
+  220x140 minimum and saves (stopResize reads the size back).
+- The compiled colours button reads "Toggle Colors" until first clicked,
+  whatever the setting; then "Hide Colors"/"Toggle Colors".
+- The picker's pointer sits on the rim for any colour with saturation of
+  1% or more (saturation 0..100 times the radius, clamped).
+- Startup board: Electron shows the first board in app-state.json and ignores
+  `uiState.currentBoardId`, so the last-open board is never restored. (M2)
+- Board items never cut their last tree line: the "last line" query in
+  Board.js matches the connector element. (cosmetic)
+- Sidebar tags were HTML-escaped and then set as text, so `&` showed as
+  `&amp;`. The Rust app shows raw tags; no difference on current data.
+- Root sort compares names by code unit (uppercase before lowercase), not
+  locale order: "Start Here" sorts before "boards".
+
+## Data seen in the wild
+
+- `snippets/snippets/characters/Remi_*.json`: a character saved one folder too
+  deep by an older build. Shown where it is, as Electron does.

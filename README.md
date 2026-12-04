@@ -1,12 +1,12 @@
 # PromptWaffle
 
-![Version](https://img.shields.io/badge/version-1.5.2-blue.svg)
+![Version](https://img.shields.io/badge/version-2.0.0-blue.svg)
 ![License](https://img.shields.io/badge/license-AGPL--3.0-green.svg)
-![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)
+![Platform](https://img.shields.io/badge/platform-Windows-lightgrey.svg)
 
 **Break it. Remix it. Generate better.**
 
-PromptWaffle is a desktop application for managing, organizing, and composing AI prompts. Built with Electron, it provides an intuitive visual interface for creating complex prompts from reusable components with drag-and-drop functionality.
+PromptWaffle is a desktop application for managing, organizing, and composing AI prompts. Since 2.0 it is a native Rust app (Dioxus); it provides an intuitive visual interface for creating complex prompts from reusable components with drag-and-drop functionality.
 
 ## 📸 Screenshots
 
@@ -34,62 +34,35 @@ _The Character Builder interface for creating detailed character descriptions. B
 
 Download `PromptWaffle-Setup-<version>.exe` from [Releases](https://github.com/Fablestarexpanse/PromptWaffle/releases) and run it. It installs for your user only, so no admin rights are needed, and it updates itself when a new release is published. Your snippets, boards and characters live in `%APPDATA%\promptwaffle\data\prompt-waffle`, so uninstalling or reinstalling does not touch them. If you used the older portable `.exe`, install once and your data is already there.
 
-### **Getting Started (Source-Based Installation)**
-
-Welcome to the PromptWaffle Beta Program! This is a source-based application that requires Node.js to run. Don't worry - we'll guide you through the setup process step by step.
+### **Getting Started (Build from Source)**
 
 #### **Step 1: Install Prerequisites**
 
-**You need Node.js installed first:**
+- **Rust**: install from https://rustup.rs (the stable toolchain).
+- **WebView2**: built into Windows 10 and 11.
+- **Node.js** (only to build the installer): https://nodejs.org/
 
-1. **Download Node.js**: Visit https://nodejs.org/
-2. **Install**: Download the LTS version (18.x or higher) and run the installer
-3. **Verify**: Open a terminal/command prompt and type:
-   ```bash
-   node --version
-   npm --version
-   ```
-   Both should show version numbers if installed correctly.
-
-#### **Step 2: Download & Setup PromptWaffle**
-
-**Option A: Clone from GitHub (Recommended)**
+#### **Step 2: Download PromptWaffle**
 
 ```bash
-# Clone the repository
 git clone https://github.com/Fablestarexpanse/PromptWaffle.git
-
-# Navigate to the project folder
 cd PromptWaffle
-
-# Install dependencies
-npm install
 ```
-
-**Option B: Download ZIP**
-
-1. **Visit**: [GitHub Repository](https://github.com/Fablestarexpanse/PromptWaffle)
-2. **Download**: Click the green "Code" button → "Download ZIP"
-3. **Extract**: Extract the ZIP file to a folder of your choice
-4. **Open terminal**: Navigate to the extracted folder
-5. **Install dependencies**: Run `npm install`
 
 #### **Step 3: Launch the Application**
 
 ```bash
-# Start the application
-npm start
+cargo run --release --manifest-path rust/Cargo.toml -p promptwaffle
 ```
 
-**Alternative launch methods:**
+To build the Windows installer (`dist-rust\PromptWaffle-Setup-<version>.exe`):
 
 ```bash
-# Development mode with dev tools
-npm run dev
-
-# Or use the launcher script (if available)
-npm run launch
+npm install
+npm run build
 ```
+
+Tests: `npm test` (runs `cargo test`).
 
 #### **Step 4: First Launch Experience**
 
@@ -241,11 +214,18 @@ For more detailed connection instructions, see the [ComfyUI Integration](#-comfy
 - **Local Storage**: All data stored locally for privacy and offline access
 - **JSON Format**: Human-readable file format for easy backup and portability
 - **Auto-save**: Changes are automatically saved to prevent data loss
-- **Cross-platform**: Works on Windows, macOS, and Linux
+- **Platform**: Windows. macOS and Linux builds of the Rust app have not been tried yet
 
 ## Release Notes
 
-### Version 1.5.2 (Current)
+### Version 2.0.0 (Current)
+
+- **Rewritten in Rust**: the Electron app is replaced by a native Rust app (Dioxus). Same features, same look, same data folder; the installer is about 4 MB and the window opens at once (the loading screen is gone).
+- **Updates from 1.x in place**: 1.x installs get 2.0.0 through their usual update check; snippets, boards, characters, wildcards and settings carry over.
+- **Many 1.x bugs fixed along the way**, among them: Wildcard Studio now finds the `wildcards/` and `profiles/` folders; reference images, the image viewer and the floating viewer window work; Export to Markdown writes the file; folder delete, folder drag-and-drop and snippet Duplicate work; the board's Active Character panel shows; settings (card and compiled colours, background, sidebar state) are saved when changed.
+- **Windows only for now**: macOS and Linux builds have not been tried.
+
+### Version 1.5.2
 
 #### Bug Fixes & Improvements
 

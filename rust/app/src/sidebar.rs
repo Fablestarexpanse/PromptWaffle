@@ -1,0 +1,513 @@
+//! The sidebar tree. Same elements, classes, ids, `data-path`s and inline
+//! styles as the Electron renderer (src/components/Sidebar/*.js,
+//! src/bootstrap/sidebar.js), so style.css renders it identically.
+//! M1: folder actions, snippet menus and tooltip write through `Ui`.
+
+use crate::dialogs::delete_confirmation;
+use crate::icons::Icon;
+use crate::ui::{Drag, Menu, MenuKind, Modal, Pending, Ui};
+use dioxus::prelude::*;
+use pw_core::model::{Board, Snippet};
+use pw_core::tree::{sort_children, sort_root, Entry};
+
+const DEPTH: usize = 20; // CONSTANTS.TREE_DEPTH_SPACING
+const LINE_BG: &str = "rgba(255, 255, 255, 0.1)";
+const CONNECTOR_BG: &str = "rgba(255, 255, 255, 0.2)";
+
+#[component]
+pub fn FoldersContainer() -> Element {
+    let ui = use_context::<Ui>();
+    let mut entries = ui.shown_tree();
+    sort_root(&mut entries, *ui.sort_ascending.read());
+    rsx! {
+        div { id: "foldersContainer",
+            Items { entries, depth: 0, parent_path: String::new() }
+        }
+    }
+}
+
+#[component]
+fn Items(entries: Vec<Entry>, depth: usize, parent_path: String) -> Element {
+    let last = entries.len().saturating_sub(1);
+    rsx! {
+        for (i, entry) in entries.into_iter().enumerate() {
+            match entry {
+                Entry::Folder { name, children, .. } => rsx! {
+                    Folder {
+                        key: "{name}",
+                        full_path: if parent_path.is_empty() { name.clone() } else { format!("{parent_path}/{name}") },
+                        name,
+                        entries: children,
+                        depth,
+                        is_last: i == last,
+                    }
+                },
+                Entry::Snippet { path, snippet, .. } => rsx! {
+                    SnippetItem { key: "{path}", path, snippet, depth, is_last: i == last }
+                },
+                Entry::Board { path, board, .. } => rsx! {
+                    BoardItem { key: "{path}", path, board, depth, is_last: i == last }
+                },
+            }
+        }
+    }
+}
+
+/// `tree-indicator` for folders and snippets (`createTreeStyles` in utils.js).
+#[component]
+fn TreeIndicator(depth: usize, is_last: bool) -> Element {
+    let line_left = depth * DEPTH + 10;
+    rsx! {
+        div {
+            class: "tree-indicator",
+            style: "position: absolute; left: 0px; top: 0px; width: {depth * DEPTH}px; height: 100%; pointer-events: none;",
+            for i in 0..depth {
+                div {
+                    class: "tree-line",
+                    style: "position: absolute; left: {i * DEPTH + 10}px; top: 0px; width: 1px; height: {line_height(is_last && i + 1 == depth)}; background: {LINE_BG};",
+                }
+            }
+            if depth > 0 {
+                div {
+                    class: "tree-connector",
+                    style: "position: absolute; left: {line_left}px; top: 20px; width: 10px; height: 1px; background: {CONNECTOR_BG};",
+                }
+            }
+        }
+    }
+}
+
+fn line_height(cut: bool) -> &'static str {
+    if cut {
+        "20px"
+    } else {
+        "100%"
+    }
+}
+
+fn css_id(path: &str) -> String {
+    path.replace(['\\', '/'], "-")
+}
+
+#[component]
+fn Folder(
+    name: String,
+    full_path: String,
+    entries: Vec<Entry>,
+    depth: usize,
+    is_last: bool,
+) -> Element {
+    let mut ui = use_context::<Ui>();
+    let open = ui.expanded.read().contains(&full_path);
+    let mut entries = entries;
+    sort_children(&mut entries, *ui.sort_ascending.read());
+    let (p_toggle, p_sub, p_new, p_del) = (
+        full_path.clone(),
+        full_path.clone(),
+        full_path.clone(),
+        full_path.clone(),
+    );
+    let (p_drag, p_over, p_drop) = (full_path.clone(), full_path.clone(), full_path.clone());
+    let p_board = full_path.clone();
+    let over = ui.drag_over.read().as_deref() == Some(full_path.as_str());
+    let class = if open { "folder" } else { "folder collapsed" };
+    let chevron = if open {
+        "chevron-down"
+    } else {
+        "chevron-right"
+    };
+    rsx! {
+        div {
+            class,
+            id: "folder-{css_id(&full_path)}",
+            "data-path": "{full_path}",
+            draggable: "false",
+            style: "position: relative;",
+            TreeIndicator { depth, is_last }
+            div {
+                class: if over { "folder-header drag-over" } else { "folder-header" },
+                draggable: "true",
+                style: "position: relative; padding-left: {depth * DEPTH + 8}px;",
+                // Folder.js: the header is the drag source and drop target.
+                ondragstart: move |e| {
+                    e.stop_propagation();
+                    ui.tooltip.set(None);
+                    ui.drag.set(Some(Drag::Folder(p_drag.clone())));
+                },
+                ondragend: move |_| ui.drag_end(),
+                ondragover: move |e| {
+                    e.prevent_default();
+                    e.stop_propagation();
+                    if !over {
+                        ui.drag_over.set(Some(p_over.clone()));
+                    }
+                },
+                ondragleave: move |_| {
+                    if over {
+                        ui.drag_over.set(None);
+                    }
+                },
+                ondrop: move |e| {
+                    e.prevent_default();
+                    e.stop_propagation();
+                    ui.drop_into(&p_drop);
+                },
+                div {
+                    class: "folder-header-left",
+                    // Only this part toggles, as in Folder.js.
+                    onclick: move |e| {
+                        e.stop_propagation();
+                        let mut set = ui.expanded.write();
+                        if !set.remove(&p_toggle) {
+                            set.insert(p_toggle.clone());
+                        }
+                    },
+                    Icon { name: chevron, class: "collapse-icon" }
+                    Icon { name: "folder", class: "folder-icon" }
+                    span { "{name}" }
+                }
+                div { class: "folder-actions",
+                    button { class: "action-button", title: "New subfolder",
+                        onclick: move |e| { e.stop_propagation(); ui.inline_folder.set(Some(p_sub.clone())); },
+                        Icon { name: "folder-plus" }
+                    }
+                    button { class: "action-button", title: "New snippet in folder",
+                        onclick: move |e| { e.stop_propagation(); ui.modal.set(Modal::new_snippet(p_new.clone())); },
+                        Icon { name: "file-plus" }
+                    }
+                    button { class: "action-button", title: "New board in folder",
+                        onclick: move |e| { e.stop_propagation(); ui.modal.set(Modal::NewBoard { folder: p_board.clone() }); },
+                        Icon { name: "grid" }
+                    }
+                    button { class: "action-button", title: "Delete folder",
+                        onclick: move |e| {
+                            e.stop_propagation();
+                            ui.modal.set(delete_confirmation(&p_del, "folder", Pending::DeleteFolder(p_del.clone())));
+                        },
+                        Icon { name: "trash-2" }
+                    }
+                }
+            }
+            div { class: "folder-content",
+                Items { entries, depth: depth + 1, parent_path: full_path.clone() }
+            }
+        }
+    }
+}
+
+/// Sidebar text for a snippet: characters show their name; others the text,
+/// cut at 80 characters with "...".
+fn snippet_display_text(s: &Snippet) -> String {
+    if s.is_character() {
+        return s
+            .name
+            .clone()
+            .filter(|n| !n.is_empty())
+            .or_else(|| {
+                s.text
+                    .as_ref()
+                    .map(|t| t.split(',').next().unwrap_or("").to_string())
+            })
+            .unwrap_or_else(|| "Unnamed Character".into());
+    }
+    let text = s.text.clone().unwrap_or_default();
+    // JS substring counts UTF-16 units; chars differ only past the BMP.
+    if text.chars().count() > 80 {
+        format!("{}...", text.chars().take(80).collect::<String>())
+    } else {
+        text
+    }
+}
+
+#[component]
+fn SnippetItem(path: String, snippet: Snippet, depth: usize, is_last: bool) -> Element {
+    let mut ui = use_context::<Ui>();
+    let character = snippet.is_character();
+    let pad = depth * DEPTH + 8;
+    let mut el: Signal<Option<std::rc::Rc<MountedData>>> = use_signal(|| None);
+    let text = snippet.text.clone().unwrap_or_default();
+    // Snippet.js: tooltip for long text, or any character with text.
+    let tip = (text.chars().count() > 80 || (character && !text.is_empty())).then_some(text);
+    let (tip_enter, tip_move) = (tip.clone(), tip);
+    let promptkit = snippet.extra.get("promptkit").is_some_and(|v| !v.is_null());
+    let (p_ctx, p_quick, p_drag) = (path.clone(), path.clone(), path.clone());
+    rsx! {
+        div {
+            class: if character { "snippet-item character-snippet" } else { "snippet-item" },
+            id: "snippet-{css_id(&path)}",
+            "data-path": "{path}",
+            draggable: "true",
+            onmounted: move |e| el.set(Some(e.data())),
+            onmouseenter: move |e| {
+                if let Some(t) = &tip_enter {
+                    let p = e.client_coordinates();
+                    ui.tooltip.set(Some((p.x, p.y, t.clone())));
+                }
+            },
+            onmousemove: move |e| {
+                if let Some(t) = &tip_move {
+                    let p = e.client_coordinates();
+                    ui.tooltip.set(Some((p.x, p.y, t.clone())));
+                }
+            },
+            onmouseleave: move |_| ui.tooltip.set(None),
+            ondragstart: move |_| {
+                ui.tooltip.set(None);
+                ui.drag.set(Some(Drag::Snippet(p_drag.clone())));
+            },
+            ondragend: move |_| ui.drag_end(),
+            oncontextmenu: move |e| {
+                e.prevent_default();
+                e.stop_propagation();
+                let p = e.client_coordinates();
+                ui.menu.set(Some(Menu { kind: MenuKind::Context, x: p.x, y: p.y, path: p_ctx.clone(), promptkit }));
+            },
+            onclick: move |e| {
+                e.stop_propagation();
+                let path = p_quick.clone();
+                spawn(async move {
+                    let Some(m) = el.peek().clone() else { return };
+                    if let Ok(r) = m.get_client_rect().await {
+                        ui.menu.set(Some(Menu { kind: MenuKind::Quick, x: r.min_x(), y: r.max_y() + 5.0, path, promptkit }));
+                    }
+                });
+            },
+            style: "position: relative; display: flex; align-items: center; min-height: 60px; max-height: 60px; overflow: hidden; padding: 8px 8px 8px {pad}px; margin: 2px 0px;",
+            TreeIndicator { depth, is_last }
+            span {
+                class: if character { "snippet-indicator character-indicator" } else { "snippet-indicator" },
+                style: "flex-shrink: 0; width: 8px; height: 8px; margin-right: 8px; display: flex; align-items: center; justify-content: center; font-size: 12px; line-height: 1;",
+                if character { Icon { name: "user" } } else { "•" }
+            }
+            div { class: "snippet-content", style: "flex: 1 1 0%; min-width: 0px; overflow: hidden;",
+                div {
+                    class: "snippet-text",
+                    style: "font-size: 13px; line-height: 1.3; margin-bottom: 4px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: break-word;",
+                    "{snippet_display_text(&snippet)}"
+                }
+                div {
+                    class: "snippet-tags",
+                    style: "font-size: 11px; opacity: 0.7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;",
+                    // Electron shows string tags for characters only.
+                    if snippet.is_character() || matches!(snippet.tags, Some(pw_core::model::Tags::List(_))) {
+                        "{snippet.tags_display()}"
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn board_info(b: &Board) -> String {
+    let plural = |n: usize, word: &str| format!("{n} {word}{}", if n == 1 { "" } else { "s" });
+    let mut info = plural(b.cards.len(), "snippet");
+    if b.image_count() > 0 {
+        info += &format!(" • {}", plural(b.image_count(), "image"));
+    }
+    info
+}
+
+#[component]
+fn BoardItem(path: String, board: Board, depth: usize, is_last: bool) -> Element {
+    let mut ui = use_context::<Ui>();
+    // Electron draws the loaded board of that name (fullBoardData), so the
+    // counts and tags follow unsaved changes.
+    let mut board = board;
+    if let Some(live) = ui
+        .boards
+        .read()
+        .boards
+        .iter()
+        .find(|b| b["name"] == board.name.as_str())
+    {
+        if let Ok(b) = serde_json::from_value::<Board>(serde_json::Value::Object(live.clone())) {
+            board = b;
+        }
+    }
+    let active = board.id == *ui.active_board_id.read();
+    let drag = Drag::Board {
+        path: path.clone(),
+        id: board.id.clone(),
+        name: board.name.clone(),
+    };
+    let hover = ui.hovered_board.read().as_deref() == Some(path.as_str());
+    let mut item_el = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    let images: Vec<serde_json::Map<String, serde_json::Value>> = board
+        .images
+        .clone()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|v| match v {
+            serde_json::Value::Object(m) => Some(m),
+            _ => None,
+        })
+        .collect();
+    let (rgb, bg) = match (active, hover) {
+        (true, false) => ("46, 204, 113", "0.2"),
+        (true, true) => ("46, 204, 113", "0.3"),
+        (false, false) => ("243, 156, 18", "0.1"),
+        (false, true) => ("243, 156, 18", "0.2"),
+    };
+    let name = if board.name.is_empty() {
+        "Untitled Board".to_string()
+    } else {
+        board.name.clone()
+    };
+    let tags: Vec<String> = board
+        .tags
+        .iter()
+        .map(|t| {
+            t.as_str()
+                .map(String::from)
+                .unwrap_or_else(|| t.to_string())
+        })
+        .collect();
+    // Electron leaves every line full height for boards: its "cut the last
+    // line" query matches the connector, not the line. Kept for parity.
+    rsx! {
+        div {
+            class: "board-item",
+            id: "board-{css_id(&path)}",
+            "data-path": "{path}",
+            draggable: "true",
+            ondragstart: move |_| ui.drag.set(Some(drag.clone())),
+            ondragend: move |_| ui.drag_end(),
+            onmounted: move |e| item_el.set(Some(e.data())),
+            onmouseenter: {
+                let p = path.clone();
+                let images = images.clone();
+                move |_| {
+                    ui.hovered_board.set(Some(p.clone()));
+                    if let (false, Some(el)) = (images.is_empty(), item_el.peek().clone()) {
+                        crate::images::show_preview(ui, el, images.clone());
+                    }
+                }
+            },
+            onmouseleave: move |_| {
+                ui.hovered_board.set(None);
+                ui.image_preview.set(None);
+            },
+            // setCurrentBoard with the id of the loaded board of that name
+            // (Electron's fullBoardData), else the file's own id.
+            onclick: {
+                let (name, id) = (board.name.clone(), board.id.clone());
+                move |_| {
+                    let found = ui.boards.peek().boards.iter()
+                        .find(|b| b["name"] == name.as_str())
+                        .and_then(|b| b["id"].as_str().map(String::from));
+                    ui.active_board_id.set(found.unwrap_or_else(|| id.clone()));
+                }
+            },
+            style: "position: relative; display: flex; align-items: flex-start; min-height: 50px; padding: 8px 8px 8px {depth * DEPTH + 8}px; margin: 2px 0px; cursor: pointer; border-radius: 4px; border-left: 3px solid rgb({rgb}); background: rgba({rgb}, {bg});",
+            div {
+                class: "tree-indicator",
+                style: "position: absolute; left: 0px; top: 0px; width: {depth * DEPTH}px; height: 100%; pointer-events: none;",
+                for i in 0..depth {
+                    div {
+                        class: "tree-line",
+                        style: "position: absolute; left: {i * DEPTH + 10}px; top: 0px; width: 1px; height: 100%; background: {LINE_BG};",
+                    }
+                }
+                if depth > 0 {
+                    div {
+                        class: "tree-connector",
+                        style: "position: absolute; left: {(depth - 1) * DEPTH + 10}px; top: 25px; width: 10px; height: 1px; background: {CONNECTOR_BG};",
+                    }
+                }
+            }
+            span {
+                class: "board-indicator",
+                style: "flex-shrink: 0; width: 20px; height: 20px; margin-right: 8px; display: flex; align-items: center; justify-content: center; font-size: 14px; line-height: 1;",
+                "🧇"
+            }
+            div { class: "board-content", style: "flex: 1 1 0%; min-width: 0px; overflow: hidden;",
+                div {
+                    class: "board-name",
+                    style: "font-size: 13px; font-weight: 500; line-height: 1.3; margin-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgb({rgb});",
+                    "{name}"
+                }
+                div {
+                    class: "board-info",
+                    style: "font-size: 11px; opacity: 0.7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;",
+                    "{board_info(&board)}"
+                }
+                if !tags.is_empty() {
+                    div { class: "board-tags",
+                        style: "display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; line-height: 1.2;",
+                        for tag in tags {
+                            span {
+                                class: "tag",
+                                // filterByTag: the tag goes in the search box.
+                                onclick: {
+                                    let tag = tag.clone();
+                                    move |e: MouseEvent| {
+                                        e.stop_propagation();
+                                        ui.search.set(tag.clone());
+                                    }
+                                },
+                                title: "Click to filter by tag: {tag}",
+                                style: "display: inline-block; background: rgba(255, 255, 255, 0.2); color: rgb(255, 255, 255); padding: 2px 6px; border-radius: 3px; font-size: 10px; font-weight: 500; cursor: pointer; user-select: none; transition: 0.2s;",
+                                "{tag}"
+                            }
+                        }
+                    }
+                }
+                if !images.is_empty() {
+                    crate::images::BoardImageIndicator { count: images.len() }
+                }
+            }
+        }
+    }
+}
+
+/// The sidebar "New Folder Name" row (`showInlineFolderCreation` /
+/// `createInlineFolder` in item-actions.js), opened by a folder's
+/// "New subfolder" button.
+#[component]
+pub fn InlineFolderCreation() -> Element {
+    let mut ui = use_context::<Ui>();
+    let mut name = use_signal(String::new);
+    let Some(parent) = ui.inline_folder.read().clone() else {
+        return rsx! {};
+    };
+    let p2 = parent.clone();
+    let mut create = move |parent: String| {
+        let n = name.peek().trim().to_string();
+        if n.is_empty() {
+            ui.toast("error", "Please enter a folder name");
+            return;
+        }
+        let msg = match parent.is_empty() {
+            true => format!("Created folder: {n}"),
+            false => format!("Created folder: {n} in {parent}"),
+        };
+        if ui.write(msg, |s| s.create_folder(&parent, &n)).is_some() {
+            name.set(String::new());
+            ui.inline_folder.set(None);
+        }
+    };
+    rsx! {
+        div { id: "inlineFolderCreation", class: "inline-folder-creation", style: "display: block;",
+            label { r#for: "newFolderNameInput", "New Folder Name:" }
+            div { class: "inline-folder-input-container",
+                input {
+                    r#type: "text",
+                    id: "newFolderNameInput",
+                    placeholder: "Enter folder name...",
+                    value: "{name}",
+                    oninput: move |e| name.set(e.value()),
+                    onkeydown: move |e| if e.key() == Key::Enter { create(parent.clone()) },
+                    onmounted: |e| async move { let _ = e.set_focus(true).await; },
+                }
+                button { r#type: "button", id: "createInlineFolderBtn", class: "small-button", title: "Create folder",
+                    onclick: move |_| create(p2.clone()),
+                    Icon { name: "check" }
+                }
+                button { r#type: "button", id: "cancelInlineFolderBtn", class: "small-button secondary", title: "Cancel",
+                    onclick: move |_| { name.set(String::new()); ui.inline_folder.set(None); },
+                    Icon { name: "x" }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,269 @@
+//! Store writes: same files, keys, order and formatting as the Electron app.
+
+use pw_core::store::{iso_time, merge_tags_edit, split_tags_create, to_json, Store};
+use serde_json::{json, Value};
+use std::fs;
+
+fn store() -> (tempfile::TempDir, Store) {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::new(dir.path().join("data"));
+    fs::create_dir_all(store.snippets_dir()).unwrap();
+    (dir, store)
+}
+
+fn read(store: &Store, rel: &str) -> Value {
+    serde_json::from_str(&fs::read_to_string(store.resolve(rel).unwrap()).unwrap()).unwrap()
+}
+
+fn keys(v: &Value) -> Vec<&str> {
+    v.as_object().unwrap().keys().map(String::as_str).collect()
+}
+
+#[test]
+fn iso_time_matches_js_to_iso_string() {
+    // Reference values from node: new Date(t).toISOString()
+    assert_eq!(iso_time(0), "1970-01-01T00:00:00.000Z");
+    assert_eq!(iso_time(1766542505248), "2025-12-24T02:15:05.248Z");
+    assert_eq!(iso_time(951782400000), "2000-02-29T00:00:00.000Z");
+    assert_eq!(iso_time(4102444799999), "2099-12-31T23:59:59.999Z");
+}
+
+#[test]
+fn json_text_matches_js_stringify_2_spaces() {
+    let v = json!({"id": "snippet_1", "text": "a \"q\" ü\n", "tags": ["x", ""], "n": 1.5, "e": {}, "l": []});
+    // Reference: node JSON.stringify(v, null, 2)
+    let js = "{\n  \"id\": \"snippet_1\",\n  \"text\": \"a \\\"q\\\" ü\\n\",\n  \"tags\": [\n    \"x\",\n    \"\"\n  ],\n  \"n\": 1.5,\n  \"e\": {},\n  \"l\": []\n}";
+    assert_eq!(to_json(&v), js);
+}
+
+#[test]
+fn startup_creates_defaults_once() {
+    let (_d, s) = store();
+    let report = s.startup().unwrap();
+    assert_eq!(
+        report.created,
+        [
+            "boards/Default Board.json",
+            "snippets/Start Here/default_photorealistic.json",
+            "snippets/Start Here/default_cyberpunk.json",
+            "snippets/Start Here/default_space.json"
+        ]
+    );
+    let board: Value = serde_json::from_str(
+        &fs::read_to_string(s.data.join("boards/Default Board.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        keys(&board),
+        [
+            "id",
+            "name",
+            "tags",
+            "cards",
+            "groups",
+            "images",
+            "createdAt",
+            "modifiedAt"
+        ]
+    );
+    assert_eq!(
+        board["cards"][2]["snippetPath"],
+        "snippets/Start Here/default_space.json"
+    );
+    let space = read(&s, "Start Here/default_space.json");
+    assert_eq!(
+        keys(&space),
+        [
+            "id",
+            "text",
+            "tags",
+            "title",
+            "description",
+            "category",
+            "version",
+            "created",
+            "modified"
+        ]
+    );
+
+    // A user edit to a default snippet survives the next start.
+    fs::write(
+        s.resolve("Start Here/default_space.json").unwrap(),
+        r#"{"id":"default_space","text":"mine"}"#,
+    )
+    .unwrap();
+    assert_eq!(s.startup().unwrap().created, Vec::<String>::new());
+    assert_eq!(read(&s, "Start Here/default_space.json")["text"], "mine");
+}
+
+#[test]
+fn startup_recreates_a_deleted_default_snippet() {
+    // Electron behaviour: the three Start Here snippets come back on restart.
+    let (_d, s) = store();
+    s.startup().unwrap();
+    s.delete_file("Start Here/default_cyberpunk.json").unwrap();
+    assert_eq!(
+        s.startup().unwrap().created,
+        ["snippets/Start Here/default_cyberpunk.json"]
+    );
+}
+
+#[test]
+fn startup_migrates_top_level_txt_snippets() {
+    let (_d, s) = store();
+    fs::write(
+        s.snippets_dir().join("old.txt"),
+        "title: Old\ntags: a, b\ncreated: 5\n---\nhello",
+    )
+    .unwrap();
+    fs::create_dir_all(s.snippets_dir().join("sub")).unwrap();
+    fs::write(s.snippets_dir().join("sub/deep.txt"), "left alone").unwrap();
+    let report = s.startup().unwrap();
+    assert_eq!(report.migrated, ["old.txt"]);
+    assert!(!s.snippets_dir().join("old.txt").exists());
+    assert!(
+        s.snippets_dir().join("sub/deep.txt").exists(),
+        "only the top level, as Electron"
+    );
+    let v = read(&s, "old.json");
+    assert_eq!(
+        keys(&v),
+        [
+            "id",
+            "text",
+            "tags",
+            "created",
+            "modified",
+            "title",
+            "description",
+            "category",
+            "version"
+        ]
+    );
+    assert_eq!(
+        (
+            v["text"].as_str(),
+            v["created"].as_i64(),
+            v["title"].as_str()
+        ),
+        (Some("hello"), Some(5), Some("Old"))
+    );
+    assert!(v["id"].as_str().unwrap().starts_with("snippet_"));
+}
+
+#[test]
+fn create_snippet_writes_electron_layout() {
+    let (_d, s) = store();
+    s.create_folder("", "Faces").unwrap();
+    let rel = s
+        .create_snippet("Faces", "  big smile, freckles  ", "face, ,happy")
+        .unwrap();
+    assert!(rel.starts_with("Faces/snippet_") && rel.ends_with(".json"));
+    let v = read(&s, &rel);
+    assert_eq!(
+        keys(&v),
+        [
+            "id",
+            "text",
+            "tags",
+            "created",
+            "modified",
+            "title",
+            "description",
+            "category",
+            "version"
+        ]
+    );
+    assert_eq!(v["text"], "big smile, freckles");
+    assert_eq!(
+        v["tags"],
+        json!(["face", "", "happy"]),
+        "create keeps empty tags, as Electron"
+    );
+    assert_eq!(v["category"], "Faces");
+    assert_eq!(
+        v["id"].as_str().unwrap(),
+        rel.trim_start_matches("Faces/").trim_end_matches(".json")
+    );
+    assert!(
+        s.create_snippet("", "   ", "").is_err(),
+        "empty text refused"
+    );
+}
+
+#[test]
+fn update_snippet_keeps_other_fields_and_order() {
+    let (_d, s) = store();
+    let path = s.resolve("c.json").unwrap();
+    fs::write(&path, r#"{"name":"Daisy","text":"old","tags":["character"],"type":"character","characterData":{"hair":"brown"},"modified":1}"#).unwrap();
+    s.update_snippet(
+        "c.json",
+        "new text\nTags: extra, character",
+        "character, Daisy",
+    )
+    .unwrap();
+    let v = read(&s, "c.json");
+    assert_eq!(
+        keys(&v),
+        ["name", "text", "tags", "type", "characterData", "modified"]
+    );
+    assert_eq!(v["tags"], json!(["character", "Daisy", "extra"]));
+    assert_eq!(v["characterData"], json!({"hair": "brown"}));
+    assert!(v["modified"].as_i64().unwrap() > 1);
+}
+
+#[test]
+fn duplicate_makes_a_new_file_beside_the_original() {
+    let (_d, s) = store();
+    let a = s.create_snippet("", "one", "t").unwrap();
+    let b = s.duplicate_snippet(&a).unwrap();
+    assert_ne!(a, b);
+    let (va, vb) = (read(&s, &a), read(&s, &b));
+    assert_eq!(
+        (va["text"].clone(), va["tags"].clone()),
+        (vb["text"].clone(), vb["tags"].clone())
+    );
+    assert_ne!(va["id"], vb["id"]);
+}
+
+#[test]
+fn deletes_stay_inside_snippets() {
+    let (d, s) = store();
+    fs::write(d.path().join("outside.json"), "{}").unwrap();
+    for bad in [
+        "../outside.json",
+        "..\\outside.json",
+        "C:/Windows/x.json",
+        "a/../../outside.json",
+    ] {
+        assert!(s.delete_file(bad).is_err(), "{bad}");
+    }
+    assert!(d.path().join("outside.json").exists());
+    assert!(
+        s.delete_folder("").is_err(),
+        "never the snippets folder itself"
+    );
+
+    let folder = s.create_folder("", "Old").unwrap();
+    s.create_snippet(&folder, "x", "").unwrap();
+    s.delete_folder("Old").unwrap();
+    assert!(!s.snippets_dir().join("Old").exists());
+}
+
+#[test]
+fn folder_names_cannot_hide_a_path() {
+    let (_d, s) = store();
+    assert!(s.create_folder("", "a/b").is_err());
+    assert!(s.create_folder("", "  ").is_err());
+    assert_eq!(
+        s.create_folder("snippets\\characters", "x").unwrap(),
+        "snippets/characters/x"
+    );
+}
+
+#[test]
+fn tag_parsing() {
+    assert_eq!(split_tags_create(""), Vec::<String>::new());
+    assert_eq!(merge_tags_edit("", "TAG: one,two\nmore"), ["one", "two"]);
+    assert_eq!(merge_tags_edit("a,,b", "no tags here"), ["a", "b"]);
+}

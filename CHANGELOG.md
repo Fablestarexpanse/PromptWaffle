@@ -2,6 +2,32 @@
 
 All notable changes to PromptWaffle will be documented in this file.
 
+## [2.0.0] - 2026-12-04
+
+### Changed
+
+- **Rust rewrite**: PromptWaffle is now a native Rust app (Dioxus, WebView2) instead of Electron. Same features, layout and styles; the installer is about 4 MB.
+- **Same data and installer family**: it uses the same data folder (`%APPDATA%\promptwaffle\data\prompt-waffle`) and the same NSIS installer (appId `com.promptwaffle.app`), so 1.x installs update into 2.0.0 in place. Image metadata saved by 1.x is imported once.
+- **Loading screen removed**: its progress bar was a timer; the window now opens at once.
+- **Ctrl+Shift+T** clears the tutorial flag for the next start; **Ctrl+Shift+U** runs the same check as Check for Updates.
+
+### Fixed
+
+- Wildcard Studio never saw the `wildcards/` or `profiles/` folders.
+- Reference images, the image viewer, the sidebar image preview and the floating viewer window never showed images.
+- Export to Markdown always failed; folder delete and folder drag-and-drop always failed; snippet Duplicate only said "coming soon".
+- The board's Active Character panel never showed.
+- Snippets and characters created in a session were edited or deleted at the wrong path until a restart.
+- Card colours, compiled colours, board background and sidebar state were often not saved.
+- Toasts rendered their text as HTML, and the Character Builder library rendered markup in character names.
+- Check for Updates said "You are running the latest version!" whatever it found, even with a newer release; the update boxes had no icons and their close buttons did nothing.
+- The full list, with how each was found, is in `docs/RUST_PORT_LOG.md` ("Electron bugs the Rust app does not copy").
+
+### Removed
+
+- The Electron app, its scripts and dependencies. The last commit with them is tagged `v1-electron-final`.
+- macOS and Linux packages (not built for 2.0.0).
+
 ## [1.5.2] - 2025-12-29
 
 ### Fixed

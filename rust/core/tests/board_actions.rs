@@ -1,0 +1,207 @@
+//! M2c board actions: card size and colour on add, board files, exports.
+
+use pw_core::board::{
+    create_board_file, export_file_name, export_markdown, optimal_card_size, plain_prompt, Boards,
+    PALETTE,
+};
+use pw_core::tree::build_tree;
+use serde_json::{json, Value};
+use std::fs;
+
+#[test]
+fn card_size_matches_electron() {
+    // From Electron's own calculateOptimalCardSize.
+    for (text, size) in [
+        (String::new(), (220, 140)),
+        ("short".into(), (569, 140)),
+        ("a".repeat(200), (800, 140)),
+        ("x\n".repeat(40), (569, 600)),
+        (format!("line one\n{}\nthree", "b".repeat(90)), (729, 140)),
+        ("é😀".repeat(30), (729, 140)),
+    ] {
+        assert_eq!(optimal_card_size(&text), size, "{text:?}");
+    }
+}
+
+#[test]
+fn add_card_takes_the_first_unused_colour() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    fs::create_dir_all(d.join("snippets/F")).unwrap();
+    fs::write(
+        d.join("snippets/F/a.json"),
+        r#"{"id":"a","text":"short","tags":[]}"#,
+    )
+    .unwrap();
+    let mut errors = Vec::new();
+    let tree = build_tree(&d.join("snippets"), &mut errors);
+    let mut b = Boards::load(d, &tree);
+    let id = b.first_id();
+    b.boards[0]["cards"] =
+        json!([{"id": "x", "color": PALETTE[0]}, {"id": "y", "color": PALETTE[2]}]);
+    let card = b
+        .add_card(&id, "F/a.json", 100.0, 100.0, "card-1".into())
+        .unwrap();
+    assert_eq!(
+        card,
+        json!({"id": "card-1", "snippetPath": "F/a.json", "x": 100, "y": 100,
+               "width": 569, "height": 140, "locked": false, "color": PALETTE[1]})
+    );
+    assert!(b
+        .add_card(&id, "F/none.json", 0.0, 0.0, "c".into())
+        .is_none());
+    // Every colour used: by card count.
+    b.boards[0]["cards"] = Value::Array(PALETTE.iter().map(|c| json!({"color": c})).collect());
+    let card = b.add_card(&id, "F/a.json", 0.0, 0.0, "c".into()).unwrap();
+    assert_eq!(card["color"], PALETTE[0]);
+}
+
+#[test]
+fn new_board_file_is_written_in_its_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    fs::create_dir_all(d.join("snippets/F")).unwrap();
+    let b = create_board_file(d, "F", "  My Board! ", " a, ,b ").unwrap();
+    let path = b["filePath"].as_str().unwrap().replace(char::from(92), "/");
+    assert!(
+        path.starts_with("F/my_board__") && path.ends_with(".json"),
+        "{path}"
+    );
+    let file: Value =
+        serde_json::from_str(&fs::read_to_string(d.join("snippets").join(&path)).unwrap()).unwrap();
+    let keys: Vec<_> = file.as_object().unwrap().keys().cloned().collect();
+    assert_eq!(
+        keys,
+        [
+            "id",
+            "name",
+            "tags",
+            "cards",
+            "groups",
+            "images",
+            "createdAt",
+            "modifiedAt"
+        ]
+    );
+    assert_eq!(file["name"], "My Board!");
+    assert_eq!(file["tags"], json!(["a", "b"]));
+
+    let err = |n: &str, t: &str| create_board_file(d, "", n, t).unwrap_err().to_string();
+    assert_eq!(err(" ", ""), "Please enter a board name");
+    assert_eq!(
+        err(&"n".repeat(101), ""),
+        "Board name is too long (max 100 characters)"
+    );
+    assert_eq!(err("n", &vec!["t"; 21].join(",")), "Too many tags (max 20)");
+}
+
+#[test]
+fn exports_follow_electron_text() {
+    assert_eq!(plain_prompt("  a \n b\tc "), "a b c");
+    assert_eq!(export_file_name("My: Board?"), "My Board.md");
+    assert_eq!(export_file_name("!!"), "Untitled.md");
+    let md = export_markdown(
+        "B",
+        &["x".into(), "y".into()],
+        "p1,p2",
+        "2026-01-02T03:04:05.000Z",
+        "1/2/2026",
+    );
+    assert!(md.starts_with("---\ntitle: \"B\"\ncreated: \"2026-01-02T03:04:05.000Z\"\ntags: [\"x\", \"y\"]\n---\n\n# 🎨 B\n"));
+    assert!(md.contains("> **Created:** 1/2/2026\n"));
+    assert!(md.contains(
+        "**Tags:** #x #y\n\n\n## 📝 Compiled Prompt\n\n> [!quote] Generated Prompt\n> p1,p2\n"
+    ));
+    assert!(export_markdown("B", &[], "", "t", "l").contains("tags: []\n"));
+    assert!(export_markdown("B", &[], "", "t", "l").contains("> *No prompt compiled*\n"));
+}
+
+#[test]
+fn split_moves_the_range_to_a_new_snippet_and_card() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    fs::create_dir_all(d.join("snippets/F")).unwrap();
+    fs::write(
+        d.join("snippets/F/a.json"),
+        r#"{"id":"a","text":"a castle on a hill","tags":"x, y","category":"F"}"#,
+    )
+    .unwrap();
+    let mut errors = Vec::new();
+    let tree = build_tree(&d.join("snippets"), &mut errors);
+    let mut b = Boards::load(d, &tree);
+    let id = b.first_id();
+    b.boards[0]["cards"] = json!([{"id": "c", "snippetPath": "F/a.json", "x": 10, "y": 5,
+        "width": 300, "height": 120, "color": PALETTE[0]}]);
+
+    assert_eq!(
+        b.split_card(d, &id, "c", (2, 2), 7, "n".into()),
+        Err("Invalid text selection range")
+    );
+    assert_eq!(
+        b.split_card(d, &id, "c", (1, 2), 7, "n".into()),
+        Err("Selected text is empty")
+    );
+    assert_eq!(
+        b.split_card(d, &id, "nope", (2, 8), 7, "n".into()),
+        Err("Card not found in board")
+    );
+
+    let rel = b
+        .split_card(d, &id, "c", (2, 8), 1700000000000, "n".into())
+        .unwrap();
+    assert_eq!(rel, "Cut Snippets/snippet_1700000000000.json");
+    let file: Value =
+        serde_json::from_str(&fs::read_to_string(d.join("snippets").join(&rel)).unwrap()).unwrap();
+    let keys: Vec<_> = file.as_object().unwrap().keys().cloned().collect();
+    assert_eq!(
+        keys,
+        [
+            "id",
+            "text",
+            "tags",
+            "created",
+            "modified",
+            "title",
+            "description",
+            "category",
+            "version"
+        ]
+    );
+    assert_eq!(file["text"], "castle");
+    // Electron spreads a string of tags into its characters.
+    assert_eq!(file["tags"].as_array().unwrap().len(), 4);
+    assert_eq!(file["category"], "F");
+    let cards = b.boards[0]["cards"].as_array().unwrap();
+    assert_eq!(cards[0]["customText"], "a  on a hill");
+    assert_eq!(
+        cards[1],
+        json!({"id": "n", "snippetPath": rel, "x": 30, "y": 25, "width": 300, "height": 120,
+               "color": PALETTE[1], "locked": false, "customText": "castle"})
+    );
+
+    // All of the custom text: the card goes.
+    b.split_card(d, &id, "c", (0, 12), 1700000000001, "m".into())
+        .unwrap();
+    let ids: Vec<_> = b.boards[0]["cards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["id"].clone())
+        .collect();
+    assert_eq!(ids, [json!("n"), json!("m")]);
+}
+
+#[test]
+fn the_default_board_is_never_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut errors = Vec::new();
+    let tree = build_tree(&dir.path().join("snippets"), &mut errors);
+    let mut b = Boards::load(dir.path(), &tree);
+    assert!(b.remove_board("board-default").is_none());
+    b.boards.push(serde_json::Map::from_iter([
+        ("id".to_string(), json!("x")),
+        ("name".to_string(), json!("X")),
+    ]));
+    assert!(b.remove_board("x").is_some());
+    assert!(b.remove_board("x").is_none());
+}

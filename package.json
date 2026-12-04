@@ -1,40 +1,24 @@
 {
   "name": "promptwaffle",
-  "version": "1.5.2",
+  "version": "2.0.0",
   "private": true,
-  "description": "A desktop application for creating and managing AI prompt snippets and boards",
-  "main": "main.js",
+  "description": "A desktop application for creating and managing AI prompt snippets and boards (Rust)",
   "scripts": {
-    "start": "electron .",
-    "dev": "electron . --dev",
-    "pack": "electron-builder --dir",
-    "dist": "electron-builder",
-    "build": "electron-builder",
-    "build:win": "electron-builder --win",
-    "build:mac": "electron-builder --mac",
-    "build:linux": "electron-builder --linux",
-    "build:portable": "electron-builder --win portable",
-    "build:installer": "electron-builder --win nsis",
-    "build:all": "electron-builder -mwl",
-    "release": "node scripts/release.js",
-    "test": "npm run smoke",
-    "smoke": "node scripts/smoke.js",
-    "lint": "eslint . --ext .js",
-    "lint:fix": "eslint . --ext .js --fix",
-    "format": "prettier --write \"**/*.{js,json,md,html,css}\"",
-    "format:check": "prettier --check \"**/*.{js,json,md,html,css}\"",
-    "lint:format": "npm run lint && npm run format"
+    "build": "node scripts/build-rust-installer.js",
+    "test": "cargo test --manifest-path rust/Cargo.toml",
+    "format": "prettier --write \"**/*.{js,json,md}\"",
+    "format:check": "prettier --check \"**/*.{js,json,md}\""
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Fablestarexpanse/PromptWaffle.git"
   },
   "keywords": [
-    "electron",
     "prompt",
     "ai",
     "snippets",
-    "desktop"
+    "desktop",
+    "rust"
   ],
   "author": "PromptWaffle Team",
   "license": "AGPL-3.0",
@@ -44,12 +28,7 @@
   },
   "homepage": "https://github.com/Fablestarexpanse/PromptWaffle#readme",
   "devDependencies": {
-    "@eslint/js": "^9.31.0",
-    "electron": "^33.2.1",
     "electron-builder": "^26.0.12",
-    "eslint": "^9.31.0",
-    "eslint-config-prettier": "^10.1.8",
-    "globals": "^17.15.0",
     "prettier": "^3.6.2"
   },
   "build": {
@@ -61,20 +40,9 @@
       "repo": "PromptWaffle",
       "private": false
     },
-    "files": [
-      "src/**/*",
-      "main.js",
-      "preload.js",
-      "electron/**/*",
-      "package.json",
-      "boards/**/*",
-      "snippets/**/*",
-      "profiles/**/*",
-      "wildcards/**/*"
-    ],
     "directories": {
       "output": "dist",
-      "buildResources": "src/assets"
+      "buildResources": "rust/app/assets"
     },
     "win": {
       "target": "nsis",
@@ -83,21 +51,6 @@
     "nsis": {
       "artifactName": "${productName}-Setup-${version}.${ext}"
     },
-    "icon": "src/assets/800x800 logo prompt waffel.png",
-    "mac": {
-      "target": "dmg",
-      "category": "public.app-category.productivity"
-    },
-    "linux": {
-      "target": "AppImage"
-    }
-  },
-  "dependencies": {
-    "adm-zip": "^0.5.16",
-    "electron-log": "^5.4.1",
-    "electron-updater": "^6.6.2",
-    "exifreader": "^4.21.0",
-    "feather-icons": "^4.29.2",
-    "notyf": "^3.10.0"
+    "icon": "rust/app/assets/icon.png"
   }
 }

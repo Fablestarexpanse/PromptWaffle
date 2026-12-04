@@ -1,0 +1,625 @@
+//! Wildcard Studio (#promptKitModal, src/utils/promptkit-ui.js): pick a
+//! profile, roll wildcards (dice per list, shuffle per category), lock
+//! lists, send each list to the top, middle or bottom of the prompt.
+
+use crate::icons::Icon;
+use crate::ui::Ui;
+use dioxus::prelude::*;
+use pw_core::wildcards::{self as wc, Category, Profile};
+use std::collections::{HashMap, HashSet};
+
+/// The studio's state. Locks and the two forms outlive a close, as the
+/// Electron modal's DOM and `wildcardLocks` do.
+#[derive(Clone, Default, PartialEq)]
+pub struct Studio {
+    pub open: bool,
+    pub categories: Vec<Category>,
+    pub profiles: Vec<Profile>,
+    /// Category ids at the last load: None before the first open.
+    known: Option<Vec<String>>,
+    /// Selected profile id ("" none).
+    profile: String,
+    /// (category_wildcard key, item) in first-roll order.
+    selections: Vec<(String, String)>,
+    sections: HashMap<String, String>,
+    locks: HashSet<String>,
+    expanded: HashSet<String>,
+    /// Dice buttons and categories whose roll animation has run (they
+    /// keep `transform: scale(1)`), and the one mid-animation.
+    rolled: HashSet<String>,
+    shuffled: HashSet<String>,
+    pulse: Option<String>,
+    pub profile_name: String,
+    pub profile_description: String,
+    pub profile_positive: String,
+    pub snippet_name: String,
+    pub snippet_tags: String,
+    pub snippet_folder: String,
+}
+
+fn key(c: &Category, w: &wc::Wildcard) -> String {
+    format!("{}_{}", c.id, w.id)
+}
+
+fn plural(n: usize) -> &'static str {
+    if n > 1 {
+        "categories"
+    } else {
+        "category"
+    }
+}
+
+/// openModal: reload the lists (toasting categories that came or went
+/// since the last open) and the profiles, start with nothing rolled.
+pub fn open(mut ui: Ui) {
+    let data = ui.data.peek().clone();
+    let categories = match wc::load_categories(&data) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("wildcards: {e}");
+            ui.toast("error", "Error opening Wildcard Studio");
+            return;
+        }
+    };
+    let ids: Vec<String> = categories.iter().map(|c| c.id.clone()).collect();
+    let known = ui.studio.peek().known.clone();
+    if let Some(before) = known {
+        let new: Vec<&String> = ids.iter().filter(|i| !before.contains(i)).collect();
+        let gone: Vec<&String> = before.iter().filter(|i| !ids.contains(i)).collect();
+        let list = |v: &[&String]| v.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ");
+        if !new.is_empty() {
+            ui.toast(
+                "success",
+                format!(
+                    "Found {} new wildcard {}: {}",
+                    new.len(),
+                    plural(new.len()),
+                    list(&new)
+                ),
+            );
+        }
+        if !gone.is_empty() {
+            ui.toast(
+                "info",
+                format!(
+                    "Removed {} wildcard {}: {}",
+                    gone.len(),
+                    plural(gone.len()),
+                    list(&gone)
+                ),
+            );
+        }
+    }
+    let profiles = wc::load_profiles(&data);
+    let mut s = ui.studio.write();
+    // Electron keeps the profile and the sections behind selects it has
+    // reset (RUST_PORT_LOG.md); here what is shown is what counts.
+    s.open = true;
+    s.expanded = ids.first().cloned().into_iter().collect();
+    s.known = Some(ids);
+    s.categories = categories;
+    s.profiles = profiles;
+    s.profile.clear();
+    // populateFolderDropdown rebuilds the select: back to "Root folder".
+    s.snippet_folder.clear();
+    s.selections.clear();
+    s.sections.clear();
+    s.rolled.clear();
+    s.shuffled.clear();
+    s.pulse = None;
+}
+
+fn pulse(mut ui: Ui, id: String) {
+    ui.studio.write().pulse = Some(id.clone());
+    spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        let mut s = ui.studio.write();
+        if s.pulse.as_ref() == Some(&id) {
+            s.pulse = None;
+        }
+    });
+}
+
+fn select(s: &mut Studio, k: String, item: String) -> Option<String> {
+    match s.selections.iter_mut().find(|(x, _)| *x == k) {
+        Some((_, v)) => Some(std::mem::replace(v, item)),
+        None => {
+            s.selections.push((k, item));
+            None
+        }
+    }
+}
+
+fn pick(items: &[String]) -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let r = std::collections::hash_map::RandomState::new()
+        .build_hasher()
+        .finish();
+    items[(r % items.len() as u64) as usize].clone()
+}
+
+/// rollWildcard: the dice button.
+fn roll(mut ui: Ui, ci: usize, wi: usize) {
+    let (c, w) = {
+        let s = ui.studio.peek();
+        let c = &s.categories[ci];
+        (c.clone(), c.wildcards[wi].clone())
+    };
+    let k = key(&c, &w);
+    if ui.studio.peek().locks.contains(&k) {
+        ui.toast(
+            "warning",
+            format!("{} is locked and cannot be randomized", w.name),
+        );
+        return;
+    }
+    let item = pick(&w.items);
+    let previous = {
+        let mut s = ui.studio.write();
+        s.rolled.insert(format!("dice:{k}"));
+        select(&mut s, k.clone(), item.clone())
+    };
+    match previous {
+        Some(p) => ui.toast("success", format!("Replaced: {p} → {item}")),
+        None => ui.toast("success", format!("Added: {item}")),
+    }
+    pulse(ui, format!("dice:{k}"));
+}
+
+/// randomizeCategory: every unlocked list of the category.
+fn shuffle(mut ui: Ui, ci: usize) {
+    let c = ui.studio.peek().categories[ci].clone();
+    if c.wildcards.is_empty() {
+        ui.toast("info", "No wildcards to randomize in this category");
+        return;
+    }
+    let (mut added, mut replaced) = (0, 0);
+    {
+        let mut s = ui.studio.write();
+        for w in &c.wildcards {
+            let k = key(&c, w);
+            if s.locks.contains(&k) {
+                continue;
+            }
+            match select(&mut s, k, pick(&w.items)) {
+                Some(_) => replaced += 1,
+                None => added += 1,
+            }
+        }
+        s.shuffled.insert(c.id.clone());
+    }
+    let msg = match (added, replaced) {
+        (a, r) if a > 0 && r > 0 => format!(
+            "Randomized {a} new wildcards and replaced {r} existing ones in {}",
+            c.name
+        ),
+        (_, r) if r > 0 => format!("Replaced {r} wildcards in {}", c.name),
+        (a, _) => format!("Randomized {a} wildcards in {}", c.name),
+    };
+    ui.toast("success", msg);
+    pulse(ui, format!("category:{}", c.id));
+}
+
+fn toggle_lock(mut ui: Ui, k: String, name: String) {
+    let locked = {
+        let mut s = ui.studio.write();
+        if !s.locks.remove(&k) {
+            s.locks.insert(k);
+            true
+        } else {
+            false
+        }
+    };
+    if locked {
+        ui.toast("info", format!("{name} locked - won't be randomized"));
+    } else {
+        ui.toast("info", format!("{name} unlocked - can be randomized"));
+    }
+}
+
+/// saveAsSnippet: the final prompt as a snippet in the chosen folder; the
+/// studio closes.
+fn save_snippet(mut ui: Ui) {
+    let (name, tags, folder, text) = {
+        let s = ui.studio.peek();
+        let profile = s.profiles.iter().find(|p| p.id == s.profile);
+        let text = wc::assemble(profile, &s.selections, &s.sections).positive;
+        (
+            s.snippet_name.trim().to_string(),
+            s.snippet_tags.trim().to_string(),
+            s.snippet_folder.clone(),
+            text,
+        )
+    };
+    if name.is_empty() {
+        ui.toast("error", "Please enter a snippet name");
+        return;
+    }
+    match ui.store().save_studio_snippet(&folder, &name, &text, &tags) {
+        Ok(_) => {
+            ui.reload();
+            ui.studio.write().open = false;
+            ui.toast("success", format!("Snippet \"{name}\" saved successfully!"));
+        }
+        Err(e) => {
+            eprintln!("Error saving PromptKit snippet: {e}");
+            ui.toast("error", "Error saving snippet");
+        }
+    }
+}
+
+/// createNewProfile: write it, list it, clear the form.
+fn create_profile(mut ui: Ui) {
+    let (name, description, positive) = {
+        let s = ui.studio.peek();
+        (
+            s.profile_name.clone(),
+            s.profile_description.clone(),
+            s.profile_positive.clone(),
+        )
+    };
+    if let Err(msg) = wc::check_profile(&name, &positive) {
+        ui.toast("error", msg);
+        return;
+    }
+    let data = ui.data.peek().clone();
+    match wc::create_profile(&data, &name, &description, &positive) {
+        Ok(p) => {
+            let profiles = wc::load_profiles(&data);
+            let mut s = ui.studio.write();
+            s.profiles = profiles;
+            s.profile_name.clear();
+            s.profile_description.clear();
+            s.profile_positive.clear();
+            drop(s);
+            ui.toast(
+                "success",
+                format!("Profile \"{}\" created successfully!", p.name),
+            );
+        }
+        Err(e) => {
+            eprintln!("Error creating profile: {e}");
+            ui.toast("error", "Error creating profile");
+        }
+    }
+}
+
+/// The snippet menus' "Create Wildcard Studio Profile": open the studio
+/// with the profile form filled from the snippet, the name field focused.
+pub fn profile_from_snippet(mut ui: Ui, path: &str) {
+    let text = ui.find_snippet(path).and_then(|s| s.text);
+    open(ui);
+    if !ui.studio.peek().open {
+        return;
+    }
+    let Some(text) = text.filter(|t| !t.is_empty()) else {
+        ui.toast("error", "No snippet content to create profile from");
+        return;
+    };
+    let (name, description, positive) = wc::profile_from_snippet(&text);
+    {
+        let mut s = ui.studio.write();
+        s.profile_name = name;
+        s.profile_description = description;
+        s.profile_positive = positive;
+    }
+    // Once the studio is on screen (it renders after this handler).
+    document::eval(
+        "const t = setInterval(() => {
+           const n = document.getElementById('newProfileName');
+           if (!n) return;
+           clearInterval(t);
+           document.querySelector('.promptkit-profile-creator')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+           n.focus();
+           n.select();
+         }, 20);
+         setTimeout(() => clearInterval(t), 2000);",
+    );
+    ui.toast("success", "Profile form populated from snippet!");
+}
+
+fn clear_all(mut ui: Ui) {
+    {
+        let mut s = ui.studio.write();
+        s.selections.clear();
+        s.sections.clear();
+        s.profile.clear();
+    }
+    ui.toast("success", "All selections cleared");
+}
+
+#[component]
+pub fn WildcardStudio() -> Element {
+    let mut ui = use_context::<Ui>();
+    let s = ui.studio.read();
+    if !s.open {
+        return rsx! {};
+    }
+    let profile = s.profiles.iter().find(|p| p.id == s.profile);
+    let prompt = wc::assemble(profile, &s.selections, &s.sections);
+    let folders = ui.all_folders();
+    rsx! {
+        div { id: "promptKitModal", class: "promptkit-modal", style: "display: flex;",
+            div { class: "promptkit-modal-content",
+                div { class: "promptkit-header",
+                    h2 { "Wildcard Studio - Build Prompts with Wildcards" }
+                }
+                div { class: "promptkit-left",
+                    div { class: "promptkit-section promptkit-profiles",
+                        h3 { "Profile Selection" }
+                        select {
+                            id: "promptKitProfileSelect",
+                            value: "{s.profile}",
+                            onchange: move |e| ui.studio.write().profile = e.value(),
+                            option { value: "", selected: s.profile.is_empty(), "Select a profile..." }
+                            for p in s.profiles.iter() {
+                                option { value: "{p.id}", selected: p.id == s.profile, "{p.label()}" }
+                            }
+                        }
+                    }
+                    div { class: "promptkit-section",
+                        h3 { "Wildcard Categories" }
+                        div { id: "promptKitWildcardCategories", class: "promptkit-wildcard-categories",
+                            for (ci, c) in s.categories.iter().enumerate() {
+                                CategoryView { key: "{c.id}", ci, category: c.clone() }
+                            }
+                        }
+                    }
+                    div { class: "promptkit-section promptkit-profile-creator",
+                        h3 { "Create New Profile" }
+                        div { class: "profile-creator-form",
+                            div { class: "form-group",
+                                label { r#for: "newProfileName", "Profile Name:" }
+                                input {
+                                    r#type: "text",
+                                    id: "newProfileName",
+                                    placeholder: "Enter profile name...",
+                                    value: "{s.profile_name}",
+                                    oninput: move |e| ui.studio.write().profile_name = e.value(),
+                                }
+                            }
+                            div { class: "form-group",
+                                label { r#for: "newProfileDescription", "Description:" }
+                                input {
+                                    r#type: "text",
+                                    id: "newProfileDescription",
+                                    placeholder: "Brief description...",
+                                    value: "{s.profile_description}",
+                                    oninput: move |e| ui.studio.write().profile_description = e.value(),
+                                }
+                            }
+                            div { class: "form-group",
+                                label { r#for: "newProfilePositive", "Positive Prompts:" }
+                                textarea {
+                                    id: "newProfilePositive",
+                                    placeholder: "Enter positive prompts (comma separated)...",
+                                    value: "{s.profile_positive}",
+                                    oninput: move |e| ui.studio.write().profile_positive = e.value(),
+                                }
+                            }
+                            div { class: "profile-creator-actions",
+                                button {
+                                    id: "createProfileBtn",
+                                    class: "promptkit-btn promptkit-btn-primary",
+                                    onclick: move |_| create_profile(ui),
+                                    "Create Profile"
+                                }
+                                button {
+                                    id: "clearProfileFormBtn",
+                                    class: "promptkit-btn promptkit-btn-secondary",
+                                    onclick: move |_| {
+                                        let mut s = ui.studio.write();
+                                        s.profile_name.clear();
+                                        s.profile_description.clear();
+                                        s.profile_positive.clear();
+                                    },
+                                    "Clear Form"
+                                }
+                            }
+                        }
+                    }
+                }
+                div { class: "promptkit-right",
+                    div { class: "promptkit-section promptkit-output",
+                        h3 { "Generated Prompt" }
+                        div { class: "promptkit-prompt-sections",
+                            Output { id: "promptKitTopSection", label: "Top Section (Profile Terms)",
+                                placeholder: "Profile terms will appear here...", value: prompt.top }
+                            Output { id: "promptKitMiddleSection", label: "Middle Section (Wildcards)",
+                                placeholder: "Wildcard selections will appear here...", value: prompt.middle }
+                            Output { id: "promptKitBottomSection", label: "Bottom Section (Additional)",
+                                placeholder: "Additional terms can be added here...", value: prompt.bottom }
+                            Output { id: "promptKitPositiveOutput", label: "Final Combined Prompt",
+                                placeholder: "Your final prompt will appear here...", value: prompt.positive }
+                        }
+                    }
+                    div { class: "promptkit-section promptkit-save-options",
+                        h3 { "Save Options" }
+                        label { r#for: "promptKitSnippetName", "Snippet Name:" }
+                        input {
+                            r#type: "text",
+                            id: "promptKitSnippetName",
+                            placeholder: "Enter snippet name...",
+                            value: "{s.snippet_name}",
+                            oninput: move |e| ui.studio.write().snippet_name = e.value(),
+                        }
+                        label { r#for: "promptKitSnippetTags", "Tags:" }
+                        input {
+                            r#type: "text",
+                            id: "promptKitSnippetTags",
+                            placeholder: "comma, separated, tags",
+                            value: "{s.snippet_tags}",
+                            oninput: move |e| ui.studio.write().snippet_tags = e.value(),
+                        }
+                        label { r#for: "promptKitSnippetFolder", "Folder:" }
+                        select {
+                            id: "promptKitSnippetFolder",
+                            value: "{s.snippet_folder}",
+                            onchange: move |e| ui.studio.write().snippet_folder = e.value(),
+                            option { value: "", "Root folder" }
+                            for (name, path, depth) in folders {
+                                option { value: "{path}", selected: path == s.snippet_folder,
+                                    {format!("{}{name}", "  ".repeat(depth))}
+                                }
+                            }
+                        }
+                    }
+                }
+                div { class: "promptkit-actions",
+                    button {
+                        id: "promptKitClearBtn",
+                        class: "promptkit-btn promptkit-btn-danger",
+                        onclick: move |_| clear_all(ui),
+                        "Clear All"
+                    }
+                    button {
+                        id: "promptKitCancelBtn",
+                        class: "promptkit-btn promptkit-btn-secondary",
+                        onclick: move |_| ui.studio.write().open = false,
+                        "Cancel"
+                    }
+                    button {
+                        id: "promptKitSaveBtn",
+                        class: "promptkit-btn promptkit-btn-primary",
+                        onclick: move |_| save_snippet(ui),
+                        "Save Snippet"
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A read-only prompt textarea with its label.
+#[component]
+fn Output(
+    id: &'static str,
+    label: &'static str,
+    placeholder: &'static str,
+    value: String,
+) -> Element {
+    rsx! {
+        div { class: "promptkit-section-group",
+            label { "{label}" }
+            textarea { id, placeholder, readonly: true, value: "{value}" }
+        }
+    }
+}
+
+/// createWildcardCategoryElement.
+#[component]
+fn CategoryView(ci: usize, category: Category) -> Element {
+    let mut ui = use_context::<Ui>();
+    let s = ui.studio.read();
+    let c = &category;
+    let expanded = s.expanded.contains(&c.id);
+    let pulse_id = format!("category:{}", c.id);
+    let style = if s.pulse.as_ref() == Some(&pulse_id) {
+        Some("transform: scale(1.02);")
+    } else if s.shuffled.contains(&c.id) {
+        Some("transform: scale(1);")
+    } else {
+        None
+    };
+    let id = c.id.clone();
+    rsx! {
+        div {
+            class: if expanded { "promptkit-wildcard-category expanded" } else { "promptkit-wildcard-category" },
+            "data-category": "{c.id}",
+            style,
+            div {
+                class: "promptkit-wildcard-category-header",
+                onclick: move |_| {
+                    let mut s = ui.studio.write();
+                    if !s.expanded.remove(&id) {
+                        s.expanded.insert(id.clone());
+                    }
+                },
+                div { class: "header-content", title: "{c.description()}", "{c.name}" }
+                button {
+                    class: "category-randomize-btn",
+                    title: "Randomize all wildcards in {c.name}",
+                    onclick: move |e| {
+                        e.stop_propagation();
+                        shuffle(ui, ci);
+                    },
+                    i { "data-feather": "shuffle", Icon { name: "shuffle" } }
+                }
+            }
+            div { class: "promptkit-wildcard-grid",
+                for (wi, w) in c.wildcards.iter().enumerate() {
+                    WildcardView { key: "{w.id}", ci, wi, category: c.clone(), wildcard: w.clone() }
+                }
+            }
+        }
+    }
+}
+
+/// createWildcardElement: name, count, lock, section, dice.
+#[component]
+fn WildcardView(ci: usize, wi: usize, category: Category, wildcard: wc::Wildcard) -> Element {
+    let mut ui = use_context::<Ui>();
+    let s = ui.studio.read();
+    let k = key(&category, &wildcard);
+    let locked = s.locks.contains(&k);
+    let section = s
+        .sections
+        .get(&k)
+        .cloned()
+        .unwrap_or_else(|| "middle".into());
+    let dice = format!("dice:{k}");
+    let dice_style = if s.pulse.as_ref() == Some(&dice) {
+        Some("transform: scale(1.1);")
+    } else if s.rolled.contains(&dice) {
+        Some("transform: scale(1);")
+    } else {
+        None
+    };
+    let n = wildcard.items.len();
+    let name = wildcard.name.clone();
+    let (k_lock, k_section) = (k.clone(), k.clone());
+    rsx! {
+        div { class: "promptkit-wildcard-item",
+            div { class: "wildcard-info",
+                div { class: "wildcard-name", "{wildcard.name}" }
+                div { class: "wildcard-count", "{n} items" }
+            }
+            div { class: "wildcard-controls-row",
+                button {
+                    class: if locked { "wildcard-lock-btn locked" } else { "wildcard-lock-btn" },
+                    title: if locked { "Unlock wildcard (currently locked)" } else { "Lock wildcard (currently unlocked)" },
+                    onclick: move |e| {
+                        e.stop_propagation();
+                        toggle_lock(ui, k_lock.clone(), name.clone());
+                    },
+                    if locked {
+                        i { "data-feather": "lock", Icon { name: "lock" } }
+                    } else {
+                        i { "data-feather": "unlock", Icon { name: "unlock" } }
+                    }
+                }
+                select {
+                    class: "wildcard-section-selector",
+                    title: "Select which section this wildcard goes to",
+                    value: "{section}",
+                    onchange: move |e| {
+                        ui.studio.write().sections.insert(k_section.clone(), e.value());
+                    },
+                    option { value: "middle", selected: section == "middle", "Middle" }
+                    option { value: "top", selected: section == "top", "Top" }
+                    option { value: "bottom", selected: section == "bottom", "Bottom" }
+                }
+                button {
+                    class: "dice-button",
+                    title: "Randomize {wildcard.name} ({n} items)",
+                    style: dice_style,
+                    onclick: move |e| {
+                        e.stop_propagation();
+                        roll(ui, ci, wi);
+                    },
+                    i { "data-feather": "refresh-cw", Icon { name: "refresh-cw" } }
+                }
+            }
+        }
+    }
+}
