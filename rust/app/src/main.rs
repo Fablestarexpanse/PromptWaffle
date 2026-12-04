@@ -266,7 +266,7 @@ fn Main(generation: u32) -> Element {
                                 onclick: move |_| ui.modal.set(ui::Modal::NewFolder) }
                             HeaderTool { id: "newSnippetBtn", title: "Create new snippet (Ctrl+N)", icon: "file-plus", label: "Snippet",
                                 onclick: move |_| ui.modal.set(ui::Modal::new_snippet("")) }
-                            HeaderTool { id: "promptKitBtn", title: "Wildcard Studio - Build prompts with wildcards", icon: "smile", label: "Wildcard Studio",
+                            HeaderTool { id: "promptKitBtn", title: "Wildcard Studio - Build prompts with wildcards", icon: "shuffle", label: "Wildcard Studio",
                                 onclick: move |_| wildcards::open(ui) }
                             SortTool {}
                             HeaderTool {
@@ -284,6 +284,7 @@ fn Main(generation: u32) -> Element {
                         input {
                             r#type: "text",
                             id: "tagSearchInput",
+                            aria_label: "Search snippets by tag",
                             placeholder: "Search by tags (Ctrl+F)",
                             value: "{ui.search}",
                             oninput: move |e| ui.search.set(e.value()),
@@ -357,7 +358,7 @@ fn HeaderTool(
 ) -> Element {
     rsx! {
         div { class: "header-tool",
-            button { class: "action-button", id, title,
+            button { class: "action-button", id, title, aria_label: title,
                 onclick: move |e: MouseEvent| {
                     if let Some(h) = &onclick {
                         e.stop_propagation();

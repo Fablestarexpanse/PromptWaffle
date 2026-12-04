@@ -401,7 +401,7 @@ pub fn WildcardStudio() -> Element {
                             div { class: "profile-creator-actions",
                                 button {
                                     id: "createProfileBtn",
-                                    class: "promptkit-btn promptkit-btn-primary",
+                                    class: "promptkit-btn promptkit-btn-secondary",
                                     onclick: move |_| create_profile(ui),
                                     "Create Profile"
                                 }

@@ -6238,3 +6238,56 @@ button, input, select, textarea {
 .promptkit-profile-creator .form-group label {
   font-size: 12px;
 }
+
+/* The open metadata panel takes the board's height and scrolls inside,
+   instead of a fixed 700px that made the whole page scroll. */
+.metadata-panel:not(.collapsed) {
+  height: auto;
+  align-self: stretch;
+  contain: size;
+  min-height: 320px;
+}
+.metadata-panel:not(.collapsed) .metadata-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* ---- Quieter: Wildcard Studio ---- */
+
+/* Section headings stand on weight alone; no accent stripe beside them. */
+.promptkit-section h3::before {
+  display: none;
+}
+
+/* Randomize controls are frequent and repeated per row, so they are quiet
+   ghost buttons; the studio's one filled action is Save. */
+.promptkit-wildcard-category-header .category-randomize-btn,
+.dice-button {
+  background: transparent;
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+}
+.promptkit-wildcard-category-header .category-randomize-btn:hover,
+.dice-button:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  transform: none;
+  box-shadow: none;
+}
+
+/* Drawn chevron instead of a text glyph. */
+.promptkit-wildcard-category-header::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  margin: 0 4px 4px 10px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg);
+  flex-shrink: 0;
+}
+.promptkit-wildcard-category.expanded .promptkit-wildcard-category-header::after {
+  transform: rotate(-135deg);
+  margin-bottom: -4px;
+}
