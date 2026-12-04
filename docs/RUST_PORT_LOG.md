@@ -1,11 +1,12 @@
 # Rust port log
 
-NEXT: M6b done (branch `rust-port`): Check for Updates and self-update
-over electron-updater's feed (latest.yml + sha512 + NSIS installer). M6c
-next: the Windows NSIS installer (same appId com.promptwaffle.app and
-artifact name `PromptWaffle-Setup-<version>.exe`, so 1.x installs update
-into 2.0) and the smoke test. Check every step with the compare-* scripts
-(compare-m6b needs `cargo build --example fake_installer`) and `cargo test`.
+NEXT: M6c done (branch `rust-port`): `node scripts/build-rust-installer.js`
+builds dist-rust\PromptWaffle-Setup-<version>.exe + latest.yml with
+electron-builder's NSIS template. Not yet run: a real install (writes to
+%LOCALAPPDATA%\Programs\promptwaffle, the registry, shortcuts) and a real
+GitHub pre-release for the update path; both wait for Ronan's go-ahead.
+M7 next: parity pass against the README, then 2.0.0. Per Ronan, each step
+checks only what it changes (no full sweep).
 
 ## How to run
 
@@ -632,6 +633,36 @@ installer and latest.yml is published (M6c).
 - Flake seen: in the M6b sweep compare-cards once differed by a card's x
   after a drag (Rust 182); it passed alone twice right after. A drag under
   load; watch for it.
+
+## M6c (2026-12-04): Windows installer
+
+Ronan dropped the smoke test from M6 ("focus on the function you are
+moving/fixing"); steps now run only their own checks.
+
+- `scripts/build-rust-installer.js`: `cargo build --release`, stages
+  `dist-rust/win-unpacked/PromptWaffle.exe` (the NSIS script starts and
+  closes `<productName>.exe`) and `resources/{boards,snippets,profiles,
+  wildcards}` (the first-run seed `bundled_dir` looks for beside the exe),
+  then runs electron-builder `--win nsis --prepackaged` with package.json's
+  build config: appId com.promptwaffle.app, one-click per-user install to
+  %LOCALAPPDATA%\Programs\promptwaffle, artifact
+  `PromptWaffle-Setup-<version>.exe`, version from rust/Cargo.toml. Same
+  installer family as 1.x, so installing over 1.x replaces it in place and
+  %APPDATA%\promptwaffle stays.
+- electron-builder writes latest.yml even for 2.0.0-alpha.0 (not
+  alpha.yml). Both updaters find releases through GitHub's
+  /releases/latest, which skips releases marked pre-release; an alpha or
+  beta must be published as a GitHub pre-release or 1.x installs will
+  update to it.
+- Checked without installing: the installer's payload (7za from
+  electron-builder's cache) holds an exe byte-identical to
+  target/release/promptwaffle.exe and the four seed folders identical to
+  the repo's; latest.yml's sha512 and size match the installer (3.7 MB);
+  its layout is the one pw_core::update::parse_latest reads (files/url/
+  sha512/size, path, releaseDate).
+- Not checked: running the installer (it would replace a real install's
+  registration and shortcuts), the installed app starting, and an update
+  from a real GitHub release.
 
 ## Electron bugs the Rust app does not copy
 
