@@ -12,3 +12,4 @@ pub mod state;
 pub mod store;
 pub mod tree;
 pub mod txt;
+pub mod wildcards;

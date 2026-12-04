@@ -279,6 +279,40 @@ impl Store {
         Ok(join_rel(folder, &format!("snippet_{at}.json")))
     }
 
+    /// Wildcard Studio's Save Snippet (saveAsSnippet): `<name>_<ms>.json`
+    /// in `folder` (a tree path, "" for the root), the prompt as it is,
+    /// tags split on commas and trimmed (empty ones kept, as Electron does).
+    /// Returns the new snippet's path relative to snippets/.
+    pub fn save_studio_snippet(
+        &self,
+        folder: &str,
+        name: &str,
+        text: &str,
+        tags: &str,
+    ) -> Result<String> {
+        let dir = self.resolve(folder)?;
+        let at = now_ms();
+        let file = format!("{}_{at}.json", crate::wildcards::file_safe(name, false));
+        let tags: Vec<&str> = if tags.is_empty() {
+            Vec::new()
+        } else {
+            tags.split(',').map(str::trim).collect()
+        };
+        let snippet = json!({
+            "id": format!("snippet_{at}"),
+            "text": text,
+            "tags": tags,
+            "created": at,
+            "modified": at,
+            "title": name,
+            "description": "Generated with PromptKit",
+            "category": folder,
+            "version": "1.0",
+        });
+        Self::write_json(&dir.join(&file), &snippet)?;
+        Ok(join_rel(folder, &file))
+    }
+
     /// Save from the edit dialog: new text and tags, `modified` now; every
     /// other field and the key order stay as they were.
     pub fn update_snippet(&self, rel: &str, text: &str, tags: &str) -> Result<()> {

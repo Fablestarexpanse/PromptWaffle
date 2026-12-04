@@ -1,11 +1,10 @@
 # Rust port log
 
-NEXT: M3 done (branch `rust-port`): M3d added the image metadata panel
-(boards/metadata.json, one-time import from Electron's localStorage). M4
-next: Wildcard Studio, profiles, PromptKit. Check every step with
-compare-m3d, compare-m3c, compare-m3b, compare-m3, compare-m2c,
-compare-cards, compare-board, compare-actions, compare-sidebar and
-`cargo test`.
+NEXT: M4 done (branch `rust-port`): Wildcard Studio, Save Snippet,
+Create Profile, both snippet-menu entries. M5 next: Character Builder.
+Check every step with compare-m4b, compare-m4, compare-m3d, compare-m3c,
+compare-m3b, compare-m3, compare-m2c, compare-cards, compare-board,
+compare-actions, compare-sidebar and `cargo test`.
 
 ## How to run
 
@@ -21,6 +20,9 @@ node scripts/compare-m2c.js [dataFolder]       # compiled prompt + board actions
 node scripts/compare-m3.js [dataFolder]        # board reference images
 node scripts/compare-m3b.js [dataFolder]       # reference image viewer
 node scripts/compare-m3c.js [dataFolder]       # live preview + floating viewer
+node scripts/compare-m3d.js [dataFolder]       # image metadata panel
+node scripts/compare-m4.js [dataFolder]        # Wildcard Studio
+node scripts/compare-m4b.js [dataFolder]       # what Wildcard Studio writes
 node scripts/html-to-rsx.js   # regenerate rust/app/src/board_markup.rs from index.html
 ```
 
@@ -351,6 +353,77 @@ node scripts/html-to-rsx.js   # regenerate rust/app/src/board_markup.rs from ind
   tests pass; clippy clean.
 - Harness: compare-cards `run()` also returns `eval`.
 
+## M4a (2026-12-03): Wildcard Studio
+
+- M4 is split: M4a the studio itself (reads, rolls, assembles); M4b what
+  it writes (Save Snippet, Create Profile, the snippet menus' "Create
+  Wildcard Studio Profile" and "Edit with PromptKit").
+- `rust/core/src/wildcards.rs`: categories (folders of `wildcards/`,
+  directory order, kept when empty) and their lists (`.txt`, one item per
+  line, blanks and `#` lines dropped, a leading `-`/`*` removed, empty
+  lists skipped), display names ("hair_color" -> "Hair Color"), the
+  default lists written only when `wildcards/` is missing, profiles
+  (`profiles/*.json` and the name/description/`positive:`/`negative:`
+  `.txt` form; a file that does not parse is skipped and logged), and
+  assemblePrompts (profile terms + top items, middle, bottom; joined and
+  de-duplicated case-insensitively; the negative from the profile). 5
+  tests.
+- `rust/app/src/wildcards.rs`: #promptKitModal as Electron builds it
+  (feather `<i>` wrappers kept round each icon `<svg>`): profile select,
+  categories (first unfolded, header folds), per list lock / section /
+  dice with Electron's titles, toasts and the 200 ms scale "pulse" left
+  as `transform: scale(1)`, category shuffle (locks respected, its three
+  messages, "No wildcards to randomize in this category"), the four
+  read-only prompt boxes, the profile form with Clear Form, the save
+  options (name, tags, folder select from the sidebar tree with native
+  paths), Clear All, Cancel. Opened from #promptKitBtn and
+  #openWildcardStudioBtn. Each open reloads lists and profiles, toasts
+  categories that came or went since the last open, clears the rolls,
+  the profile, the sections and the folder; locks and typed form text
+  stay, as in Electron. Create Profile and Save Snippet toast "not in the
+  Rust app yet" until M4b.
+- Dice use a random pick from std's RandomState (no rand crate).
+- compare-m4.js: a fixture holding exactly Electron's default lists (its
+  rewrite then changes nothing), a `zz_fixed` category of one-item lists
+  (so both apps roll the same), an empty category, one profile, a broken
+  one and a README. Steps: open, fold, unfold, roll, re-roll, move lists
+  to top/bottom, duplicate item (de-duplicated), lock, roll locked,
+  shuffle, shuffle empty, unlock, fill and clear the forms, Clear All,
+  lock, Cancel, then a category added and one removed on disk and the
+  studio reopened from the controls button, roll the new list. Modal DOM
+  (styles by computed meaning, `readonly` by presence, profile select
+  masked to its placeholder), field values and toasts per step; wildcard
+  files the same in both; Rust's board files untouched. Rust alone: the
+  profile list and a profile's terms in the top section. Proof: `M4A
+  IDENTICAL`.
+
+## M4b (2026-12-03): what Wildcard Studio writes
+
+- `rust/core`: `Store::save_studio_snippet` (file `<name>_<ms>.json`, `[^a-zA-Z0-9]`
+  -> `_` per UTF-16 unit, in the chosen folder; keys and order as
+  Electron: id, text, tags, created, modified, title, description
+  "Generated with PromptKit", category, version), `wildcards::check_profile`
+  / `create_profile` (`profiles/<lower name>.json`, id `profile_<ms>`,
+  terms split on commas, empties dropped, negative `[]`, description
+  "Custom profile" when empty), `profile_from_snippet` (name from the first
+  three words, cut to 30 UTF-16 units; description quotes the first 100
+  units and adds "..." past that). 4 new tests.
+- `rust/app`: Save Snippet (refuses without a name, saves the positive
+  prompt, redraws the sidebar, closes, toasts), Create Profile (its two
+  refusals, then the file, the list reloaded, the form cleared), "Create
+  Wildcard Studio Profile" from the right-click and click menus (empty
+  snippet: "No snippet content to create profile from"; otherwise the
+  form filled, scrolled to and the name selected), "Edit with PromptKit"
+  opens the studio.
+- compare-m4b.js: save without a name, roll two lists, save into
+  `Fixture\Deep` with a non-ASCII name and loose tags, reopen, the two
+  profile refusals and a profile, the profile form from a long snippet's
+  right-click menu and from an empty snippet's click menu. Modal, fields,
+  focus, sidebar and toasts per step; the written snippet and profile
+  files byte-identical (times masked); Rust's board files untouched but
+  for `uiState.expandedFolders` (saved on change since M1c). Proof:
+  `M4B IDENTICAL` three runs in a row.
+
 ## Electron bugs the Rust app does not copy
 
 Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
@@ -474,6 +547,29 @@ Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
 - The late "Tutorial completed!" toast (from Skip Tutorial) sits over the
   metadata panel's lock button and swallows clicks for its lifetime.
   compare-m3d removes Electron's toasts before each click.
+- Wildcard Studio (M4) never sees the `wildcards/` or `profiles/` folder:
+  `exists()` runs the path through validateAndSanitizePath with the file
+  extension allow-list, and a folder has no extension, so it is false.
+  Results: the profile list is always empty (Create Profile writes the
+  file and still shows nothing), and every time the studio opens
+  createDefaultWildcardStructure rewrites `character/gender.txt`, `age.txt`,
+  `hair_color.txt`, `hair_style.txt`, `eye_color.txt`, `clothing/style.txt`,
+  `type.txt`, `scene/setting.txt`, `lighting.txt`, `art_style/style.txt`
+  and `quality.txt` with its built-in lists, losing the user's edits
+  (checked: a custom age.txt came back as "young/adult/elderly"). Rust
+  creates the defaults only when `wildcards/` is missing and loads the
+  profiles.
+- Reopening Wildcard Studio resets the profile select and each list's
+  section select on screen but keeps the old profile and sections in
+  use, so the prompt follows choices the screen no longer shows. Rust
+  clears them on open. (Not reachable in Electron today for the profile,
+  which never loads.)
+- The new/removed category toast says "categoryies" for more than one.
+  Rust says "categories"; compare-m4 adds and removes one of each.
+- Profiles load once per session; Rust reloads them on each open.
+- "Edit with PromptKit" (both snippet menus) calls
+  `promptKitUI.loadFromSnippet`, which does not exist, so it only toasts
+  "Error opening PromptKit". Rust opens the studio.
 
 ## Deferred to M2 (boards)
 

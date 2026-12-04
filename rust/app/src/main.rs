@@ -15,6 +15,7 @@ mod menus;
 mod metadata;
 mod sidebar;
 mod ui;
+mod wildcards;
 
 use base64::Engine;
 use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
@@ -188,7 +189,8 @@ fn App() -> Element {
                                 onclick: move |_| ui.modal.set(ui::Modal::NewFolder) }
                             HeaderTool { id: "newSnippetBtn", title: "Create new snippet", icon: "file-plus", label: "Snippet",
                                 onclick: move |_| ui.modal.set(ui::Modal::new_snippet("")) }
-                            HeaderTool { id: "promptKitBtn", title: "Wildcard Studio - Build prompts with wildcards", icon: "smile", label: "Wildcard Studio" }
+                            HeaderTool { id: "promptKitBtn", title: "Wildcard Studio - Build prompts with wildcards", icon: "smile", label: "Wildcard Studio",
+                                onclick: move |_| wildcards::open(ui) }
                             SortTool {}
                             HeaderTool {
                                 id: "collapseAllBtn",
@@ -256,6 +258,7 @@ fn App() -> Element {
         images::CenteredWarning {}
         images::ImagePreview {}
         images::ImageViewer {}
+        wildcards::WildcardStudio {}
         dialogs::Toasts {}
     }
 }

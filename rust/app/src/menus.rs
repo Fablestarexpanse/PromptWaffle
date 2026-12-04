@@ -29,10 +29,6 @@ pub fn Menus() -> Element {
     }
 }
 
-fn not_ported(mut ui: Ui) {
-    ui.toast("info", "Wildcard Studio is not in the Rust app yet");
-}
-
 pub fn edit(mut ui: Ui, path: &str) {
     if let Some(s) = ui.find_snippet(path) {
         ui.modal.set(Modal::EditSnippet {
@@ -47,19 +43,29 @@ pub fn edit(mut ui: Ui, path: &str) {
 fn ContextMenu(menu: Menu) -> Element {
     let mut ui = use_context::<Ui>();
     let path = menu.path.clone();
-    let (p_edit, p_dup, p_del) = (path.clone(), path.clone(), path.clone());
+    let (p_edit, p_dup, p_del, p_profile) =
+        (path.clone(), path.clone(), path.clone(), path.clone());
     rsx! {
         div {
             id: "snippetContextMenu",
             class: "context-menu",
             style: "position: fixed; left: {menu.x}px; top: {menu.y}px; z-index: 999999;",
             if menu.promptkit {
-                div { class: "context-menu-item", onclick: move |_| not_ported(ui),
+                // Electron then calls a loadFromSnippet that does not
+                // exist and toasts "Error opening PromptKit"
+                // (RUST_PORT_LOG.md); the studio opening is what works.
+                div { class: "context-menu-item", onclick: move |_| {
+                        ui.menu.set(None);
+                        crate::wildcards::open(ui);
+                    },
                     Icon { name: "layers" }
                     "Edit with PromptKit"
                 }
             }
-            div { class: "context-menu-item", onclick: move |_| not_ported(ui),
+            div { class: "context-menu-item", onclick: move |_| {
+                    ui.menu.set(None);
+                    crate::wildcards::profile_from_snippet(ui, &p_profile);
+                },
                 Icon { name: "smile" }
                 "Create Wildcard Studio Profile"
             }
@@ -97,13 +103,17 @@ const QUICK_ITEM: &str = "padding: 8px 16px; cursor: pointer; display: flex; ali
 
 #[component]
 fn QuickMenu(menu: Menu) -> Element {
-    let ui = use_context::<Ui>();
+    let mut ui = use_context::<Ui>();
     let path = menu.path.clone();
+    let p_profile = path.clone();
     rsx! {
         div {
             class: "quick-action-menu",
             style: "position: fixed; background: rgb(44, 62, 80); border: 1px solid rgb(52, 73, 94); border-radius: 8px; padding: 8px 0px; box-shadow: rgba(0, 0, 0, 0.3) 0px 4px 12px; z-index: 10001; min-width: 200px; font-size: 14px; left: {menu.x}px; top: {menu.y}px;",
-            div { class: "quick-action-item", style: QUICK_ITEM, onclick: move |_| not_ported(ui),
+            div { class: "quick-action-item", style: QUICK_ITEM, onclick: move |_| {
+                    ui.menu.set(None);
+                    crate::wildcards::profile_from_snippet(ui, &p_profile);
+                },
                 QuickIcon { name: "smile" }
                 "Create Wildcard Studio Profile"
             }

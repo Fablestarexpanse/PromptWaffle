@@ -188,6 +188,8 @@ pub struct Ui {
     pub selection: Signal<Option<Selection>>,
     /// The "Image Limit Reached" warning's message while shown.
     pub warning: Signal<Option<String>>,
+    /// Wildcard Studio (#promptKitModal).
+    pub studio: Signal<crate::wildcards::Studio>,
     /// The sidebar board image hover preview.
     pub image_preview: Signal<Option<crate::images::Preview>>,
     /// The reference image open in the full-size viewer.
@@ -238,6 +240,7 @@ impl Ui {
             hovered_board: Signal::new(None),
             selection: Signal::new(None),
             warning: Signal::new(None),
+            studio: Signal::new(Default::default()),
             image_preview: Signal::new(None),
             viewer: Signal::new(None),
             live: Signal::new(None),

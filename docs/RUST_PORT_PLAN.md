@@ -61,7 +61,7 @@ check).
 | M1 ✅ | Snippets: create/edit/delete/duplicate, folders, tags, search, sort, context menus, sidebar drag-and-drop | Every snippet action from the README works on a copy of real data |
 | M2 ✅ | Boards: cards, drag, resize, lock, colors, split selected card text into a snippet, compiled prompt, copy, save as snippet, export Markdown, Send to ComfyUI file | Same board renders identically to Electron, side by side |
 | M3 ✅ | Images: reference images, thumbnails, image viewer window, live preview folder watch, metadata panel | Drop/expand/remove images; live preview picks up a new file |
-| M4 | Wildcard Studio, profiles, PromptKit | Dice, sections, dedup, profile creation, auto-refresh |
+| M4 ✅ | Wildcard Studio, profiles, PromptKit (M4a studio: dice, sections, dedup, locks, auto-refresh; M4b Save Snippet, profile creation, snippet menus) | Dice, sections, dedup, profile creation, auto-refresh |
 | M5 | Character Builder (largest single feature) | Create/edit/duplicate/delete characters with images; Daisy loads unchanged |
 | M6 | Backup/restore zip, update check + self-update from GitHub Releases, Windows installer, smoke test | Installer installs, smoke passes, update from a test release works |
 | M7 | Parity pass against the README feature list, then 2.0.0 | Checklist all green; Electron code removed from `main` |
