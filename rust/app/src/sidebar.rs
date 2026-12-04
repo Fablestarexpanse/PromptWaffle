@@ -247,6 +247,7 @@ fn SnippetItem(path: String, snippet: Snippet, depth: usize, is_last: bool) -> E
     let character = snippet.is_character();
     let pad = depth * DEPTH + 8;
     let text = snippet.text.clone().unwrap_or_default();
+    let aria = format!("Add to board: {}", text.chars().take(60).collect::<String>());
     // Snippet.js: tooltip for long text, or any character with text.
     let tip = (text.chars().count() > 80 || (character && !text.is_empty())).then_some(text);
     let (tip_enter, tip_move) = (tip.clone(), tip);
@@ -283,6 +284,8 @@ fn SnippetItem(path: String, snippet: Snippet, depth: usize, is_last: bool) -> E
                 ui.menu.set(Some(Menu { kind: MenuKind::Context, x: p.x, y: p.y, path: p_ctx.clone(), promptkit }));
             },
             tabindex: "0",
+            role: "button",
+            aria_label: "{aria}",
             onclick: move |e| {
                 e.stop_propagation();
                 ui.menu.set(None);

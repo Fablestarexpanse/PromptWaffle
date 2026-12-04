@@ -6515,3 +6515,9 @@ textarea::placeholder,
   background: var(--bg-panel);
   z-index: 2;
 }
+
+/* Card actions: 28px targets (were 24px). */
+.board-card .card-actions button {
+  min-width: 28px;
+  min-height: 28px;
+}
