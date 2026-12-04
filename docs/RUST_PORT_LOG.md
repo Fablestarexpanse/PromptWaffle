@@ -745,6 +745,28 @@ Every bullet under README "Features", against the Rust app.
   a restart: no tour), B (Escape, Ctrl+Shift+T, restart), C (backdrop),
   and Ctrl+Shift+U in Rust only against a closed port.
 
+## Impeccable critique of the main window (2026-12-04): decisions
+
+Score 17/40, 42 findings (P0 5, P1 11, P2 15, P3 11). The full report is in
+`.impeccable/critique/2026-12-04T07-56-22Z__rust-app-src-main-rs.md`, which is not committed.
+
+Ronan's rulings:
+- **Defects now, design after 2.0.** These are fixed before the redesign because they
+  are bugs, not parity choices:
+  - F9: the snippet context menu and quick menu are not clamped to the viewport, so
+    Duplicate and Delete can render off-screen.
+  - F10: the Wildcard Studio footer sits on top of the content.
+  - F5: the sidebar scrolls away and leaves a black void.
+  - F11: Escape does not close the menus or Wildcard Studio.
+
+  Layout and visual changes wait until 2.0 has shipped.
+- **Post-2.0 direction: a quiet tool, prompt first.**
+  - The chrome is neutral.
+  - The board and a docked, always-visible compiled prompt dominate the window.
+  - Send to ComfyUI is the only primary button.
+- **First fix pass: P0 and P1.** The 16 issues are F1-F11, F15, F21, F22, F24 and F28.
+- **Image Metadata: collapsed until used.**
+
 ## 2.0.0 (2026-12-04): decisions
 
 Ronan, asked before any change ("Go to 2.0.0"):
