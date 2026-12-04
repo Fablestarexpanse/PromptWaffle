@@ -654,13 +654,13 @@ pub fn CharacterBuilder() -> Element {
                                     div { class: "preview-actions",
                                         button {
                                             id: "copyToClipboardBtn",
-                                            class: "character-builder-btn character-builder-btn-info",
+                                            class: "character-builder-btn character-builder-btn-secondary",
                                             onclick: move |_| copy(ui),
                                             "Copy to Clipboard"
                                         }
                                         button {
                                             id: "exportMarkdownBtn",
-                                            class: "character-builder-btn character-builder-btn-warning",
+                                            class: "character-builder-btn character-builder-btn-secondary",
                                             onclick: move |_| export_markdown(ui),
                                             "Export Markdown"
                                         }
@@ -686,13 +686,13 @@ pub fn CharacterBuilder() -> Element {
                                     }
                                     button {
                                         id: "clearCharacterBtn",
-                                        class: "character-builder-btn character-builder-btn-warning",
+                                        class: "character-builder-btn character-builder-btn-secondary",
                                         onclick: move |_| clear(ui),
                                         "Clear"
                                     }
                                     button {
                                         id: "addToBoardBtn",
-                                        class: "character-builder-btn character-builder-btn-success",
+                                        class: "character-builder-btn character-builder-btn-secondary",
                                         onclick: move |_| add_to_board(ui),
                                         "Add to Board"
                                     }

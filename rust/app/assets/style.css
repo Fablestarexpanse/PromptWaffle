@@ -6038,3 +6038,83 @@ select {
   outline: 2px solid var(--border-focus);
   outline-offset: -2px;
 }
+
+/* --- Redesign: Wildcard Studio Clear All, set apart and quiet --- */
+#promptKitClearBtn {
+  margin-right: auto;
+  background: transparent;
+  border: 1px solid transparent;
+  color: #f87171;
+}
+
+#promptKitClearBtn:hover {
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.4);
+}
+
+/* --- Redesign: Character Builder at a readable size, actions pinned --- */
+.character-builder-right {
+  overflow: hidden;
+}
+
+.character-builder-right .character-builder-section,
+.character-builder-right .character-editor {
+  min-height: 0;
+}
+
+.character-builder-modal .form-group {
+  margin-bottom: 8px;
+}
+
+.character-builder-modal .form-group label {
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+
+.character-builder-modal .form-group input,
+.character-builder-modal .form-group select {
+  font-size: 14px;
+  padding: 6px 10px;
+  min-height: 32px;
+}
+
+.character-builder-btn,
+.preview-actions .character-builder-btn {
+  font-size: 13px;
+  padding: 8px 14px;
+  min-height: 32px;
+}
+
+.character-builder-btn-secondary {
+  color: var(--text-primary);
+}
+
+.character-preview-section h4 {
+  font-size: 13px;
+}
+
+.character-preview-text {
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.character-actions {
+  gap: 6px;
+}
+
+.character-action-btn {
+  font-size: 12px;
+  padding: 6px 10px;
+  min-height: 32px;
+}
+
+.character-action-btn.danger {
+  color: #f87171;
+}
+
+.character-image-btn,
+.character-image-remove {
+  font-size: 12px;
+  padding: 6px 10px;
+  min-height: 28px;
+}

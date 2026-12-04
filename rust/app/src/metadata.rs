@@ -245,7 +245,7 @@ pub fn MetadataPanel() -> Element {
                     input {
                         r#type: "number",
                         id: "cfgInput",
-                        placeholder: "7",
+                        placeholder: "e.g., 7",
                         min: "1",
                         max: "30",
                         step: "0.5",
@@ -261,7 +261,7 @@ pub fn MetadataPanel() -> Element {
                     input {
                         r#type: "number",
                         id: "seedInput",
-                        placeholder: "123456789",
+                        placeholder: "e.g., 123456789",
                         value: v("seed"),
                         disabled: locked,
                         opacity,
@@ -274,7 +274,7 @@ pub fn MetadataPanel() -> Element {
                     input {
                         r#type: "number",
                         id: "stepsInput",
-                        placeholder: "20",
+                        placeholder: "e.g., 20",
                         min: "1",
                         max: "150",
                         value: v("steps"),
@@ -319,7 +319,7 @@ pub fn MetadataPanel() -> Element {
                     input {
                         r#type: "number",
                         id: "clipskipInput",
-                        placeholder: "1",
+                        placeholder: "e.g., 1",
                         min: "1",
                         max: "12",
                         value: v("clipskip"),
@@ -334,7 +334,7 @@ pub fn MetadataPanel() -> Element {
                     input {
                         r#type: "text",
                         id: "sizeInput",
-                        placeholder: "512x768",
+                        placeholder: "e.g., 512x768",
                         value: v("size"),
                         disabled: locked,
                         opacity,

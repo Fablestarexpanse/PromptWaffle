@@ -822,6 +822,25 @@ show a run.
     that function later".** The button, `send_to_comfyui` and its shortcut are
     gone. Copy to Clipboard is now the dock's one primary button. The old code
     is in git (1a10099) for when Send is reworked.
+- **Step 4: Wildcard Studio and Character Builder (F21, F22, F24, F8).**
+  - **F21, Wildcard Studio's Clear All.** It now sits on the left, away from
+    Cancel and Save, and is plain red text instead of a solid red button. When
+    there are selections, sections or a profile to lose, the first click turns it
+    into "Click again to clear" for 3 s.
+  - **F22, Character card buttons.** Duplicate and Delete are 32px tall, and
+    Delete has red text. Delete still asks for confirmation.
+  - **F24, Character Builder sizes.**
+    - Labels are 13px, inputs 14px at 32px tall, buttons 13px at 32px, and the
+      image buttons 12px at 28px. The CSS is scoped to the Builder, because
+      `.form-group` is shared.
+    - The Add, Update, Clear and Add to Board row is pinned in view; only the
+      editor scrolls.
+    - Add Character is the one primary button. The rest are secondary, because
+      white on amber, green and blue failed contrast.
+  - **F8, metadata placeholders.** They now read "e.g., 7", "e.g., 20" and so
+    on, so they look like examples rather than filled-in values.
+
+  This completes the critique's P0 and P1 list on `redesign`.
 
 ## 2.0.0 (2026-12-04): decisions
 

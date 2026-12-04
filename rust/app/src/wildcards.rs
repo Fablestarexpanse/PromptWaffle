@@ -331,6 +331,7 @@ fn clear_all(mut ui: Ui) {
 #[component]
 pub fn WildcardStudio() -> Element {
     let mut ui = use_context::<Ui>();
+    let mut confirm_clear = use_signal(|| false);
     let s = ui.studio.read();
     if !s.open {
         return rsx! {};
@@ -466,11 +467,28 @@ pub fn WildcardStudio() -> Element {
                     }
                 }
                 div { class: "promptkit-actions",
+                    // Set apart on the left and quiet; when there is something
+                    // to lose it asks for a second click within 3 s.
                     button {
                         id: "promptKitClearBtn",
                         class: "promptkit-btn promptkit-btn-danger",
-                        onclick: move |_| clear_all(ui),
-                        "Clear All"
+                        onclick: move |_| {
+                            let has_work = {
+                                let s = ui.studio.peek();
+                                !s.selections.is_empty() || !s.sections.is_empty() || !s.profile.is_empty()
+                            };
+                            if has_work && !confirm_clear() {
+                                confirm_clear.set(true);
+                                spawn(async move {
+                                    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                                    confirm_clear.set(false);
+                                });
+                                return;
+                            }
+                            confirm_clear.set(false);
+                            clear_all(ui);
+                        },
+                        if confirm_clear() { "Click again to clear" } else { "Clear All" }
                     }
                     button {
                         id: "promptKitCancelBtn",
