@@ -52,7 +52,11 @@ execFileSync(
     '--publish',
     'never',
     `-c.directories.output=${OUT}`,
-    `-c.extraMetadata.version=${version}`
+    `-c.extraMetadata.version=${version}`,
+    // electron-builder asks for an Electron version even with
+    // --prepackaged, and no Electron is installed since 2.0.0. Nothing of
+    // Electron goes into the installer; any version satisfies the check.
+    '-c.electronVersion=33.2.1'
   ],
   { cwd: ROOT, stdio: 'inherit' }
 );

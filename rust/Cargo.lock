@@ -3498,7 +3498,7 @@ dependencies = [
 
 [[package]]
 name = "promptwaffle"
-version = "2.0.0-alpha.0"
+version = "2.0.0"
 dependencies = [
  "arboard",
  "base64 0.22.1",
@@ -3512,7 +3512,7 @@ dependencies = [
 
 [[package]]
 name = "promptwaffle-core"
-version = "2.0.0-alpha.0"
+version = "2.0.0"
 dependencies = [
  "base64 0.22.1",
  "dirs 7.0.0",

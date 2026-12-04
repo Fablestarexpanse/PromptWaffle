@@ -1,11 +1,11 @@
 # Rust port log
 
-NEXT: M7b done (branch `rust-port`): first-run tour, Ctrl+Shift+T/U,
-loading screen dropped (`node scripts/compare-m7b.js`). Every README
-feature is now ported (checklist in M7a) except macOS/Linux, never built.
-Next: macOS/Linux build check, then 2.0.0 and removing Electron from
-`main`; both need Ronan's go-ahead. Per Ronan, each step checks only what
-it changes (no full sweep).
+NEXT: 2.0.0 prepared on `rust-port` (Electron removed, tag
+`v1-electron-final` = last commit with it, version 2.0.0, installer built
+in dist-rust/). A PR rust-port -> main is open for Ronan to review and
+merge; Ronan publishes the GitHub release himself (attach
+PromptWaffle-Setup-2.0.0.exe, .blockmap and latest.yml). Not done: macOS/
+Linux builds; a real update from a GitHub release.
 
 ## How to run
 
@@ -13,21 +13,12 @@ it changes (no full sweep).
 cargo run --manifest-path rust/Cargo.toml                      # your real data folder
 cargo run --manifest-path rust/Cargo.toml -- --user-data-dir=X # X/data/prompt-waffle
 PW_TEST_DATA=<data folder> cargo test --manifest-path rust/Cargo.toml
-node scripts/compare-sidebar.js [dataFolder]   # Electron vs Rust, copies only
-node scripts/compare-actions.js [dataFolder]   # same clicks in both, compare disk
-node scripts/compare-board.js [dataFolder] [--shots dir]  # fixture board, main content
-node scripts/compare-cards.js [dataFolder]     # card actions, real mouse input
-node scripts/compare-m2c.js [dataFolder]       # compiled prompt + board actions
-node scripts/compare-m3.js [dataFolder]        # board reference images
-node scripts/compare-m3b.js [dataFolder]       # reference image viewer
-node scripts/compare-m3c.js [dataFolder]       # live preview + floating viewer
-node scripts/compare-m3d.js [dataFolder]       # image metadata panel
-node scripts/compare-m4.js [dataFolder]        # Wildcard Studio
-node scripts/compare-m4b.js [dataFolder]       # what Wildcard Studio writes
-node scripts/compare-m5.js [dataFolder]        # Character Builder
-node scripts/compare-m5b.js [dataFolder]       # its deletes, duplicates, images
-node scripts/html-to-rsx.js   # regenerate rust/app/src/board_markup.rs from index.html
+node scripts/build-rust-installer.js   # dist-rust\PromptWaffle-Setup-<version>.exe + latest.yml
 ```
+
+The Electron-vs-Rust compare scripts (scripts/compare-*.js, scripts/lib/
+pw-cdp.js) and the index.html -> rsx generator were removed with Electron
+in 2.0.0; check out tag `v1-electron-final` to run them.
 
 ## M0 (2026-12-03): skeleton + read-only sidebar
 
@@ -753,6 +744,41 @@ Every bullet under README "Features", against the Rust app.
   and would close Electron's tour). Runs A (steps and keys to Finish, then
   a restart: no tour), B (Escape, Ctrl+Shift+T, restart), C (backdrop),
   and Ctrl+Shift+U in Rust only against a closed port.
+
+## 2.0.0 (2026-12-04): decisions
+
+Ronan, asked before any change ("Go to 2.0.0"):
+- Remove all Electron code, after tagging the last commit that has it
+  (`v1-electron-final`, rust-port bc8a0f7: Electron app plus every
+  compare script). The compare scripts go too; they need Electron.
+- Reach main through a PR from rust-port that Ronan reviews and merges.
+- Build the 2.0.0 installer and latest.yml only; Ronan publishes the
+  GitHub release himself (a published release with latest.yml makes every
+  1.x install offer the update).
+
+Done:
+- Removed main.js, preload.js, electron/, src/ (its style.css,
+  image-viewer.html and logos moved to rust/app/assets/, which the app
+  compiles in and the installer takes its icon from), eslint config, the
+  compare/smoke/release/html-to-rsx scripts, and every npm dependency but
+  electron-builder and prettier. `npm run build` builds the installer,
+  `npm test` runs cargo test.
+- Removed `.github/workflows/release.yml` (electron-builder on three
+  OSes on any pushed `v*` tag) and the Electron-only docs (API_REFERENCE,
+  ARCHITECTURE, AUTO_UPDATER, DEVELOPMENT, SECURITY: they describe main.js,
+  preload.js and IPC). Found the hard way: pushing tag
+  `v1-electron-final` matched `v*` and ran it; electron-builder created
+  an unpublished draft release "1.5.2" (Electron 1.5.2 for Windows, macOS
+  and Linux, no git tag v1.5.2). Users never see a draft; deleting it is
+  Ronan's call. From now on no workflow runs on tags.
+- electron-builder still asks for an Electron version with
+  --prepackaged; build-rust-installer.js passes `electronVersion` (nothing
+  of Electron is packaged).
+- Version 2.0.0 (rust/Cargo.toml, package.json); README (build from
+  source with cargo, Windows only) and CHANGELOG 2.0.0.
+- Checked: 81 Rust tests, clippy clean; installer 3,745,260 bytes, sha512
+  equals latest.yml's, payload exe byte-identical to
+  target/release/promptwaffle.exe, seed folders identical to the repo's.
 
 ## Electron bugs the Rust app does not copy
 

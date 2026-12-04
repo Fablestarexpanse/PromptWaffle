@@ -392,7 +392,7 @@ fn close_window() {
     }
 }
 
-const VIEWER_HTML: &str = include_str!("../../../src/image-viewer.html");
+const VIEWER_HTML: &str = include_str!("../assets/image-viewer.html");
 
 /// src/image-viewer.html's page.
 #[component]
