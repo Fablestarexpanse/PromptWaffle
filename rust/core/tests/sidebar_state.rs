@@ -132,3 +132,25 @@ fn sidebar_save_creates_missing_file_and_refuses_bad_shapes() {
     assert!(save_sidebar_state(dir.path(), &state(&[], "", "name", true)).is_err());
     assert_eq!(fs::read_to_string(&path).unwrap(), r#"{"uiState": "oops"}"#);
 }
+
+#[test]
+fn tutorial_flag_round_trips_and_keeps_other_fields() {
+    let dir = tempfile::tempdir().unwrap();
+    // No app-state.json: a first start, so the tour shows.
+    assert!(!load_startup_state(dir.path()).tutorial_shown);
+    pw_core::state::save_tutorial_shown(dir.path(), true).unwrap();
+    assert!(load_startup_state(dir.path()).tutorial_shown);
+
+    let path = dir.path().join("boards").join("app-state.json");
+    fs::write(
+        &path,
+        r#"{"uiState": {"searchTerm": "x"}, "tutorial": {"tutorialShown": true, "currentTutorialStep": 3}, "extra": 1}"#,
+    )
+    .unwrap();
+    pw_core::state::save_tutorial_shown(dir.path(), false).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(v["tutorial"], serde_json::json!({"tutorialShown": false, "currentTutorialStep": 0}));
+    assert_eq!(v["uiState"]["searchTerm"], "x");
+    assert_eq!(v["extra"], 1);
+    assert!(!load_startup_state(dir.path()).tutorial_shown);
+}

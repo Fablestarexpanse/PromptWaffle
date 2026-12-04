@@ -1,11 +1,11 @@
 # Rust port log
 
-NEXT: M7a done (branch `rust-port`): README checklist below (M7a
-section); the empty board's right-click menu and the sidebar expand button
-now exist in Rust (`node scripts/compare-m7a.js`). M7b next: the first-run
-tutorial with Ctrl+Shift+T / Ctrl+Shift+U, and drop the loading screen
-(ask Ronan). Then macOS/Linux build check, 2.0.0. Per Ronan, each step
-checks only what it changes (no full sweep).
+NEXT: M7b done (branch `rust-port`): first-run tour, Ctrl+Shift+T/U,
+loading screen dropped (`node scripts/compare-m7b.js`). Every README
+feature is now ported (checklist in M7a) except macOS/Linux, never built.
+Next: macOS/Linux build check, then 2.0.0 and removing Electron from
+`main`; both need Ronan's go-ahead. Per Ronan, each step checks only what
+it changes (no full sweep).
 
 ## How to run
 
@@ -696,14 +696,14 @@ Every bullet under README "Features", against the Rust app.
 | Board context menu (new snippet/board, image) | **M7a** | compare-m7a |
 | Dark theme, responsive layout | style.css reused as-is | every compare script |
 | Expandable sidebar (#sidebarExpandBtn) | **M7a** | compare-m7a |
-| Keyboard shortcuts | Escape/Enter in dialogs, viewers, menus; **Ctrl+Shift+T / U missing** | M7b |
+| Keyboard shortcuts | Escape/Enter in dialogs, viewers, menus; Ctrl+Shift+T / U (**M7b**) | compare-m7b |
 | Toasts | everywhere | every compare script (toasts compared) |
 | Local JSON files, saved on change | M0-M2 | compare-actions, compare-cards (files) |
 | Cross-platform (macOS, Linux) | **not built or run yet** | M7 later |
 | Backup export/import/verify (README Quick Start / 1.5 notes) | M6a | compare-m6a |
 | Update check, self-update, installer | M6b, M6c | compare-m6b, real install |
-| Welcome tutorial (README "First Launch") | **missing** | M7b |
-| Loading screen (1.3.1 notes; fake progress) | **missing**; propose dropping | M7b |
+| Welcome tutorial (README "First Launch") | **M7b** | compare-m7b |
+| Loading screen (1.3.1 notes; fake progress) | dropped in M7b (Ronan, 2026-12-04) | n/a |
 
 - Board menu (`menus::BoardMenu`, `MenuKind::Board`): right click on
   #promptBoard or its placeholder (cards stop it; the board name has
@@ -726,10 +726,42 @@ Every bullet under README "Features", against the Rust app.
   expand twice. M7A IDENTICAL. compare-m3 re-run (shares upload and the
   harness): M3A IDENTICAL.
 
+## M7b (2026-12-04): first-run tour, Ctrl+Shift+T/U, no loading screen
+
+- `tutorial::Tutorial` (src/tutorial.js): the nine steps (text and images
+  copied into `assets/tutorial-steps.json`), shown 1 s after start when
+  app-state.json's `tutorial.tutorialShown` is not true; starting it sets
+  the flag (`pw_core::state::save_tutorial_shown`, other fields kept).
+  Next/Previous, ArrowRight/Enter, ArrowLeft, Escape, Skip and a backdrop
+  click as in Electron; Finish/Skip toast "Tutorial completed! Welcome to
+  PromptWaffle!".
+- Electron also kept the flag in localStorage and wrote app-state.json
+  only with its next board autosave. A 1.x user has the flag in
+  app-state.json once any board was saved after the tour, so upgrades do
+  not see it again; the leveldb import is not used for it.
+- One page keydown listener (replaced, not doubled, after an import
+  restart) sends Ctrl+Shift+T, Ctrl+Shift+U and the tour keys to Rust.
+  Ctrl+Shift+U runs the same check as Check for Updates (Electron's
+  shortcut used its older GitHub version checker and modal).
+- Ctrl+Shift+T clears the flag on disk and toasts "Tutorial reset!
+  Restart the app to see it again." Electron says to refresh the page,
+  which its window cannot do.
+- Loading screen (src/utils/loading-screen.js) dropped, Ronan 2026-12-04:
+  its bar is timed (seven 300 ms stages), not tied to loading, and hid the
+  window for about 3 s. The Rust window draws at once.
+- `scripts/compare-m7b.js`: own boot (compare-cards' ready() clicks Skip
+  and would close Electron's tour). Runs A (steps and keys to Finish, then
+  a restart: no tour), B (Escape, Ctrl+Shift+T, restart), C (backdrop),
+  and Ctrl+Shift+U in Rust only against a closed port.
+
 ## Electron bugs the Rust app does not copy
 
 Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
 
+- Tutorial reset (Ctrl+Shift+T) does not survive a restart: app-state.json
+  still says shown, and Electron restores that. Its Skip button is in the
+  page while the tour is hidden, so a click there toasts "Tutorial
+  completed!" with no tour open. Rust does neither (compare-m7b).
 - A snippet created this session keeps a `snippets/` prefix on its in-memory
   path. Until a restart: Edit writes a new copy under
   `snippets/snippets/<folder>/` and leaves the original; Delete removes

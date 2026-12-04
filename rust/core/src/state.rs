@@ -16,6 +16,8 @@ pub struct StartupState {
     pub sort_ascending: bool,
     /// `uiState.searchTerm`, the sidebar search left in the box last time.
     pub search_term: String,
+    /// `tutorial.tutorialShown`: the first-run tour has been shown.
+    pub tutorial_shown: bool,
 }
 
 /// The sidebar part of app-state.json the Rust app writes.
@@ -94,5 +96,27 @@ pub fn load_startup_state(data: &Path) -> StartupState {
             .as_str()
             .unwrap_or("")
             .to_string(),
+        tutorial_shown: v["tutorial"]["tutorialShown"] == true,
     }
+}
+
+/// Set `tutorial.tutorialShown` in app-state.json (and `currentTutorialStep`
+/// to 0, as Electron's reset does), leaving every other field as it was.
+/// Electron kept the flag in localStorage and wrote it here only with its
+/// next board autosave.
+pub fn save_tutorial_shown(data: &Path, shown: bool) -> std::io::Result<()> {
+    let path = app_state_path(data);
+    let mut root = match Store::read_object(&path) {
+        Ok(map) => map,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Map::new(),
+        Err(e) => return Err(e),
+    };
+    let t = root.entry("tutorial").or_insert_with(|| json!({}));
+    if !t.is_object() {
+        *t = json!({});
+    }
+    let t = t.as_object_mut().expect("just set");
+    t.insert("tutorialShown".into(), json!(shown));
+    t.insert("currentTutorialStep".into(), json!(0));
+    Store::write_json(&path, &Value::Object(root))
 }

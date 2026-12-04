@@ -17,6 +17,7 @@ mod live;
 mod menus;
 mod metadata;
 mod sidebar;
+mod tutorial;
 mod ui;
 mod update;
 mod wildcards;
@@ -361,6 +362,7 @@ fn Main(generation: u32) -> Element {
         images::CenteredWarning {}
         images::ImagePreview {}
         images::ImageViewer {}
+        tutorial::Tutorial { shown: app.startup.tutorial_shown }
         dialogs::Toasts {}
         update::UpdateModals {}
         character_panel::CharacterImageViewer {}
