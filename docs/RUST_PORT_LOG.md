@@ -1,10 +1,11 @@
 # Rust port log
 
-NEXT: M4 done (branch `rust-port`): Wildcard Studio, Save Snippet,
-Create Profile, both snippet-menu entries. M5 next: Character Builder.
-Check every step with compare-m4b, compare-m4, compare-m3d, compare-m3c,
-compare-m3b, compare-m3, compare-m2c, compare-cards, compare-board,
-compare-actions, compare-sidebar and `cargo test`.
+NEXT: M5a done (branch `rust-port`): Character Builder modal, library,
+editor, live preview, Add / Update / Clear, Copy, Add to Board. M5b next:
+Delete, Duplicate, reference images (choose, remove, Update, library
+thumbnails), Export Markdown, header drag. Then M5c (the board's character
+images panel, characterDisplay.js). Check every step with compare-m5 and
+the other compare-* scripts and `cargo test`.
 
 ## How to run
 
@@ -23,6 +24,7 @@ node scripts/compare-m3c.js [dataFolder]       # live preview + floating viewer
 node scripts/compare-m3d.js [dataFolder]       # image metadata panel
 node scripts/compare-m4.js [dataFolder]        # Wildcard Studio
 node scripts/compare-m4b.js [dataFolder]       # what Wildcard Studio writes
+node scripts/compare-m5.js [dataFolder]        # Character Builder
 node scripts/html-to-rsx.js   # regenerate rust/app/src/board_markup.rs from index.html
 ```
 
@@ -429,6 +431,43 @@ node scripts/html-to-rsx.js   # regenerate rust/app/src/board_markup.rs from ind
   non-ASCII character in style.css was affected since M0. Fixed with
   `<meta charset="UTF-8">` first in the custom head.
 
+## M5a (2026-12-03): Character Builder
+
+- M5 is split: M5a the builder (library, editor, preview, Add / Update /
+  Clear, Copy, Add to Board); M5b Delete, Duplicate, reference images,
+  Export Markdown, header drag; M5c the board's character images panel.
+- `rust/core/src/characters.rs`: load `snippets/characters/*.json` (made if
+  missing; `characterData` of a `type: "character"` snippet, or an older
+  file that is the character itself; unparseable files skipped and
+  logged; `filePath` set to "snippets/characters/<file>" in place), the
+  prompt (every field but the name, then the comma-split tags), the
+  library description, new characters (`char_<ms>_<9 base-36>`, keys in
+  createNewCharacter's order), the save refusals (no name; the name of
+  another saved character) and the save itself (form fields assigned in
+  getCharacterFromForm's order, so `genitals` lands after `modified` as in
+  Electron's files; `<name stripped to [A-Za-z0-9 -]>_<id>.json` for a new
+  one; snippet keys name, text, tags, type, created, modified,
+  characterData). 5 tests.
+- `rust/app/src/characters.rs`: #characterBuilderModal as Electron builds
+  it; opened from #openCharacterBuilderBtn with a new empty character and
+  the name focused; library click selects; inputs drive the preview; Add
+  Character, Update Character ("added" then "updated", as Electron), Clear,
+  Copy to Clipboard, Add to Board (random spot 100-300, modal closes);
+  closes from x and the backdrop, leaving `transform: translate(0px, 0px)`
+  on the content as Electron's closeModal does. Delete, Duplicate, images
+  and Export Markdown toast "not in the Rust app yet" until M5b.
+- The library is read from disk on each open (Electron reads it once at
+  startup).
+- compare-m5.js: fixture adds a new-format character, an old-format one
+  and a broken file to the user's own. Steps: open, add without a name,
+  type, add, clear, update without a name, copy with nothing, duplicate
+  name, add to board with no content, add to board unsaved, select,
+  edit and update, copy, select the old-format one, select and add to
+  board, reopen, close by the backdrop. Modal DOM, field values, preview,
+  focus, board card texts, sidebar and toasts per step; the character
+  files byte-identical (times and ids masked); the cards on the board.
+  Proof: `M5A IDENTICAL` three runs in a row.
+
 ## Electron bugs the Rust app does not copy
 
 Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
@@ -575,6 +614,25 @@ Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
 - "Edit with PromptKit" (both snippet menus) calls
   `promptKitUI.loadFromSnippet`, which does not exist, so it only toasts
   "Error opening PromptKit". Rust opens the studio.
+- Character Builder keeps every character at "snippets/characters/<file>"
+  (createSnippet's prefix bug): Add to Board makes a card with that path,
+  an orphan at the next refresh; a saved character is drawn first in the
+  sidebar, and updating one already listed adds a second entry until a
+  restart. Rust uses the real path. compare-m5 strips the prefix, drops
+  Electron's stale entry and sorts the characters folder.
+- Add to Board for a character not yet saved fails with Electron's IPC
+  error ("Error invoking remote method 'fs-readFile': Error: Invalid file
+  path") and copies the prompt instead; Rust says "Save the character
+  before adding it to the board".
+- Update Character after a refusal (duplicate name) still toasts
+  "updated successfully"; Rust stops at the refusal.
+- The library writes names into innerHTML, so markup in a name renders;
+  Rust shows the text.
+- The library's placeholder user icon is never drawn (no feather.replace
+  after the library is built); Rust draws it. compare-m5 ignores the
+  placeholder's contents.
+- The library is read once at startup, so characters written elsewhere
+  (sidebar edit or delete) stay stale in it; Rust re-reads on open.
 
 ## Deferred to M2 (boards)
 

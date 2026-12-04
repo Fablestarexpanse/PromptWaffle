@@ -7,6 +7,7 @@
 
 mod board;
 mod board_markup;
+mod characters;
 mod dialogs;
 mod icons;
 mod images;
@@ -261,6 +262,7 @@ fn App() -> Element {
         images::ImagePreview {}
         images::ImageViewer {}
         wildcards::WildcardStudio {}
+        characters::CharacterBuilder {}
         dialogs::Toasts {}
     }
 }

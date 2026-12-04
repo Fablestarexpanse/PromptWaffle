@@ -3,6 +3,7 @@
 //! same JSON as the Electron app, so both can run against one data folder.
 
 pub mod board;
+pub mod characters;
 pub mod color;
 pub mod images;
 pub mod metadata;
