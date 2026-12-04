@@ -29,7 +29,7 @@ pub fn MainContent() -> Element {
                                 class: "control-group",
                                 button {
                                     id: "newBoardBtn",
-                                    class: "control-btn primary",
+                                    class: "control-btn",
                                     title: "Create a new board",
                                     onclick: move |_| board::click("newBoardBtn"),
                                     Icon { name: "plus" }

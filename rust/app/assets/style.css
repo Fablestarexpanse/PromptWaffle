@@ -495,7 +495,7 @@ body {
 .sidebar-header .vr {
   width: 1px;
   height: 24px;
-  background-color: #40444b;
+  background-color: var(--bg-active);
   margin: 0 4px;
   align-self: center;
 }
@@ -2103,8 +2103,8 @@ select {
 }
 
 .folder-header.drag-over {
-  background-color: #40444b;
-  outline: 1px dashed #5865f2;
+  background-color: var(--bg-active);
+  outline: 1px dashed var(--accent-primary);
 }
 
 /* Context Menu */
@@ -2165,8 +2165,8 @@ select {
 
 .text-selection-toolbar button {
   background: #36393f;
-  border: 1px solid #40444b;
-  color: #dcddde;
+  border: 1px solid var(--bg-active);
+  color: var(--text-primary);
   padding: 6px 12px;
   border-radius: 4px;
   cursor: pointer;
@@ -2212,7 +2212,7 @@ select {
 }
 
 .board-card .card-content::selection {
-  background: #5865f2;
+  background: var(--accent-primary);
   color: white;
 }
 
@@ -2478,7 +2478,7 @@ select {
 
 .preset-colors-section h4 {
   margin: 0 0 12px 0;
-  color: #dcddde;
+  color: var(--text-primary);
   font-size: 0.9em;
   font-weight: 500;
 }
@@ -2505,19 +2505,19 @@ select {
 
 .preset-color:hover {
   background: rgba(88, 101, 242, 0.1);
-  border-color: #5865f2;
+  border-color: var(--accent-primary);
 }
 
 .preset-color.selected {
   background: rgba(88, 101, 242, 0.2);
-  border-color: #5865f2;
+  border-color: var(--accent-primary);
 }
 
 .preset-color-swatch {
   width: 32px;
   height: 32px;
   border-radius: 4px;
-  border: 1px solid #40444b;
+  border: 1px solid var(--bg-active);
   transition: 0.2s ease;
   transition-property: var(--pw-tprops);
 }
@@ -2529,7 +2529,7 @@ select {
 
 .preset-color span {
   font-size: 0.7em;
-  color: #72767d;
+  color: var(--text-secondary);
   text-align: center;
   line-height: 1.2;
 }
@@ -2541,15 +2541,15 @@ select {
 
 .custom-color-section h4 {
   margin: 0 0 12px 0;
-  color: #dcddde;
+  color: var(--text-primary);
   font-size: 0.9em;
   font-weight: 500;
 }
 
 /* Reset Button */
 .color-picker-buttons .reset-btn {
-  background: #40444b;
-  color: #dcddde;
+  background: var(--bg-active);
+  color: var(--text-primary);
   border: 1px solid #555;
   padding: 8px 16px;
   border-radius: 4px;
@@ -2590,7 +2590,7 @@ select {
 .toggle-images-btn {
   background: #4f545c;
   border: none;
-  color: #dcddde;
+  color: var(--text-primary);
   padding: 6px 10px;
   border-radius: 4px;
   cursor: pointer;
@@ -2678,7 +2678,7 @@ select {
 .image-card-filename {
   padding: 8px;
   font-size: 0.8rem;
-  color: #b9bbbe;
+  color: var(--text-secondary);
   text-align: center;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2763,7 +2763,7 @@ select {
 }
 
 .image-viewer-info {
-  color: #b9bbbe;
+  color: var(--text-secondary);
   font-size: 0.8rem;
   text-align: center;
   padding-top: 0.5rem;
@@ -2889,7 +2889,7 @@ select {
 
 .preview-meta {
   font-size: 0.7rem;
-  color: #b9bbbe;
+  color: var(--text-secondary);
 }
 
 .preview-count {
@@ -2923,7 +2923,7 @@ select {
   border: 1px solid #202225;
   border-radius: 4px;
   font-size: 0.7rem;
-  color: #b9bbbe;
+  color: var(--text-secondary);
   text-align: center;
 }
 
@@ -3081,7 +3081,7 @@ select {
 }
 
 .add-board-image-btn {
-  background: #5865f2;
+  background: var(--accent-primary);
   border: none;
   color: #ffffff;
   padding: 8px 12px;
@@ -3110,7 +3110,7 @@ select {
 
 .image-count-display {
   font-size: 0.9rem;
-  color: #b9bbbe;
+  color: var(--text-secondary);
   font-weight: 500;
 }
 
@@ -3143,7 +3143,7 @@ select {
 
 .board-image-preview .image-name {
   font-size: 0.7rem;
-  color: #dcddde;
+  color: var(--text-primary);
   margin-top: 2px;
   text-align: center;
   white-space: nowrap;
@@ -3315,7 +3315,8 @@ select {
   width: 320px;
   min-width: 220px;
   max-width: 100vw;
-  transition: width 0.2s cubic-bezier(0.4, 1.3, 0.6, 1);
+  /* Widens with a plain ease-out, not an overshoot. */
+  transition: width 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .sidebar.sidebar-expanded {
@@ -3400,10 +3401,10 @@ select {
 }
 
 .reference-image-thumb .controls-overlay button {
-  background: #40444b;
+  background: var(--bg-active);
   border: none;
   border-radius: 4px;
-  color: #dcddde;
+  color: var(--text-primary);
   padding: 4px;
   cursor: pointer;
   width: 24px;
@@ -3417,7 +3418,7 @@ select {
 }
 
 .reference-image-thumb .controls-overlay button:hover {
-  background: #5865f2;
+  background: var(--accent-primary);
   color: white;
   opacity: 1;
   transform: scale(1.1);
@@ -3463,7 +3464,7 @@ select {
   background: rgba(79, 84, 92, 0.5);
   border: none;
   border-radius: 4px;
-  color: #dcddde;
+  color: var(--text-primary);
   padding: 0.25rem;
   cursor: pointer;
   width: 20px;
@@ -3582,10 +3583,10 @@ select {
 }
 
 .live-preview-thumb .controls-overlay button {
-  background: #40444b;
+  background: var(--bg-active);
   border: none;
   border-radius: 4px;
-  color: #dcddde;
+  color: var(--text-primary);
   padding: 4px;
   cursor: pointer;
   width: 24px;
@@ -3599,7 +3600,7 @@ select {
 }
 
 .live-preview-thumb .controls-overlay button:hover {
-  background: #5865f2;
+  background: var(--accent-primary);
   color: white;
   opacity: 1;
   transform: scale(1.1);
@@ -3650,8 +3651,8 @@ select {
 }
 
 #setFolderBtn:hover {
-  background: #5865f2;
-  border-color: #5865f2;
+  background: var(--accent-primary);
+  border-color: var(--accent-primary);
   color: white;
 }
 
@@ -3724,7 +3725,7 @@ select {
 
 .live-preview-placeholder {
   text-align: center;
-  color: #72767d;
+  color: var(--text-secondary);
   padding: 20px;
 }
 
@@ -3777,7 +3778,7 @@ select {
 }
 
 .live-preview-time {
-  color: #b9bbbe;
+  color: var(--text-secondary);
   font-size: 0.9em;
   margin-left: 8px;
 }
@@ -3786,7 +3787,7 @@ select {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #72767d;
+  color: var(--text-secondary);
   font-size: 0.9em;
 }
 
@@ -3881,7 +3882,7 @@ select {
 .version-label {
   display: block;
   font-size: 0.875rem;
-  color: #72767d;
+  color: var(--text-secondary);
   margin-bottom: 4px;
 }
 
@@ -3900,7 +3901,7 @@ select {
 
 .release-info p {
   margin: 0;
-  color: #72767d;
+  color: var(--text-secondary);
   font-size: 0.875rem;
 }
 
@@ -3937,7 +3938,7 @@ select {
 }
 
 .changelog-content::-webkit-scrollbar-thumb {
-  background: #40444b;
+  background: var(--bg-active);
   border-radius: 4px;
 }
 
@@ -4113,7 +4114,7 @@ select {
 }
 
 .tutorial-text {
-  color: #dcddde;
+  color: var(--text-primary);
   line-height: 1.6;
 }
 
@@ -4132,7 +4133,7 @@ select {
 }
 
 .tutorial-progress {
-  color: #72767d;
+  color: var(--text-secondary);
   font-size: 0.875rem;
   font-weight: 500;
 }
@@ -4397,7 +4398,7 @@ select {
 .metadata-lock-btn {
   background: none;
   border: none;
-  color: #72767d;
+  color: var(--text-secondary);
   cursor: pointer;
   padding: 4px;
   border-radius: 4px;
@@ -4444,7 +4445,7 @@ select {
 }
 
 .metadata-content::-webkit-scrollbar-thumb {
-  background: #40444b;
+  background: var(--bg-active);
   border-radius: 4px;
 }
 
@@ -4459,7 +4460,7 @@ select {
 .metadata-field label {
   display: block;
   margin-bottom: 6px;
-  color: #b9bbbe;
+  color: var(--text-secondary);
   font-size: 0.9rem;
   font-weight: 500;
 }
@@ -4490,14 +4491,14 @@ select {
 .metadata-field select:disabled,
 .metadata-field textarea:disabled {
   background: #1e1e1e;
-  color: #72767d;
+  color: var(--text-secondary);
   cursor: not-allowed;
   opacity: 0.6;
 }
 
 .metadata-field input::placeholder,
 .metadata-field textarea::placeholder {
-  color: #72767d;
+  color: var(--text-secondary);
 }
 
 .metadata-field textarea {
@@ -4570,14 +4571,14 @@ select {
 
 .metadata-btn:disabled {
   background: #2f3136 !important;
-  color: #72767d !important;
+  color: var(--text-secondary) !important;
   cursor: not-allowed !important;
   opacity: 0.6;
 }
 
 .metadata-btn:disabled:hover {
   background: #2f3136 !important;
-  color: #72767d !important;
+  color: var(--text-secondary) !important;
 }
 
 .metadata-btn i {
@@ -4622,7 +4623,7 @@ select {
   justify-content: center;
   align-items: center;
   z-index: 1000;
-  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  font-family: inherit;
 }
 
 .promptkit-modal-content {
@@ -4771,7 +4772,7 @@ select {
   border-radius: var(--radius-sm);
   color: var(--text-primary);
   font-size: 14px;
-  font-family: 'Consolas', 'Monaco', monospace;
+  font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
   resize: vertical;
   transition: border-color 0.2s;
   box-sizing: border-box;
@@ -6349,11 +6350,6 @@ textarea::placeholder,
 
 /* ---- Animate ---- */
 
-/* The sidebar widens with a plain ease-out, not an overshoot. */
-.sidebar {
-  transition: width 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
 /* Toasts: opaque so they read over any content, a full accent border
    instead of a side stripe, and a short ease-out slide. */
 .toast {
@@ -6419,4 +6415,103 @@ textarea::placeholder,
   display: block;
   height: auto;
   min-height: 40px;
+}
+
+/* ---- Pass 2 residuals ---- */
+
+/* The folder list was 352px inside a 320px sidebar (100% width plus
+   padding), clipping row edges and the last folder action. */
+#foldersContainer {
+  box-sizing: border-box;
+}
+
+/* One primary fill, in the AA-safe deep indigo (white on #6366f1 is 4.47:1). */
+.control-btn.primary,
+.promptkit-btn-primary,
+.character-builder-btn-primary,
+.tutorial-btn.primary,
+.metadata-btn.primary,
+.color-picker-buttons .apply-btn {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: var(--text-on-accent);
+}
+
+/* Secondary buttons in dialogs read as enabled (were #9ca3af on #40444b,
+   3.85:1); only real :disabled ones fade. */
+.promptkit-btn-secondary,
+.character-builder-btn.secondary,
+.character-builder-btn-secondary,
+.character-action-btn,
+.character-image-btn {
+  color: var(--text-primary);
+}
+
+/* Dock buttons match the toolbar: same face size and surface; the
+   highlight toggle shows its pressed state like Card colors does. */
+.compiled-prompt-buttons button {
+  font-size: 0.85rem;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+}
+.compiled-prompt-buttons button:hover {
+  background: var(--bg-hover);
+}
+.compiled-prompt-buttons button[aria-pressed='true'] {
+  border-color: var(--accent-primary);
+  background: var(--bg-active);
+}
+.compiled-prompt-buttons .dock-primary {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: var(--text-on-accent);
+}
+
+/* Tag chip on a card: darker so it holds 4.5:1 on any card colour. */
+.board-card .card-header .tag-item {
+  background: rgba(0, 0, 0, 0.28);
+}
+
+/* Keyboard focus: the system's indigo ring, not the faint UA default. */
+:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+/* Wildcard Studio: a close button, and the Save row stays in view. */
+.promptkit-header {
+  position: relative;
+}
+.promptkit-close {
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+}
+.promptkit-close:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.promptkit-close svg {
+  width: 18px;
+  height: 18px;
+}
+.promptkit-actions {
+  position: sticky;
+  bottom: -24px;
+  margin-bottom: -24px;
+  padding-bottom: 24px;
+  background: var(--bg-panel);
+  z-index: 2;
 }

@@ -340,10 +340,17 @@ pub fn WildcardStudio() -> Element {
     let prompt = wc::assemble(profile, &s.selections, &s.sections);
     let folders = ui.all_folders();
     rsx! {
-        div { id: "promptKitModal", class: "promptkit-modal", role: "dialog", aria_modal: "true", style: "display: flex;",
+        div { id: "promptKitModal", class: "promptkit-modal", role: "dialog", aria_modal: "true", aria_labelledby: "promptKitTitle", style: "display: flex;",
             div { class: "promptkit-modal-content",
                 div { class: "promptkit-header",
-                    h2 { "Wildcard Studio - Build Prompts with Wildcards" }
+                    h2 { id: "promptKitTitle", "Wildcard Studio - Build Prompts with Wildcards" }
+                    button {
+                        class: "promptkit-close",
+                        title: "Close (Esc)",
+                        aria_label: "Close Wildcard Studio",
+                        onclick: move |_| ui.studio.write().open = false,
+                        Icon { name: "x" }
+                    }
                 }
                 div { class: "promptkit-left",
                     div { class: "promptkit-section promptkit-profiles",
