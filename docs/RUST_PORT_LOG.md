@@ -1,5 +1,15 @@
 # Rust port log
 
+OVERNIGHT (2026-12-04): Ronan asked for the full /impeccable suite on branch
+`redesign`, autonomously and in two passes ("make the best choice", "try not to
+break anything").
+- Order: critique, audit, fixes grouped by command, DESIGN.md, then critique and
+  audit again.
+- Each step is committed and pushed to `redesign` only. rust-port is never touched.
+- Skipped on purpose: overdrive and delight (Operate mode), live and generate
+  (interactive), init and shape (PRODUCT.md exists), and foundations (changes
+  outside the UI).
+
 NEXT: 2.0.0 prepared on `rust-port` (Electron removed, tag
 `v1-electron-final` = last commit with it, version 2.0.0, installer built
 in dist-rust/). A PR rust-port -> main is open for Ronan to review and
