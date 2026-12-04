@@ -12,3 +12,4 @@ dioxus = { version = "0.7", features = ["desktop"] }
 base64 = "0.22"
 tokio = { version = "1", features = ["time", "sync"] }
 rfd = "0.17"
+arboard = { version = "3.7.0", default-features = false }

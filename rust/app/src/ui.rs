@@ -197,6 +197,10 @@ pub struct Ui {
     /// Monitoring was stopped this session (the button then reads "Set
     /// Folder", as Electron's stopLivePreview rewrites it).
     pub stopped_live: Signal<bool>,
+    /// Every board's metadata panel values (boards/metadata.json).
+    pub meta: Signal<pw_core::metadata::Saved>,
+    /// The metadata panel is folded away (not saved, as in Electron).
+    pub meta_collapsed: Signal<bool>,
     next_toast: Signal<u64>,
 }
 
@@ -208,7 +212,7 @@ impl Ui {
         boards: pw_core::board::Boards,
     ) -> Self {
         Ui {
-            data: Signal::new(data),
+            data: Signal::new(data.clone()),
             tree: Signal::new(tree),
             expanded: Signal::new(startup.expanded_folders.iter().cloned().collect()),
             modal: Signal::new(Modal::None),
@@ -238,6 +242,8 @@ impl Ui {
             viewer: Signal::new(None),
             live: Signal::new(None),
             stopped_live: Signal::new(false),
+            meta: Signal::new(pw_core::metadata::Saved::load(&data)),
+            meta_collapsed: Signal::new(false),
             next_toast: Signal::new(0),
         }
     }

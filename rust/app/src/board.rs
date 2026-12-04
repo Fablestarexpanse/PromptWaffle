@@ -500,13 +500,20 @@ fn compiled_text(ui: Ui) -> String {
     pw_core::board::compiled_text(&parts)
 }
 
-/// navigator.clipboard.writeText in the webview.
-fn write_clipboard(text: &str) {
-    let js = format!(
-        "navigator.clipboard.writeText({})",
-        serde_json::to_string(text).unwrap_or_default()
-    );
-    document::eval(&js);
+/// navigator.clipboard.writeText. The system clipboard directly: the
+/// webview's clipboard API fails unless its page has focus.
+pub(crate) fn write_clipboard(text: &str) {
+    if let Err(e) = arboard::Clipboard::new().and_then(|mut c| c.set_text(text)) {
+        eprintln!("clipboard write failed: {e}");
+    }
+}
+
+/// navigator.clipboard.readText: "" when the clipboard holds no text.
+pub(crate) fn read_clipboard() -> Result<String, arboard::Error> {
+    match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
+        Err(arboard::Error::ContentNotAvailable) => Ok(String::new()),
+        r => r,
+    }
 }
 
 /// copyCompiledPrompt.

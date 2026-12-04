@@ -12,6 +12,7 @@ mod icons;
 mod images;
 mod live;
 mod menus;
+mod metadata;
 mod sidebar;
 mod ui;
 
@@ -92,6 +93,12 @@ fn main() {
         }
         Ok(_) => {}
         Err(e) => eprintln!("[pw] startup writes failed: {e}"),
+    }
+    // The metadata panel's values, from Electron's localStorage, once.
+    match pw_core::metadata::import_once(&data, &user_data) {
+        Ok(0) => {}
+        Ok(n) => eprintln!("[pw] metadata panel: imported {n} board(s) from Electron"),
+        Err(e) => eprintln!("[pw] metadata panel import failed: {e}"),
     }
     let mut errors = Vec::new();
     let tree = build_tree(&data.join("snippets"), &mut errors);

@@ -175,7 +175,7 @@ async function run(which, fixture, { steps = STEPS, files = readFiles, snap = as
       });
     }
     await sleep(3000); // Electron's autosave fires 2 s after a change
-    return { start, snaps, files: files(app.dataDir), userData: app.userData, close: app.close };
+    return { start, snaps, files: files(app.dataDir), userData: app.userData, eval: app.eval, close: app.close };
   } catch (e) {
     await app.close();
     throw e;

@@ -22,7 +22,8 @@ const SLOTS = {
   '#referenceImagesContainer': 'crate::images::ReferenceImages {}',
   '#setFolderBtn': 'crate::live::FolderButton {}',
   '#livePreviewContainer': 'crate::live::LivePreview {}',
-  '.compiled-prompt': 'board::CompiledPrompt {}'
+  '.compiled-prompt': 'board::CompiledPrompt {}',
+  '.metadata-panel': 'crate::metadata::MetadataPanel {}'
 };
 // Inline styles Electron's scripts put on static elements at startup
 // (utils/metadata-panel.js shows the panel unlocked).

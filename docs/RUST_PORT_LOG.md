@@ -1,10 +1,11 @@
 # Rust port log
 
-NEXT: M3c done (branch `rust-port`): live preview (Monitor button, 3 s
-folder check, LIVE thumbnail, its full-size view) and the floating image
-viewer window. M3d next: the metadata panel. Check every step with
-compare-m3c, compare-m3b, compare-m3, compare-m2c, compare-cards,
-compare-board, compare-actions, compare-sidebar and `cargo test`.
+NEXT: M3 done (branch `rust-port`): M3d added the image metadata panel
+(boards/metadata.json, one-time import from Electron's localStorage). M4
+next: Wildcard Studio, profiles, PromptKit. Check every step with
+compare-m3d, compare-m3c, compare-m3b, compare-m3, compare-m2c,
+compare-cards, compare-board, compare-actions, compare-sidebar and
+`cargo test`.
 
 ## How to run
 
@@ -304,6 +305,52 @@ node scripts/html-to-rsx.js   # regenerate rust/app/src/board_markup.rs from ind
   markup).
 - Harness: `boot()` now also returns the DevTools `port`.
 
+## M3d (2026-12-03): image metadata panel
+
+- Storage (Ronan's choice): Electron keeps the panel in browser
+  localStorage (`promptWaffle_metadata_board_<id>`,
+  `promptWaffle_metadata_locked_board_<id>`), outside the data folder. The
+  Rust app keeps it in `boards/metadata.json` (`{"boards": {"<id>":
+  {"metadata": {...}, "locked": bool}}}`), so it travels with the data
+  folder and its backups. While that file does not exist, startup copies
+  Electron's values out of `<userData>/Local Storage/leveldb`, from a
+  temporary copy (the original is never opened, never written). Nothing
+  found: nothing written, so a later start can still import.
+- `rusty-leveldb` (pure Rust) reads that database: Chromium compacts
+  localStorage into snappy-compressed .ldb tables, which a parser of the
+  .log file alone would miss. Keys are `_file://\0` + a 0x01 (Latin-1) or
+  0x00 (UTF-16LE) prefixed string; values likewise.
+- `rust/core/src/metadata.rs`: the nine fields, copy text ("Label: value"
+  lines), paste parsing (Electron's label regexes; a later line wins),
+  `Saved` load/save, `read_electron`, `import_once`. 5 tests (one makes a
+  real leveldb with Latin-1 and UTF-16 values) plus an ignored test that
+  reads a real profile through `PW_ELECTRON_USER_DATA`. Ronan's profile:
+  4 boards, all fields empty, unlocked.
+- `rust/app/src/metadata.rs`: the panel (.metadata-panel slot in
+  html-to-rsx): collapse, lock (inputs, Paste and Clear disabled with
+  updateInputFieldsState's opacity/cursor), the nine inputs saved on each
+  input, Paste / Clear / Copy with Electron's toasts, values per board.
+  Number inputs and selects show only what they can hold, as the HTML
+  controls do.
+- Clipboard: copy and paste now use the system clipboard (`arboard`,
+  no image support). The webview's `navigator.clipboard` fails when the
+  page is not focused (seen under the parity harness: nothing written,
+  reads refused). Also used by the compiled prompt's Copy and Copy as
+  Markdown.
+- compare-m3d.js: type fields, choose sampler and scheduler, lock, Clear
+  while locked, unlock, Copy (system clipboard read back), Clear, Paste
+  (good text, then junk), collapse, expand, switch board, type there,
+  switch back. Panel DOM (inline styles by computed meaning, `disabled`
+  by presence), input values and toasts per step; the copied text; what
+  each app saved (Electron's localStorage vs metadata.json, one shape);
+  then Rust started on Electron's own profile must import and show
+  Electron's values. Rust's board files must be untouched. Electron is
+  closed through its window so Chromium writes localStorage to disk (a
+  killed Electron loses the last writes). The user's clipboard is saved
+  and put back. Proof: `M3D IDENTICAL`; every earlier script IDENTICAL;
+  tests pass; clippy clean.
+- Harness: compare-cards `run()` also returns `eval`.
+
 ## Electron bugs the Rust app does not copy
 
 Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
@@ -419,6 +466,14 @@ Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
   with. Rust redraws from the newest picture each time.
 - startLivePreview looks for `.folder-monitor-description`, which does not
   exist, so the text under Monitor never changes. Kept (harmless).
+- Metadata panel: the lock and collapse buttons never change their icon
+  (updateLockButton and togglePanel look for the `<i>` that feather has
+  already replaced with an `<svg>`; the collapsed rotation in style.css
+  targets the same missing `<i>`). Rust shows lock/unlock and
+  chevron-right/left; compare-m3d masks the two icons and checks Rust's.
+- The late "Tutorial completed!" toast (from Skip Tutorial) sits over the
+  metadata panel's lock button and swallows clicks for its lifetime.
+  compare-m3d removes Electron's toasts before each click.
 
 ## Deferred to M2 (boards)
 
