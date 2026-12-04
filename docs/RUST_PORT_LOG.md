@@ -869,6 +869,31 @@ show a run.
     out.
   - Character Builder's Update and Add to Board are disabled until a saved
     character is selected.
+- **Layout and typeset** (0106f99).
+  - The toolbar is one row: 61px high at 1920 and 105px at 1280–1400, down
+    from 225px. Group captions are kept for screen readers only.
+  - The sidebar widen control moved into the brand row; it used to sit over
+    the folder list.
+  - Form controls use Inter instead of Arial. The studio's "Middle" picker is
+    shown whole, and its labels went from 10px to 12px.
+  - The colour toggles are named "Card colors" and "Highlight cards".
+    "Images" became "Add image", now a secondary button, and "Monitor"
+    became "Watch folder".
+- **Clarify and quieter** (1a0d98a).
+  - The open metadata panel scrolls inside itself. Its fixed 700px height had
+    made the page scroll.
+  - Wildcard Studio has one icon (shuffle).
+  - Studio headings lost their stripes, the randomize buttons are ghost
+    buttons, and Save is the only filled action.
+- **Colorize, animate, distill, polish** (5fa7888).
+  - Stored card colours are kept; a 38% dark overlay brings text contrast to
+    at least 4.5:1, up from 1.9:1 for green.
+  - Transitions animate paint properties only (--pw-tprops), and
+    reduced-motion is respected.
+  - The !important force-visibility block is gone. The sidebar layout was
+    compared element by element and is unchanged.
+  - Folder actions show on hover or focus. Delete is styled as danger after a
+    separator.
 
 ## 2.0.0 (2026-12-04): decisions
 
