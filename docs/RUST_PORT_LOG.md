@@ -769,8 +769,8 @@ Done:
   preload.js and IPC). Found the hard way: pushing tag
   `v1-electron-final` matched `v*` and ran it; electron-builder created
   an unpublished draft release "1.5.2" (Electron 1.5.2 for Windows, macOS
-  and Linux, no git tag v1.5.2). Users never see a draft; deleting it is
-  Ronan's call. From now on no workflow runs on tags.
+  and Linux, no git tag v1.5.2). Users never see a draft; Ronan said
+  delete it, and it was deleted 2026-12-04. No workflow runs on tags now.
 - electron-builder still asks for an Electron version with
   --prepackaged; build-rust-installer.js passes `electronVersion` (nothing
   of Electron is packaged).
