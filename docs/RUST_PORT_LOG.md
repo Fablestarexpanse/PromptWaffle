@@ -1,5 +1,8 @@
 # Rust port log
 
+OVERNIGHT DONE (2026-12-04): both passes are pushed to `redesign` (last commit 3b49591).
+Critique 26/40, audit 16/20, detector 0. rust-port and PR #9 are untouched,
+and the 2.0.0 installer is still stale.
 OVERNIGHT (2026-12-04): Ronan asked for the full /impeccable suite on branch
 `redesign`, autonomously and in two passes ("make the best choice", "try not to
 break anything").
@@ -894,6 +897,29 @@ show a run.
     compared element by element and is unchanged.
   - Folder actions show on hover or focus. Delete is styled as danger after a
     separator.
+- **Document** (5fddffa). DESIGN.md, "The Quiet Workbench", now records the
+  system: tokens, one primary per surface, and do's and don'ts.
+- **Overnight pass 2.**
+  - Scores: critique 3 is 26/40 (it was 23, and 17 before that). Detector
+    findings went 31, then 17, then 3, and are now 0. Audit 2 is 16/20, up
+    from 10.
+  - Residual fixes (7c56125, 3b49591):
+    - "+ New" is now a toolbar button, and every primary fill uses #4f46e5.
+    - Wildcard Studio has a close button and a sticky Save row.
+    - The folder list fits the 320px sidebar; it used to measure 352px.
+    - Dialog secondary buttons use chalk text, and dock buttons match the
+      toolbar.
+    - Focus rings are indigo.
+    - Discord-palette hex values became tokens.
+    - Snippet rows are named buttons, and card actions are 28px.
+  - Left for Ronan, because they are product calls rather than defects:
+    - Drop the sidebar's Wildcard Studio icon, or the trash icon that cannot
+      be clicked.
+    - Add Keyboard shortcuts and Restart tour to the app menu.
+    - Fold "Create New Profile" in Wildcard Studio into a disclosure.
+    - Show the root drop zone only while dragging.
+    - Fix Character Builder's filled per-row Duplicate and Delete.
+    - Fix the board name being shown twice.
 
 ## 2.0.0 (2026-12-04): decisions
 
