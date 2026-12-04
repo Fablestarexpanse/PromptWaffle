@@ -423,6 +423,11 @@ node scripts/html-to-rsx.js   # regenerate rust/app/src/board_markup.rs from ind
   files byte-identical (times masked); Rust's board files untouched but
   for `uiState.expandedFolders` (saved on change since M1c). Proof:
   `M4B IDENTICAL` three runs in a row.
+- Found in the screenshot, not by the scripts (they compare DOM, not
+  `::after` text): the page head had no charset, so WebView2 read
+  style.css's '▼' category arrow as Windows-1252 ("â–¼"). Every
+  non-ASCII character in style.css was affected since M0. Fixed with
+  `<meta charset="UTF-8">` first in the custom head.
 
 ## Electron bugs the Rust app does not copy
 

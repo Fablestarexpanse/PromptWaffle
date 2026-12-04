@@ -132,8 +132,10 @@ fn main() {
                 .with_menu(None)
                 // Off, or WebView2 never delivers HTML drag-and-drop events.
                 .with_disable_drag_drop_handler(true)
+                // The charset first: without it WebView2 reads style.css's
+                // non-ASCII (the category arrow '▼') as Windows-1252.
                 .with_custom_head(format!(
-                    "<style>{STYLE}</style><style>{NOTYF_CSS}</style><style>{DRAG_CSS}</style>"
+                    "<meta charset=\"UTF-8\" /><style>{STYLE}</style><style>{NOTYF_CSS}</style><style>{DRAG_CSS}</style>"
                 )),
         )
         .with_context(app)
