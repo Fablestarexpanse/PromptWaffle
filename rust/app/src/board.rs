@@ -46,13 +46,6 @@ pub fn click(id: &'static str) {
     }
 }
 
-/// #currentBoardInfo: Electron's updateCurrentBoardInfo is never called,
-/// so it stays empty there; kept empty here to match.
-#[component]
-pub fn CurrentBoardInfo() -> Element {
-    rsx! { div { id: "currentBoardInfo", class: "current-board-info" } }
-}
-
 /// #boardSelect, filled by populateBoardSelectDropdown.
 #[component]
 pub fn BoardSelect() -> Element {
@@ -1328,7 +1321,7 @@ pub fn CompiledPrompt() -> Element {
                     Icon { name: "file-text" }
                     " Export to Markdown"
                 }
-                button { id: "sendToComfyUIBtn", title: "Send compiled prompt to ComfyUI",
+                button { id: "sendToComfyUIBtn", class: "dock-primary", title: "Send compiled prompt to ComfyUI",
                     onclick: move |_| click("sendToComfyUIBtn"),
                     Icon { name: "send" }
                     " Send to ComfyUI"

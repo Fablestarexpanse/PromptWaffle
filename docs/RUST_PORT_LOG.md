@@ -769,6 +769,21 @@ Ronan's rulings:
 - **First fix pass: P0 and P1.** The 16 issues are F1-F11, F15, F21, F22, F24 and F28.
 - **Image Metadata: collapsed until used.**
 
+## Post-2.0 redesign (branch `redesign`, off rust-port)
+
+Ronan said to start the redesign before 2.0 ships. It lives on its own branch so
+that 2.0 (`rust-port`, PR #9) keeps the 1.x look. The scope is the critique's
+P0 and P1 issues, in a quiet tool, prompt-first direction. Each step stops to
+show a run.
+
+- **Step 1 (layout): F1, F2, F15.**
+  - The compiled prompt is docked (sticky) at the bottom of the window, so it is
+    always in view. Expanded mode still opens over the board as before.
+  - The empty `#currentBoardInfo` band and the rainbow rule are removed.
+  - Send to ComfyUI is the window's only primary button, on the right in
+    indigo-600 (white text above 4.5:1).
+  - The dock buttons share one height, with their icons aligned to the text.
+
 ## 2.0.0 (2026-12-04): decisions
 
 Ronan, asked before any change ("Go to 2.0.0"):

@@ -882,21 +882,6 @@ body {
   box-shadow: var(--shadow-sm);
 }
 
-.board-header::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 2px;
-  background: linear-gradient(
-    90deg,
-    var(--accent-primary),
-    var(--accent-success),
-    var(--accent-warning)
-  );
-  opacity: 0.8;
-}
 
 .header-container {
   display: flex;
@@ -1466,20 +1451,23 @@ body {
   display: none;
 }
 
+/* Docked to the bottom of the window: the live prompt stays in view while
+   cards move on the board above it. */
 .compiled-prompt {
   padding: 0.75rem 1.5rem;
-  border-top: 1px solid var(--border-subtle);
+  border-top: 1px solid var(--border-medium);
   background: var(--bg-panel);
-  position: relative;
-  transition: all 0.3s ease;
+  position: sticky;
+  bottom: 0;
+  z-index: 50;
+  box-shadow: 0 -6px 16px rgba(0, 0, 0, 0.25);
 }
 
 .compiled-prompt-header {
   display: flex;
-  justify-content: center;
+  justify-content: space-between;
   align-items: center;
   margin-bottom: 0.4rem;
-  position: relative;
 }
 
 .compiled-prompt h3 {
@@ -1487,8 +1475,6 @@ body {
   color: var(--text-primary);
   font-size: 1rem;
   font-weight: 600;
-  position: absolute;
-  left: 0;
 }
 
 .expand-button {
@@ -1523,8 +1509,38 @@ body {
 
 .compiled-prompt-buttons {
   display: flex;
+  align-items: center;
   gap: 0.5rem;
   flex-wrap: wrap;
+}
+
+.compiled-prompt-buttons button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 36px;
+  margin-top: 0;
+}
+
+.compiled-prompt-buttons button svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* The one primary action of the window. indigo-600 keeps white text above
+   4.5:1 (the lighter --accent-primary is 4.47:1). */
+.compiled-prompt-buttons .dock-primary {
+  margin-left: auto;
+  padding: 0.5rem 1.25rem;
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: var(--text-on-accent);
+  font-weight: 600;
+}
+
+.compiled-prompt-buttons .dock-primary:hover {
+  background: #4338ca;
+  border-color: #4338ca;
 }
 
 /* Expanded state */

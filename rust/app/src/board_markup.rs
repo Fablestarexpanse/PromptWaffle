@@ -11,7 +11,6 @@ pub fn MainContent() -> Element {
     rsx! {
         main {
             class: "main-content",
-            board::CurrentBoardInfo {}
             " "
             div {
                 class: "board-header",
