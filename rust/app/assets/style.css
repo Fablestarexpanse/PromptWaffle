@@ -866,7 +866,10 @@ body {
   flex: 1;
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  /* min-height, not height: its content runs past one screen, and a fixed
+     100vh box let it spill out, so the sticky sidebar's container ended at
+     the first screen and the sidebar scrolled away anyway. */
+  min-height: 100vh;
   background: var(--bg-app);
   transition: margin-left 0.3s ease;
 }
@@ -3278,7 +3281,11 @@ select {
 }
 
 .sidebar {
-  position: relative;
+  /* Sticky, not relative: the page scrolls when the main column is taller
+     than the window, and a relative 100vh sidebar scrolled away with it,
+     leaving an empty strip on the left. */
+  position: sticky;
+  top: 0;
   width: 320px;
   min-width: 220px;
   max-width: 100vw;
@@ -4583,7 +4590,9 @@ select {
   display: grid;
   border: 1px solid var(--border-medium);
   grid-template-columns: 380px 1fr;
-  grid-template-rows: auto 1fr auto;
+  /* Rows size to their content and the box scrolls. A 1fr middle row was
+     squeezed to fit max-height and its columns spilled over the buttons. */
+  grid-template-rows: auto auto auto;
   gap: 20px;
   grid-template-areas:
     'header header'

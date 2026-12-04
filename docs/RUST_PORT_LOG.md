@@ -804,6 +804,21 @@ Done:
 
 ## Electron bugs the Rust app does not copy
 
+- **Menus ran off the window (critique F9).** Every menu opened at the click
+  point with nothing to stop it at the edge, so on low snippets Duplicate and
+  Delete were off-screen. Menus are now pulled back inside the window, 4px from
+  the edge (`menus.rs` CLAMP). Near the edge a menu shrinks to the space that is
+  left, so it is measured at the left edge before it is placed.
+- **The sidebar scrolled away and left an empty strip (F5).**
+  - `.main-content` was fixed at 100vh while its content ran past one screen.
+  - It now uses `min-height`, and the sidebar is `position: sticky`.
+- **The Wildcard Studio buttons sat on top of its content (F10).**
+  - A `1fr` grid row was squeezed to fit `max-height`, and its columns spilled
+    over the Clear All, Cancel and Save buttons.
+  - The rows now size to their content, and the studio scrolls.
+- **Escape did nothing outside the tour (F11).** It now closes the open menu,
+  or Wildcard Studio if no menu is open. A header × is post-2.0 design work.
+
 Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
 
 - Tutorial reset (Ctrl+Shift+T) does not survive a restart: app-state.json

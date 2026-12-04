@@ -7,11 +7,38 @@ use crate::icons::Icon;
 use crate::ui::{Menu, MenuKind, Modal, Pending, Ui};
 use dioxus::prelude::*;
 
+/// Pull an open menu back inside the window. Menus open at the click point,
+/// so one opened low or far right ran past the edge and its last items
+/// (Duplicate, Delete) could not be reached.
+const CLAMP: &str = r#"
+requestAnimationFrame(() => {
+  const W = document.documentElement.clientWidth, H = document.documentElement.clientHeight;
+  for (const m of document.querySelectorAll('.context-menu, .quick-action-menu')) {
+    let r = m.getBoundingClientRect();
+    if (r.right > W - 4) {
+      // Near the edge the menu shrinks to the space left; measure it at
+      // the left edge to get its real width before placing it.
+      const x = m.style.left;
+      m.style.left = '0px';
+      const w = m.getBoundingClientRect().width;
+      m.style.left = (r.left + w > W - 4) ? Math.max(4, W - w - 4) + 'px' : x;
+      r = m.getBoundingClientRect();
+    }
+    if (r.bottom > H - 4) m.style.top = Math.max(4, H - r.height - 4) + 'px';
+  }
+});
+"#;
+
 #[component]
 pub fn Menus() -> Element {
     let ui = use_context::<Ui>();
     let menu = ui.menu.read().clone();
     let tooltip = ui.tooltip.read().clone();
+    use_effect(move || {
+        if ui.menu.read().is_some() {
+            document::eval(CLAMP);
+        }
+    });
     rsx! {
         if let Some(menu) = menu {
             match menu.kind {

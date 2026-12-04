@@ -1,6 +1,6 @@
 //! The first-run tour (src/tutorial.js, #tutorialOverlay in index.html) and
-//! the page-wide shortcuts set up beside it: Ctrl+Shift+T (reset the tour)
-//! and Ctrl+Shift+U (check for updates).
+//! the page-wide shortcuts set up beside it: Ctrl+Shift+T (reset the tour),
+//! Ctrl+Shift+U (check for updates) and Escape (close a menu or the studio).
 
 use crate::ui::Ui;
 use dioxus::prelude::*;
@@ -24,6 +24,8 @@ window.__pwKeys = e => {
   } else if (document.getElementById('tutorialOverlay') && ['ArrowLeft', 'ArrowRight', 'Enter', 'Escape'].includes(e.key)) {
     e.preventDefault();
     dioxus.send(e.key);
+  } else if (e.key === 'Escape') {
+    dioxus.send('Close');
   }
 };
 document.addEventListener('keydown', window.__pwKeys);
@@ -57,6 +59,7 @@ pub fn Tutorial(shown: bool) -> Element {
                     "ArrowLeft" => back(step),
                     "ArrowRight" | "Enter" => next(ui, step),
                     "Escape" => finish(ui, step),
+                    "Close" => close_top(ui),
                     _ => {}
                 }
             }
@@ -136,6 +139,17 @@ fn finish(mut ui: Ui, mut step: Signal<Option<usize>>) {
     if step().is_some() {
         step.set(None);
         ui.toast("success", "Tutorial completed! Welcome to PromptWaffle!");
+    }
+}
+
+/// Escape outside the tour closes the topmost menu, else Wildcard Studio
+/// (as its Cancel does). Electron had no Escape for either.
+fn close_top(mut ui: Ui) {
+    if ui.menu.peek().is_some() || *ui.sort_menu_open.peek() {
+        ui.menu.set(None);
+        ui.sort_menu_open.set(false);
+    } else if ui.studio.peek().open {
+        ui.studio.write().open = false;
     }
 }
 
