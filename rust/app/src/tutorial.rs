@@ -1,6 +1,8 @@
 //! The first-run tour (src/tutorial.js, #tutorialOverlay in index.html) and
 //! the page-wide shortcuts set up beside it: Ctrl+Shift+T (reset the tour),
-//! Ctrl+Shift+U (check for updates) and Escape (close a menu or the studio).
+//! Ctrl+Shift+U (check for updates), Escape (close a menu or the studio),
+//! and on the main window Ctrl+Shift+C (copy the prompt), Ctrl+F or /
+//! (search) and Ctrl+N (new snippet).
 
 use crate::ui::Ui;
 use dioxus::prelude::*;
@@ -26,6 +28,15 @@ window.__pwKeys = e => {
     dioxus.send(e.key);
   } else if (e.key === 'Escape') {
     dioxus.send('Close');
+  } else if (!document.querySelector('.modal, .promptkit-modal, .character-builder-modal, .color-picker-modal, .image-viewer-modal, #tutorialOverlay')) {
+    // Workflow shortcuts, only on the main window (a dialog keeps its keys).
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
+    let k = null;
+    if (e.ctrlKey && e.shiftKey && (e.key === 'C' || e.key === 'c')) k = 'Copy';
+    else if (e.ctrlKey && !e.shiftKey && (e.key === 'f' || e.key === 'F')) k = 'Search';
+    else if (!e.ctrlKey && !e.altKey && e.key === '/' && !typing) k = 'Search';
+    else if (e.ctrlKey && !e.shiftKey && (e.key === 'n' || e.key === 'N')) k = 'NewSnippet';
+    if (k) { e.preventDefault(); dioxus.send(k); }
   }
 };
 document.addEventListener('keydown', window.__pwKeys);
@@ -60,6 +71,14 @@ pub fn Tutorial(shown: bool) -> Element {
                     "ArrowRight" | "Enter" => next(ui, step),
                     "Escape" => finish(ui, step),
                     "Close" => close_top(ui),
+                    "Copy" => crate::board::click("copyCompiledBtn"),
+                    "NewSnippet" => {
+                        let mut modal = ui.modal;
+                        modal.set(crate::ui::Modal::new_snippet(""));
+                    }
+                    "Search" => {
+                        document::eval("const s = document.getElementById('tagSearchInput'); s?.focus(); s?.select();");
+                    }
                     _ => {}
                 }
             }

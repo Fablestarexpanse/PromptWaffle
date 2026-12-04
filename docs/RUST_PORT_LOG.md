@@ -802,6 +802,26 @@ show a run.
   - The dock's z-index was raised above the board panels (a collapsed panel
     used to cover Send).
   - The board went from about 290px to 436px visible.
+- **Step 3: click-to-add and shortcuts (F3, F4).** Also: Send to ComfyUI is
+  removed.
+  - Click or Enter on a snippet adds it to the board. It goes at the first free
+    spot, row by row from the top left, with a 12px gap
+    (`pw_core::board::free_spot`, which has a test).
+  - Snippets are focusable (`tabindex` 0, with a focus ring).
+  - "Add to Board" is the first item in the snippet right-click menu.
+  - The left-click quick menu is removed. Every item it had is also in the
+    right-click menu.
+  - Shortcuts on the main window are ignored while a dialog is open:
+    - Ctrl+Shift+C copies the prompt.
+    - Ctrl+F or `/` focuses search.
+    - Ctrl+N opens a new snippet.
+
+    Tooltips and placeholders name the keys. The empty board now reads "Click or
+    drag a snippet to add it to the board".
+  - **Ronan, 2026-12-04: "send to comfy can be removed we are going to rework
+    that function later".** The button, `send_to_comfyui` and its shortcut are
+    gone. Copy to Clipboard is now the dock's one primary button. The old code
+    is in git (1a10099) for when Send is reworked.
 
 ## 2.0.0 (2026-12-04): decisions
 

@@ -22,7 +22,6 @@ pub fn click(id: &'static str) {
         "toggleColorBtn" => toggle_compiled_colors(ui),
         "saveCompiledBtn" => save_compiled(ui),
         "exportToObsidianBtn" => export_markdown(ui),
-        "sendToComfyUIBtn" => send_to_comfyui(ui),
         "newBoardBtn" => ui.modal.set(Modal::NewBoard {
             folder: String::new(),
         }),
@@ -224,7 +223,7 @@ pub fn PromptBoard() -> Element {
                 }
             }
             div { class: "board-placeholder", style: placeholder,
-                "Drag snippets here to build your prompt"
+                "Click or drag a snippet to add it to the board"
             }
             for (card, tags, text, promptkit) in cards {
                 BoardCard {
@@ -641,21 +640,27 @@ fn export_markdown(ui: Ui) {
     });
 }
 
-/// sendToComfyUI: the prompt on one line in <data>/comfyui/promptwaffle_prompt.txt.
-fn send_to_comfyui(mut ui: Ui) {
-    let prompt = pw_core::board::plain_prompt(&compiled_text(ui));
-    if prompt.is_empty() {
-        ui.toast("error", "No compiled prompt to save");
-        return;
-    }
-    ui.toast("info", "Saving prompt to file...");
-    let dir = ui.data.peek().join("comfyui");
-    let result = std::fs::create_dir_all(&dir)
-        .and_then(|_| std::fs::write(dir.join("promptwaffle_prompt.txt"), &prompt));
-    match result {
-        Ok(()) => ui.toast("success", "Prompt saved to promptwaffle_prompt.txt"),
-        Err(e) => ui.toast("error", format!("Failed to save: {e}")),
-    }
+/// Click or Enter on a snippet: add it at the first free spot on the board,
+/// so the primary action no longer needs a drag.
+pub fn add_to_board(ui: Ui, snippet_path: &str) {
+    let path = snippet_path.replace(char::from(92), "/");
+    let text = ui.find_snippet(&path).and_then(|s| s.text).unwrap_or_default();
+    spawn(async move {
+        let board_w = document::eval("return document.getElementById('promptBoard')?.clientWidth ?? 800")
+            .join::<f64>()
+            .await
+            .unwrap_or(800.0);
+        let cards = {
+            let boards = ui.boards.peek();
+            boards
+                .get(&ui.active_board_id.peek())
+                .map(pw_core::board::cards)
+                .unwrap_or_default()
+        };
+        let (w, h) = pw_core::board::optimal_card_size(&text);
+        let (x, y) = pw_core::board::free_spot(&cards, w as f64, h as f64, board_w);
+        add_card(ui, &path, x, y);
+    });
 }
 
 /// addCardToBoard on the active board, after a snippet was written.
@@ -1311,8 +1316,6 @@ pub fn CompiledPrompt() -> Element {
                 }
             }
             div { class: "compiled-prompt-buttons",
-                button { id: "copyCompiledBtn", title: "Copy compiled prompt to clipboard",
-                    onclick: move |_| click("copyCompiledBtn"), "Copy to Clipboard" }
                 button { id: "toggleColorBtn", class: if colors { "active" } else { "" }, title: "Show/hide card colors in compiled prompt",
                     onclick: move |_| click("toggleColorBtn"), "{colors_label}" }
                 button { id: "saveCompiledBtn", title: "Save compiled prompt as a new snippet",
@@ -1322,10 +1325,12 @@ pub fn CompiledPrompt() -> Element {
                     Icon { name: "file-text" }
                     " Export to Markdown"
                 }
-                button { id: "sendToComfyUIBtn", class: "dock-primary", title: "Send compiled prompt to ComfyUI",
-                    onclick: move |_| click("sendToComfyUIBtn"),
-                    Icon { name: "send" }
-                    " Send to ComfyUI"
+                // Send to ComfyUI is gone until it is reworked; copying is
+                // the payoff for now, so it is the one primary action.
+                button { id: "copyCompiledBtn", class: "dock-primary", title: "Copy compiled prompt to clipboard (Ctrl+Shift+C)",
+                    onclick: move |_| click("copyCompiledBtn"),
+                    Icon { name: "copy" }
+                    " Copy to Clipboard"
                 }
             }
         }

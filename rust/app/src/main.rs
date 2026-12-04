@@ -254,7 +254,7 @@ fn Main(generation: u32) -> Element {
                         div { class: "header-tools-row",
                             HeaderTool { id: "newFolderBtn", title: "Create new folder", icon: "folder-plus", label: "Folder",
                                 onclick: move |_| ui.modal.set(ui::Modal::NewFolder) }
-                            HeaderTool { id: "newSnippetBtn", title: "Create new snippet", icon: "file-plus", label: "Snippet",
+                            HeaderTool { id: "newSnippetBtn", title: "Create new snippet (Ctrl+N)", icon: "file-plus", label: "Snippet",
                                 onclick: move |_| ui.modal.set(ui::Modal::new_snippet("")) }
                             HeaderTool { id: "promptKitBtn", title: "Wildcard Studio - Build prompts with wildcards", icon: "smile", label: "Wildcard Studio",
                                 onclick: move |_| wildcards::open(ui) }
@@ -274,7 +274,7 @@ fn Main(generation: u32) -> Element {
                         input {
                             r#type: "text",
                             id: "tagSearchInput",
-                            placeholder: "Search by tags...",
+                            placeholder: "Search by tags (Ctrl+F)",
                             value: "{ui.search}",
                             oninput: move |e| ui.search.set(e.value()),
                         }

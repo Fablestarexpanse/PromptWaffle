@@ -43,7 +43,6 @@ pub fn Menus() -> Element {
         if let Some(menu) = menu {
             match menu.kind {
                 MenuKind::Context => rsx! { ContextMenu { menu } },
-                MenuKind::Quick => rsx! { QuickMenu { menu } },
                 MenuKind::Card(_) => rsx! { crate::board::CardMenu { menu } },
                 MenuKind::Board => rsx! { BoardMenu { menu } },
                 MenuKind::App => rsx! { AppMenu { menu } },
@@ -73,13 +72,21 @@ pub fn edit(mut ui: Ui, path: &str) {
 fn ContextMenu(menu: Menu) -> Element {
     let mut ui = use_context::<Ui>();
     let path = menu.path.clone();
-    let (p_edit, p_dup, p_del, p_profile) =
-        (path.clone(), path.clone(), path.clone(), path.clone());
+    let (p_edit, p_dup, p_del, p_profile, p_add) =
+        (path.clone(), path.clone(), path.clone(), path.clone(), path.clone());
     rsx! {
         div {
             id: "snippetContextMenu",
             class: "context-menu",
             style: "position: fixed; left: {menu.x}px; top: {menu.y}px; z-index: 999999;",
+            div { class: "context-menu-item", onclick: move |_| {
+                    ui.menu.set(None);
+                    crate::board::add_to_board(ui, &p_add);
+                },
+                Icon { name: "plus-square" }
+                "Add to Board"
+            }
+            div { class: "context-menu-separator" }
             if menu.promptkit {
                 // Electron then calls a loadFromSnippet that does not
                 // exist and toasts "Error opening PromptKit"
@@ -125,41 +132,6 @@ fn ContextMenu(menu: Menu) -> Element {
                 Icon { name: "trash-2" }
                 "Delete Snippet"
             }
-        }
-    }
-}
-
-const QUICK_ITEM: &str = "padding: 8px 16px; cursor: pointer; display: flex; align-items: center; color: white; transition: background-color 0.2s;";
-
-#[component]
-fn QuickMenu(menu: Menu) -> Element {
-    let mut ui = use_context::<Ui>();
-    let path = menu.path.clone();
-    let p_profile = path.clone();
-    rsx! {
-        div {
-            class: "quick-action-menu",
-            style: "position: fixed; background: rgb(44, 62, 80); border: 1px solid rgb(52, 73, 94); border-radius: 8px; padding: 8px 0px; box-shadow: rgba(0, 0, 0, 0.3) 0px 4px 12px; z-index: 10001; min-width: 200px; font-size: 14px; left: {menu.x}px; top: {menu.y}px;",
-            div { class: "quick-action-item", style: QUICK_ITEM, onclick: move |_| {
-                    ui.menu.set(None);
-                    crate::wildcards::profile_from_snippet(ui, &p_profile);
-                },
-                QuickIcon { name: "smile" }
-                "Create Wildcard Studio Profile"
-            }
-            div { class: "quick-action-item", style: QUICK_ITEM, onclick: move |_| edit(ui, &path),
-                QuickIcon { name: "edit-3" }
-                "Edit Snippet"
-            }
-        }
-    }
-}
-
-#[component]
-fn QuickIcon(name: &'static str) -> Element {
-    rsx! {
-        span { style: "margin-right: 8px; width: 16px; height: 16px; display: inline-flex;",
-            Icon { name }
         }
     }
 }

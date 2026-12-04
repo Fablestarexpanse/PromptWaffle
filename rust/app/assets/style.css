@@ -6032,3 +6032,9 @@ select {
   right: 56px;
   transform: none;
 }
+
+/* Snippets are focusable (Enter adds to the board): show where focus is. */
+.snippet-item:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+}

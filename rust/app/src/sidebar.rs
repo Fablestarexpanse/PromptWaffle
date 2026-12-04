@@ -224,20 +224,18 @@ fn SnippetItem(path: String, snippet: Snippet, depth: usize, is_last: bool) -> E
     let mut ui = use_context::<Ui>();
     let character = snippet.is_character();
     let pad = depth * DEPTH + 8;
-    let mut el: Signal<Option<std::rc::Rc<MountedData>>> = use_signal(|| None);
     let text = snippet.text.clone().unwrap_or_default();
     // Snippet.js: tooltip for long text, or any character with text.
     let tip = (text.chars().count() > 80 || (character && !text.is_empty())).then_some(text);
     let (tip_enter, tip_move) = (tip.clone(), tip);
     let promptkit = snippet.extra.get("promptkit").is_some_and(|v| !v.is_null());
-    let (p_ctx, p_quick, p_drag) = (path.clone(), path.clone(), path.clone());
+    let (p_ctx, p_quick, p_drag, p_key) = (path.clone(), path.clone(), path.clone(), path.clone());
     rsx! {
         div {
             class: if character { "snippet-item character-snippet" } else { "snippet-item" },
             id: "snippet-{css_id(&path)}",
             "data-path": "{path}",
             draggable: "true",
-            onmounted: move |e| el.set(Some(e.data())),
             onmouseenter: move |e| {
                 if let Some(t) = &tip_enter {
                     let p = e.client_coordinates();
@@ -262,15 +260,16 @@ fn SnippetItem(path: String, snippet: Snippet, depth: usize, is_last: bool) -> E
                 let p = e.client_coordinates();
                 ui.menu.set(Some(Menu { kind: MenuKind::Context, x: p.x, y: p.y, path: p_ctx.clone(), promptkit }));
             },
+            tabindex: "0",
             onclick: move |e| {
                 e.stop_propagation();
-                let path = p_quick.clone();
-                spawn(async move {
-                    let Some(m) = el.peek().clone() else { return };
-                    if let Ok(r) = m.get_client_rect().await {
-                        ui.menu.set(Some(Menu { kind: MenuKind::Quick, x: r.min_x(), y: r.max_y() + 5.0, path, promptkit }));
-                    }
-                });
+                ui.menu.set(None);
+                crate::board::add_to_board(ui, &p_quick);
+            },
+            onkeydown: move |e| {
+                if e.key() == Key::Enter {
+                    crate::board::add_to_board(ui, &p_key);
+                }
             },
             style: "position: relative; display: flex; align-items: center; min-height: 60px; max-height: 60px; overflow: hidden; padding: 8px 8px 8px {pad}px; margin: 2px 0px;",
             TreeIndicator { depth, is_last }

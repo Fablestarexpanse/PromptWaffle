@@ -70,8 +70,6 @@ pub enum Pending {
 pub enum MenuKind {
     /// Right-click menu on a snippet.
     Context,
-    /// Left-click quick actions under a snippet.
-    Quick,
     /// Right-click menu on a board card (card id; `path` is its snippet).
     Card(String),
     /// Right-click menu on the empty board (showContextMenu).

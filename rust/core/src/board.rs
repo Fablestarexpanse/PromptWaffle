@@ -557,6 +557,39 @@ fn js_len(s: &str) -> usize {
 
 /// calculateOptimalCardSize: a size from the text's longest line and line
 /// count, 220x140 to 800x600.
+/// Where a card of `w` x `h` goes when it is added without a drop point
+/// (click or Enter on a snippet): the first spot, row by row from the top
+/// left, that keeps a gap from every card already on a board `board_w`
+/// wide. Below the lowest card when the rows are full.
+pub fn free_spot(cards: &[Card], w: f64, h: f64, board_w: f64) -> (f64, f64) {
+    const LEFT: f64 = 20.0;
+    const TOP: f64 = 70.0; // clear of the board-name chip
+    const GAP: f64 = 12.0;
+    const STEP: f64 = 20.0;
+    let fits = |x: f64, y: f64| {
+        cards.iter().all(|c| {
+            x + w + GAP <= c.x
+                || c.x + c.width + GAP <= x
+                || y + h + GAP <= c.y
+                || c.y + c.height + GAP <= y
+        })
+    };
+    let max_x = (board_w - w - LEFT).max(LEFT);
+    let bottom = cards.iter().map(|c| c.y + c.height).fold(TOP, f64::max);
+    let mut y = TOP;
+    while y <= bottom {
+        let mut x = LEFT;
+        while x <= max_x {
+            if fits(x, y) {
+                return (x, y);
+            }
+            x += STEP;
+        }
+        y += STEP;
+    }
+    (LEFT, bottom + GAP)
+}
+
 pub fn optimal_card_size(text: &str) -> (i64, i64) {
     let (min_w, min_h, max_w, max_h) = (220.0_f64, 140.0_f64, 800.0_f64, 600.0_f64);
     if text.trim().is_empty() {

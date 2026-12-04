@@ -205,3 +205,32 @@ fn the_default_board_is_never_removed() {
     assert!(b.remove_board("x").is_some());
     assert!(b.remove_board("x").is_none());
 }
+
+fn card_at(x: f64, y: f64, w: f64, h: f64) -> pw_core::board::Card {
+    pw_core::board::Card {
+        id: String::new(),
+        snippet_path: String::new(),
+        x,
+        y,
+        width: w,
+        height: h,
+        locked: false,
+        color: None,
+        custom_text: None,
+    }
+}
+
+#[test]
+fn free_spot_starts_top_left_and_avoids_cards() {
+    use pw_core::board::free_spot;
+    assert_eq!(free_spot(&[], 220.0, 120.0, 800.0), (20.0, 70.0));
+    // A card in the first slot: the next one goes beside it, with a gap.
+    let one = [card_at(20.0, 70.0, 220.0, 120.0)];
+    let (x, y) = free_spot(&one, 220.0, 120.0, 800.0);
+    assert_eq!(y, 70.0);
+    assert!(x >= 20.0 + 220.0 + 12.0, "x {x}");
+    // Board too narrow for a second card in the row: it goes underneath.
+    let (x, y) = free_spot(&one, 220.0, 120.0, 400.0);
+    assert_eq!(x, 20.0);
+    assert!(y >= 70.0 + 120.0 + 12.0, "y {y}");
+}
