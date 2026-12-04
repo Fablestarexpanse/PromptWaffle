@@ -1,10 +1,8 @@
 # Rust port log
 
-NEXT: M5b done (branch `rust-port`): Character Builder Delete,
-Duplicate, reference images, Export Markdown, header drag. M5c next: the
-board's character images panel (src/utils/characterDisplay.js,
-#characterImagesDisplay). Check every step with compare-m5b, compare-m5
-and the other compare-* scripts and `cargo test`.
+NEXT: M5 done (branch `rust-port`): M5c added the board's Active
+Character panel. M6 next: backup/restore, update check, installer. Check
+every step with the compare-* scripts (compare-m5c first) and `cargo test`.
 
 ## How to run
 
@@ -507,6 +505,30 @@ node scripts/html-to-rsx.js   # regenerate rust/app/src/board_markup.rs from ind
 - Export Markdown's text is covered by `markdown_export`; the native save
   dialog cannot be driven by CDP.
 
+## M5c (2026-12-03): the board's Active Character panel
+
+- `rust/app/src/character_panel.rs`: #characterImagesDisplay shows the
+  reference images of the first character card on the active board
+  (characterDisplay.js's updateCharacterDisplayForBoard): one thumb per
+  `imagePathN` whose file exists, "No reference images for this
+  character" when the character names none, nothing when no card is a
+  character. A thumb opens the full-size viewer (`.image-viewer-modal`,
+  title, picture, red close button); the backdrop, the close button and
+  Escape close it, clicks on the title or picture do not. The panel's
+  close button hides it until the board or its first character changes
+  (Electron would have re-shown it on the next board update; it never
+  ran, so there is no Electron behaviour to match here).
+- Thumbs are data: URLs read once per board change (a memo over the
+  boards and the active board id), not on every builder keystroke.
+- compare-m5c.js: with a character card on the fixture board, both apps
+  render the same board once the panel is set aside, and Electron's panel
+  stays hidden (the bug below). Then the Rust panel step by step against
+  characterDisplay.js: Ann (two images: thumbs, viewer for each, title and
+  picture clicks, Escape, backdrop, close button, panel close), Ghost (its
+  image file is gone: empty panel), Plain (no images: the note), no
+  character card (hidden). Test pictures are 64x64 so a click on the
+  picture lands on it. Proof: `M5C IDENTICAL`.
+
 ## Electron bugs the Rust app does not copy
 
 Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
@@ -690,6 +712,16 @@ Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
 - Duplicate names its file from the raw character name; characters a
   Windows file name cannot hold make the write fail. Rust replaces them
   with "_".
+- The board's Active Character panel never shows: app.js imports
+  CharacterDisplay but nothing calls updateCharacterDisplayForBoard or
+  showCharacterImages. Had it run, its thumbs would be broken too
+  (`img.src` is set to the raw Buffer `load-image` returns). Rust shows
+  the panel with working thumbs; compare-m5c sets the panel aside when
+  comparing the board and checks Electron's is still hidden.
+- Its full-size viewer's close button would show no "x": the global
+  `button` padding (8px 16px) leaves the 24px icon 0px wide in the 32px
+  button. Rust sets `padding: 0px` on it; compare-m5c checks the icon has
+  a width.
 
 ## Deferred to M2 (boards)
 

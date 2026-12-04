@@ -195,6 +195,8 @@ pub struct Ui {
     /// Wildcard Studio (#promptKitModal).
     pub studio: Signal<crate::wildcards::Studio>,
     pub builder: Signal<crate::characters::Builder>,
+    /// The board's Active Character panel.
+    pub char_panel: Signal<crate::character_panel::Panel>,
     /// The sidebar board image hover preview.
     pub image_preview: Signal<Option<crate::images::Preview>>,
     /// The reference image open in the full-size viewer.
@@ -247,6 +249,7 @@ impl Ui {
             warning: Signal::new(None),
             studio: Signal::new(Default::default()),
             builder: Signal::new(Default::default()),
+            char_panel: Signal::new(Default::default()),
             image_preview: Signal::new(None),
             viewer: Signal::new(None),
             live: Signal::new(None),

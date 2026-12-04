@@ -7,6 +7,7 @@
 
 mod board;
 mod board_markup;
+mod character_panel;
 mod characters;
 mod dialogs;
 mod icons;
@@ -266,6 +267,7 @@ fn App() -> Element {
         images::ImagePreview {}
         images::ImageViewer {}
         dialogs::Toasts {}
+        character_panel::CharacterImageViewer {}
     }
 }
 

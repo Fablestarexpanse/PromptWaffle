@@ -174,31 +174,7 @@ pub fn MainContent() -> Element {
                         crate::images::ReferenceImages {}
                         " "
                         " "
-                        div {
-                            id: "characterImagesDisplay",
-                            class: "character-images-display",
-                            style: "display: none",
-                            div {
-                                class: "character-images-header",
-                                span {
-                                    class: "character-images-title",
-                                    "Active Character"
-                                }
-                                " "
-                                button {
-                                    id: "closeCharacterImagesBtn",
-                                    class: "close-character-images-btn",
-                                    title: "Close character images",
-                                    onclick: move |_| board::click("closeCharacterImagesBtn"),
-                                    Icon { name: "x" }
-                                }
-                            }
-                            " "
-                            div {
-                                id: "characterImagesContainer",
-                                class: "character-images-container",
-                            }
-                        }
+                        crate::character_panel::CharacterPanel {}
                     }
                     " "
                     " "
