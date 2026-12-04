@@ -60,6 +60,10 @@ pub enum Pending {
     DeleteFolder(String),
     /// Clear every card of this board.
     ClearBoard(String),
+    /// Delete the character with this id.
+    DeleteCharacter(String),
+    /// Remove the Character Builder's image 1 or 2.
+    RemoveCharacterImage(u8),
 }
 
 #[derive(Clone, PartialEq, Debug)]

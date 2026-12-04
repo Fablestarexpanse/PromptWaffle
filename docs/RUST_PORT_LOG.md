@@ -1,11 +1,10 @@
 # Rust port log
 
-NEXT: M5a done (branch `rust-port`): Character Builder modal, library,
-editor, live preview, Add / Update / Clear, Copy, Add to Board. M5b next:
-Delete, Duplicate, reference images (choose, remove, Update, library
-thumbnails), Export Markdown, header drag. Then M5c (the board's character
-images panel, characterDisplay.js). Check every step with compare-m5 and
-the other compare-* scripts and `cargo test`.
+NEXT: M5b done (branch `rust-port`): Character Builder Delete,
+Duplicate, reference images, Export Markdown, header drag. M5c next: the
+board's character images panel (src/utils/characterDisplay.js,
+#characterImagesDisplay). Check every step with compare-m5b, compare-m5
+and the other compare-* scripts and `cargo test`.
 
 ## How to run
 
@@ -25,6 +24,7 @@ node scripts/compare-m3d.js [dataFolder]       # image metadata panel
 node scripts/compare-m4.js [dataFolder]        # Wildcard Studio
 node scripts/compare-m4b.js [dataFolder]       # what Wildcard Studio writes
 node scripts/compare-m5.js [dataFolder]        # Character Builder
+node scripts/compare-m5b.js [dataFolder]       # its deletes, duplicates, images
 node scripts/html-to-rsx.js   # regenerate rust/app/src/board_markup.rs from index.html
 ```
 
@@ -468,6 +468,45 @@ node scripts/html-to-rsx.js   # regenerate rust/app/src/board_markup.rs from ind
   files byte-identical (times and ids masked); the cards on the board.
   Proof: `M5A IDENTICAL` three runs in a row.
 
+## M5b (2026-12-03): Character Builder deletes, duplicates, images
+
+- `rust/core/src/characters.rs`: `save` takes the picked images and writes
+  them as `snippets/characters/images/<id>_<slot>.<ext>` (ext as the file
+  name has it) before the JSON, setting `imagePathN` (after `filePath`
+  for a new key, as Electron); `duplicate_name` (generateDuplicateName's
+  regex: "Ann" -> "Ann_01", "Ann_07" -> "Ann_08", the first not taken);
+  `duplicate` (new id and name, `<name>_copy_<ms>_<suffix>.json`, images
+  copied byte for byte to the new id, `imagePath1/2` null when absent);
+  `delete` (the JSON only; images stay, as in Electron); `delete_image`;
+  `markdown` (generateMarkdown). 8 tests in all.
+- `rust/app/src/characters.rs`: Duplicate and Delete in the library
+  (Delete through the shared confirmation, "Delete Character"); the image
+  slots (Choose / Change Image N, Remove through "Delete Image" with
+  Confirm, Update), library thumbnails (hidden when the file is gone);
+  Export Markdown through the save dialog; dragging the header moves the
+  box (`transform: translate`, cursor grabbing/move).
+- A picked file reaches Rust two ways: Dioxus's own file dialog (a real
+  click) and a page listener that reads a file put on the input by other
+  means (what CDP's DOM.setFileInputFiles does), so the parity script can
+  pick images in both apps.
+- The studio and builder now render before the dialogs, as in Electron's
+  page order, so the confirmation box covers the builder.
+- Harness: Electron's loading screen fades out over 0.5 s; in a covered
+  window the fade stalled and it kept swallowing clicks (compare-m5 failed
+  with "not shown"). compare-cards `run` now ends the fade once the screen
+  is marked hidden.
+- compare-m5b.js: fixture adds a character with an image on disk and one
+  whose image is gone. Steps: open, select both, Update unsaved, pick an
+  image into slot 2 and Update, remove image 1 (cancel, confirm),
+  duplicate twice, delete a copy (cancel, confirm), delete the one in the
+  editor, drag the header. Modal, fields, confirmation box, transform,
+  cursor, toasts, sidebar per step; character JSON byte-identical (times,
+  ids, copy names masked); image file names; Rust's copies equal the
+  picked bytes. Proof: `M5B IDENTICAL` three runs in a row (Electron
+  damaged both of its copies each time).
+- Export Markdown's text is covered by `markdown_export`; the native save
+  dialog cannot be driven by CDP.
+
 ## Electron bugs the Rust app does not copy
 
 Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
@@ -633,6 +672,24 @@ Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
   placeholder's contents.
 - The library is read once at startup, so characters written elsewhere
   (sidebar edit or delete) stay stale in it; Rust re-reads on open.
+- Duplicate copies a character's images through the text file read/write,
+  so every copy is damaged (compare-m5b checks: 2 of 2). Rust copies bytes.
+- A duplicate never reaches the sidebar until a restart (Electron refreshes
+  the character in the editor instead); deleting a character that was
+  updated this session leaves its old sidebar entry. Rust's sidebar is the
+  disk. compare-m5b compares only entries whose file exists.
+- Images picked for one character stay pending when another is selected
+  (only Clear drops them), so the next save writes them into the other
+  character. Rust drops them on open, select and Clear.
+- Selecting a character without image N after one with it leaves "Change
+  Image N" and Remove showing over the placeholder; Rust shows "Choose".
+  compare-m5b resets Electron's two controls before each snapshot.
+- After a close, the next header drag jumps by the previous drag's offset
+  (closeModal resets the transform, not the stored offset). Rust starts
+  each drag from where the box is.
+- Duplicate names its file from the raw character name; characters a
+  Windows file name cannot hold make the write fail. Rust replaces them
+  with "_".
 
 ## Deferred to M2 (boards)
 

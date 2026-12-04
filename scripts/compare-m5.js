@@ -149,8 +149,8 @@ const CANON_STYLES = `document.querySelectorAll('#characterBuilderModal, #charac
   for (let i = 0; i < el.style.length; i++) names.push(el.style.item(i));
   el.setAttribute('data-style', [...new Set(names)].sort().map(n => n + ': ' + cs.getPropertyValue(n)).join('; '));
 })`;
-// Character ids carry the time and a random suffix.
-const maskIds = t => t.replace(/char_\d{13}_[a-z0-9]{1,9}/g, 'char_<id>');
+// Character ids and duplicates' file names carry the time and a random suffix.
+const maskIds = t => t.replace(/char_\d{13}_[a-z0-9]{1,9}/g, 'char_<id>').replace(/_copy_\d{13}_[a-z0-9]{1,9}/g, '_copy_<id>');
 
 // Electron puts a saved character in its in-memory tree at
 // "snippets/characters/<file>" (the createSnippet bug, RUST_PORT_LOG.md):
@@ -214,7 +214,7 @@ function boardCards(dataDir) {
   return (board.cards || []).map(c => maskIds(c.snippetPath).replace(/^snippets\//, '')).sort();
 }
 
-(async () => {
+async function main() {
   const fixture = makeFixture(process.argv[2] || DEFAULT_DATA, { file: true, orphan: false });
   const chars = path.join(fixture, 'snippets', 'characters');
   fs.mkdirSync(chars, { recursive: true });
@@ -285,7 +285,12 @@ function boardCards(dataDir) {
     process.exit(1);
   }
   console.log('M5A IDENTICAL');
-})().catch(err => {
-  console.error(err);
-  process.exit(1);
-});
+}
+
+module.exports = { ANN, OLD, FIELDS, click, type, pick, item, snap, characterFiles, boardCards, sameCharacters, maskIds, noCss };
+
+if (require.main === module)
+  main().catch(err => {
+    console.error(err);
+    process.exit(1);
+  });

@@ -253,6 +253,10 @@ fn App() -> Element {
             }
             board_markup::MainContent {}
         }
+        // Electron's page order: the studio and the builder come before the
+        // dialogs (the delete confirmation must cover the builder).
+        wildcards::WildcardStudio {}
+        characters::CharacterBuilder {}
         dialogs::Dialogs {}
         menus::Menus {}
         board::ColorPicker {}
@@ -261,8 +265,6 @@ fn App() -> Element {
         images::CenteredWarning {}
         images::ImagePreview {}
         images::ImageViewer {}
-        wildcards::WildcardStudio {}
-        characters::CharacterBuilder {}
         dialogs::Toasts {}
     }
 }

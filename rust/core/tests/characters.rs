@@ -95,7 +95,7 @@ fn save_writes_the_snippet() {
         "none",
         "hero, x",
     ]);
-    let rel = characters::save(dir.path(), &mut c, &f).unwrap();
+    let rel = characters::save(dir.path(), &mut c, &f, &[None, None]).unwrap();
     assert_eq!(rel, format!("characters/Zo Q-1_{id}.json"));
     let v: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(dir.path().join("snippets").join(&rel)).unwrap())
@@ -145,7 +145,87 @@ fn save_writes_the_snippet() {
         ]
     );
     // Saved again: same file.
-    let again = characters::save(dir.path(), &mut c, &form(&["Other"])).unwrap();
+    let again = characters::save(dir.path(), &mut c, &form(&["Other"]), &[None, None]).unwrap();
     assert_eq!(again, rel);
     assert_eq!(characters::load(dir.path()).len(), 1);
+}
+
+#[test]
+fn duplicate_names() {
+    use characters::duplicate_name as d;
+    assert_eq!(d("Ann", &[]), "Ann_01");
+    assert_eq!(d("Ann", &["Ann_01"]), "Ann_02");
+    assert_eq!(d("Ann_07", &[]), "Ann_08");
+    assert_eq!(d("a_1_2", &[]), "a_1_03");
+    assert_eq!(d("_5", &[]), "_5_01", "the base needs one character");
+    assert_eq!(d("x_", &[]), "x__01");
+    assert_eq!(d("", &["_01"]), "_02");
+}
+
+#[test]
+fn images_saved_duplicated_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut c = characters::new_character();
+    let id = c.id().to_string();
+    let picked = characters::Picked {
+        bytes: vec![0, 159, 255, 1],
+        name: "face.PNG".into(),
+    };
+    characters::save(
+        dir.path(),
+        &mut c,
+        &form(&["Ann", "f"]),
+        &[None, Some(picked)],
+    )
+    .unwrap();
+    let rel = format!("snippets/characters/images/{id}_2.PNG");
+    assert_eq!(c.get("imagePath2"), rel);
+    assert_eq!(c.get("imagePath1"), "");
+    let keys: Vec<_> = c.data.keys().cloned().collect();
+    assert_eq!(keys.last().unwrap(), "imagePath2", "after filePath");
+
+    let copy = characters::duplicate(dir.path(), &c, &["Ann"]).unwrap();
+    assert_eq!(copy.get("name"), "Ann_01");
+    assert_eq!(copy.get("gender"), "f");
+    assert_ne!(copy.id(), id);
+    assert!(copy
+        .get("filePath")
+        .starts_with("snippets/characters/Ann_copy_"));
+    assert_eq!(copy.data["imagePath1"], serde_json::Value::Null);
+    let copied = copy.get("imagePath2").to_string();
+    assert_eq!(
+        copied,
+        format!("snippets/characters/images/{}_2.PNG", copy.id())
+    );
+    assert_eq!(
+        fs::read(dir.path().join(&copied)).unwrap(),
+        [0, 159, 255, 1],
+        "bytes, not text"
+    );
+    let loaded = characters::load(dir.path());
+    assert_eq!(loaded.len(), 2);
+    let v: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(dir.path().join(copy.get("filePath"))).unwrap())
+            .unwrap();
+    assert_eq!(v["name"], "Ann_01");
+    assert_eq!(v["tags"], serde_json::json!(["character", "Ann_01"]));
+
+    assert!(characters::delete_image(dir.path(), &rel));
+    assert!(!characters::delete_image(dir.path(), &rel), "already gone");
+    assert!(!characters::delete_image(dir.path(), "../outside.png"));
+    characters::delete(dir.path(), &copy).unwrap();
+    assert_eq!(characters::load(dir.path()).len(), 1);
+    assert!(dir.path().join(&copied).exists(), "images stay");
+}
+
+#[test]
+fn markdown_export() {
+    let md = characters::markdown(
+        &form(&["", "f", "", "", "", "", "", "", "", "a, b"]),
+        "2026-12-03",
+    );
+    assert_eq!(
+        md,
+        "# Unnamed Character\n\n*Generated on 2026-12-03*\n\n## Character Prompt\n\n```\nf, a, b\n```\n\n## Character Details\n\n- **Gender:** f\n- **Tags:** a, b\n\n---\n\n*Exported from PromptWaffel Character Builder*\n"
+    );
 }
