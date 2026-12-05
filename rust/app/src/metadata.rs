@@ -258,6 +258,8 @@ pub fn MetadataPanel() -> Element {
     let saved = ui.meta.read();
     let f = saved.fields(&id);
     let locked = saved.locked(&id);
+    // Nothing to clear or copy while every field is empty (critique 8 F15).
+    let blank = meta::format_for_copy(&f).is_empty();
     let collapsed = *ui.meta_collapsed.read();
     let v = |k: &str| meta::get(&f, k).to_string();
     // updateInputFieldsState's inline styles.
@@ -372,7 +374,7 @@ pub fn MetadataPanel() -> Element {
                         opacity,
                         cursor: field_cursor,
                         oninput: move |e| edit(ui, "sampler", e.value()),
-                        option { value: "", "Select sampler..." }
+                        option { value: "", "Select sampler…" }
                         for (val, label) in SAMPLERS {
                             option { value: val, selected: comfy_sampler(&v("sampler")) == Some(val), "{label}" }
                         }
@@ -387,7 +389,7 @@ pub fn MetadataPanel() -> Element {
                         opacity,
                         cursor: field_cursor,
                         oninput: move |e| edit(ui, "scheduler", e.value()),
-                        option { value: "", "Select scheduler..." }
+                        option { value: "", "Select scheduler…" }
                         for (val, label) in SCHEDULERS {
                             option { value: val, selected: comfy_scheduler(&v("scheduler")) == Some(val), "{label}" }
                         }
@@ -425,7 +427,7 @@ pub fn MetadataPanel() -> Element {
                     label { r#for: "negativePromptInput", "Negative prompt" }
                     textarea {
                         id: "negativePromptInput",
-                        placeholder: "Enter negative prompt...",
+                        placeholder: "Enter negative prompt…",
                         rows: "3",
                         value: v("negativePrompt"),
                         disabled: locked,
@@ -462,9 +464,10 @@ pub fn MetadataPanel() -> Element {
                     button {
                         id: "clearMetadataBtn",
                         class: "metadata-btn secondary",
-                        disabled: locked,
-                        opacity,
-                        cursor: btn_cursor,
+                        disabled: locked || blank,
+                        title: if blank { "Nothing to clear: every field is empty" } else { "Empty every field" },
+                        opacity: if blank { "0.6" } else { opacity },
+                        cursor: if blank { "not-allowed" } else { btn_cursor },
                         onclick: move |_| clear(ui),
                         Icon { name: "trash-2" }
                         "Clear"
@@ -472,8 +475,8 @@ pub fn MetadataPanel() -> Element {
                     button {
                         id: "copyMetadataBtn",
                         class: "metadata-btn secondary",
-                        opacity: "1",
-                        cursor: "pointer",
+                        disabled: blank,
+                        title: if blank { "Nothing to copy: every field is empty" } else { "Copy the settings as text" },
                         onclick: move |_| copy(ui),
                         Icon { name: "copy" }
                         // Not a third bare "Copy" on screen (critique 8 F14).

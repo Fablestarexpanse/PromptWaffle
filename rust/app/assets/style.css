@@ -2454,7 +2454,8 @@ select {
 
 .color-picker-buttons .cancel-btn {
   background: var(--bg-active);
-  color: var(--text-secondary);
+  /* Primary text in the base rule too, not only the late override (critique 8 F5). */
+  color: var(--text-primary);
 }
 
 .color-picker-buttons .cancel-btn:hover {
@@ -8116,4 +8117,29 @@ mark.search-hit {
    :last-child never matched and Appearance kept an orphan divider. */
 .board-header .board-section:has(~ .board-tags-display):not(:has(~ .board-section)) {
   border-right: none;
+}
+
+/* Critique 8 F35: lightness under the wheel. */
+.color-lightness {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 240px;
+  margin: 0 auto 1rem;
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+.color-picker-content .color-lightness input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  accent-color: var(--accent-primary);
+}
+.color-picker-content .color-lightness input[type="range"]:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 4px;
 }

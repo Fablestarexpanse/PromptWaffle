@@ -49,3 +49,19 @@ fn hex_helpers() {
     assert_eq!(hex_to_rgb("40444b"), Some((0x40, 0x44, 0x4b)));
     assert_eq!(rgb_to_hex(255.4, 0.5, 300.0), "#FF01FF");
 }
+
+#[test]
+fn slider_changes_only_lightness() {
+    use pw_core::color::{lightness, rgb_to_hsl, hex_to_rgb, with_lightness};
+    let hsl = |h: &str| {
+        let (r, g, b) = hex_to_rgb(h).unwrap();
+        rgb_to_hsl(r as f64, g as f64, b as f64)
+    };
+    let deep = with_lightness("#3498DB", 25.0).unwrap();
+    assert!((lightness(&deep).unwrap() - 25.0).abs() < 1.0, "{deep}");
+    let (h0, s0, _) = hsl("#3498DB");
+    let (h1, s1, _) = hsl(&deep);
+    assert!((h0 - h1).abs() < 2.0 && (s0 - s1).abs() < 2.0, "{deep}");
+    assert_eq!(with_lightness("#3498DB", 100.0).as_deref(), Some("#FFFFFF"));
+    assert_eq!(with_lightness("nope", 50.0), None);
+}

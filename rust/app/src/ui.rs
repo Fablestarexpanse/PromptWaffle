@@ -532,7 +532,7 @@ pub fn same_path(a: &str, b: &str) -> bool {
 }
 
 /// "Could not save boards: Access is denied. (os error 5)" becomes
-/// "Could not save boards: Windows denied access. ...": the part before the
+/// "Could not save boards: Windows denied access. …": the part before the
 /// first ": " says what failed, the OS text after it is replaced.
 pub fn plain_error(message: String) -> String {
     let Some(at) = message.find("(os error ") else {

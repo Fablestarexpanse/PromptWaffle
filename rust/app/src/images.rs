@@ -171,7 +171,7 @@ fn Thumb(image: Map<String, Value>) -> Element {
     }
 }
 
-/// removeReferenceImage. Electron toasts "Removed image: ..." twice (the
+/// removeReferenceImage. Electron toasts "Removed image: …" twice (the
 /// button and the function both do); once here.
 fn remove(mut ui: Ui, image_id: &str) {
     let active = ui.active_board_id.peek().clone();
@@ -224,8 +224,8 @@ pub fn upload(ui: Ui) {
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            ui.toast("info", format!("Processing image: {name}..."));
-            ui.toast("info", format!("Saving image: {name}..."));
+            ui.toast("info", format!("Processing image: {name}…"));
+            ui.toast("info", format!("Saving image: {name}…"));
             let ms = pw_core::store::now_ms();
             let nanos = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

@@ -41,7 +41,7 @@ fn notice(mut ui: Ui, title: &str, message: String) {
 /// exportAllData. Electron also toasts "Export failed: Unknown error" when
 /// the save dialog is cancelled; Rust says nothing.
 pub fn export(mut ui: Ui) {
-    ui.toast("info", "Preparing export...");
+    ui.toast("info", "Preparing export…");
     spawn(async move {
         let now = pw_core::store::now_ms();
         let dialog = Dialog::Save {

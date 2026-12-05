@@ -272,7 +272,7 @@ pub fn UpdateModals() -> Element {
                         div { class: "update-header", h3 { "Downloading update" } }
                         " "
                         div { class: "update-info",
-                            p { "Downloading the latest version..." }
+                            p { "Downloading the latest version…" }
                             " "
                             div { class: "progress-container",
                                 div { class: "progress-bar",

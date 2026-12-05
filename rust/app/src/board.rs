@@ -9,7 +9,7 @@ use crate::ui::{
 };
 use dioxus::prelude::*;
 use pw_core::board::{board_tags, card_tags, chain_after, joints, js_num, snap_target, Card};
-use pw_core::color::{is_hex6, pointer_for, wheel_pick};
+use pw_core::color::{is_hex6, lightness, pointer_for, wheel_pick, with_lightness};
 use serde_json::json;
 
 /// A main-content button with an id (wired by board_markup.rs).
@@ -1571,6 +1571,32 @@ pub fn ColorPicker() -> Element {
                         div { class: "color-picker-pointer", id: "colorPointer", style: pointer }
                     }
                     " "
+                    // The wheel gives 50% lightness only; this reaches the
+                    // deeper and paler shades (critique 8 F35).
+                    label { class: "color-lightness",
+                        span { "Lightness" }
+                        input {
+                            id: "colorLightness",
+                            r#type: "range",
+                            min: "5",
+                            max: "95",
+                            step: "1",
+                            disabled: !is_hex6(&p.color),
+                            value: "{lightness(&p.color).unwrap_or(50.0).round()}",
+                            oninput: move |e: FormEvent| {
+                                let Ok(l) = e.value().parse::<f64>() else { return };
+                                let Some(cur) = ui.picker.peek().as_ref().map(|p| p.color.clone()) else { return };
+                                if let Some(hex) = with_lightness(&cur, l) {
+                                    if let Some(p) = ui.picker.write().as_mut() {
+                                        p.input = hex.clone();
+                                        p.color = hex;
+                                        p.preset = None;
+                                    }
+                                }
+                            },
+                        }
+                    }
+                    " "
                     div { class: "color-picker-preview",
                         div { class: "color-preview-box", id: "colorPreview", style: "background-color: {p.color};" }
                         " "
@@ -1578,6 +1604,9 @@ pub fn ColorPicker() -> Element {
                             r#type: "text",
                             class: "color-hex-input",
                             id: "colorHexInput",
+                            // Opening focus stays on the hex box, ahead of
+                            // the lightness slider (critique 8 F35).
+                            autofocus: true,
                             placeholder: "#FF0000",
                             maxlength: "7",
                             aria_label: "Hex color",

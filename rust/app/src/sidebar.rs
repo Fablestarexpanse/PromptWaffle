@@ -373,7 +373,7 @@ fn Folder(
 }
 
 /// Sidebar text for a snippet: characters show their name; others the text,
-/// cut at 80 characters with "...".
+/// cut at 80 characters with "…".
 fn snippet_display_text(s: &Snippet) -> String {
     if s.is_character() {
         return s
@@ -390,7 +390,7 @@ fn snippet_display_text(s: &Snippet) -> String {
     let text = s.text.clone().unwrap_or_default();
     // JS substring counts UTF-16 units; chars differ only past the BMP.
     if text.chars().count() > 80 {
-        format!("{}...", text.chars().take(80).collect::<String>())
+        format!("{}…", text.chars().take(80).collect::<String>())
     } else {
         text
     }
@@ -715,7 +715,7 @@ pub fn InlineFolderCreation() -> Element {
                 input {
                     r#type: "text",
                     id: "newFolderNameInput",
-                    placeholder: "Enter folder name...",
+                    placeholder: "Enter folder name…",
                     value: "{name}",
                     oninput: move |e| name.set(e.value()),
                     onkeydown: move |e| if e.key() == Key::Enter { create(parent.clone()) },

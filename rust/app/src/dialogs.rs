@@ -191,7 +191,7 @@ fn SnippetModal(folder: String, text: String, tags: String, compiled: bool) -> E
                             input {
                                 r#type: "text",
                                 id: "newFolderNameInput",
-                                placeholder: "Enter folder name...",
+                                placeholder: "Enter folder name…",
                                 value: "{name}",
                                 oninput: move |e| new_folder.set(Some(e.value())),
                                 onkeydown: move |e| if e.key() == Key::Enter { add_folder() },

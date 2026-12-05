@@ -11,6 +11,16 @@ use dioxus::prelude::*;
 /// so one opened low or far right ran past the edge and its last items
 /// (Duplicate, Delete) could not be reached.
 const CLAMP: &str = r#"
+// Focus follows the pointer inside a menu, so arrow keys carry on from
+// the item under the mouse, not from where the keyboard left off
+// (critique 8 F38). Installed once.
+if (!window.__pwMenuHover) {
+  window.__pwMenuHover = true;
+  document.addEventListener('pointerover', e => {
+    const it = e.target.closest && e.target.closest('[role=menuitem], [role=menuitemradio], [role=menuitemcheckbox]');
+    if (it && it !== document.activeElement && !it.matches('[aria-disabled=true]')) it.focus({ preventScroll: true });
+  });
+}
 requestAnimationFrame(() => {
   const W = document.documentElement.clientWidth, H = document.documentElement.clientHeight;
   for (const m of document.querySelectorAll('.context-menu, .quick-action-menu')) {
@@ -141,7 +151,7 @@ fn ContextMenu(menu: Menu) -> Element {
                 onclick: move |_| {
                     let text = ui.find_snippet(&p_del).and_then(|s| s.text);
                     let name = match text {
-                        Some(t) if t.chars().count() > 50 => format!("{}...", t.chars().take(50).collect::<String>()),
+                        Some(t) if t.chars().count() > 50 => format!("{}…", t.chars().take(50).collect::<String>()),
                         Some(t) => t,
                         None => "this snippet".into(),
                     };

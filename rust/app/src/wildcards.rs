@@ -368,7 +368,7 @@ pub fn WildcardStudio() -> Element {
                             id: "promptKitProfileSelect",
                             value: "{s.profile}",
                             onchange: move |e| ui.studio.write().profile = e.value(),
-                            option { value: "", selected: s.profile.is_empty(), "Select a profile..." }
+                            option { value: "", selected: s.profile.is_empty(), "Select a profile…" }
                             for p in s.profiles.iter() {
                                 option { value: "{p.id}", selected: p.id == s.profile, "{p.label()}" }
                             }

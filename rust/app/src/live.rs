@@ -8,7 +8,7 @@
 //!
 //! Electron's floating window never works: its inline script calls
 //! `require('electron')` with node integration off (and the page's CSP
-//! blocks inline scripts), so it stays on "Loading image..." and its
+//! blocks inline scripts), so it stays on "Loading image…" and its
 //! frameless window has no working buttons. Here it shows the picture and
 //! its buttons work.
 

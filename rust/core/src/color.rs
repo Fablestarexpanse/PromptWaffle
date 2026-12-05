@@ -128,3 +128,19 @@ pub fn pointer_for(hex: &str) -> Option<(f64, f64)> {
     let distance = (s / 100.0 * c).clamp(0.0, c);
     Some((c + angle.cos() * distance, c + angle.sin() * distance))
 }
+
+/// Lightness 0..=100 of a `#RRGGBB` colour, for the picker's slider.
+pub fn lightness(hex: &str) -> Option<f64> {
+    let (r, g, b) = hex_to_rgb(hex)?;
+    Some(rgb_to_hsl(r as f64, g as f64, b as f64).2)
+}
+
+/// The same hue and saturation at lightness `l` (0..=100). The wheel only
+/// gives 50% lightness; the slider under it reaches the deeper and paler
+/// shades (critique 8 F35).
+pub fn with_lightness(hex: &str, l: f64) -> Option<String> {
+    let (r, g, b) = hex_to_rgb(hex)?;
+    let (h, s, _) = rgb_to_hsl(r as f64, g as f64, b as f64);
+    let (r, g, b) = hsl_to_rgb(h / 360.0, s / 100.0, l.clamp(0.0, 100.0) / 100.0);
+    Some(rgb_to_hex(r, g, b))
+}
