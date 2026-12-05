@@ -1120,6 +1120,21 @@ show a run.
     run (close Studio, Ctrl+Shift+T, three ArrowRights inside ~2s). A
     replay of the same sequence with logging showed no panic.
   - Not re-scored. A critique 8 would measure these.
+- Card snap (puzzle-piece joins, visual only) merged into redesign as
+  5117a4e by its side session, with Ronan's OK given there. Not pushed.
+- Critique 8 (5117a4e, 2026-12-05): 27/40. Detector: source 0; live 2
+  low-contrast (tour Previous 3.9:1, picker Cancel 3.9:1).
+  - P0 root cause: the card-snap merge resolved an end-of-file style.css
+    conflict and lost the `}` closing `@media (prefers-reduced-motion:
+    reduce)` at style.css:7822 (1107 `{` vs 1106 `}`). Every rule after
+    it, most of critique 7's CSS, applies only under reduced motion. The
+    critique 7 checks passed because they ran before the merge.
+  - P1s: cue pills over the prompt (F2), Expand label spill (F3), a
+    toast per Studio roll (F4), picker affordances inverted (F5), search
+    hits hidden in folders (F6), drag clamp uses the visible width so
+    cards jump and snapping is unreachable at <=1400 (F7).
+  - 40 findings: 1 P0, 6 P1, 15 P2, 18 P3. Snapshot in .impeccable/critique/.
+  - Nothing fixed yet.
 
 ## 2.0.0 (2026-12-04): decisions
 
