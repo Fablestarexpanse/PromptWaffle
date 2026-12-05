@@ -640,6 +640,9 @@ fn CategoryView(ci: usize, category: Category, same_name: bool) -> Element {
         None
     };
     let id = c.id.clone();
+    // Two categories with one name are told apart by folder in what the
+    // randomize button says too (critique 7 F6).
+    let label = if same_name { format!("{} ({})", c.name, c.id) } else { c.name.clone() };
     rsx! {
         div {
             class: if expanded { "promptkit-wildcard-category expanded" } else { "promptkit-wildcard-category" },
@@ -661,7 +664,8 @@ fn CategoryView(ci: usize, category: Category, same_name: bool) -> Element {
                 }
                 button {
                     class: "category-randomize-btn",
-                    title: "Randomize all wildcards in {c.name}",
+                    title: "Randomize all wildcards in {label}",
+                    aria_label: "Randomize all wildcards in {label}",
                     onclick: move |e| {
                         e.stop_propagation();
                         shuffle(ui, ci);
@@ -699,6 +703,8 @@ fn WildcardView(ci: usize, wi: usize, category: Category, wildcard: wc::Wildcard
         None
     };
     let n = wildcard.items.len();
+    // What this wildcard put in the prompt, shown on its row (F7).
+    let current = s.selections.iter().find(|(x, _)| *x == k).map(|(_, v)| v.clone());
     let name = wildcard.name.clone();
     let (k_lock, k_section) = (k.clone(), k.clone());
     rsx! {
@@ -706,6 +712,9 @@ fn WildcardView(ci: usize, wi: usize, category: Category, wildcard: wc::Wildcard
             div { class: "wildcard-info",
                 div { class: "wildcard-name", "{wildcard.name}" }
                 div { class: "wildcard-count", "{n} items" }
+                if let Some(v) = current {
+                    div { class: "wildcard-pick", title: "{v}", "{v}" }
+                }
             }
             div { class: "wildcard-controls-row",
                 button {

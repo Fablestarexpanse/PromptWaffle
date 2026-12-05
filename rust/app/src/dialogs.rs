@@ -528,14 +528,22 @@ pub fn delete_confirmation(item_name: &str, item_type: &str, action: Pending) ->
 
 /// Toasts at the bottom centre, above the dock, so they never cover a
 /// dialog's Close: Graphite with a border and icon in the kind's colour.
+/// While Wildcard Studio or Character Builder fills the window they sit
+/// top right instead, off the work (critique 7 F8). The container is
+/// always in the page as a polite live region, so a toast added to it is
+/// read out; errors are alerts. #srAnnounce carries words for screen
+/// readers only, such as a card's new place in the prompt (F17).
 #[component]
 pub fn Toasts() -> Element {
     let mut ui = use_context::<Ui>();
+    let over_work = ui.studio.read().open || ui.builder.read().open;
     rsx! {
-        div { class: "notyf",
+        div { id: "srAnnounce", class: "sr-only", role: "status", aria_live: "polite" }
+        div { class: if over_work { "notyf notyf--top" } else { "notyf" },
+            aria_live: "polite",
             for t in ui.toasts.read().iter().cloned() {
                 div { key: "{t.id}", class: "notyf__toast notyf__toast--upper notyf__toast--{t.kind}",
-                    role: if t.kind == "error" { "alert" } else { "status" },
+                    role: if t.kind == "error" { "alert" },
                     style: "border-color: {toast_color(t.kind)};",
                     div { class: "notyf__wrapper",
                         if t.kind == "success" || t.kind == "error" {

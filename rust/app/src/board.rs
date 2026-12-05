@@ -535,11 +535,37 @@ fn nudge(mut ui: Ui, id: &str, dx: f64, dy: f64) {
         ui.toast("warning", "Card is locked. Unlock it to move it.");
         return;
     }
+    let before = prompt_place(ui, id);
     edit_card(ui, id, |m| {
         m.insert("x".into(), js_num((c.x + dx).max(0.0)));
         m.insert("y".into(), js_num((c.y + dy).max(0.0)));
     });
     save(ui);
+    // A move that changes the prompt order is read out (critique 7 F17).
+    let after = prompt_place(ui, id);
+    if after != before {
+        if let Some((i, n)) = after {
+            announce(&format!("Card now {} of {n} in the prompt", i + 1));
+        }
+    }
+}
+
+/// The card's place in the prompt order, and how many cards there are.
+fn prompt_place(ui: Ui, id: &str) -> Option<(usize, usize)> {
+    let boards = ui.boards.peek();
+    let order = boards
+        .get(&ui.active_board_id.peek())
+        .map(|b| boards.compile_order(b))
+        .unwrap_or_default();
+    order.iter().position(|o| o == id).map(|i| (i, order.len()))
+}
+
+/// Say something to a screen reader through the page's polite live region
+/// (#srAnnounce, in Toasts). Cleared first so the same words are re-read.
+pub fn announce(text: &str) {
+    document::eval(&format!(
+        "const r = document.getElementById('srAnnounce'); if (r) {{ r.textContent = ''; setTimeout(() => r.textContent = {text:?}, 50); }}"
+    ));
 }
 
 /// "Fit cards to view": every unlocked card that runs past the visible
@@ -617,6 +643,9 @@ fn reorder(mut ui: Ui, id: &str, earlier: bool) {
         m.insert("y".into(), js_num(a.y));
     });
     save(ui);
+    if let Some((i, n)) = prompt_place(ui, id) {
+        announce(&format!("Card now {} of {n} in the prompt", i + 1));
+    }
 }
 
 /// "1 card", "3 cards".
