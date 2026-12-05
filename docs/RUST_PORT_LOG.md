@@ -1083,7 +1083,43 @@ show a run.
     - Toasts are not announced by screen readers.
     - Metadata Clear has no undo.
   - The snapshot is in .impeccable/critique/ (not committed).
-  - Nothing has been fixed yet.
+  - Ronan said "Fix all". Every finding (F1-F37, D1) was fixed in five
+    commits:
+    - f9e6d1d: P1s. F1: the wheel pick and its pointer now use one
+      mapping (core/src/color.rs, tested). F2: the row "…" icon is
+      visible. F3: Keyboard shortcuts scrolls inside a 768px window. F37:
+      Skip tour in Text Fog. D1: the tour text wraps evenly.
+    - 7b0b0a7: the toolbar and dock. F4: short labels below 1600px
+      ("Characters", "Wildcards"). F5: separators have room. F11:
+      "Remove from board" is a danger item. F18: View reports
+      aria-expanded. F19/F20: Sort is a real menu (menuitemradio,
+      keyboard) offering only Name A-Z / Z-A, which is all Electron
+      ever applied. F26: the out-of-view cue moved into the dock row.
+      F27, F29: clear-search offset, board chevron on focus. F28: tree
+      stub. F30: "Back up..." / "Restore backup...". F31: Expand is
+      labelled. F32: Card colors in View too. F35: loose snippets under
+      "Not in a folder". F36: long folder names truncate before the
+      hover buttons. This commit's message mislabels some numbers (it
+      calls Sort F11 and the card menu F18); this list is right.
+    - a5e5282: Studio, the tour and toasts. F6: duplicate categories
+      named by folder in the randomize label. F7: each row shows its
+      pick. F8: toasts go top right while Studio or Builder is open. F9:
+      a tinted result panel, not a side stripe. F10: chevron disclosure.
+      F15: only Finish toasts "completed"; a backdrop click no longer
+      ends the tour. F16: step 4 split into two (five steps now). F17:
+      the toast stack is a standing live region, and keyboard card moves
+      that change prompt order are read out (#srAnnounce).
+    - 250c4a3: metadata, dialogs, the picker. F12: Clear asks first.
+      F13: subtitle; Paste names its source in its tooltip. F14: quiet
+      text-row footer. F21-F23: dialog title gap, steady focus fill,
+      the disabled reason shown beside Create. F24: Builder buttons stay
+      right; Save changes is off with no edits. F25: empty-preview hint
+      style. F33: the colour in use is ringed and aria-pressed. F34:
+      partial hex shows an error and Apply waits.
+  - Seen once and not reproduced: the app exited during a fast scripted
+    run (close Studio, Ctrl+Shift+T, three ArrowRights inside ~2s). A
+    replay of the same sequence with logging showed no panic.
+  - Not re-scored. A critique 8 would measure these.
 
 ## 2.0.0 (2026-12-04): decisions
 
