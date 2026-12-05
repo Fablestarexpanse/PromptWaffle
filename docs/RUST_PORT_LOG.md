@@ -1145,7 +1145,19 @@ show a run.
     fix/lint-errors; delete merged rust-port and the card-snap branch;
     merge cleanup/code-review into main, then delete it.
   - F1 fixed in f9523bc (closing brace, plus app/tests/stylesheet.rs, which
-    fails on unbalanced braces). Other 39 findings still open.
+    fails on unbalanced braces).
+  - The other 39 are fixed in 91797c5 (A: snap is the prompt, drag by
+    delta with no visible-width clamp, chain moves as one, Ctrl+Y redo,
+    Clear keeps locked cards, ~344px cards, stronger snap ghost, tour
+    step 2 on the card), da249f9 (B: Studio, sidebar search, sort toggle,
+    toolbar short labels, dock More menu, Copy labels, orphan divider)
+    and 532eeef (C: picker Lightness slider, metadata Clear/Copy disabled
+    when empty, menu focus follows hover, "…").
+  - F23 is partly done: rows are grouped from each row's first card, so
+    the order no longer depends on which pair is compared, and the tour
+    explains rows. No row band is drawn while dragging.
+  - F12, F13, F16-F20 were F1 symptoms; checked live after the fix.
+  - Not re-scored.
 - 2026-12-05: Ronan said push all changes to main. main fast-forwarded
   719410c..f9523bc: the Rust 2.0 port with the redesign and card snap on
   top. PR #9 shows merged by that push. No release published; the
