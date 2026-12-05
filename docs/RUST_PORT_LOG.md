@@ -1062,6 +1062,28 @@ show a run.
     drops its long labels below 1600px instead of 1500px.
   - Open: F17 (two "Art Style" categories from folders "Art Style" and
     "art_style") already shows each one's folder; merging is a data call.
+- Critique 7 (aaf84f7, 2026-12-05): 28/40, against 29 last time.
+  Critique 6's findings did not come back. The drop comes from a deeper
+  pass into areas earlier runs had not covered.
+  - Detector: 0 findings in 7 of 8 states. The tour has two: the Skip
+    button is 3.1:1 (it still uses --text-muted), and the description
+    has a straggler.
+  - P1s:
+    - F1: the color wheel and its pick maths disagree. The gradient
+      starts red at the top but the maths starts at the right, and the
+      maths ignores the white and black overlays.
+    - F2: the snippet "…" button renders blank, because the global
+      `button` padding squeezes its icon to 0px.
+    - F3: Keyboard shortcuts overflows a 768px-tall window.
+  - P2s include:
+    - The toolbar is icon-only below 1600px, now that Inter is wider.
+    - Studio doesn't show each wildcard's pick.
+    - Skipping the tour says "completed".
+    - Sort is not a real menu.
+    - Toasts are not announced by screen readers.
+    - Metadata Clear has no undo.
+  - The snapshot is in .impeccable/critique/ (not committed).
+  - Nothing has been fixed yet.
 
 ## 2.0.0 (2026-12-04): decisions
 
