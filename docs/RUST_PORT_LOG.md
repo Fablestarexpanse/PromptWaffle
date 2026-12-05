@@ -1027,8 +1027,10 @@ show a run.
 - Ronan: "Fix all" (2026-12-05). Done: f10e81b (keyboard board, order
   badges, menus), 14fd794 (consistency sweep, View menu), d9b23a4
   (dialogs), 0ba142e (undo stack, card sizing, dock, cue, toasts).
-  NEXT (stopped at the usage limit): F10, F18, F20, F21, F26, F27, F34,
-  F40, F43. Builder labels are still Title Case. F4 stays out (ruling).
+  fb43dae finished the last batch (F10, F18, F20, F21, F26, F27, F34,
+  F40, F43, Builder labels). Every critique 5 finding is addressed except
+  F4 (Send to ComfyUI, out by ruling). "From image" metadata reads A1111
+  PNG parameters only; ComfyUI PNGs carry a workflow JSON instead.
 
 ## 2.0.0 (2026-12-04): decisions
 
