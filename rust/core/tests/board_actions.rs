@@ -9,15 +9,16 @@ use serde_json::{json, Value};
 use std::fs;
 
 #[test]
-fn card_size_matches_electron() {
-    // From Electron's own calculateOptimalCardSize.
+fn card_size_follows_the_text() {
+    // Electron's calculateOptimalCardSize, except that 70 characters is the
+    // widest a new card starts, not the narrowest.
     for (text, size) in [
         (String::new(), (220, 140)),
-        ("short".into(), (569, 140)),
-        ("a".repeat(200), (800, 140)),
-        ("x\n".repeat(40), (569, 600)),
-        (format!("line one\n{}\nthree", "b".repeat(90)), (729, 140)),
-        ("é😀".repeat(30), (729, 140)),
+        ("short".into(), (220, 140)),
+        ("a".repeat(200), (569, 140)),
+        ("x\n".repeat(40), (220, 600)),
+        (format!("line one\n{}\nthree", "b".repeat(90)), (569, 156)),
+        ("é😀".repeat(30), (569, 140)),
     ] {
         assert_eq!(optimal_card_size(&text), size, "{text:?}");
     }
@@ -45,7 +46,7 @@ fn add_card_takes_the_first_unused_colour() {
     assert_eq!(
         card,
         json!({"id": "card-1", "snippetPath": "F/a.json", "x": 100, "y": 100,
-               "width": 569, "height": 140, "locked": false, "color": PALETTE[1]})
+               "width": 220, "height": 140, "locked": false, "color": PALETTE[1]})
     );
     assert!(b
         .add_card(&id, "F/none.json", 0.0, 0.0, "c".into())

@@ -134,20 +134,20 @@ fn toggle_lock(mut ui: Ui) {
 fn paste(mut ui: Ui) {
     let id = ui.active_board_id.peek().clone();
     if ui.meta.peek().locked(&id) {
-        ui.toast("error", "Cannot paste metadata while locked");
+        ui.toast("warning", "Metadata is locked. Unlock it to paste.");
         return;
     }
     let Ok(text) = crate::board::read_clipboard() else {
-        ui.toast("error", "Failed to paste metadata");
+        ui.toast("error", "Could not read the clipboard. Copy the metadata text again, then paste.");
         return;
     };
     if text.is_empty() {
-        ui.toast("error", "No text found in clipboard");
+        ui.toast("warning", "The clipboard has no text. Copy the image's metadata first.");
         return;
     }
     let parsed = meta::parse_text(&text);
     if parsed.is_empty() {
-        ui.toast("error", "No valid metadata found in clipboard");
+        ui.toast("warning", "No metadata found in the clipboard. Copy the parameters text from ComfyUI or A1111.");
         return;
     }
     let mut f = ui.meta.peek().fields(&id);
@@ -159,7 +159,7 @@ fn paste(mut ui: Ui) {
 fn clear(mut ui: Ui) {
     let id = ui.active_board_id.peek().clone();
     if ui.meta.peek().locked(&id) {
-        ui.toast("error", "Cannot clear metadata while locked");
+        ui.toast("warning", "Metadata is locked. Unlock it to clear.");
         return;
     }
     set_fields(ui, &meta::empty());

@@ -61,7 +61,7 @@ pub fn open(mut ui: Ui) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("wildcards: {e}");
-            ui.toast("error", "Error opening Wildcard Studio");
+            ui.toast("error", format!("Could not read the wildcards folder: {e}. Check that it exists in the data folder."));
             return;
         }
     };
@@ -267,7 +267,7 @@ fn save_snippet(mut ui: Ui, place: bool) {
         }
         Err(e) => {
             eprintln!("Error saving PromptKit snippet: {e}");
-            ui.toast("error", "Error saving snippet");
+            ui.toast("error", format!("Could not save the snippet: {e}. Check that the folder is writable, then save again."));
         }
     }
 }
@@ -304,7 +304,7 @@ fn create_profile(mut ui: Ui) {
         }
         Err(e) => {
             eprintln!("Error creating profile: {e}");
-            ui.toast("error", "Error creating profile");
+            ui.toast("error", format!("Could not create the profile: {e}."));
         }
     }
 }

@@ -637,7 +637,10 @@ pub fn optimal_card_size(text: &str) -> (i64, i64) {
     let lines: Vec<&str> = text.split('\n').collect();
     let longest = lines.iter().map(|l| js_len(l)).max().unwrap_or(0) as f64;
     let target = 70.0 * char_w + pad + 20.0;
-    let width = max_w.min(min_w.max(target.max(longest * char_w + pad + 30.0)));
+    // Sized to the text: short snippets get small cards, long ones wrap at
+    // about 70 characters. (Electron used 70 characters as the minimum
+    // width, so "short" took ~570 px and boards overflowed narrow windows.)
+    let width = max_w.min(min_w.max(target.min(longest * char_w + pad + 30.0)));
     let per_line = ((width - pad - 20.0) / char_w).floor();
     let total: f64 = lines
         .iter()

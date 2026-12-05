@@ -7,27 +7,44 @@ use crate::board;
 use crate::icons::Icon;
 use dioxus::prelude::*;
 
-/// Counts the cards less than half visible inside #promptBoard and shows
-/// #offBoardCue while there are any (absolute card positions can run past a
-/// narrow window). One interval per page; it finds the board by id each
-/// time, so a rebuilt UI keeps working.
+/// Counts the cards less than half visible inside #promptBoard, or whose
+/// action row is cut off, and shows #offBoardCue while there are any
+/// (absolute card positions can run past a narrow window). The arrow points
+/// to the first of them. Runs on scroll, resize and board changes, not on a
+/// timer; it finds the board by id each time, so a rebuilt UI keeps working.
 const OFF_BOARD_JS: &str = r#"
-if (!window.__pwOffBoard) window.__pwOffBoard = setInterval(() => {
-  const b = document.getElementById('promptBoard'), cue = document.getElementById('offBoardCue');
-  if (!b || !cue) return;
-  const r = b.getBoundingClientRect();
-  const off = [...b.querySelectorAll('.board-card')].filter(c => {
-    const q = c.getBoundingClientRect();
-    const w = Math.max(0, Math.min(q.right, r.right) - Math.max(q.left, r.left));
-    const h = Math.max(0, Math.min(q.bottom, r.bottom) - Math.max(q.top, r.top));
-    return w * h < 0.5 * q.width * q.height;
-  });
-  cue.__off = off;
-  cue.hidden = off.length === 0;
-  const t = off.length + (off.length === 1 ? ' card' : ' cards') + ' out of view';
-  const s = cue.querySelector('span');
-  if (s && s.textContent !== t) s.textContent = t;
-}, 400);
+if (!window.__pwOffBoard) {
+  const check = () => {
+    const b = document.getElementById('promptBoard'), cue = document.getElementById('offBoardCue');
+    if (!b || !cue) return;
+    const r = b.getBoundingClientRect();
+    const off = [...b.querySelectorAll('.board-card')].filter(c => {
+      const q = c.getBoundingClientRect();
+      const w = Math.max(0, Math.min(q.right, r.right) - Math.max(q.left, r.left));
+      const h = Math.max(0, Math.min(q.bottom, r.bottom) - Math.max(q.top, r.top));
+      const a = c.querySelector('.card-actions')?.getBoundingClientRect();
+      const cut = a && (a.bottom > r.bottom + 1 || a.right > r.right + 1);
+      return w * h < 0.5 * q.width * q.height || cut;
+    });
+    cue.__off = off;
+    cue.hidden = off.length === 0;
+    if (off.length) {
+      const q = off[0].getBoundingClientRect();
+      const dir = q.left >= r.right - 40 ? 'right' : q.right <= r.left + 40 ? 'left' : q.top < r.top ? 'up' : 'down';
+      if (cue.dataset.dir !== dir) cue.dataset.dir = dir;
+    }
+    const t = off.length + (off.length === 1 ? ' card' : ' cards') + ' out of view';
+    const s = cue.querySelector('span');
+    if (s && s.textContent !== t) s.textContent = t;
+  };
+  let queued = false;
+  const later = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; check(); }); } };
+  window.__pwOffBoard = later;
+  document.addEventListener('scroll', later, true);
+  window.addEventListener('resize', later);
+  new MutationObserver(later).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
+  later();
+}
 "#;
 
 pub fn MainContent() -> Element {
@@ -185,7 +202,7 @@ pub fn MainContent() -> Element {
                                 button {
                                     id: "viewMenuBtn",
                                     class: "control-btn",
-                                    title: "Card colors and board background",
+                                    title: "Card colors, image metadata panel and board background",
                                     aria_haspopup: "menu",
                                     onclick: move |e: MouseEvent| {
                                         e.stop_propagation();

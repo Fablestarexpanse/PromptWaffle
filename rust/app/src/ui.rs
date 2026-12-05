@@ -226,8 +226,12 @@ pub struct Ui {
     pub meta: Signal<pw_core::metadata::Saved>,
     /// The metadata panel is folded away (not saved, as in Electron).
     pub meta_collapsed: Signal<bool>,
-    /// The last card removed (board id, position, card), for Ctrl+Z.
-    pub last_removed: Signal<Option<(String, usize, serde_json::Value)>>,
+    /// Card lists before each saved board change (board id, cards), newest
+    /// last, for Ctrl+Z.
+    pub history: Signal<Vec<(String, serde_json::Value)>>,
+    /// The active board's cards as last saved: the next save is diffed
+    /// against this to decide whether it was a change worth undoing.
+    pub baseline: Signal<Option<(String, serde_json::Value)>>,
     /// The first-run tour's open step.
     pub tour: Signal<Option<usize>>,
     next_toast: Signal<u64>,
@@ -278,7 +282,8 @@ impl Ui {
             stopped_live: Signal::new(false),
             meta: Signal::new(pw_core::metadata::Saved::load(&data)),
             meta_collapsed: Signal::new(false),
-            last_removed: Signal::new(None),
+            history: Signal::new(Vec::new()),
+            baseline: Signal::new(None),
             next_toast: Signal::new(0),
         }
     }

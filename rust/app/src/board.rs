@@ -115,6 +115,11 @@ pub fn BoardTags() -> Element {
 #[component]
 pub fn PromptBoard() -> Element {
     let mut ui = use_context::<Ui>();
+    // Each board shown starts a fresh baseline for Ctrl+Z.
+    use_effect(move || {
+        let _ = ui.active_board_id.read();
+        reset_baseline(ui);
+    });
     let boards = ui.boards.read();
     let active = ui.active_board_id.read();
     let board = boards.get(&active);
@@ -427,12 +432,68 @@ pub fn save(mut ui: Ui) -> bool {
     let expanded = *ui.compiled_expanded.peek();
     let result = ui.boards.peek().save(&data, &active, expanded);
     match result {
-        Ok(()) => true,
+        Ok(()) => {
+            record(ui);
+            true
+        }
         Err(e) => {
             ui.toast("error", format!("Could not save boards: {e}"));
             false
         }
     }
+}
+
+fn cards_of(ui: Ui, id: &str) -> Option<serde_json::Value> {
+    ui.boards
+        .peek()
+        .get(id)
+        .map(|b| b.get("cards").cloned().unwrap_or_else(|| json!([])))
+}
+
+/// After a save: if the active board's cards changed since the last save,
+/// keep the old list for Ctrl+Z (the last 50 changes).
+fn record(mut ui: Ui) {
+    let active = ui.active_board_id.peek().clone();
+    let Some(now) = cards_of(ui, &active) else { return };
+    if let Some((id, before)) = ui.baseline.peek().clone() {
+        if id == active && before != now {
+            let mut h = ui.history.write();
+            h.push((id, before));
+            if h.len() > 50 {
+                h.remove(0);
+            }
+        }
+    }
+    ui.baseline.set(Some((active, now)));
+}
+
+/// A board was shown: its current cards are what the first change undoes to.
+pub fn reset_baseline(mut ui: Ui) {
+    let active = ui.active_board_id.peek().clone();
+    let cards = cards_of(ui, &active);
+    ui.baseline.set(cards.map(|c| (active, c)));
+}
+
+/// Ctrl+Z: put the cards of the last changed board back as they were
+/// before that change (a move, removal, clear, lock, colour or split).
+pub fn undo(mut ui: Ui) {
+    let Some((id, cards)) = ui.history.write().pop() else {
+        ui.toast("info", "Nothing to undo");
+        return;
+    };
+    {
+        let mut boards = ui.boards.write();
+        let Some(b) = boards.boards.iter_mut().find(|b| b["id"] == id.as_str()) else {
+            return;
+        };
+        b.insert("cards".into(), cards.clone());
+    }
+    if *ui.active_board_id.peek() != id {
+        ui.active_board_id.set(id.clone());
+    }
+    // The restored list is the new baseline, so this save adds no step.
+    ui.baseline.set(Some((id, cards)));
+    save(ui);
 }
 
 /// Change a card of the active board; false if it is not there.
@@ -460,23 +521,13 @@ fn card(ui: Ui, id: &str) -> Option<Card> {
 }
 
 /// toggleCardLock.
-fn toggle_lock(mut ui: Ui, id: &str) {
-    let mut locked = false;
-    if !edit_card(ui, id, |c| {
-        locked = c.get("locked").and_then(|v| v.as_bool()) != Some(true);
+fn toggle_lock(ui: Ui, id: &str) {
+    // The lock icon on the card shows the change; no toast.
+    if edit_card(ui, id, |c| {
+        let locked = c.get("locked").and_then(|v| v.as_bool()) != Some(true);
         c.insert("locked".into(), json!(locked));
     }) {
-        return;
-    }
-    if save(ui) {
-        ui.toast(
-            "success",
-            if locked {
-                "Card locked"
-            } else {
-                "Card unlocked"
-            },
-        );
+        save(ui);
     }
 }
 
@@ -533,45 +584,22 @@ fn remove_card(mut ui: Ui, id: &str) {
         return;
     }
     let active = ui.active_board_id.peek().clone();
-    let Some((i, removed)) = ui.boards.write().take_card(&active, id) else {
-        return;
-    };
-    if save(ui) {
-        ui.last_removed.set(Some((active, i, removed)));
-        ui.toast("success", "Card removed. Press Ctrl+Z to undo.");
-    }
-}
-
-/// Ctrl+Z: put back the last removed card, on whichever board it was.
-pub fn undo_remove(mut ui: Ui) {
-    let Some((board, i, card)) = ui.last_removed.take() else {
-        return;
-    };
-    if !ui.boards.write().restore_card(&board, i, card) {
+    if ui.boards.write().take_card(&active, id).is_none() {
         return;
     }
     if save(ui) {
-        ui.toast("success", "Card restored");
+        ui.toast("info", "Card removed. Press Ctrl+Z to undo.");
     }
 }
 
 /// toggleCardColors. Electron saves the setting only with the next board
 /// save; this saves it now.
 fn toggle_card_colors(mut ui: Ui) {
-    let on = {
-        let mut b = ui.boards.write();
-        b.settings.show_card_colors = !b.settings.show_card_colors;
-        b.settings.show_card_colors
-    };
+    // The cards show the change; no toast.
+    let mut b = ui.boards.write();
+    b.settings.show_card_colors = !b.settings.show_card_colors;
+    drop(b);
     save(ui);
-    ui.toast(
-        "success",
-        if on {
-            "Card colors enabled"
-        } else {
-            "Card colors disabled"
-        },
-    );
 }
 
 /// The active board's compiled prompt, as #compiledPrompt's textContent.
@@ -604,7 +632,7 @@ pub(crate) fn read_clipboard() -> Result<String, arboard::Error> {
 fn copy_compiled(mut ui: Ui) {
     let text = compiled_text(ui);
     if text.is_empty() {
-        ui.toast("error", "No compiled prompt to copy");
+        ui.toast("warning", "The board is empty. Add a snippet to build a prompt.");
         return;
     }
     write_clipboard(&text);
@@ -635,7 +663,7 @@ fn toggle_compiled_colors(mut ui: Ui) {
 fn save_compiled(mut ui: Ui) {
     let text = compiled_text(ui);
     if text.trim().is_empty() {
-        ui.toast("error", "No compiled prompt to save");
+        ui.toast("warning", "The board is empty. Add a snippet to build a prompt.");
         return;
     }
     let tags = {
@@ -749,12 +777,11 @@ pub fn add_card(mut ui: Ui, snippet_path: &str, x: f64, y: f64) {
         boards.add_card(&active, snippet_path, x, y, id).is_some()
     };
     if !added {
-        ui.toast("error", "Snippet not found");
+        ui.toast("error", "That snippet's file is gone. Refresh the library and try again.");
         return;
     }
-    if save(ui) {
-        ui.toast("success", "Card added to board successfully");
-    }
+    // The new card is the feedback; no toast.
+    save(ui);
 }
 
 /// clearBoard: refused while any card is locked, else confirmed first.
@@ -784,7 +811,7 @@ fn ask_clear_board(mut ui: Ui) {
     ui.modal.set(Modal::Confirm {
         title: "Clear board".into(),
         message: format!(
-            "Clear \"{name}\"? This removes {} from the board. It cannot be undone.",
+            "Clear \"{name}\"? This removes {} from the board. Ctrl+Z puts them back.",
             plural(n, "card", "cards")
         ),
         confirm: "Clear board".into(),
@@ -806,7 +833,7 @@ pub fn clear_board(mut ui: Ui, id: &str) {
         n
     };
     if save(ui) {
-        ui.toast("success", format!("Cleared {}", plural(n, "card", "cards")));
+        ui.toast("info", format!("Cleared {}. Press Ctrl+Z to undo.", plural(n, "card", "cards")));
     }
 }
 
@@ -822,10 +849,7 @@ fn drop_on_board(mut ui: Ui, drag: Drag, (x, y): (f64, f64)) {
                 .get(&id)
                 .map(|b| b["name"].as_str().unwrap_or("").to_string());
             match name {
-                Some(name) => {
-                    ui.active_board_id.set(id);
-                    ui.toast("success", format!("Switched to board: {name}"));
-                }
+                Some(_) => ui.active_board_id.set(id),
                 None => ui.toast("error", "Dropped board not found"),
             }
         }
@@ -1355,7 +1379,6 @@ pub fn ColorPicker() -> Element {
 #[component]
 pub fn CompiledPrompt() -> Element {
     let mut ui = use_context::<Ui>();
-    let mut folded = use_signal(|| false);
     let boards = ui.boards.read();
     let parts = boards
         .get(&ui.active_board_id.read())
@@ -1370,11 +1393,7 @@ pub fn CompiledPrompt() -> Element {
         (1, w) => format!("1 card · {w} {}", if w == 1 { "word" } else { "words" }),
         (c, w) => format!("{c} cards · {w} {}", if w == 1 { "word" } else { "words" }),
     };
-    let class = match (expanded, folded()) {
-        (true, _) => "compiled-prompt expanded",
-        (false, true) => "compiled-prompt folded",
-        _ => "compiled-prompt",
-    };
+    let class = if expanded { "compiled-prompt expanded" } else { "compiled-prompt" };
     rsx! {
         div { class, role: "region", aria_label: "Compiled prompt",
             div { class: "compiled-prompt-header",
@@ -1398,21 +1417,6 @@ pub fn CompiledPrompt() -> Element {
                         onclick: move |_| click("exportToObsidianBtn"),
                         Icon { name: "file-text" }
                         span { "Export" }
-                    }
-                    if !expanded {
-                        button {
-                            id: "foldCompiledBtn",
-                            class: "dock-btn dock-icon",
-                            title: if folded() { "Show the whole prompt" } else { "Fold to one line" },
-                            aria_label: if folded() { "Show the whole prompt" } else { "Fold to one line" },
-                            aria_expanded: "{!folded()}",
-                            onclick: move |_| folded.toggle(),
-                            if folded() {
-                                Icon { name: "chevron-up" }
-                            } else {
-                                Icon { name: "chevron-down" }
-                            }
-                        }
                     }
                     button {
                         id: "expandCompiledBtn",

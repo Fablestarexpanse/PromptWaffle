@@ -119,7 +119,7 @@ pub fn Tutorial(shown: bool) -> Element {
                     "Escape" => finish(ui, step),
                     "Close" => close_top(ui),
                     "Copy" => crate::board::click("copyCompiledBtn"),
-                    "Undo" => crate::board::undo_remove(ui),
+                    "Undo" => crate::board::undo(ui),
                     "NewSnippet" => {
                         let mut modal = ui.modal;
                         modal.set(crate::ui::Modal::new_snippet(""));

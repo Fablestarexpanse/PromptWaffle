@@ -220,7 +220,7 @@ fn save(mut ui: Ui) -> bool {
     let data = ui.data.peek().clone();
     if let Err(e) = ch::save(&data, &mut current, &form, &pending) {
         eprintln!("Error saving character: {e}");
-        ui.toast("error", "Error saving character");
+        ui.toast("error", format!("Could not save the character: {e}. Check that the data folder is writable, then try Save again."));
         return false;
     }
     {
@@ -255,7 +255,7 @@ fn save(mut ui: Ui) -> bool {
 fn copy(mut ui: Ui) {
     let prompt = ch::prompt(&ui.builder.peek().form);
     if prompt.trim().is_empty() {
-        ui.toast("error", "No character data to copy");
+        ui.toast("warning", "Fill in at least one field to copy a prompt.");
         return;
     }
     crate::board::write_clipboard(&prompt);
@@ -269,7 +269,7 @@ fn add_to_board(mut ui: Ui) {
         (ch::prompt(&b.form), b.current.get("filePath").to_string())
     };
     if prompt.trim().is_empty() {
-        ui.toast("error", "Character has no content to add to board");
+        ui.toast("warning", "Fill in at least one field to add the character to the board.");
         return;
     }
     let Some(rel) = file.strip_prefix("snippets/").map(String::from) else {
@@ -279,7 +279,7 @@ fn add_to_board(mut ui: Ui) {
     let (x, y) = (100.0 + random() * 200.0, 100.0 + random() * 200.0);
     crate::board::add_card(ui, &rel, x, y);
     close(ui);
-    ui.toast("success", "Character added to board successfully!");
+
 }
 
 /// deleteCharacter's confirmation.
@@ -485,7 +485,7 @@ pub fn remove_image(mut ui: Ui, n: u8) {
 fn export_markdown(mut ui: Ui) {
     let form = ui.builder.peek().form.clone();
     if ch::prompt(&form).trim().is_empty() {
-        ui.toast("error", "No character data to export");
+        ui.toast("warning", "Fill in at least one field to export.");
         return;
     }
     let date = pw_core::store::iso_time(pw_core::store::now_ms())[..10].to_string();
@@ -509,7 +509,7 @@ fn export_markdown(mut ui: Ui) {
             Ok(()) => ui.toast("success", "Character exported to markdown!"),
             Err(e) => {
                 eprintln!("Error exporting to markdown: {e}");
-                ui.toast("error", "Failed to export to markdown");
+                ui.toast("error", format!("Could not write the Markdown file: {e}. Pick another folder and try again."));
             }
         }
     });

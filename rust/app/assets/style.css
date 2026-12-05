@@ -6695,17 +6695,19 @@ textarea::placeholder,
   font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   color: var(--text-secondary);
 }
-/* Folded: one line of prompt, cut with an ellipsis. */
-.compiled-prompt.folded .compiled-prompt-output {
-  min-height: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* Expanded: the dock grows up from the bottom to fit the prompt, up to
+   the toolbar, instead of a fixed panel holding one line. */
+.compiled-prompt.expanded {
+  top: auto;
+  max-height: calc(100vh - 80px);
+  padding: 16px 24px;
 }
-/* Expanded over the board: the prompt takes the free height. */
 .compiled-prompt.expanded .compiled-prompt-output {
-  flex: 1;
+  flex: 0 1 auto;
+  min-height: 0;
   max-height: none;
+  height: auto;
+  overflow-y: auto;
 }
 .compiled-prompt.expanded .compiled-prompt-buttons {
   margin-top: 0;
@@ -7205,4 +7207,41 @@ textarea::placeholder {
   width: 14px;
   height: 14px;
   margin-left: 2px;
+}
+/* F31: a closed metadata panel takes no column; View > Image metadata
+   panel opens it. */
+.metadata-panel.collapsed {
+  display: none;
+}
+/* F5: the cue's arrow points where the hidden card is. */
+.off-board-cue svg {
+  transition: transform 0.15s ease-out;
+}
+.off-board-cue[data-dir="left"] svg { transform: rotate(180deg); }
+.off-board-cue[data-dir="up"] svg { transform: rotate(-90deg); }
+.off-board-cue[data-dir="down"] svg { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) {
+  .off-board-cue svg { transition: none; }
+}
+/* F42: a click on a snippet row adds it; the row says so on hover. */
+.snippet-item .snippet-add-cue {
+  flex-shrink: 0;
+  display: none;
+  align-items: center;
+  gap: 2px;
+  margin-left: 6px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-primary);
+  background: var(--bg-active);
+}
+.snippet-item .snippet-add-cue svg {
+  width: 12px;
+  height: 12px;
+}
+.snippet-item:hover .snippet-add-cue,
+.snippet-item:focus-visible .snippet-add-cue {
+  display: inline-flex;
 }

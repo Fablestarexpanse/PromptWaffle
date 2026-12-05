@@ -319,6 +319,11 @@ fn SnippetItem(path: String, snippet: Snippet, depth: usize, is_last: bool) -> E
                     }
                 }
             }
+            // What a click does, shown on hover (the row itself is the button).
+            span { class: "snippet-add-cue", aria_hidden: "true",
+                Icon { name: "plus" }
+                "Add"
+            }
             // Edit, duplicate and delete without a right click.
             button {
                 class: "snippet-more",
