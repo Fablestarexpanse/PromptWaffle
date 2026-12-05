@@ -218,6 +218,17 @@ fn AppMenu(menu: Menu) -> Element {
                 "Verify Backup"
             }
             div { class: "context-menu-separator" }
+            div { id: "shortcutsBtn", class: "context-menu-item",
+                onclick: move |_| { ui.menu.set(None); ui.modal.set(Modal::Shortcuts); },
+                Icon { name: "command" }
+                "Keyboard Shortcuts"
+            }
+            div { id: "restartTourBtn", class: "context-menu-item",
+                onclick: move |_| { ui.menu.set(None); crate::tutorial::start(ui); },
+                Icon { name: "help-circle" }
+                "Restart Tour"
+            }
+            div { class: "context-menu-separator" }
             div { id: "kofiLink", class: "context-menu-item", title: "Support PromptWaffle development",
                 onclick: move |_| { ui.menu.set(None); crate::backup::open_kofi(); },
                 Icon { name: "heart" }

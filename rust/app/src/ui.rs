@@ -32,6 +32,8 @@ pub enum Modal {
     },
     /// Create Folder (always at the top level, as in Electron).
     NewFolder,
+    /// The keyboard shortcuts list (app menu).
+    Shortcuts,
     /// Delete confirmation.
     Confirm {
         title: String,
@@ -216,6 +218,8 @@ pub struct Ui {
     pub meta_collapsed: Signal<bool>,
     /// The last card removed (board id, position, card), for Ctrl+Z.
     pub last_removed: Signal<Option<(String, usize, serde_json::Value)>>,
+    /// The first-run tour's open step.
+    pub tour: Signal<Option<usize>>,
     next_toast: Signal<u64>,
 }
 
@@ -249,6 +253,7 @@ impl Ui {
             card_els: Signal::new(Default::default()),
             tooltip: Signal::new(None),
             drag: Signal::new(None),
+            tour: Signal::new(None),
             drag_over: Signal::new(None),
             hovered_board: Signal::new(None),
             selection: Signal::new(None),

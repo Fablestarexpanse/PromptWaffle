@@ -920,6 +920,21 @@ show a run.
     - Show the root drop zone only while dragging.
     - Fix Character Builder's filled per-row Duplicate and Delete.
     - Fix the board name being shown twice.
+- Product calls (2026-12-05, Ronan: "Yes, do those"):
+  - The sidebar's Wildcard Studio button is gone; the toolbar one stays.
+  - Trash and "Drop here to move to root" now appear only while something
+    is being dragged. Trash shows only for snippets and boards, the two
+    things it can delete. It was a button that did nothing when clicked.
+  - The app menu has Keyboard Shortcuts (a dialog listing every key
+    tutorial.rs handles) and Restart Tour. Ctrl+Shift+T now opens the tour
+    at once. In 1.x it only cleared the flag and asked for a restart.
+  - Wildcard Studio's Create New Profile is folded behind a toggle. It
+    unfolds by itself when "Create Wildcard Studio Profile" fills it in
+    from a snippet, and folds again after a profile is created.
+  - Character Builder rows use ghost copy and trash icons, named
+    "Duplicate <name>" and "Delete <name>", instead of filled buttons.
+  - The board-name chip on the board is gone; the toolbar's board picker
+    already names the board.
 
 ## 2.0.0 (2026-12-04): decisions
 

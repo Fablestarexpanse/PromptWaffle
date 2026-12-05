@@ -1,5 +1,5 @@
 //! The first-run tour (src/tutorial.js, #tutorialOverlay in index.html) and
-//! the page-wide shortcuts set up beside it: Ctrl+Shift+T (reset the tour),
+//! the page-wide shortcuts set up beside it: Ctrl+Shift+T (restart the tour),
 //! Ctrl+Shift+U (check for updates), Escape (close what is on top), Tab
 //! kept inside an open dialog, and on the main window Ctrl+Shift+C (copy the
 //! prompt), Ctrl+Z (undo a card removal), Ctrl+F or / (search) and Ctrl+N
@@ -73,24 +73,20 @@ window.__pwDialogs.observe(document.body, { childList: true, subtree: true });
 #[component]
 pub fn Tutorial(shown: bool) -> Element {
     let ui = use_context::<Ui>();
-    let mut step = use_signal(|| None::<usize>);
+    let step = ui.tour;
     use_hook(move || {
         spawn(async move {
             if shown {
                 return;
             }
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-            step.set(Some(0));
-            let data = ui.data.peek().clone();
-            if let Err(e) = pw_core::state::save_tutorial_shown(&data, true) {
-                eprintln!("[pw] could not save the tutorial flag: {e}");
-            }
+            start(ui);
         });
         spawn(async move {
             let mut keys = document::eval(KEYS);
             while let Ok(key) = keys.recv::<String>().await {
                 match key.as_str() {
-                    "T" => reset(ui),
+                    "T" => start(ui),
                     "U" => crate::update::check(ui, false),
                     "ArrowLeft" => back(step),
                     "ArrowRight" | "Enter" => next(ui, step),
@@ -209,12 +205,26 @@ fn close_top(mut ui: Ui) {
     }
 }
 
-/// Ctrl+Shift+T. Electron says to refresh the page, which its window has
-/// no way to do; the cleared flag is saved, so the next start shows it.
-fn reset(mut ui: Ui) {
+/// Open the tour at step 1 and save that it has been shown: at first run,
+/// from the app menu's Restart Tour, and on Ctrl+Shift+T (which in 1.x only
+/// cleared the flag and asked for a restart).
+pub fn start(ui: Ui) {
+    let mut step = ui.tour;
+    step.set(Some(0));
     let data = ui.data.peek().clone();
-    match pw_core::state::save_tutorial_shown(&data, false) {
-        Ok(()) => ui.toast("info", "Tutorial reset! Restart the app to see it again."),
-        Err(e) => ui.toast("error", format!("Could not reset the tutorial: {e}")),
+    if let Err(e) = pw_core::state::save_tutorial_shown(&data, true) {
+        eprintln!("[pw] could not save the tutorial flag: {e}");
     }
 }
+
+/// (keys, what they do) for the Keyboard Shortcuts dialog.
+pub const SHORTCUTS: [(&str, &str); 8] = [
+    ("Ctrl+Shift+C", "Copy the compiled prompt"),
+    ("Ctrl+N", "New snippet"),
+    ("Ctrl+F or /", "Search snippets by tag"),
+    ("Ctrl+Z", "Put back the last card removed"),
+    ("Escape", "Close the menu or dialog on top"),
+    ("Tab", "Move between controls (stays inside an open dialog)"),
+    ("Ctrl+Shift+U", "Check for updates"),
+    ("Ctrl+Shift+T", "Restart the tour"),
+];

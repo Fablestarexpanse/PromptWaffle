@@ -32,6 +32,8 @@ pub struct Studio {
     pub profile_name: String,
     pub profile_description: String,
     pub profile_positive: String,
+    /// Create New Profile is unfolded (it also shows while its form holds text).
+    pub profile_form_open: bool,
     pub snippet_name: String,
     pub snippet_tags: String,
     pub snippet_folder: String,
@@ -271,6 +273,7 @@ fn create_profile(mut ui: Ui) {
             s.profile_name.clear();
             s.profile_description.clear();
             s.profile_positive.clear();
+            s.profile_form_open = false;
             drop(s);
             ui.toast(
                 "success",
@@ -339,6 +342,8 @@ pub fn WildcardStudio() -> Element {
     let profile = s.profiles.iter().find(|p| p.id == s.profile);
     let prompt = wc::assemble(profile, &s.selections, &s.sections);
     let folders = ui.all_folders();
+    let creating = s.profile_form_open
+        || !(s.profile_name.is_empty() && s.profile_description.is_empty() && s.profile_positive.is_empty());
     rsx! {
         div { id: "promptKitModal", class: "promptkit-modal", role: "dialog", aria_modal: "true", aria_labelledby: "promptKitTitle", style: "display: flex;",
             div { class: "promptkit-modal-content",
@@ -374,8 +379,30 @@ pub fn WildcardStudio() -> Element {
                         }
                     }
                     div { class: "promptkit-section promptkit-profile-creator",
-                        h3 { "Create New Profile" }
-                        div { class: "profile-creator-form",
+                        // Rare next to picking wildcards, so folded until asked for.
+                        button {
+                            id: "profileCreatorToggle",
+                            class: "promptkit-disclosure",
+                            aria_expanded: "{creating}",
+                            aria_controls: "profileCreatorForm",
+                            onclick: move |_| {
+                                let mut s = ui.studio.write();
+                                s.profile_form_open = !creating;
+                                if creating {
+                                    s.profile_name.clear();
+                                    s.profile_description.clear();
+                                    s.profile_positive.clear();
+                                }
+                            },
+                            if creating {
+                                Icon { name: "chevron-down" }
+                            } else {
+                                Icon { name: "plus" }
+                            }
+                            "Create New Profile"
+                        }
+                        if creating {
+                        div { id: "profileCreatorForm", class: "profile-creator-form",
                             div { class: "form-group",
                                 label { r#for: "newProfileName", "Profile Name:" }
                                 input {
@@ -424,6 +451,7 @@ pub fn WildcardStudio() -> Element {
                                     "Clear Form"
                                 }
                             }
+                        }
                         }
                     }
                 }

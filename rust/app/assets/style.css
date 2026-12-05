@@ -6521,3 +6521,84 @@ textarea::placeholder,
   min-width: 28px;
   min-height: 28px;
 }
+
+/* Character Builder rows: Duplicate and Delete are ghost icon buttons, not
+   filled ones on every row; Delete turns coral on hover. */
+.character-actions .character-action-btn,
+.character-actions .character-action-btn.secondary,
+.character-actions .character-action-btn.danger {
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: var(--text-secondary);
+}
+.character-actions .character-action-btn svg {
+  width: 16px;
+  height: 16px;
+}
+.character-actions .character-action-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.character-actions .character-action-btn.danger:hover {
+  background: transparent;
+  color: var(--accent-danger);
+}
+
+/* Wildcard Studio: Create New Profile folds away behind a ghost toggle. */
+.promptkit-disclosure {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.25rem 0;
+  background: transparent;
+  border: none;
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.promptkit-disclosure:hover {
+  color: var(--accent-primary);
+}
+.promptkit-disclosure svg {
+  width: 16px;
+  height: 16px;
+}
+.promptkit-disclosure[aria-expanded="true"] + .profile-creator-form {
+  margin-top: 0.75rem;
+}
+
+/* Keyboard Shortcuts dialog. */
+.shortcuts-list {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.5rem 1rem;
+  margin: 1rem 0 1.5rem;
+  align-items: baseline;
+}
+.shortcuts-list dt,
+.shortcuts-list dd {
+  margin: 0;
+}
+.shortcuts-list dd {
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+.shortcuts-list kbd {
+  display: inline-block;
+  padding: 2px 6px;
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input, var(--bg-active));
+  color: var(--text-primary);
+  font-family: Monaco, Menlo, "Ubuntu Mono", monospace;
+  font-size: 12px;
+  white-space: nowrap;
+}

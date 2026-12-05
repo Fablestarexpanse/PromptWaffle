@@ -20,6 +20,7 @@ pub fn Dialogs() -> Element {
         Modal::NewBoard { folder } => rsx! { BoardModal { folder } },
         Modal::EditSnippet { path, text, tags } => rsx! { EditSnippetModal { path, text, tags } },
         Modal::NewFolder => rsx! { FolderModal {} },
+        Modal::Shortcuts => rsx! { ShortcutsModal {} },
         Modal::Confirm {
             title,
             message,
@@ -365,6 +366,43 @@ fn ConfirmModal(title: String, message: String, confirm: String, action: Pending
                         "Cancel"
                     }
                     button { id: "confirmationConfirm", class: "character-builder-btn character-builder-btn-danger", onclick: confirm, "{label}" }
+                }
+            }
+        }
+    }
+}
+
+/// Keyboard Shortcuts (app menu): the keys tutorial.rs listens for.
+#[component]
+fn ShortcutsModal() -> Element {
+    let mut ui = use_context::<Ui>();
+    rsx! {
+        div {
+            id: "shortcutsModal",
+            class: "modal", role: "dialog", aria_modal: "true", aria_labelledby: "shortcutsTitle",
+            style: "display: flex;",
+            tabindex: "-1",
+            onclick: move |_| ui.modal.set(Modal::None),
+            div { class: "modal-content", onclick: move |e| e.stop_propagation(),
+                h3 { id: "shortcutsTitle", "Keyboard Shortcuts" }
+                dl { class: "shortcuts-list",
+                    for (keys, what) in crate::tutorial::SHORTCUTS {
+                        dt {
+                            for (n, k) in keys.split(" or ").enumerate() {
+                                if n > 0 { " or " }
+                                kbd { "{k}" }
+                            }
+                        }
+                        dd { "{what}" }
+                    }
+                }
+                div { class: "modal-buttons",
+                    button {
+                        class: "character-builder-btn character-builder-btn-secondary",
+                        onmounted: focus,
+                        onclick: move |_| ui.modal.set(Modal::None),
+                        "Close"
+                    }
                 }
             }
         }

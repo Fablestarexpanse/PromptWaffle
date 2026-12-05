@@ -135,11 +135,6 @@ pub fn PromptBoard() -> Element {
     let active = ui.active_board_id.read();
     let board = boards.get(&active);
     let cards = board.map(|b| boards.renderable(b)).unwrap_or_default();
-    let name = board
-        .and_then(|b| b["name"].as_str())
-        .filter(|s| !s.is_empty())
-        .unwrap_or("Untitled Board")
-        .to_string();
     let show_colors = boards.settings.show_card_colors;
     let style = boards
         .settings
@@ -214,14 +209,7 @@ pub fn PromptBoard() -> Element {
                     }
                 });
             },
-            if board.is_some() {
-                div { class: "board-name-display",
-                    div { class: "board-name-content",
-                        Icon { name: "layout" }
-                        span { class: "board-name-text", "{name}" }
-                    }
-                }
-            }
+            // The board's name is the toolbar's board picker; it is not repeated here.
             div { class: "board-placeholder", style: placeholder,
                 "Click or drag a snippet to add it to the board"
             }

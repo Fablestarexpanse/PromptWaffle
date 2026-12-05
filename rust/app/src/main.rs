@@ -205,6 +205,10 @@ fn Main(generation: u32) -> Element {
     });
     let searching = !ui.search.read().trim().is_empty();
     let root_over = ui.drag_over.read().as_deref() == Some(ui::ROOT_TARGET);
+    // The root drop zone and Trash are drop targets only: they appear while
+    // something is being dragged (Trash only for what it can delete).
+    let dragging = ui.drag.read().is_some();
+    let trashable = matches!(*ui.drag.read(), Some(ui::Drag::Snippet(_) | ui::Drag::Board { .. }));
     // Electron changes the title but its icon never flips (feather has
     // already replaced the <i> it looks for); the Rust app flips both.
     let (toggle_title, toggle_icon) = match *ui.all_expanded.read() {
@@ -266,8 +270,6 @@ fn Main(generation: u32) -> Element {
                                 onclick: move |_| ui.modal.set(ui::Modal::NewFolder) }
                             HeaderTool { id: "newSnippetBtn", title: "Create new snippet (Ctrl+N)", icon: "file-plus", label: "Snippet",
                                 onclick: move |_| ui.modal.set(ui::Modal::new_snippet("")) }
-                            HeaderTool { id: "promptKitBtn", title: "Wildcard Studio - Build prompts with wildcards", icon: "shuffle", label: "Wildcard Studio",
-                                onclick: move |_| wildcards::open(ui) }
                             SortTool {}
                             HeaderTool {
                                 id: "collapseAllBtn",
@@ -276,8 +278,10 @@ fn Main(generation: u32) -> Element {
                                 label: "Toggle",
                                 onclick: move |_| ui.toggle_all(),
                             }
-                            div { class: "vr" }
-                            TrashTool {}
+                            if trashable {
+                                div { class: "vr" }
+                                TrashTool {}
+                            }
                         }
                     }
                     div { class: "search-container",
@@ -299,28 +303,30 @@ fn Main(generation: u32) -> Element {
                         }
                     }
                 }
-                div {
-                    id: "rootDropZone",
-                    class: if root_over { "root-drop-zone drag-over" } else { "root-drop-zone" },
-                    ondragover: move |e| {
-                        e.prevent_default();
-                        if !root_over {
-                            ui.drag_over.set(Some(ui::ROOT_TARGET.to_string()));
+                if dragging {
+                    div {
+                        id: "rootDropZone",
+                        class: if root_over { "root-drop-zone drag-over" } else { "root-drop-zone" },
+                        ondragover: move |e| {
+                            e.prevent_default();
+                            if !root_over {
+                                ui.drag_over.set(Some(ui::ROOT_TARGET.to_string()));
+                            }
+                        },
+                        ondragleave: move |_| {
+                            if root_over {
+                                ui.drag_over.set(None);
+                            }
+                        },
+                        ondrop: move |e| {
+                            e.prevent_default();
+                            e.stop_propagation();
+                            ui.drop_into("");
+                        }, title: "Drop here to move to root level", style: "display: flex;",
+                        div { class: "root-drop-content",
+                            Icon { name: "folder" }
+                            span { "Drop here to move to root" }
                         }
-                    },
-                    ondragleave: move |_| {
-                        if root_over {
-                            ui.drag_over.set(None);
-                        }
-                    },
-                    ondrop: move |e| {
-                        e.prevent_default();
-                        e.stop_propagation();
-                        ui.drop_into("");
-                    }, title: "Drop here to move to root level", style: "display: flex;",
-                    div { class: "root-drop-content",
-                        Icon { name: "folder" }
-                        span { "Drop here to move to root" }
                     }
                 }
                 sidebar::InlineFolderCreation {}

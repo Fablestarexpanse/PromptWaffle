@@ -761,7 +761,9 @@ fn LibraryItem(i: usize, selected: bool, character: Character) -> Element {
                         e.stop_propagation();
                         duplicate(ui, dup_id.clone());
                     },
-                    "Duplicate"
+                    title: "Duplicate {name}",
+                    aria_label: "Duplicate {name}",
+                    Icon { name: "copy" }
                 }
                 button {
                     class: "character-action-btn danger",
@@ -771,7 +773,9 @@ fn LibraryItem(i: usize, selected: bool, character: Character) -> Element {
                         e.stop_propagation();
                         ask_delete(ui, del_id.clone());
                     },
-                    "Delete"
+                    title: "Delete {name}",
+                    aria_label: "Delete {name}",
+                    Icon { name: "trash-2" }
                 }
             }
         }
