@@ -1272,10 +1272,13 @@ pub fn ColorPicker() -> Element {
     }
 }
 
-/// .compiled-prompt: header, the prompt (generateCompiledPrompt), buttons.
+/// .compiled-prompt: one command row (label, count, actions, Copy) over the
+/// prompt (generateCompiledPrompt), which grows with its text. Folded, the
+/// dock is one line of prompt and its actions; expanded, it covers the board.
 #[component]
 pub fn CompiledPrompt() -> Element {
     let mut ui = use_context::<Ui>();
+    let mut folded = use_signal(|| false);
     let boards = ui.boards.read();
     let parts = boards
         .get(&ui.active_board_id.read())
@@ -1283,27 +1286,87 @@ pub fn CompiledPrompt() -> Element {
         .unwrap_or_default();
     let colors = boards.settings.show_compiled_colors;
     let expanded = *ui.compiled_expanded.read();
-    let chevron = if expanded {
-        "chevron-down"
-    } else {
-        "chevron-up"
+    let cards = parts.len();
+    let words: usize = parts.iter().map(|(t, _)| t.split_whitespace().count()).sum();
+    let meta = match (cards, words) {
+        (0, _) => "empty".to_string(),
+        (1, w) => format!("1 card · {w} {}", if w == 1 { "word" } else { "words" }),
+        (c, w) => format!("{c} cards · {w} {}", if w == 1 { "word" } else { "words" }),
+    };
+    let class = match (expanded, folded()) {
+        (true, _) => "compiled-prompt expanded",
+        (false, true) => "compiled-prompt folded",
+        _ => "compiled-prompt",
     };
     rsx! {
-        div { class: if expanded { "compiled-prompt expanded" } else { "compiled-prompt" },
+        div { class, role: "region", aria_label: "Compiled prompt",
             div { class: "compiled-prompt-header",
-                h3 { "Compiled Prompt:" }
-                button {
-                    id: "expandCompiledBtn",
-                    class: "expand-button",
-                    title: "Expand/Collapse",
-                    onclick: move |_| {
-                        let v = !*ui.compiled_expanded.peek();
-                        ui.compiled_expanded.set(v);
-                    },
-                    Icon { name: chevron }
+                div { class: "compiled-prompt-title",
+                    h3 { "Prompt" }
+                    span { class: "compiled-prompt-meta", "{meta}" }
+                }
+                div { class: "compiled-prompt-buttons",
+                    button { id: "toggleColorBtn", class: "dock-btn", title: "Highlight each card's text in the prompt",
+                        aria_pressed: "{colors}",
+                        onclick: move |_| click("toggleColorBtn"),
+                        Icon { name: "droplet" }
+                        span { "Highlight" }
+                    }
+                    button { id: "saveCompiledBtn", class: "dock-btn", title: "Save the prompt as a new snippet",
+                        onclick: move |_| click("saveCompiledBtn"),
+                        Icon { name: "file-plus" }
+                        span { "Save as snippet" }
+                    }
+                    button { id: "exportToObsidianBtn", class: "dock-btn", title: "Export to a Markdown file (Obsidian)",
+                        onclick: move |_| click("exportToObsidianBtn"),
+                        Icon { name: "file-text" }
+                        span { "Export" }
+                    }
+                    if !expanded {
+                        button {
+                            id: "foldCompiledBtn",
+                            class: "dock-btn dock-icon",
+                            title: if folded() { "Show the whole prompt" } else { "Fold to one line" },
+                            aria_label: if folded() { "Show the whole prompt" } else { "Fold to one line" },
+                            aria_expanded: "{!folded()}",
+                            onclick: move |_| folded.toggle(),
+                            if folded() {
+                                Icon { name: "chevron-up" }
+                            } else {
+                                Icon { name: "chevron-down" }
+                            }
+                        }
+                    }
+                    button {
+                        id: "expandCompiledBtn",
+                        class: "dock-btn dock-icon",
+                        title: if expanded { "Shrink back to the dock" } else { "Expand over the board" },
+                        aria_label: if expanded { "Shrink back to the dock" } else { "Expand over the board" },
+                        aria_pressed: "{expanded}",
+                        onclick: move |_| {
+                            let v = !*ui.compiled_expanded.peek();
+                            ui.compiled_expanded.set(v);
+                        },
+                        if expanded {
+                            Icon { name: "minimize-2" }
+                        } else {
+                            Icon { name: "maximize-2" }
+                        }
+                    }
+                    // Send to ComfyUI is gone until it is reworked; copying is
+                    // the payoff for now, so it is the one primary action.
+                    button { id: "copyCompiledBtn", class: "dock-primary", title: "Copy the prompt to the clipboard (Ctrl+Shift+C)",
+                        disabled: cards == 0,
+                        onclick: move |_| click("copyCompiledBtn"),
+                        Icon { name: "copy" }
+                        span { "Copy" }
+                    }
                 }
             }
-            div { id: "compiledPrompt", class: "compiled-prompt-output",
+            div { id: "compiledPrompt", class: "compiled-prompt-output", tabindex: "0",
+                if cards == 0 {
+                    span { class: "compiled-prompt-empty", "Add snippets to the board to build a prompt." }
+                }
                 for (i, (text, color)) in parts.into_iter().enumerate() {
                     if i > 0 { "," }
                     if colors {
@@ -1311,25 +1374,6 @@ pub fn CompiledPrompt() -> Element {
                     } else {
                         span { "{text}" }
                     }
-                }
-            }
-            div { class: "compiled-prompt-buttons",
-                button { id: "toggleColorBtn", class: if colors { "active" } else { "" }, title: "Highlight each card's text in the compiled prompt",
-                    aria_pressed: "{colors}",
-                    onclick: move |_| click("toggleColorBtn"), "Highlight cards" }
-                button { id: "saveCompiledBtn", title: "Save compiled prompt as a new snippet",
-                    onclick: move |_| click("saveCompiledBtn"), "Save as Snippet" }
-                button { id: "exportToObsidianBtn", title: "Export to Markdown file for Obsidian",
-                    onclick: move |_| click("exportToObsidianBtn"),
-                    Icon { name: "file-text" }
-                    " Export to Markdown"
-                }
-                // Send to ComfyUI is gone until it is reworked; copying is
-                // the payoff for now, so it is the one primary action.
-                button { id: "copyCompiledBtn", class: "dock-primary", title: "Copy compiled prompt to clipboard (Ctrl+Shift+C)",
-                    onclick: move |_| click("copyCompiledBtn"),
-                    Icon { name: "copy" }
-                    " Copy to Clipboard"
                 }
             }
         }

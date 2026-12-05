@@ -935,6 +935,25 @@ show a run.
     "Duplicate <name>" and "Delete <name>", instead of filled buttons.
   - The board-name chip on the board is gone; the toolbar's board picker
     already names the board.
+- Critique 4 (2026-12-05, dual-agent, 23/40; was 26): the drop comes
+  from a deeper pass over the dialogs, not from regressions. P1s:
+  - Cards go off-board at 1366, with the scrollbar under the dock.
+  - Character Builder and Wildcard Studio throw away edits when closed.
+  - Error toasts show raw OS text and vanish after 3 s.
+  - Character Builder's x has no accessible name.
+  Detector: main view 0; dialogs show #6b7280 used as text (3.1 and
+  3.9:1). Snapshot: .impeccable/critique/2026-12-05T18-54-16Z.
+- Compiled prompt dock, slim command bar (Ronan picked it from three
+  layouts):
+  - One row holds PROMPT, a card/word count, ghost Highlight / Save as
+    snippet / Export, fold and expand icons, and the indigo Copy.
+  - The prompt grows from 2 to 6 lines, with no resize grip and no input
+    look (critique F31).
+  - Fold shows one line; expand still covers the board.
+  - On an empty board the prompt says what to do and Copy is disabled.
+  - Below 1100px the ghost buttons show icons only.
+  - Labels changed: "Copy to Clipboard" -> "Copy", "Highlight cards" ->
+    "Highlight", "Export to Markdown" -> "Export".
 
 ## 2.0.0 (2026-12-04): decisions
 
