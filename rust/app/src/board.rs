@@ -1346,6 +1346,9 @@ pub fn ColorPicker() -> Element {
         PRESETS.iter().map(|(h, n, s)| (*h, *n, s.to_string())).collect()
     };
     let unreadable = card && is_hex6(&p.color) && card_text_contrast(&p.color) < 4.5;
+    // What is typed must be a whole colour before Apply takes it (F34).
+    let typed = p.input.trim();
+    let hex_ok = is_hex6(&if typed.starts_with('#') { typed.to_string() } else { format!("#{typed}") });
     let pointer = p
         .pointer
         .map(|(x, y)| format!("left: {x}px; top: {y}px;"))
@@ -1389,11 +1392,22 @@ pub fn ColorPicker() -> Element {
                     h4 { if card { "Presets" } else { "Easy-on-the-eyes backgrounds" } }
                     div { class: "preset-colors-grid",
                         for (hex, name, swatch) in presets {
+                            // The colour in use is marked, picked here or
+                            // not (F33).
                             div {
-                                class: if p.preset.as_deref() == Some(hex) { "preset-color selected" } else { "preset-color" },
+                                class: if p.color.eq_ignore_ascii_case(hex) { "preset-color selected" } else { "preset-color" },
                                 "data-color": hex,
                                 title: name,
+                                role: "button",
+                                tabindex: "0",
+                                aria_pressed: "{p.color.eq_ignore_ascii_case(hex)}",
                                 onclick: move |_| picker_set_hex(ui, hex, Some(hex.to_string())),
+                                onkeydown: move |e: KeyboardEvent| {
+                                    if matches!(e.key(), Key::Enter) || e.key() == Key::Character(" ".into()) {
+                                        e.prevent_default();
+                                        picker_set_hex(ui, hex, Some(hex.to_string()));
+                                    }
+                                },
                                 div { class: "preset-color-swatch", style: swatch }
                                 " "
                                 span { "{name}" }
@@ -1427,6 +1441,9 @@ pub fn ColorPicker() -> Element {
                             id: "colorHexInput",
                             placeholder: "#FF0000",
                             maxlength: "7",
+                            aria_label: "Hex color",
+                            aria_invalid: "{!hex_ok}",
+                            aria_describedby: if hex_ok { "" } else { "colorHexError" },
                             value: "{p.input}",
                             oninput: move |e| {
                                 let typed = e.value();
@@ -1444,6 +1461,11 @@ pub fn ColorPicker() -> Element {
                     }
                 }
                 " "
+                if !hex_ok {
+                    p { id: "colorHexError", class: "promptkit-field-error", role: "status",
+                        "Type six hex digits, like #3A7BD5."
+                    }
+                }
                 if unreadable {
                     p { class: "promptkit-field-error", role: "status",
                         "Card text is hard to read on this color. Pick a deeper shade."
@@ -1461,6 +1483,7 @@ pub fn ColorPicker() -> Element {
                     }
                     " "
                     button { class: "apply-btn", id: "colorPickerApply",
+                        disabled: !hex_ok,
                         onclick: move |_| {
                             let Some(p) = ui.picker.peek().clone() else { return };
                             ui.picker.set(None);

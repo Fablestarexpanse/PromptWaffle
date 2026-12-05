@@ -210,6 +210,10 @@ fn SnippetModal(folder: String, text: String, tags: String, compiled: bool) -> E
                     }
                 }
                 div { class: "modal-buttons",
+                    // Why Create is off, in words, not only a tooltip (F23).
+                    if text().trim().is_empty() {
+                        span { class: "modal-hint", "Write the snippet text first" }
+                    }
                     button { id: "cancelSnippetBtn", class: "character-builder-btn character-builder-btn-secondary", onclick: move |_| ui.modal.set(Modal::None), "Cancel" }
                     button { id: "createSnippetConfirmBtn", class: "character-builder-btn character-builder-btn-primary",
                         disabled: text().trim().is_empty(),
@@ -298,6 +302,9 @@ fn BoardModal(folder: String) -> Element {
                     }
                 }
                 div { class: "modal-buttons",
+                    if name().trim().is_empty() {
+                        span { class: "modal-hint", "Name the board first" }
+                    }
                     button { id: "cancelBoardBtn", class: "character-builder-btn character-builder-btn-secondary", onclick: move |_| ui.modal.set(Modal::None), "Cancel" }
                     button { id: "createBoardConfirmBtn", class: "character-builder-btn character-builder-btn-primary",
                         disabled: name().trim().is_empty(),
@@ -404,7 +411,7 @@ fn ConfirmModal(title: String, message: String, confirm: String, action: Pending
     let mut ui = use_context::<Ui>();
     let label = confirm;
     let notice = action == Pending::Nothing;
-    let danger = matches!(action, Pending::DeleteSnippet(_) | Pending::DeleteFolder(_) | Pending::ClearBoard(_) | Pending::DeleteCharacter(_) | Pending::RemoveCharacterImage(_) | Pending::ClearCharacter);
+    let danger = matches!(action, Pending::DeleteSnippet(_) | Pending::DeleteFolder(_) | Pending::ClearBoard(_) | Pending::DeleteCharacter(_) | Pending::RemoveCharacterImage(_) | Pending::ClearCharacter | Pending::ClearMetadata);
     let confirm = move |_| {
         ui.modal.set(Modal::None);
         match &action {
@@ -424,6 +431,7 @@ fn ConfirmModal(title: String, message: String, confirm: String, action: Pending
             }
             Pending::Nothing => {}
             Pending::ClearCharacter => crate::characters::clear(ui),
+            Pending::ClearMetadata => crate::metadata::clear_now(ui),
         }
     };
     rsx! {

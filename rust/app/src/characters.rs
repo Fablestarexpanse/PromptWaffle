@@ -569,6 +569,7 @@ pub fn CharacterBuilder() -> Element {
     let refused = ch::check_save(&b.form, b.current.id(), &b.characters).err();
     let can_clear = dirty(&b) || !none_selected;
     let blank = ch::prompt(&b.form).trim().is_empty();
+    let unchanged = !none_selected && !dirty(&b);
     let characters = b.characters.clone();
     let form = b.form.clone();
     let content_style = b.closed_once.then_some("transform: translate(0px, 0px);");
@@ -653,7 +654,9 @@ pub fn CharacterBuilder() -> Element {
                                 div { class: "character-side",
                                     div { class: "character-preview-section",
                                         h4 { "Prompt preview" }
-                                        div { id: "characterPreview", class: "character-preview-text", aria_live: "polite",
+                                        div { id: "characterPreview",
+                                            class: if preview.trim().is_empty() { "character-preview-text empty" } else { "character-preview-text" },
+                                            aria_live: "polite",
                                             if preview.trim().is_empty() { "Fill in the fields to build the character's prompt." } else { "{preview}" }
                                         }
                                     }
@@ -708,8 +711,9 @@ pub fn CharacterBuilder() -> Element {
                                     button {
                                         id: "saveCharacterBtn",
                                         class: "character-builder-btn character-builder-btn-primary",
-                                        title: if none_selected { "Save as a new character in the library" } else { "Save changes to this character" },
-                                        disabled: refused.is_some(),
+                                        title: if none_selected { "Save as a new character in the library" } else if unchanged { "No changes to save" } else { "Save changes to this character" },
+                                        // A saved character with no edits has nothing to save (F24).
+                                        disabled: refused.is_some() || unchanged,
                                         aria_describedby: if refused.is_some() && !blank { "characterSaveHint" } else { "" },
                                         onclick: move |_| {
                                             save(ui);
