@@ -1037,8 +1037,27 @@ show a run.
   background presets, which make white card text unreadable. P2s include
   the toolbar wrapping at 1366, the cue arrow's axis, no fit-to-view, the
   snippet draft lost on Escape, focus not returned after dialogs, 49 tab
-  stops before the first card, and Inter not bundled. Nothing has been
-  fixed yet.
+  stops before the first card, and Inter not bundled.
+- Ronan: "fix all" (critique 6, 2026-12-05). Done in f511f85 (card color
+  presets, ComfyUI sampler/scheduler names, metadata panel), 90147e8
+  (toolbar one row below 1500px, cue axis, Fit cards to view, toasts
+  bottom centre, empty-board disables, page title), 504c7bd (focus back
+  to the opener, New snippet draft kept, Character Builder library by
+  keyboard, folder delete counts) and 5514050 (library tree with one tab
+  stop, F6 regions, Studio layout and result, anchored tour, grouped
+  shortcuts, sentence case).
+  - Sampler and Scheduler hold ComfyUI KSampler names. Saved A1111 values
+    ("DPM++ 2M Karras", "Euler a") map to the ComfyUI name; the old
+    scheduler list also held LR schedulers (SGDR etc.) no sampler offers.
+  - Fit cards to view moves unlocked cards just inside the visible board
+    in one save, so one Ctrl+Z undoes it; it can stack cards that were
+    side by side off screen.
+  - Notyf CSS loads after style.css, so toast overrides need body-level
+    specificity. document::Title did not replace Dioxus's "Dioxus app"
+    title; an eval sets document.title.
+  - Open: F15 (Inter is not bundled; needs a font download, Ronan's OK).
+    F17 (two "Art Style" categories from folders "Art Style" and
+    "art_style") already shows each one's folder; merging is a data call.
 
 ## 2.0.0 (2026-12-04): decisions
 
