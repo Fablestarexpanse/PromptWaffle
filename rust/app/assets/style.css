@@ -7687,3 +7687,56 @@ body .notyf__icon--error {
   font-size: 13px;
   color: var(--text-primary);
 }
+
+/* Critique 7 F1: the wheel draws what wheel_pick reads. Hue 0 at the
+   right, going clockwise (atan2 with y down); saturation from grey at the
+   centre to full at the rim, lightness 50%. hsl(h, s, 50%) is a straight
+   mix of grey and the pure hue, so a grey-to-clear radial gradient over
+   the hue ring is exact. The old white centre and black rim were never in
+   the maths, so a click gave a different colour from the pixel. */
+.color-picker-wheel {
+  background:
+    radial-gradient(circle closest-side, hsl(0, 0%, 50%), hsla(0, 0%, 50%, 0)),
+    conic-gradient(
+      from 90deg,
+      hsl(0, 100%, 50%), hsl(60, 100%, 50%), hsl(120, 100%, 50%),
+      hsl(180, 100%, 50%), hsl(240, 100%, 50%), hsl(300, 100%, 50%),
+      hsl(360, 100%, 50%)
+    );
+}
+.color-picker-wheel::before,
+.color-picker-wheel::after {
+  content: none;
+}
+/* F2: the row's "…" button: the global button rule's 16px side padding
+   and 0.5rem top margin squeezed its icon to 0px wide. */
+.snippet-item .snippet-more {
+  padding: 0;
+  margin-top: 0;
+}
+.snippet-item .snippet-more svg {
+  flex-shrink: 0;
+}
+/* F3: Keyboard shortcuts fits a 768px-tall window: the list scrolls
+   between a fixed title and Close. */
+#shortcutsModal .modal-content {
+  max-height: calc(100vh - 48px);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+}
+#shortcutsModal .shortcuts-scroll {
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1 1 auto;
+  padding-right: 4px;
+}
+/* F37: Skip tour is read, so Text Fog (Smoke was 3.1:1). D1: no lone
+   last word in the step text. */
+#tutorialOverlay .tutorial-skip-btn {
+  color: var(--text-secondary);
+  border-color: var(--border-medium);
+}
+#tutorialDescription {
+  text-wrap: pretty;
+}

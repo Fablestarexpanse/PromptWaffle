@@ -482,6 +482,7 @@ fn ShortcutsModal() -> Element {
                         Icon { name: "x" }
                     }
                 }
+                div { class: "shortcuts-scroll",
                 for (group, keys_list) in crate::tutorial::SHORTCUTS {
                     h4 { class: "shortcuts-group", "{group}" }
                     dl { class: "shortcuts-list",
@@ -496,6 +497,7 @@ fn ShortcutsModal() -> Element {
                             dd { "{what}" }
                         }
                     }
+                }
                 }
                 div { class: "modal-buttons",
                     button {

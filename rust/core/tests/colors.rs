@@ -21,14 +21,16 @@ fn wheel_picks_match_js() {
 }
 
 #[test]
-fn pointer_positions_match_js() {
+fn pointer_sits_where_wheel_pick_reads_the_colour() {
+    // Saturation is the distance from the centre (Electron clamped almost
+    // every colour to the rim; critique 7 F1).
     let cases = [
-        ("#40444b", 25.673628630865508, 45.820921653527364),
-        ("#E74C3C", 239.42441596356076, 131.73920234779246),
+        ("#40444b", 112.5353231290613, 114.12971322437986),
+        ("#E74C3C", 213.24920150579402, 129.16622649074208),
         ("#FFFFFF", 120.0, 120.0),
-        ("#2F3136", 32.03377538042079, 38.379271467489744),
+        ("#2F3136", 113.90333096695986, 114.34311782447949),
         ("#808080", 120.0, 120.0),
-        ("#123456", 16.076951545867374, 59.999999999999986),
+        ("#123456", 52.050314472297885, 80.76923076923075),
     ];
     for (hex, x, y) in cases {
         let (px, py) = pointer_for(hex).unwrap();

@@ -113,9 +113,10 @@ pub fn wheel_pick(x: f64, y: f64, w: f64, h: f64) -> (String, f64, f64) {
     (rgb_to_hex(r, g, b), dx + cx, dy + cy)
 }
 
-/// updatePointerFromColor: pointer position for a colour on the 240 px
-/// wheel. Saturation (0..100) times the radius is clamped to the radius,
-/// so any colour with saturation of 1% or more sits on the rim; kept as is.
+/// Pointer position for a colour on the 240 px wheel: hue as the angle
+/// (0 at the right, clockwise, as `wheel_pick` reads it) and saturation as
+/// the distance from the centre. Electron multiplied saturation 0..100 by
+/// the radius, so almost every colour sat on the rim; critique 7 F1.
 pub fn pointer_for(hex: &str) -> Option<(f64, f64)> {
     if !is_hex6(hex) {
         return None;
@@ -124,6 +125,6 @@ pub fn pointer_for(hex: &str) -> Option<(f64, f64)> {
     let (h, s, _) = rgb_to_hsl(r as f64, g as f64, b as f64);
     let c = 120.0;
     let angle = h.to_radians();
-    let distance = (s * c).clamp(0.0, c);
+    let distance = (s / 100.0 * c).clamp(0.0, c);
     Some((c + angle.cos() * distance, c + angle.sin() * distance))
 }
