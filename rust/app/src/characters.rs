@@ -599,7 +599,20 @@ pub fn CharacterBuilder() -> Element {
                 div { class: "character-builder-body",
                     div { class: "character-builder-left",
                         div { class: "character-builder-section",
-                            h3 { "Library" }
+                            div { class: "character-library-header",
+                                h3 { "Library" }
+                                // Starts a blank character; unsaved changes are
+                                // confirmed first. (Was "Clear" in the footer.)
+                                button {
+                                    id: "clearCharacterBtn",
+                                    class: "character-builder-btn character-builder-ghost",
+                                    title: "Start a new, empty character",
+                                    disabled: !can_clear,
+                                    onclick: move |_| ask_clear(ui),
+                                    Icon { name: "plus" }
+                                    "New character"
+                                }
+                            }
                             div { id: "characterLibrary", class: "character-library",
                                 if characters.is_empty() {
                                     div { class: "character-item",
@@ -653,17 +666,9 @@ pub fn CharacterBuilder() -> Element {
                                     }
                                 }
                             }
-                            // One footer: Clear set apart, the outputs as quiet
-                            // buttons, Add to Board, then the one primary, Save.
+                            // One footer: the outputs as quiet buttons, Add to
+                            // Board, then the one primary, Save.
                             div { class: "character-builder-actions",
-                                button {
-                                    id: "clearCharacterBtn",
-                                    class: "character-builder-btn character-builder-ghost",
-                                    title: "Empty the form to start a new character",
-                                    disabled: !can_clear,
-                                    onclick: move |_| ask_clear(ui),
-                                    "Clear"
-                                }
                                 if let Some(why) = refused.clone().filter(|_| !blank) {
                                     span { id: "characterSaveHint", class: "promptkit-field-error", role: "status", "{why}" }
                                 }
@@ -672,6 +677,7 @@ pub fn CharacterBuilder() -> Element {
                                         id: "copyToClipboardBtn",
                                         class: "character-builder-btn character-builder-ghost",
                                         title: "Copy the character prompt",
+                                        disabled: blank,
                                         onclick: move |_| copy(ui),
                                         Icon { name: "copy" }
                                         "Copy"
@@ -680,6 +686,7 @@ pub fn CharacterBuilder() -> Element {
                                         id: "exportMarkdownBtn",
                                         class: "character-builder-btn character-builder-ghost",
                                         title: "Export the character to a Markdown file",
+                                        disabled: blank,
                                         onclick: move |_| export_markdown(ui),
                                         Icon { name: "file-text" }
                                         "Export"
@@ -754,9 +761,19 @@ fn LibraryItem(i: usize, selected: bool, character: Character) -> Element {
                     }
                 }
             }
-            div { class: "character-info",
-                div { class: "character-name", "{name}" }
-                div { class: "character-description", "{character.description()}" }
+            // The keyboard way in: the name and description are one
+            // button that loads the character (the row also takes a click).
+            button {
+                r#type: "button",
+                class: "character-info character-select",
+                aria_current: if selected { "true" } else { "false" },
+                aria_label: if selected { "{name}, in the editor" } else { "Edit {name}" },
+                onclick: move |e| {
+                    e.stop_propagation();
+                    select(ui, i);
+                },
+                span { class: "character-name", "{name}" }
+                span { class: "character-description", "{character.description()}" }
             }
             div { class: "character-actions",
                 button {

@@ -45,12 +45,17 @@ pub enum Modal {
 }
 
 impl Modal {
-    /// Plain Create Snippet in `folder`.
+    /// Plain Create Snippet in `folder`, holding any unsaved draft.
     pub fn new_snippet(folder: impl Into<String>) -> Modal {
+        let (text, tags) = crate::dialogs::SNIPPET_DRAFT
+            .lock()
+            .map(|d| d.clone())
+            .unwrap_or_default()
+            .unwrap_or_default();
         Modal::NewSnippet {
             folder: folder.into(),
-            text: String::new(),
-            tags: String::new(),
+            text,
+            tags,
             compiled: false,
         }
     }

@@ -3,7 +3,6 @@
 //! src/bootstrap/sidebar.js), so style.css renders it identically.
 //! M1: folder actions, snippet menus and tooltip write through `Ui`.
 
-use crate::dialogs::delete_confirmation;
 use crate::icons::Icon;
 use crate::ui::{Drag, Menu, MenuKind, Modal, Pending, Ui};
 use dioxus::prelude::*;
@@ -207,7 +206,7 @@ fn Folder(
                     button { class: "action-button folder-delete", title: "Delete folder", aria_label: "Delete folder {name}",
                         onclick: move |e| {
                             e.stop_propagation();
-                            ui.modal.set(delete_confirmation(&p_del, "folder", Pending::DeleteFolder(p_del.clone())));
+                            ui.modal.set(folder_delete_confirmation(ui, &p_del));
                         },
                         Icon { name: "trash-2" }
                     }
@@ -573,5 +572,50 @@ pub fn InlineFolderCreation() -> Element {
                 }
             }
         }
+    }
+}
+
+/// Delete folder, saying what goes with it: "3 snippets, 1 board and 2
+/// folders", so nobody deletes a full folder thinking it is empty.
+fn folder_delete_confirmation(ui: Ui, path: &str) -> Modal {
+    fn find<'a>(entries: &'a [Entry], path: &str) -> Option<&'a [Entry]> {
+        entries.iter().find_map(|e| match e {
+            Entry::Folder { path: p, children, .. } if crate::ui::same_path(p, path) => Some(children.as_slice()),
+            Entry::Folder { children, .. } => find(children, path),
+            _ => None,
+        })
+    }
+    fn count(entries: &[Entry], n: &mut [usize; 3]) {
+        for e in entries {
+            match e {
+                Entry::Snippet { .. } => n[0] += 1,
+                Entry::Board { .. } => n[1] += 1,
+                Entry::Folder { children, .. } => {
+                    n[2] += 1;
+                    count(children, n);
+                }
+            }
+        }
+    }
+    let mut n = [0usize; 3];
+    if let Some(children) = find(&ui.tree.read(), path) {
+        count(children, &mut n);
+    }
+    let parts: Vec<String> = [(n[0], "snippet", "snippets"), (n[1], "board", "boards"), (n[2], "folder", "folders")]
+        .into_iter()
+        .filter(|(c, _, _)| *c > 0)
+        .map(|(c, one, many)| format!("{c} {}", if c == 1 { one } else { many }))
+        .collect();
+    let what = match parts.as_slice() {
+        [] => "It is empty.".to_string(),
+        [one] => format!("It holds {one}, deleted with it."),
+        [rest @ .., last] => format!("It holds {} and {last}, deleted with it.", rest.join(", ")),
+    };
+    let name = path.rsplit(['/', char::from(92)]).next().unwrap_or(path);
+    Modal::Confirm {
+        title: "Delete folder".into(),
+        message: format!("Delete the folder \"{name}\"? {what} This can't be undone."),
+        confirm: "Delete folder".into(),
+        action: Pending::DeleteFolder(path.to_string()),
     }
 }

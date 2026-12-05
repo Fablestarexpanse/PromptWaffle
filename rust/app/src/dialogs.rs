@@ -71,6 +71,17 @@ pub fn FolderOptions(selected: String) -> Element {
     }
 }
 
+/// The last unsaved New snippet text and tags. Escape, the X or a
+/// backdrop click used to lose them; the next New snippet starts from
+/// here instead, until a snippet is created.
+pub static SNIPPET_DRAFT: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
+
+fn keep_draft(text: &str, tags: &str) {
+    let draft = (!text.trim().is_empty() || !tags.trim().is_empty())
+        .then(|| (text.to_string(), tags.to_string()));
+    *SNIPPET_DRAFT.lock().unwrap_or_else(|e| e.into_inner()) = draft;
+}
+
 #[component]
 fn SnippetModal(folder: String, text: String, tags: String, compiled: bool) -> Element {
     let mut ui = use_context::<Ui>();
@@ -88,6 +99,9 @@ fn SnippetModal(folder: String, text: String, tags: String, compiled: bool) -> E
                 .unwrap_or(&rel)
                 .trim_end_matches(".json")
                 .to_string();
+            if !compiled {
+                keep_draft("", "");
+            }
             ui.modal.set(Modal::None);
             // Electron adds the card before its "Created snippet" toast.
             crate::board::add_card(ui, &rel, 100.0, 100.0);
@@ -126,7 +140,12 @@ fn SnippetModal(folder: String, text: String, tags: String, compiled: bool) -> E
                     rows: "6",
                     value: "{text}",
                     aria_keyshortcuts: "Control+Enter",
-                    oninput: move |e| text.set(e.value()),
+                    oninput: move |e| {
+                        text.set(e.value());
+                        if !compiled {
+                            keep_draft(&text.peek(), &tags.peek());
+                        }
+                    },
                     // Ctrl+Enter saves; Enter alone is a new line.
                     onkeydown: move |e| if e.key() == Key::Enter && e.modifiers().ctrl() && !text.peek().trim().is_empty() { e.prevent_default(); create() },
                     onmounted: focus,
@@ -136,7 +155,12 @@ fn SnippetModal(folder: String, text: String, tags: String, compiled: bool) -> E
                     id: "snippetTagsInput",
                     placeholder: "e.g., lighting, film",
                     value: "{tags}",
-                    oninput: move |e| tags.set(e.value()),
+                    oninput: move |e| {
+                        tags.set(e.value());
+                        if !compiled {
+                            keep_draft(&text.peek(), &tags.peek());
+                        }
+                    },
                     onkeydown: move |e| if e.key() == Key::Enter && !text.peek().trim().is_empty() { create() },
                 }
                 label { r#for: "snippetFolderSelect", "Folder" }
@@ -408,7 +432,6 @@ fn ConfirmModal(title: String, message: String, confirm: String, action: Pending
             class: "modal", role: "dialog", aria_modal: "true", aria_labelledby: "confirmationTitle",
             style: "display: flex;",
             tabindex: "-1",
-            onmounted: focus,
             // Backdrop click and Escape cancel, as in confirmationModal.js.
             onclick: move |_| ui.modal.set(Modal::None),
             onkeydown: move |e| if e.key() == Key::Escape { ui.modal.set(Modal::None) },
@@ -419,10 +442,16 @@ fn ConfirmModal(title: String, message: String, confirm: String, action: Pending
                     if !notice { button {
                         id: "confirmationCancel",
                         class: "character-builder-btn character-builder-btn-secondary",
+                        // A destructive confirm starts on Cancel, so Enter
+                        // never deletes by accident.
+                        autofocus: danger,
+                        onmounted: move |e: MountedEvent| async move { if danger { focus(e).await } },
                         onclick: move |_| ui.modal.set(Modal::None),
                         "Cancel"
                     } }
                     button { id: "confirmationConfirm",
+                        autofocus: !danger || notice,
+                        onmounted: move |e: MountedEvent| async move { if !danger || notice { focus(e).await } },
                         class: if danger { "character-builder-btn character-builder-btn-danger" } else { "character-builder-btn character-builder-btn-primary" },
                         onclick: confirm, "{label}" }
                 }
@@ -480,11 +509,8 @@ fn ShortcutsModal() -> Element {
 
 /// `showDeleteConfirmation(itemName, itemType)`.
 pub fn delete_confirmation(item_name: &str, item_type: &str, action: Pending) -> Modal {
-    let mut t = item_type.chars();
-    let title = match t.next() {
-        Some(c) => format!("Delete {}{}", c.to_uppercase(), t.as_str()),
-        None => "Delete".into(),
-    };
+    // Sentence case, as every other title: "Delete folder".
+    let title = format!("Delete {item_type}").trim_end().to_string();
     Modal::Confirm {
         title,
         message: format!(

@@ -83,11 +83,26 @@ window.__pwDialogs = new MutationObserver(() => {
     window.__pwMenuOpener = null;
     if (o.isConnected && (document.activeElement === document.body || !document.activeElement)) o.focus();
   }
+  // A dialog (or the tour, or the color picker) that closes gives focus
+  // back to what opened it, if that is still on the page.
+  const stack = window.__pwDialogStack || (window.__pwDialogStack = []);
+  while (stack.length && !stack[stack.length - 1].d.isConnected) {
+    const { opener } = stack.pop();
+    const lost = !document.activeElement || document.activeElement === document.body;
+    if (opener && opener.isConnected && lost) opener.focus();
+  }
   const ds = document.querySelectorAll('[role=dialog]');
   const d = ds[ds.length - 1];
-  if (!d || d.contains(document.activeElement) || d.__pwFocused) return;
+  if (!d || d.__pwFocused) return;
   d.__pwFocused = true;
-  const el = d.querySelector('[autofocus], input:not([type=hidden]), textarea, select, button');
+  const from = document.activeElement;
+  stack.push({ d, opener: from && from !== document.body && !d.contains(from) ? from : null });
+  if (d.contains(from)) return;
+  // The first field, not the header's close X.
+  const el = d.querySelector('[autofocus]')
+    || [...d.querySelectorAll('input:not([type=hidden]), textarea, select')].find(x => !x.disabled && x.offsetParent !== null)
+    || d.querySelector('button:not(.dialog-close):not([aria-label^=Close])')
+    || d.querySelector('button');
   if (el) el.focus();
 });
 window.__pwDialogs.observe(document.body, { childList: true, subtree: true });

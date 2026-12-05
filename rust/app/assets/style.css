@@ -7487,3 +7487,79 @@ body .notyf__icon--error {
     white-space: nowrap;
   }
 }
+
+/* Critique 6 F20: "New character" sits on the Library heading's row. */
+.character-library-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.character-library-header h3 {
+  margin: 0;
+}
+.character-library-header .character-builder-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+.character-library-header svg {
+  width: 14px;
+  height: 14px;
+}
+/* F8: the name and description are a plain button for the keyboard. */
+.character-select {
+  all: unset;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.character-select .character-name,
+.character-select .character-description {
+  display: block;
+}
+.character-select:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+/* F20: the loaded character reads as loaded: indigo edge, not a fill
+   that drowns its text. */
+.character-item.selected {
+  background: var(--bg-hover);
+  box-shadow: inset 0 0 0 2px var(--border-focus);
+}
+/* F38: row actions show on hover or keyboard focus; Delete is danger. */
+.character-item .character-actions {
+  opacity: 0;
+  transition: opacity 0.15s ease-out;
+}
+.character-item:hover .character-actions,
+.character-item:focus-within .character-actions,
+.character-item.selected .character-actions {
+  opacity: 1;
+}
+.character-action-btn.danger {
+  color: #f87171;
+  background: transparent;
+  border: 1px solid rgba(239, 68, 68, 0.45);
+}
+.character-action-btn.danger:hover {
+  background: #b91c1c;
+  color: #fff;
+}
+@media (hover: none) {
+  .character-item .character-actions {
+    opacity: 1;
+  }
+}
+/* Critique 6 F35: Wildcard Studio's X sat on the dialog's top edge; it
+   lines up with the title now, inset like every other dialog's. */
+#promptKitModal .promptkit-close {
+  top: 20px;
+  right: 8px;
+}
