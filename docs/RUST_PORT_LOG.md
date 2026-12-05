@@ -1436,3 +1436,34 @@ Found by compare-actions.js; Electron keeps shipping them until 2.0.0.
 
 - `snippets/snippets/characters/Remi_*.json`: a character saved one folder too
   deep by an older build. Shown where it is, as Electron does.
+
+## Code review (2026-12-05, branch cleanup/code-review off redesign 6f23683)
+
+Ronan asked for a pass over the program for major issues, cleanup,
+organisation and optimisation. Result: no major defect in the Rust code.
+Tests pass, default clippy is clean after this pass, data files are written
+through a temp file, images are cached, the live folder is polled every 3 s.
+
+Changed:
+- Cargo `license` was MIT; README and package.json say AGPL-3.0. Now AGPL-3.0.
+- `Icon` borrowed its path data from the static table instead of copying a
+  String for every icon drawn.
+- Two clippy `map_or(true, ..)` warnings; main.rs's stale "M1" module doc.
+- `.claude/worktrees/` ignored.
+
+Tried and dropped: `[profile.release]` with lto, codegen-units = 1, strip.
+The exe went 12.84 MB (older build) to 12.63 MB for a 2 min build: no proven
+gain, so it is not kept.
+
+Left for Ronan (not done, each touches files the redesign session is editing
+or is his call):
+- No LICENSE file exists (never committed); README links to it.
+- style.css: 98 of its 402 class names appear nowhere in the Rust sources
+  (1.x leftovers). Remove once redesign settles.
+- board.rs is 1700 lines; the colour picker (~280 lines) and the compiled
+  prompt bar could be their own modules.
+- `cargo fmt --check` reports 60 diffs; one formatting commit after redesign
+  merges, added to .git-blame-ignore-revs.
+- The image data-URL cache (app/src/images.rs CACHE) never evicts, and image
+  files are read on the UI thread.
+- Branch fix/lint-errors is Electron-era and can be deleted.

@@ -46,6 +46,7 @@ exports/
 
 # Local tooling
 /graft/
+.claude/worktrees/
 .ignore
 .eslintcache
 
