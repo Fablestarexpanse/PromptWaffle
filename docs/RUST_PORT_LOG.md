@@ -1023,8 +1023,12 @@ show a run.
     "not in the Rust app yet" (board.rs:1024), and the fallback at
     board.rs:44 shows internal ids (F3); the context menu has no roles or
     keys (F11). F4 (Send to ComfyUI) is Ronan's removal ruling, not acted on.
-  - The snapshot is in .impeccable/critique/ (not committed). Nothing
-    fixed yet; waiting for Ronan to pick.
+  - The snapshot is in .impeccable/critique/ (not committed).
+- Ronan: "Fix all" (2026-12-05). Done: f10e81b (keyboard board, order
+  badges, menus), 14fd794 (consistency sweep, View menu), d9b23a4
+  (dialogs), 0ba142e (undo stack, card sizing, dock, cue, toasts).
+  NEXT (stopped at the usage limit): F10, F18, F20, F21, F26, F27, F34,
+  F40, F43. Builder labels are still Title Case. F4 stays out (ruling).
 
 ## 2.0.0 (2026-12-04): decisions
 
