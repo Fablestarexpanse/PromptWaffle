@@ -300,7 +300,7 @@ pub fn MetadataPanel() -> Element {
                     }
                 }
                 div { class: "metadata-field",
-                    label { r#for: "cfgInput", "CFG Scale" }
+                    label { r#for: "cfgInput", "CFG scale" }
                     input {
                         r#type: "number",
                         id: "cfgInput",
@@ -402,7 +402,7 @@ pub fn MetadataPanel() -> Element {
                     }
                 }
                 div { class: "metadata-field",
-                    label { r#for: "negativePromptInput", "Negative Prompt" }
+                    label { r#for: "negativePromptInput", "Negative prompt" }
                     textarea {
                         id: "negativePromptInput",
                         placeholder: "Enter negative prompt...",

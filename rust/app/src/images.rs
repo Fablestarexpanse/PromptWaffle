@@ -291,7 +291,7 @@ pub fn CenteredWarning() -> Element {
                 style: "background: rgb(255, 255, 255); border: 2px solid rgb(243, 156, 18); border-radius: 8px; padding: 20px 30px; max-width: 500px; min-width: 300px; box-shadow: rgba(0, 0, 0, 0.3) 0px 4px 20px; text-align: center; transform: scale(1); transition: transform 0.3s;",
                 onclick: move |e: MouseEvent| e.stop_propagation(),
                 div { style: "color: rgb(230, 126, 34); font-size: 24px; margin-bottom: 15px;", "⚠️" }
-                h3 { style: "color: rgb(44, 62, 80); margin: 0px 0px 15px; font-size: 18px;", "Image Limit Reached" }
+                h3 { style: "color: rgb(44, 62, 80); margin: 0px 0px 15px; font-size: 18px;", "Image limit reached" }
                 p { style: "color: rgb(85, 85, 85); margin: 0px 0px 20px; line-height: 1.4;", "{message}" }
                 button {
                     id: "warningOkBtn",

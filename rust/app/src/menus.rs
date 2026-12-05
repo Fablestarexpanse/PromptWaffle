@@ -120,7 +120,7 @@ fn ContextMenu(menu: Menu) -> Element {
                     crate::wildcards::profile_from_snippet(ui, &p_profile);
                 },
                 Icon { name: "shuffle" }
-                "Create Wildcard Studio profile"
+                "Use as Wildcard Studio profile…"
             }
             div { class: "context-menu-item", role: "menuitem", tabindex: "-1", onclick: move |_| edit(ui, &p_edit),
                 Icon { name: "edit-3" }
@@ -248,7 +248,7 @@ fn AppMenu(menu: Menu) -> Element {
                     }
                 },
                 Icon { name: "refresh-cw" }
-                if checking { "Checking for updates…" } else { "Check for Updates" }
+                if checking { "Checking for updates…" } else { "Check for updates" }
             }
             div { class: "context-menu-separator", role: "separator" }
             div { id: "exportDataBtn", class: "context-menu-item", role: "menuitem", tabindex: "-1", title: "Export all data to ZIP file",
@@ -269,7 +269,7 @@ fn AppMenu(menu: Menu) -> Element {
             div { class: "context-menu-separator", role: "separator" }
             div { id: "shortcutsBtn", class: "context-menu-item", role: "menuitem", tabindex: "-1",
                 onclick: move |_| { ui.menu.set(None); ui.modal.set(Modal::Shortcuts); },
-                Icon { name: "command" }
+                Icon { name: "keyboard" }
                 "Keyboard shortcuts"
             }
             div { id: "restartTourBtn", class: "context-menu-item", role: "menuitem", tabindex: "-1",

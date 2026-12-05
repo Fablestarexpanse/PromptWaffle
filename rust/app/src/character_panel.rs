@@ -82,7 +82,7 @@ pub fn CharacterPanel() -> Element {
     rsx! {
         div { id: "characterImagesDisplay", class: "character-images-display", style,
             div { class: "character-images-header",
-                span { class: "character-images-title", "Active Character" }
+                span { class: "character-images-title", "Active character" }
                 " "
                 button {
                     id: "closeCharacterImagesBtn",

@@ -36,6 +36,24 @@ window.__pwKeys = e => {
     items[to].focus();
     return;
   }
+  if (e.key === 'F6' && !document.querySelector('[role=dialog]')) {
+    // F6 / Shift+F6: the library, the toolbar, the board, the prompt.
+    e.preventDefault();
+    const regions = [
+      () => document.querySelector('#foldersContainer [tabindex="0"]') || document.getElementById('tagSearchInput'),
+      () => document.querySelector('.board-header button:not(:disabled)'),
+      () => document.querySelector('#promptBoard .board-card') || document.getElementById('promptBoard'),
+      () => document.getElementById('compiledPrompt'),
+    ];
+    const roots = ['.sidebar', '.board-header', '#promptBoard', '.compiled-prompt'];
+    const at = roots.findIndex(r => document.querySelector(r)?.contains(document.activeElement));
+    for (let n = 1; n <= regions.length; n++) {
+      const k = ((at < 0 ? (e.shiftKey ? 0 : -1) : at) + (e.shiftKey ? -n : n) + regions.length * 2) % regions.length;
+      const el = regions[k]();
+      if (el) { el.focus(); break; }
+    }
+    return;
+  }
   if (e.ctrlKey && e.shiftKey && (e.key === 'T' || e.key === 'U')) {
     e.preventDefault();
     dioxus.send(e.key);
@@ -124,6 +142,7 @@ pub fn Tutorial(shown: bool) -> Element {
             start(ui);
         });
         spawn(async move {
+            document::eval(TOUR_JS);
             let mut keys = document::eval(KEYS);
             while let Ok(key) = keys.recv::<String>().await {
                 match key.as_str() {
@@ -147,6 +166,14 @@ pub fn Tutorial(shown: bool) -> Element {
             }
         });
     });
+    // Point at what the step talks about: a ring around it (the dimming
+    // is the ring's shadow) and the card beside it. Re-placed on resize.
+    use_effect(move || {
+        if let Some(i) = step() {
+            let target = TARGETS.get(i).copied().unwrap_or("");
+            document::eval(&format!("window.__pwTourAt && window.__pwTourAt({target:?});"));
+        }
+    });
     let Some(i) = step() else {
         return rsx! {};
     };
@@ -156,6 +183,7 @@ pub fn Tutorial(shown: bool) -> Element {
         div { id: "tutorialOverlay", class: "tutorial-overlay", style: "display: flex;",
             role: "dialog", aria_modal: "true", aria_labelledby: "tutorialTitle",
             div { class: "tutorial-backdrop", onclick: move |_| finish(ui, step) }
+            div { id: "tutorialSpot", class: "tutorial-spot", aria_hidden: "true" }
             div { class: "tutorial-container",
                 div { class: "tutorial-header",
                     h2 { id: "tutorialTitle", "{title}" }
@@ -192,6 +220,7 @@ pub fn Tutorial(shown: bool) -> Element {
                         }
                         button {
                             id: "tutorialNextBtn",
+                            autofocus: true,
                             class: "tutorial-btn primary",
                             onclick: move |_| next(ui, step),
                             if last { "Finish" } else { "Next" }
@@ -261,20 +290,85 @@ pub fn start(ui: Ui) {
     }
 }
 
+/// What each tour step points at, in order.
+const TARGETS: [&str; 4] = ["#foldersContainer", "#promptBoard", ".compiled-prompt", ".board-header"];
+
+/// Places the tour beside its target: the ring over the target, the card
+/// to its right if there is room, else left, below or above, kept inside
+/// the window. No target (or not on screen): the card stays centred.
+const TOUR_JS: &str = r#"
+window.__pwTourAt = (sel) => {
+  const place = () => {
+    const spot = document.getElementById('tutorialSpot');
+    const card = document.querySelector('#tutorialOverlay .tutorial-container');
+    if (!spot || !card) return;
+    const t = sel && document.querySelector(sel);
+    const r = t && t.getBoundingClientRect();
+    if (!r || !r.width) { spot.hidden = true; card.style.cssText = ''; return; }
+    const pad = 6, gap = 16, W = innerWidth, H = innerHeight;
+    spot.hidden = false;
+    Object.assign(spot.style, { left: r.left - pad + 'px', top: r.top - pad + 'px', width: r.width + pad * 2 + 'px', height: r.height + pad * 2 + 'px' });
+    card.style.position = 'fixed';
+    card.style.margin = '0';
+    const c = card.getBoundingClientRect();
+    let x, y;
+    if (r.right + gap + c.width <= W) { x = r.right + gap; y = r.top; }
+    else if (r.left - gap - c.width >= 0) { x = r.left - gap - c.width; y = r.top; }
+    else if (r.bottom + gap + c.height <= H) { x = r.left; y = r.bottom + gap; }
+    else { x = r.left; y = r.top - gap - c.height; }
+    x = Math.max(12, Math.min(x, W - c.width - 12));
+    y = Math.max(12, Math.min(y, H - c.height - 12));
+    card.style.left = x + 'px';
+    card.style.top = y + 'px';
+  };
+  window.__pwTourPlace = place;
+  requestAnimationFrame(place);
+};
+if (!window.__pwTourResize) {
+  window.__pwTourResize = true;
+  addEventListener('resize', () => window.__pwTourPlace && window.__pwTourPlace());
+}
+"#;
+
 /// (keys, what they do) for the Keyboard Shortcuts dialog.
-pub const SHORTCUTS: [(&str, &str); 14] = [
-    ("Ctrl+Shift+C", "Copy the compiled prompt"),
-    ("Ctrl+N", "New snippet"),
-    ("Ctrl+F or /", "Search snippets and tags"),
-    ("Ctrl+Z", "Undo the last change to the board"),
-    ("Escape", "Close the menu or dialog on top"),
-    ("Arrow keys", "Move the focused card (Shift: further)"),
-    ("Alt+Up or Alt+Down", "Swap the focused card with the next or previous one"),
-    ("Delete", "Remove the focused card"),
-    ("Enter", "Edit the focused card's snippet"),
-    ("Shift+F10", "Open the menu of the focused card or snippet"),
-    ("Ctrl+Enter", "Save from a snippet's text box"),
-    ("Select text in a card", "Split the card in two"),
-    ("Ctrl+Shift+U", "Check for updates"),
-    ("Ctrl+Shift+T", "Restart the tour"),
+pub const SHORTCUTS: [(&str, &[(&str, &str)]); 4] = [
+    (
+        "Anywhere",
+        &[
+            ("Ctrl+Shift+C", "Copy the compiled prompt"),
+            ("Ctrl+N", "New snippet"),
+            ("Ctrl+F or /", "Search snippets and tags"),
+            ("Ctrl+Z", "Undo the last change to the board"),
+            ("F6 or Shift+F6", "Move between the library, toolbar, board and prompt"),
+            ("Escape", "Close the menu or dialog on top"),
+        ],
+    ),
+    (
+        "Library",
+        &[
+            ("Up or Down", "Move between folders and snippets"),
+            ("Right or Left", "Open or close a folder"),
+            ("Enter", "Add the snippet to the board"),
+            ("Shift+F10", "Open the snippet's menu or the folder's actions"),
+        ],
+    ),
+    (
+        "Cards on the board",
+        &[
+            ("Arrow keys", "Move the focused card (Shift: further)"),
+            ("Alt+Up or Alt+Down", "Swap the focused card with the next or previous one"),
+            ("Delete", "Remove the focused card"),
+            ("Enter", "Edit the focused card's snippet"),
+            ("Shift+F10", "Open the focused card's menu"),
+            ("Select text in a card", "Split the card in two"),
+        ],
+    ),
+    (
+        "Dialogs and app",
+        &[
+            ("Ctrl+Enter", "Save from a snippet's text box"),
+            ("Ctrl+Shift+U", "Check for updates"),
+            ("Ctrl+Shift+T", "Restart the tour"),
+        ],
+    ),
 ];

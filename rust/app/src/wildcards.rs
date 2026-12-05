@@ -507,7 +507,9 @@ pub fn WildcardStudio() -> Element {
                 // Pinned: what the snippet is called and where it goes sit
                 // beside the buttons that save it.
                 div { class: "promptkit-actions",
-                    div { class: "promptkit-save-fields",
+                    // What to call it and where to put it, once there is a
+                    // prompt to save.
+                    if !empty { div { class: "promptkit-save-fields",
                         div { class: if s.name_error { "promptkit-field invalid" } else { "promptkit-field" },
                             label { r#for: "promptKitSnippetName", "Snippet name" }
                             input {
@@ -546,7 +548,7 @@ pub fn WildcardStudio() -> Element {
                                 crate::dialogs::FolderOptions { selected: s.snippet_folder.clone() }
                             }
                         }
-                    }
+                    } }
                     div { class: "promptkit-action-buttons",
                         button {
                             id: "promptKitClearBtn",
@@ -607,9 +609,17 @@ fn Output(
     value: String,
 ) -> Element {
     rsx! {
+        // A result, not a field: the prompt is built from the picks, so
+        // it reads as output (selectable, not editable).
         div { class: "promptkit-section-group",
-            label { "{label}" }
-            textarea { id, placeholder, readonly: true, value: "{value}" }
+            span { class: "promptkit-result-label", id: "{id}Label", "{label}" }
+            output {
+                id,
+                class: if value.trim().is_empty() { "promptkit-result empty" } else { "promptkit-result" },
+                aria_labelledby: "{id}Label",
+                aria_live: "polite",
+                if value.trim().is_empty() { "{placeholder}" } else { "{value}" }
+            }
         }
     }
 }

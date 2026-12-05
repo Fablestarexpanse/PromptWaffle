@@ -13,19 +13,112 @@ const DEPTH: usize = 20; // CONSTANTS.TREE_DEPTH_SPACING
 const LINE_BG: &str = "rgba(255, 255, 255, 0.1)";
 const CONNECTOR_BG: &str = "rgba(255, 255, 255, 0.2)";
 
+/// The library is one tab stop (a roving tabindex): Up/Down move between
+/// rows, Right/Left open and close a folder (Left on a row goes to its
+/// folder), Home/End jump, Shift+F10 or the menu key opens a row's actions
+/// (a snippet's menu; a folder's action buttons, then Left/Right among
+/// them and Escape back). Row buttons are out of the tab order, so Tab
+/// leaves the library in one step. Installed once; it finds the tree by id
+/// on each key, so a rebuilt UI keeps working.
+const TREE_JS: &str = r#"
+if (!window.__pwTree) {
+  const ITEMS = '.folder-header-left, .snippet-item, .board-item';
+  const items = () => [...(document.getElementById('foldersContainer')?.querySelectorAll(ITEMS) || [])]
+    .filter(el => el.offsetParent !== null);
+  const rove = (to) => {
+    const all = items();
+    if (!all.length) return;
+    const t = to && all.includes(to) ? to : (all.find(el => el.tabIndex === 0) || all[0]);
+    for (const el of all) if (el.tabIndex !== (el === t ? 0 : -1)) el.tabIndex = el === t ? 0 : -1;
+    return t;
+  };
+  window.__pwTree = () => rove(window.__pwTreeAt);
+  document.addEventListener('focusin', e => {
+    const el = e.target.closest && e.target.closest(ITEMS);
+    if (el && document.getElementById('foldersContainer')?.contains(el)) { window.__pwTreeAt = el; rove(el); }
+  });
+  document.addEventListener('keydown', e => {
+    const tree = document.getElementById('foldersContainer');
+    const a = document.activeElement;
+    if (!tree || !a || !tree.contains(a)) return;
+    // Inside a folder's action buttons: Left/Right move, Escape goes back.
+    const acts = a.closest('.folder-actions');
+    if (acts) {
+      const bs = [...acts.querySelectorAll('button')];
+      const i = bs.indexOf(a);
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        bs[(i + (e.key === 'ArrowRight' ? 1 : bs.length - 1)) % bs.length].focus();
+      } else if (e.key === 'Escape') {
+        e.preventDefault(); e.stopPropagation();
+        acts.parentElement.querySelector('.folder-header-left')?.focus();
+      }
+      return;
+    }
+    if (!a.matches(ITEMS)) return;
+    const all = items();
+    const i = all.indexOf(a);
+    const folder = a.classList.contains('folder-header-left');
+    const open = folder && a.getAttribute('aria-expanded') === 'true';
+    let to = null;
+    if (e.key === 'ArrowDown') to = all[i + 1];
+    else if (e.key === 'ArrowUp') to = all[i - 1];
+    else if (e.key === 'Home') to = all[0];
+    else if (e.key === 'End') to = all[all.length - 1];
+    else if (e.key === 'ArrowRight' && folder) { e.preventDefault(); if (!open) a.click(); else to = all[i + 1]; }
+    else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      if (open) a.click();
+      else {
+        const own = a.closest('[id^=folder-]');
+        const parent = (folder ? own?.parentElement?.closest('[id^=folder-]') : own)?.querySelector('.folder-header-left');
+        if (parent && parent !== a) to = parent;
+      }
+    } else if ((e.key === 'F10' && e.shiftKey) || e.key === 'ContextMenu') {
+      e.preventDefault(); e.stopPropagation();
+      if (folder) a.parentElement.querySelector('.folder-actions button')?.focus();
+      else a.querySelector('.snippet-more')?.click();
+      return;
+    } else return;
+    if (to) { e.preventDefault(); to.focus(); }
+  }, true);
+  new MutationObserver(() => window.__pwTree()).observe(document.body, { childList: true, subtree: true });
+  window.__pwTree();
+}
+"#;
+
+
 #[component]
 pub fn FoldersContainer() -> Element {
+    use_hook(|| {
+        document::eval(TREE_JS);
+    });
     let ui = use_context::<Ui>();
     let mut entries = ui.shown_tree();
     sort_root(&mut entries, *ui.sort_ascending.read());
     let query = ui.search.read().trim().to_string();
     let mut search = ui.search;
     rsx! {
-        div { id: "foldersContainer",
+        div { id: "foldersContainer", role: "tree", aria_label: "Snippet library",
             if entries.is_empty() && !query.is_empty() {
                 div { class: "search-empty",
                     p { "No snippets match “{query}”." }
-                    button { class: "search-empty-clear", onclick: move |_| search.set(String::new()), "Clear search" }
+                    div { class: "search-empty-actions",
+                        // The search is often the text you wanted: start a
+                        // snippet from it.
+                        button { class: "search-empty-create",
+                            onclick: {
+                                let q = query.clone();
+                                move |_| {
+                                    let mut ui = ui;
+                                    ui.modal.set(Modal::NewSnippet { folder: String::new(), text: q.clone(), tags: String::new(), compiled: false });
+                                }
+                            },
+                            Icon { name: "file-plus" }
+                            "Create snippet"
+                        }
+                        button { class: "search-empty-clear", onclick: move |_| search.set(String::new()), "Clear search" }
+                    }
                 }
             }
             Items { entries, depth: 0, parent_path: String::new() }
@@ -162,10 +255,11 @@ fn Folder(
                 },
                 div {
                     class: "folder-header-left",
-                    // Only this part toggles, as in Folder.js; a button to
-                    // the keyboard (Enter or Space).
-                    role: "button",
-                    tabindex: "0",
+                    // Only this part toggles, as in Folder.js; Enter, Space or
+                    // Right/Left to the keyboard (TREE_JS).
+                    role: "treeitem",
+                    aria_keyshortcuts: "Shift+F10",
+                    tabindex: "-1",
                     aria_expanded: if open { "true" } else { "false" },
                     onclick: move |e| {
                         e.stop_propagation();
@@ -188,22 +282,22 @@ fn Folder(
                     span { "{name}" }
                 }
                 div { class: "folder-actions",
-                    button { class: "action-button", title: "New subfolder", aria_label: "New subfolder in {name}",
+                    button { tabindex: "-1", class: "action-button", title: "New subfolder", aria_label: "New subfolder in {name}",
                         onclick: move |e| { e.stop_propagation(); ui.inline_folder.set(Some(p_sub.clone())); },
                         Icon { name: "folder-plus" }
                     }
-                    button { class: "action-button", title: "New snippet in folder", aria_label: "New snippet in {name}",
+                    button { tabindex: "-1", class: "action-button", title: "New snippet in folder", aria_label: "New snippet in {name}",
                         onclick: move |e| { e.stop_propagation(); ui.modal.set(Modal::new_snippet(p_new.clone())); },
                         Icon { name: "file-plus" }
                     }
-                    button { class: "action-button", title: "New board in folder", aria_label: "New board in {name}",
+                    button { tabindex: "-1", class: "action-button", title: "New board in folder", aria_label: "New board in {name}",
                         onclick: move |e| { e.stop_propagation(); ui.modal.set(Modal::NewBoard { folder: p_board.clone() }); },
                         Icon { name: "layout" }
                     }
                     // Set apart and red on hover, so it is not hit while reaching
                     // for the create actions.
                     span { class: "folder-actions-gap", aria_hidden: "true" }
-                    button { class: "action-button folder-delete", title: "Delete folder", aria_label: "Delete folder {name}",
+                    button { tabindex: "-1", class: "action-button folder-delete", title: "Delete folder", aria_label: "Delete folder {name}",
                         onclick: move |e| {
                             e.stop_propagation();
                             ui.modal.set(folder_delete_confirmation(ui, &p_del));
@@ -232,7 +326,7 @@ fn snippet_display_text(s: &Snippet) -> String {
                     .as_ref()
                     .map(|t| t.split(',').next().unwrap_or("").to_string())
             })
-            .unwrap_or_else(|| "Unnamed Character".into());
+            .unwrap_or_else(|| "Unnamed character".into());
     }
     let text = s.text.clone().unwrap_or_default();
     // JS substring counts UTF-16 units; chars differ only past the BMP.
@@ -286,8 +380,11 @@ fn SnippetItem(path: String, snippet: Snippet, depth: usize, is_last: bool) -> E
                 let p = e.client_coordinates();
                 ui.menu.set(Some(Menu { kind: MenuKind::Context, x: p.x, y: p.y, path: p_ctx.clone(), promptkit }));
             },
-            tabindex: "0",
-            role: "button",
+            tabindex: "-1",
+            // A tree row, not a button: it holds the "…" button, and a
+            // button inside a button is not allowed.
+            role: "treeitem",
+            aria_keyshortcuts: "Shift+F10",
             aria_label: "{aria}",
             onclick: move |e| {
                 e.stop_propagation();
@@ -314,7 +411,7 @@ fn SnippetItem(path: String, snippet: Snippet, depth: usize, is_last: bool) -> E
                 }
                 div {
                     class: "snippet-tags",
-                    style: "font-size: 11px; opacity: 0.7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;",
+                    style: "font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;",
                     // Electron shows string tags for characters only.
                     if snippet.is_character() || matches!(snippet.tags, Some(pw_core::model::Tags::List(_))) {
                         "{snippet.tags_display()}"
@@ -333,6 +430,7 @@ fn SnippetItem(path: String, snippet: Snippet, depth: usize, is_last: bool) -> E
                 aria_label: "More actions",
                 title: "More actions",
                 aria_haspopup: "menu",
+                tabindex: "-1",
                 onkeydown: move |e: KeyboardEvent| e.stop_propagation(),
                 onclick: move |e: MouseEvent| {
                     e.stop_propagation();
@@ -425,8 +523,8 @@ fn BoardItem(path: String, board: Board, depth: usize, is_last: bool) -> Element
         div {
             class: if active { "board-item current" } else { "board-item" },
             id: "board-{css_id(&path)}",
-            tabindex: "0",
-            role: "button",
+            tabindex: "-1",
+            role: "treeitem",
             aria_current: if active { "true" } else { "false" },
             aria_label: "Open board {name}",
             "data-path": "{path}",
@@ -491,7 +589,7 @@ fn BoardItem(path: String, board: Board, depth: usize, is_last: bool) -> Element
                 }
                 div {
                     class: "board-info",
-                    style: "font-size: 11px; opacity: 0.7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;",
+                    style: "font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;",
                     "{board_info(&board)}"
                 }
                 if !tags.is_empty() {
@@ -551,7 +649,7 @@ pub fn InlineFolderCreation() -> Element {
     };
     rsx! {
         div { id: "inlineFolderCreation", class: "inline-folder-creation", style: "display: block;",
-            label { r#for: "newFolderNameInput", "New Folder Name" }
+            label { r#for: "newFolderNameInput", "New folder name" }
             div { class: "inline-folder-input-container",
                 input {
                     r#type: "text",

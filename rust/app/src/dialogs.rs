@@ -482,16 +482,19 @@ fn ShortcutsModal() -> Element {
                         Icon { name: "x" }
                     }
                 }
-                dl { class: "shortcuts-list",
-                    for (keys, what) in crate::tutorial::SHORTCUTS {
-                        dt {
-                            for (n, k) in keys.split(" or ").enumerate() {
-                                if n > 0 { " or " }
-                                // A gesture, not keys: plain text.
-                                if k.starts_with("Select") { span { "{k}" } } else { kbd { "{k}" } }
+                for (group, keys_list) in crate::tutorial::SHORTCUTS {
+                    h4 { class: "shortcuts-group", "{group}" }
+                    dl { class: "shortcuts-list",
+                        for (keys, what) in keys_list.iter().copied() {
+                            dt {
+                                for (n, k) in keys.split(" or ").enumerate() {
+                                    if n > 0 { " or " }
+                                    // A gesture, not keys: plain text.
+                                    if k.starts_with("Select") { span { "{k}" } } else { kbd { "{k}" } }
+                                }
                             }
+                            dd { "{what}" }
                         }
-                        dd { "{what}" }
                     }
                 }
                 div { class: "modal-buttons",

@@ -7563,3 +7563,127 @@ body .notyf__icon--error {
   top: 20px;
   right: 8px;
 }
+
+/* Critique 6 F28: shortcuts in four labelled groups. D1: descriptions
+   wrap without a one-word last line. */
+.shortcuts-group {
+  margin: 1rem 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.shortcuts-group + .shortcuts-list {
+  margin-top: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+.shortcuts-list dd {
+  text-wrap: pretty;
+}
+/* F32: the tag line is read, so Text Fog at full strength. */
+.snippet-tags {
+  color: var(--text-secondary);
+}
+/* Critique 6 F34: a search with no match offers to make the snippet. */
+.search-empty-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.search-empty-create {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 6px 12px;
+  font-size: 13px;
+}
+.search-empty-create svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Critique 6 F16: Wildcard Studio gives the categories the width and
+   keeps the prompt as a narrower sticky column beside them. */
+@media (min-width: 769px) {
+  .promptkit-modal-content {
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
+  }
+}
+/* F19: the prompt is a result, not a field: no input chrome, text you
+   can select, a hint in Text Fog while empty. */
+.promptkit-result-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.promptkit-result {
+  display: block;
+  min-height: 60px;
+  padding: 12px 0 12px 12px;
+  border-left: 2px solid var(--border-focus);
+  color: var(--text-primary);
+  font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+.promptkit-result.empty {
+  border-left-color: var(--border-medium);
+  color: var(--text-secondary);
+  font-family: inherit;
+}
+.promptkit-output #promptKitPositiveOutput {
+  min-height: 120px;
+}
+.promptkit-prompt-sections .promptkit-result {
+  min-height: 0;
+  font-size: 13px;
+}
+
+/* Critique 6 F25: the tour points at what each step talks about. The
+   ring's shadow does the dimming, so the target stays lit. */
+#tutorialOverlay .tutorial-backdrop {
+  background: transparent;
+}
+.tutorial-spot {
+  position: fixed;
+  border-radius: 10px;
+  box-shadow: 0 0 0 2px var(--border-focus), 0 0 0 9999px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+  transition: left 0.2s ease-out, top 0.2s ease-out, width 0.2s ease-out, height 0.2s ease-out;
+}
+.tutorial-spot[hidden] {
+  display: block;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.7);
+  width: 0;
+  height: 0;
+}
+#tutorialOverlay .tutorial-container {
+  max-width: 420px;
+  z-index: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tutorial-spot {
+    transition: none;
+  }
+}
+#tutorialOverlay .tutorial-skip-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+/* One key column for every group, so the descriptions line up. */
+.shortcuts-list {
+  grid-template-columns: 160px minmax(0, 1fr);
+}
+.shortcuts-list dt > span {
+  font-size: 13px;
+  color: var(--text-primary);
+}

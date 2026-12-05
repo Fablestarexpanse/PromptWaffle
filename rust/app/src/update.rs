@@ -238,7 +238,7 @@ pub fn UpdateModals() -> Element {
             div { id: "autoUpdateModal", class: "modal", role: "dialog", aria_modal: "true", style: "display: flex;",
                 div { class: "modal-content update-modal-content",
                     div { class: "update-header",
-                        h3 { "🔄 Update Available" }
+                        h3 { "Update available" }
                         " "
                         button { class: "close-btn", title: "Close", onclick: move |_| hide(ui), Icon { name: "x" } }
                     }
@@ -252,12 +252,12 @@ pub fn UpdateModals() -> Element {
                     div { class: "update-actions",
                         button { id: "autoUpdateDownloadBtn", class: "primary-btn", onclick: move |_| start_download(ui),
                             Icon { name: "download" }
-                            " Download & Install "
+                            " Download and install "
                         }
                         " "
                         button { id: "autoUpdateSkipBtn", class: "secondary-btn", onclick: move |_| hide(ui),
                             Icon { name: "x" }
-                            " Skip for Now "
+                            " Skip for now "
                         }
                     }
                 }
@@ -269,7 +269,7 @@ pub fn UpdateModals() -> Element {
             rsx! {
                 div { id: "autoUpdateDownloadModal", class: "modal", role: "dialog", aria_modal: "true", style: "display: flex;",
                     div { class: "modal-content update-modal-content",
-                        div { class: "update-header", h3 { "📥 Downloading Update" } }
+                        div { class: "update-header", h3 { "Downloading update" } }
                         " "
                         div { class: "update-info",
                             p { "Downloading the latest version..." }
@@ -290,7 +290,7 @@ pub fn UpdateModals() -> Element {
             div { id: "autoUpdateInstallModal", class: "modal", role: "dialog", aria_modal: "true", style: "display: flex;",
                 div { class: "modal-content update-modal-content",
                     div { class: "update-header",
-                        h3 { "✅ Update Ready" }
+                        h3 { "Update ready" }
                         " "
                         button { class: "close-btn", title: "Close", onclick: move |_| hide(ui), Icon { name: "x" } }
                     }
@@ -304,7 +304,7 @@ pub fn UpdateModals() -> Element {
                     div { class: "update-actions",
                         button { id: "autoUpdateInstallBtn", class: "primary-btn", onclick: move |_| install(ui),
                             Icon { name: "refresh-cw" }
-                            " Install & Restart "
+                            " Install and restart "
                         }
                         " "
                         button { id: "autoUpdateLaterBtn", class: "secondary-btn", onclick: move |_| hide(ui),

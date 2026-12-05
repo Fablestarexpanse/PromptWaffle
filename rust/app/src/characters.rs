@@ -730,7 +730,7 @@ pub fn CharacterBuilder() -> Element {
 fn LibraryItem(i: usize, selected: bool, character: Character) -> Element {
     let ui = use_context::<Ui>();
     let name = match character.get("name") {
-        "" => "Unnamed Character".to_string(),
+        "" => "Unnamed character".to_string(),
         n => n.to_string(),
     };
     let image = character.get("imagePath1").to_string();
