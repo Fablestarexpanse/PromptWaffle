@@ -11,7 +11,8 @@ static ICONS: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
 
 #[component]
 pub fn Icon(name: &'static str, #[props(default)] class: &'static str) -> Element {
-    let inner = ICONS.get(name).cloned().unwrap_or_default();
+    // Borrowed from the static table: no copy of the path data per icon drawn.
+    let inner: &'static str = ICONS.get(name).map_or("", String::as_str);
     let class = if class.is_empty() {
         format!("feather feather-{name}")
     } else {

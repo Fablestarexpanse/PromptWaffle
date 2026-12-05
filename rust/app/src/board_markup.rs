@@ -96,7 +96,7 @@ pub fn MainContent() -> Element {
                                     id: "clearBoardBtn",
                                     class: "control-btn",
                                     title: "Remove all cards from the current board",
-                                    disabled: ui.boards.read().get(&ui.active_board_id.read()).map_or(true, |b| b.get("cards").and_then(|c| c.as_array()).map_or(true, |c| c.is_empty())),
+                                    disabled: ui.boards.read().get(&ui.active_board_id.read()).is_none_or(|b| b.get("cards").and_then(|c| c.as_array()).is_none_or(|c| c.is_empty())),
                                     onclick: move |_| board::click("clearBoardBtn"),
                                     Icon { name: "trash-2" }
                                     " "
