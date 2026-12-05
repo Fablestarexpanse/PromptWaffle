@@ -34,6 +34,25 @@ async fn focus(e: MountedEvent) {
     let _ = e.set_focus(true).await;
 }
 
+/// Every dialog's title row: the title and a close X.
+#[component]
+fn DialogHeader(title: String, title_id: String) -> Element {
+    let mut ui = use_context::<Ui>();
+    rsx! {
+        div { class: "dialog-header",
+            h3 { id: "{title_id}", "{title}" }
+            button {
+                r#type: "button",
+                class: "dialog-close",
+                title: "Close (Esc)",
+                aria_label: "Close {title}",
+                onclick: move |_| ui.modal.set(Modal::None),
+                Icon { name: "x" }
+            }
+        }
+    }
+}
+
 /// The `<option>`s of every folder: "Top level (no folder)", then each
 /// folder by its path ("snippets / characters"), so two folders with one
 /// name can be told apart. Shared by the dialogs and Wildcard Studio.
@@ -94,26 +113,31 @@ fn SnippetModal(folder: String, text: String, tags: String, compiled: bool) -> E
         }
     };
     rsx! {
-        div { id: "snippetModal", class: "modal", role: "dialog", aria_modal: "true", style: "display: flex;",
+        div { id: "snippetModal", class: "modal", role: "dialog", aria_modal: "true", aria_labelledby: "snippetModalTitle", style: "display: flex;",
             div { class: "modal-content",
-                h3 { id: "snippetModalTitle",
-                    if compiled { "Save prompt as snippet" } else { "New snippet" }
+                DialogHeader {
+                    title: if compiled { "Save prompt as snippet" } else { "New snippet" },
+                    title_id: "snippetModalTitle",
                 }
-                label { r#for: "snippetTextInput", "Snippet Text" }
+                label { r#for: "snippetTextInput", "Snippet text" }
                 textarea {
                     id: "snippetTextInput",
-                    placeholder: "Enter your snippet text here...",
+                    placeholder: "e.g., cinematic lighting, 35mm film grain",
                     rows: "6",
                     value: "{text}",
+                    aria_keyshortcuts: "Control+Enter",
                     oninput: move |e| text.set(e.value()),
+                    // Ctrl+Enter saves; Enter alone is a new line.
+                    onkeydown: move |e| if e.key() == Key::Enter && e.modifiers().ctrl() && !text.peek().trim().is_empty() { e.prevent_default(); create() },
                     onmounted: focus,
                 }
                 label { r#for: "snippetTagsInput", "Tags" }
                 input {
                     id: "snippetTagsInput",
-                    placeholder: "comma, separated, tags",
+                    placeholder: "e.g., lighting, film",
                     value: "{tags}",
                     oninput: move |e| tags.set(e.value()),
+                    onkeydown: move |e| if e.key() == Key::Enter && !text.peek().trim().is_empty() { create() },
                 }
                 label { r#for: "snippetFolderSelect", "Folder" }
                 div { class: "folder-selector-container",
@@ -138,7 +162,7 @@ fn SnippetModal(folder: String, text: String, tags: String, compiled: bool) -> E
                     rsx! {
                     div { id: "inlineFolderCreation", class: "inline-folder-creation",
                         style: if shown { "display: block;" } else { "display: none;" },
-                        label { r#for: "newFolderNameInput", "New Folder Name" }
+                        label { r#for: "newFolderNameInput", "New folder name" }
                         div { class: "inline-folder-input-container",
                             input {
                                 r#type: "text",
@@ -163,8 +187,11 @@ fn SnippetModal(folder: String, text: String, tags: String, compiled: bool) -> E
                 }
                 div { class: "modal-buttons",
                     button { id: "cancelSnippetBtn", class: "character-builder-btn character-builder-btn-secondary", onclick: move |_| ui.modal.set(Modal::None), "Cancel" }
-                    button { id: "createSnippetConfirmBtn", class: "character-builder-btn character-builder-btn-primary", onclick: move |_| create(),
-                        if compiled { "Save Snippet" } else { "Create" }
+                    button { id: "createSnippetConfirmBtn", class: "character-builder-btn character-builder-btn-primary",
+                        disabled: text().trim().is_empty(),
+                        title: if text().trim().is_empty() { "Write the snippet text first" } else { "" },
+                        onclick: move |_| create(),
+                        if compiled { "Save snippet" } else { "Create snippet" }
                     }
                 }
             }
@@ -181,7 +208,11 @@ fn BoardModal(folder: String) -> Element {
     let mut name = use_signal(String::new);
     let mut tags = use_signal(String::new);
     let mut folder = use_signal(move || folder);
-    let create = move |_| {
+    let mut error: Signal<Option<String>> = use_signal(|| None);
+    let mut create = move || {
+        if name.peek().trim().is_empty() {
+            return;
+        }
         let (n, t, f) = (
             name.peek().clone(),
             tags.peek().clone(),
@@ -196,27 +227,35 @@ fn BoardModal(folder: String) -> Element {
                 crate::board::save(ui);
                 ui.toast("success", format!("Created new board: \"{}\"", n.trim()));
             }
-            Err(e) => ui.toast("error", e.to_string()),
+            // Shown under the name, where it can be fixed.
+            Err(e) => error.set(Some(crate::ui::plain_error(e.to_string()))),
         }
     };
     rsx! {
-        div { id: "boardModal", class: "modal", role: "dialog", aria_modal: "true", style: "display: flex;",
+        div { id: "boardModal", class: "modal", role: "dialog", aria_modal: "true", aria_labelledby: "boardModalTitle", style: "display: flex;",
             div { class: "modal-content",
-                h3 { id: "boardModalTitle", "New board" }
-                label { r#for: "boardNameInput", "Board Name" }
+                DialogHeader { title: "New board", title_id: "boardModalTitle" }
+                label { r#for: "boardNameInput", "Board name" }
                 input {
                     id: "boardNameInput",
-                    placeholder: "Enter board name...",
+                    placeholder: "e.g., Portrait studies",
                     value: "{name}",
-                    oninput: move |e| name.set(e.value()),
+                    aria_invalid: if error().is_some() { "true" } else { "false" },
+                    aria_describedby: if error().is_some() { "boardNameError" } else { "" },
+                    oninput: move |e| { name.set(e.value()); error.set(None); },
+                    onkeydown: move |e| if e.key() == Key::Enter { create() },
                     onmounted: focus,
+                }
+                if let Some(msg) = error() {
+                    span { id: "boardNameError", class: "promptkit-field-error", role: "alert", "{msg}" }
                 }
                 label { r#for: "boardTagsInput", "Tags" }
                 input {
                     id: "boardTagsInput",
-                    placeholder: "comma, separated, tags",
+                    placeholder: "e.g., portrait, studio",
                     value: "{tags}",
                     oninput: move |e| tags.set(e.value()),
+                    onkeydown: move |e| if e.key() == Key::Enter { create() },
                 }
                 label { r#for: "boardFolderSelect", "Folder" }
                 div { class: "folder-selector-container",
@@ -236,7 +275,12 @@ fn BoardModal(folder: String) -> Element {
                 }
                 div { class: "modal-buttons",
                     button { id: "cancelBoardBtn", class: "character-builder-btn character-builder-btn-secondary", onclick: move |_| ui.modal.set(Modal::None), "Cancel" }
-                    button { id: "createBoardConfirmBtn", class: "character-builder-btn character-builder-btn-primary", onclick: create, "Create" }
+                    button { id: "createBoardConfirmBtn", class: "character-builder-btn character-builder-btn-primary",
+                        disabled: name().trim().is_empty(),
+                        title: if name().trim().is_empty() { "Name the board first" } else { "" },
+                        onclick: move |_| create(),
+                        "Create board"
+                    }
                 }
             }
         }
@@ -248,8 +292,13 @@ fn EditSnippetModal(path: String, text: String, tags: String) -> Element {
     let mut ui = use_context::<Ui>();
     let mut text = use_signal(move || text);
     let mut tags = use_signal(move || tags);
-    let save = move |_| {
+    let path = use_signal(move || path);
+    let mut save = move || {
+        let path = path.peek().clone();
         let (t, g) = (text.peek().clone(), tags.peek().clone());
+        if t.trim().is_empty() {
+            return;
+        }
         if ui
             .write("Snippet updated", |s| s.update_snippet(&path, &t, &g))
             .is_some()
@@ -258,28 +307,31 @@ fn EditSnippetModal(path: String, text: String, tags: String) -> Element {
         }
     };
     rsx! {
-        div { id: "editSnippetModal", class: "modal", role: "dialog", aria_modal: "true", style: "display: flex;",
+        div { id: "editSnippetModal", class: "modal", role: "dialog", aria_modal: "true", aria_labelledby: "editSnippetTitle", style: "display: flex;",
             div { class: "modal-content",
-                h3 { "Edit snippet" }
-                label { r#for: "editSnippetTextInput", "Snippet Text" }
+                DialogHeader { title: "Edit snippet", title_id: "editSnippetTitle" }
+                label { r#for: "editSnippetTextInput", "Snippet text" }
                 textarea {
                     id: "editSnippetTextInput",
-                    placeholder: "Enter your snippet text here...",
+                    placeholder: "e.g., cinematic lighting, 35mm film grain",
                     rows: "6",
                     value: "{text}",
+                    aria_keyshortcuts: "Control+Enter",
                     oninput: move |e| text.set(e.value()),
+                    onkeydown: move |e| if e.key() == Key::Enter && e.modifiers().ctrl() { e.prevent_default(); save() },
                     onmounted: focus,
                 }
                 label { r#for: "editSnippetTagsInput", "Tags" }
                 input {
                     id: "editSnippetTagsInput",
-                    placeholder: "comma, separated, tags",
+                    placeholder: "e.g., lighting, film",
                     value: "{tags}",
                     oninput: move |e| tags.set(e.value()),
+                    onkeydown: move |e| if e.key() == Key::Enter { save() },
                 }
                 div { class: "modal-buttons",
                     button { id: "cancelEditSnippetBtn", class: "character-builder-btn character-builder-btn-secondary", onclick: move |_| ui.modal.set(Modal::None), "Cancel" }
-                    button { id: "saveEditedSnippetBtn", class: "character-builder-btn character-builder-btn-primary", onclick: save, "Save" }
+                    button { id: "saveEditedSnippetBtn", class: "character-builder-btn character-builder-btn-primary", disabled: text().trim().is_empty(), onclick: move |_| save(), "Save" }
                 }
             }
         }
@@ -302,12 +354,13 @@ fn FolderModal() -> Element {
         }
     };
     rsx! {
-        div { id: "folderModal", class: "modal", role: "dialog", aria_modal: "true", style: "display: flex;",
+        div { id: "folderModal", class: "modal", role: "dialog", aria_modal: "true", aria_labelledby: "folderModalTitle", style: "display: flex;",
             div { class: "modal-content",
-                h3 { "New folder" }
+                DialogHeader { title: "New folder", title_id: "folderModalTitle" }
+                label { r#for: "folderNameInput", "Folder name" }
                 input {
                     id: "folderNameInput",
-                    placeholder: "Folder name",
+                    placeholder: "e.g., Lighting",
                     value: "{name}",
                     oninput: move |e| name.set(e.value()),
                     onkeydown: move |e| if e.key() == Key::Enter { create() },
@@ -315,7 +368,7 @@ fn FolderModal() -> Element {
                 }
                 div { class: "modal-buttons",
                     button { id: "cancelFolderBtn", class: "character-builder-btn character-builder-btn-secondary", onclick: move |_| ui.modal.set(Modal::None), "Cancel" }
-                    button { id: "createFolderConfirmBtn", class: "character-builder-btn character-builder-btn-primary", onclick: move |_| create(), "Create" }
+                    button { id: "createFolderConfirmBtn", class: "character-builder-btn character-builder-btn-primary", disabled: name().trim().is_empty(), onclick: move |_| create(), "Create folder" }
                 }
             }
         }
@@ -326,6 +379,8 @@ fn FolderModal() -> Element {
 fn ConfirmModal(title: String, message: String, confirm: String, action: Pending) -> Element {
     let mut ui = use_context::<Ui>();
     let label = confirm;
+    let notice = action == Pending::Nothing;
+    let danger = matches!(action, Pending::DeleteSnippet(_) | Pending::DeleteFolder(_) | Pending::ClearBoard(_) | Pending::DeleteCharacter(_) | Pending::RemoveCharacterImage(_) | Pending::ClearCharacter);
     let confirm = move |_| {
         ui.modal.set(Modal::None);
         match &action {
@@ -338,12 +393,19 @@ fn ConfirmModal(title: String, message: String, confirm: String, action: Pending
             Pending::ClearBoard(id) => crate::board::clear_board(ui, id),
             Pending::DeleteCharacter(id) => crate::characters::delete(ui, id),
             Pending::RemoveCharacterImage(n) => crate::characters::remove_image(ui, *n),
+            Pending::ImportData => crate::backup::import_now(ui),
+            Pending::Reload => {
+                let mut generation = consume_context::<crate::Restart>().0;
+                generation += 1;
+            }
+            Pending::Nothing => {}
+            Pending::ClearCharacter => crate::characters::clear(ui),
         }
     };
     rsx! {
         div {
             id: "confirmationModal",
-            class: "modal", role: "dialog", aria_modal: "true",
+            class: "modal", role: "dialog", aria_modal: "true", aria_labelledby: "confirmationTitle",
             style: "display: flex;",
             tabindex: "-1",
             onmounted: focus,
@@ -351,16 +413,18 @@ fn ConfirmModal(title: String, message: String, confirm: String, action: Pending
             onclick: move |_| ui.modal.set(Modal::None),
             onkeydown: move |e| if e.key() == Key::Escape { ui.modal.set(Modal::None) },
             div { class: "modal-content", onclick: move |e| e.stop_propagation(),
-                h3 { id: "confirmationTitle", "{title}" }
-                p { id: "confirmationMessage", "{message}" }
+                DialogHeader { title: "{title}", title_id: "confirmationTitle" }
+                p { id: "confirmationMessage", style: "white-space: pre-line;", "{message}" }
                 div { class: "modal-buttons",
-                    button {
+                    if !notice { button {
                         id: "confirmationCancel",
                         class: "character-builder-btn character-builder-btn-secondary",
                         onclick: move |_| ui.modal.set(Modal::None),
                         "Cancel"
-                    }
-                    button { id: "confirmationConfirm", class: "character-builder-btn character-builder-btn-danger", onclick: confirm, "{label}" }
+                    } }
+                    button { id: "confirmationConfirm",
+                        class: if danger { "character-builder-btn character-builder-btn-danger" } else { "character-builder-btn character-builder-btn-primary" },
+                        onclick: confirm, "{label}" }
                 }
             }
         }

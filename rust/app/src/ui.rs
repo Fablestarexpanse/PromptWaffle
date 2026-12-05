@@ -66,6 +66,14 @@ pub enum Pending {
     DeleteCharacter(String),
     /// Remove the Character Builder's image 1 or 2.
     RemoveCharacterImage(u8),
+    /// Pick a backup ZIP and import it (after "this replaces your data").
+    ImportData,
+    /// Rebuild the UI from the data folder after an import.
+    Reload,
+    /// A notice: one OK button, nothing to do.
+    Nothing,
+    /// Discard Character Builder's unsaved changes and start a new one.
+    ClearCharacter,
 }
 
 #[derive(Clone, PartialEq, Debug)]

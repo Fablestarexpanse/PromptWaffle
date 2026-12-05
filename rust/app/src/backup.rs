@@ -1,7 +1,7 @@
 //! Export Data, Import Data and Verify Backup (src/utils/export-import.js,
 //! src/events/eventListeners.js, electron/ipc/backup.js), and the Ko-fi link.
 
-use crate::ui::Ui;
+use crate::ui::{Modal, Pending, Ui};
 use dioxus::prelude::*;
 use pw_core::backup;
 use std::path::PathBuf;
@@ -28,21 +28,14 @@ async fn ask(dialog: Dialog) -> Option<PathBuf> {
     file.map(|f| f.path().to_path_buf())
 }
 
-/// `confirm(message)` in the page, as Electron asks.
-async fn confirm(message: &str) -> bool {
-    let js = format!(
-        "return confirm({})",
-        serde_json::to_string(message).unwrap_or_default()
-    );
-    document::eval(&js).join::<bool>().await.unwrap_or(false)
-}
-
-async fn alert(message: &str) {
-    let js = format!(
-        "alert({}); return true",
-        serde_json::to_string(message).unwrap_or_default()
-    );
-    let _ = document::eval(&js).join::<bool>().await;
+/// A result shown in the app's own dialog, not the webview's alert().
+fn notice(mut ui: Ui, title: &str, message: String) {
+    ui.modal.set(Modal::Confirm {
+        title: title.into(),
+        message,
+        confirm: "OK".into(),
+        action: Pending::Nothing,
+    });
 }
 
 /// exportAllData. Electron also toasts "Export failed: Unknown error" when
@@ -69,15 +62,20 @@ pub fn export(mut ui: Ui) {
     });
 }
 
-/// importDataBtn: confirm, pick the ZIP, back up and import, then offer to
-/// reload everything from the data folder.
+/// importDataBtn: confirm in the app's dialog; the import runs from there.
 pub fn import(mut ui: Ui) {
-    let restart = consume_context::<crate::Restart>();
+    ui.modal.set(Modal::Confirm {
+        title: "Import data".into(),
+        message: "Importing replaces your current snippets and boards. A backup of them is made first.".into(),
+        confirm: "Choose backup file".into(),
+        action: Pending::ImportData,
+    });
+}
+
+/// Pick the ZIP, back up and import, then offer to reload everything from
+/// the data folder.
+pub fn import_now(mut ui: Ui) {
     spawn(async move {
-        if !confirm("Importing data will replace your current data. A backup will be created automatically. Continue?").await {
-            return;
-        }
-        ui.toast("info", "Selecting import file...");
         let Some(zip) = ask(Dialog::Open {
             title: "Import PromptWaffle Data",
         })
@@ -96,17 +94,12 @@ pub fn import(mut ui: Ui) {
                 if !r.skipped.is_empty() {
                     eprintln!("[pw] import: left out {:?}", r.skipped);
                 }
-                ui.toast(
-                    "success",
-                    "Data imported successfully. Please restart the application.",
-                );
-                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-                if confirm("Data imported successfully. Restart application to load imported data?")
-                    .await
-                {
-                    let mut generation = restart.0;
-                    generation += 1;
-                }
+                ui.modal.set(Modal::Confirm {
+                    title: "Data imported".into(),
+                    message: "Reload now to use the imported snippets and boards.".into(),
+                    confirm: "Reload".into(),
+                    action: Pending::Reload,
+                });
             }
             Err(e) => ui.toast("error", format!("Import failed: {e}")),
         }
@@ -114,7 +107,7 @@ pub fn import(mut ui: Ui) {
 }
 
 /// verifyBackupBtn.
-pub fn verify(mut ui: Ui) {
+pub fn verify(ui: Ui) {
     spawn(async move {
         let Some(zip) = ask(Dialog::Open {
             title: "Select Backup ZIP File to Verify",
@@ -123,40 +116,31 @@ pub fn verify(mut ui: Ui) {
         else {
             return;
         };
-        ui.toast("info", "Verifying backup...");
-        // Let the toast draw before the alert blocks the page (Electron's
-        // IPC round trip gives it the same moment).
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         let v = backup::verify(&zip);
         if v.valid() {
-            ui.toast("success", "Backup verification passed!");
             let lines = [
                 ("Snippets", "snippets"),
                 ("Boards", "boards"),
                 ("Characters", "characters"),
-                ("Character Images", "characterImages"),
-                ("Board Images", "boardImages"),
+                ("Character images", "characterImages"),
+                ("Board images", "boardImages"),
                 ("Profiles", "profiles"),
                 ("Wildcards", "wildcards"),
             ]
-            .map(|(label, key)| format!("- {label}: {}", v.count(key)))
+            .map(|(label, key)| format!("{label}: {}", v.count(key)))
             .join("\n");
-            alert(&format!("Backup Verification Passed!\n\nSummary:\n{lines}")).await;
+            notice(ui, "Backup verified", format!("This backup is complete.\n\n{lines}"));
         } else {
-            ui.toast(
-                "error",
-                format!("Backup verification found {} issue(s)", v.issues.len()),
-            );
             let warnings = if v.warnings.is_empty() {
                 String::new()
             } else {
                 format!("\n\nWarnings:\n{}", v.warnings.join("\n"))
             };
-            alert(&format!(
-                "Backup Verification Failed!\n\nIssues:\n{}{warnings}",
-                v.issues.join("\n")
-            ))
-            .await;
+            notice(
+                ui,
+                "Backup has problems",
+                format!("Issues:\n{}{warnings}", v.issues.join("\n")),
+            );
         }
     });
 }

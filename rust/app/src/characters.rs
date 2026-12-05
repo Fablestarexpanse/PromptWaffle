@@ -146,10 +146,7 @@ pub fn open(mut ui: Ui) {
     {
         let mut b = ui.builder.write();
         b.characters = characters;
-        let dirty = b.form != b.current.form()
-            || b.pending.iter().any(Option::is_some)
-            || b.cleared.iter().any(|c| *c);
-        if !dirty {
+        if !dirty(&b) {
             b.reset_editor(ch::new_character());
         }
         b.refresh_urls(&data);
@@ -179,8 +176,28 @@ fn select(mut ui: Ui, i: usize) {
     }
 }
 
+/// The Clear button: unsaved changes are confirmed first; a saved,
+/// unchanged character just leaves the editor.
+fn ask_clear(mut ui: Ui) {
+    if dirty(&ui.builder.peek()) {
+        ui.modal.set(crate::ui::Modal::Confirm {
+            title: "Discard changes".into(),
+            message: "Clear the form? Unsaved changes to this character are lost.".into(),
+            confirm: "Discard changes".into(),
+            action: crate::ui::Pending::ClearCharacter,
+        });
+    } else {
+        clear(ui);
+    }
+}
+
+/// Edits not yet saved: fields, picked images, or cleared images.
+fn dirty(b: &Builder) -> bool {
+    b.form != b.current.form() || b.pending.iter().any(Option::is_some) || b.cleared.iter().any(|c| *c)
+}
+
 /// clearEditor: a new empty character.
-fn clear(mut ui: Ui) {
+pub(crate) fn clear(mut ui: Ui) {
     ui.builder.write().reset_editor(ch::new_character());
 }
 
@@ -548,6 +565,10 @@ pub fn CharacterBuilder() -> Element {
     // Update and Add to Board act on a saved, selected character (a new
     // one already has an id, but no file yet).
     let none_selected = b.current.get("filePath").is_empty();
+    // Why Save is off, shown beside it rather than after a click.
+    let refused = ch::check_save(&b.form, b.current.id(), &b.characters).err();
+    let can_clear = dirty(&b) || !none_selected;
+    let blank = ch::prompt(&b.form).trim().is_empty();
     let characters = b.characters.clone();
     let form = b.form.clone();
     let content_style = b.closed_once.then_some("transform: translate(0px, 0px);");
@@ -633,8 +654,12 @@ pub fn CharacterBuilder() -> Element {
                                     id: "clearCharacterBtn",
                                     class: "character-builder-btn character-builder-ghost",
                                     title: "Empty the form to start a new character",
-                                    onclick: move |_| clear(ui),
+                                    disabled: !can_clear,
+                                    onclick: move |_| ask_clear(ui),
                                     "Clear"
+                                }
+                                if let Some(why) = refused.clone().filter(|_| !blank) {
+                                    span { id: "characterSaveHint", class: "promptkit-field-error", role: "status", "{why}" }
                                 }
                                 div { class: "main-actions",
                                     button {
@@ -656,15 +681,23 @@ pub fn CharacterBuilder() -> Element {
                                     button {
                                         id: "addToBoardBtn",
                                         class: "character-builder-btn character-builder-btn-secondary",
-                                        disabled: none_selected,
-                                        title: if none_selected { "Save the character first" } else { "Put this character on the board" },
-                                        onclick: move |_| add_to_board(ui),
-                                        "Add to board"
+                                        // A new character is saved first, then added.
+                                        disabled: blank || (none_selected && refused.is_some()),
+                                        title: "Put this character on the board",
+                                        onclick: move |_| {
+                                            if none_selected && !save(ui) {
+                                                return;
+                                            }
+                                            add_to_board(ui);
+                                        },
+                                        if none_selected { "Save and add to board" } else { "Add to board" }
                                     }
                                     button {
                                         id: "saveCharacterBtn",
                                         class: "character-builder-btn character-builder-btn-primary",
                                         title: if none_selected { "Save as a new character in the library" } else { "Save changes to this character" },
+                                        disabled: refused.is_some(),
+                                        aria_describedby: if refused.is_some() && !blank { "characterSaveHint" } else { "" },
                                         onclick: move |_| {
                                             save(ui);
                                         },
