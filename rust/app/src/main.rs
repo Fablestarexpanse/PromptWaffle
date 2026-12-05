@@ -88,6 +88,12 @@ fn App() -> Element {
     let generation = *restart.0.read();
     // A one-item keyed list: a new key replaces Main (a key on a lone child
     // only updates it), so every Main hook starts over.
+    // The page's own title (was Dioxus's "Dioxus app", which assistive tech
+    // reads); the window title is set separately. document::Title leaves
+    // the template's <title> in place here.
+    use_hook(|| {
+        document::eval("document.title = 'PromptWaffle';");
+    });
     rsx! {
         for g in [generation] {
             Main { key: "{g}", generation: g }

@@ -495,16 +495,17 @@ pub fn delete_confirmation(item_name: &str, item_type: &str, action: Pending) ->
     }
 }
 
-/// Notyf toasts, top right, 3 s (src/utils/toast.js colours).
+/// Toasts at the bottom centre, above the dock, so they never cover a
+/// dialog's Close: Graphite with a border and icon in the kind's colour.
 #[component]
 pub fn Toasts() -> Element {
     let mut ui = use_context::<Ui>();
     rsx! {
-        div { class: "notyf", style: "justify-content: flex-start;",
+        div { class: "notyf",
             for t in ui.toasts.read().iter().cloned() {
                 div { key: "{t.id}", class: "notyf__toast notyf__toast--upper notyf__toast--{t.kind}",
                     role: if t.kind == "error" { "alert" } else { "status" },
-                    div { class: "notyf__ripple", style: "background: {toast_color(t.kind)};" }
+                    style: "border-color: {toast_color(t.kind)};",
                     div { class: "notyf__wrapper",
                         if t.kind == "success" || t.kind == "error" {
                             div { class: "notyf__icon",

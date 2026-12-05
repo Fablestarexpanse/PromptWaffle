@@ -342,9 +342,6 @@ fn BoardCard(props: BoardCardProps) -> Element {
                 if let Some(n) = props.order {
                     span { class: "card-order", aria_hidden: "true", title: "Place in the prompt", "{n}" }
                 }
-                if n == 0 {
-                    "Snippet"
-                }
                 for (i, tag) in props.tags.iter().cloned().enumerate() {
                     span {
                         class: "tag-item",
@@ -543,6 +540,56 @@ fn nudge(mut ui: Ui, id: &str, dx: f64, dy: f64) {
         m.insert("y".into(), js_num((c.y + dy).max(0.0)));
     });
     save(ui);
+}
+
+/// "Fit cards to view": every unlocked card that runs past the visible
+/// board moves just inside it, so nothing has to be scrolled to. One save,
+/// so one Ctrl+Z puts them all back.
+pub fn fit_cards(mut ui: Ui) {
+    spawn(async move {
+        let mut ev = document::eval(
+            "const b = document.getElementById('promptBoard');              dioxus.send(b ? [b.scrollLeft, b.scrollTop, b.clientWidth, b.clientHeight] : []);",
+        );
+        let Ok(v) = ev.recv::<Vec<f64>>().await else { return };
+        let [sl, st, w, h] = v[..] else { return };
+        let cards = {
+            let boards = ui.boards.peek();
+            boards
+                .get(&ui.active_board_id.peek())
+                .map(pw_core::board::cards)
+                .unwrap_or_default()
+        };
+        const PAD: f64 = 12.0;
+        let mut moved = 0;
+        let mut locked = 0;
+        for c in cards {
+            let x = c.x.min(sl + w - c.width - PAD).max(sl + PAD);
+            let y = c.y.min(st + h - c.height - PAD).max(st + PAD);
+            if (x - c.x).abs() < 0.5 && (y - c.y).abs() < 0.5 {
+                continue;
+            }
+            if c.locked {
+                locked += 1;
+                continue;
+            }
+            edit_card(ui, &c.id, |m| {
+                m.insert("x".into(), js_num(x));
+                m.insert("y".into(), js_num(y));
+            });
+            moved += 1;
+        }
+        if moved > 0 {
+            save(ui);
+        }
+        if locked > 0 {
+            let msg = if locked == 1 {
+                "1 locked card stayed where it is. Unlock it to move it.".to_string()
+            } else {
+                format!("{locked} locked cards stayed where they are. Unlock them to move them.")
+            };
+            ui.toast("warning", msg);
+        }
+    });
 }
 
 /// Alt+Up/Down on a focused card: swap places with the card before or
@@ -1442,18 +1489,21 @@ pub fn CompiledPrompt() -> Element {
                     span { class: "compiled-prompt-meta", "{meta}" }
                 }
                 div { class: "compiled-prompt-buttons",
-                    button { id: "toggleColorBtn", class: "dock-btn", title: "Highlight each card's text in the prompt",
+                    button { id: "toggleColorBtn", class: "dock-btn", title: "Show card colors in the prompt",
                         aria_pressed: "{colors}",
+                        disabled: cards == 0,
                         onclick: move |_| click("toggleColorBtn"),
                         Icon { name: "droplet" }
                         span { "Highlight" }
                     }
                     button { id: "saveCompiledBtn", class: "dock-btn", title: "Save the prompt as a new snippet",
+                        disabled: cards == 0,
                         onclick: move |_| click("saveCompiledBtn"),
                         Icon { name: "file-plus" }
                         span { "Save as snippet" }
                     }
                     button { id: "exportToObsidianBtn", class: "dock-btn", title: "Export to a Markdown file (Obsidian)",
+                        disabled: cards == 0,
                         onclick: move |_| click("exportToObsidianBtn"),
                         Icon { name: "file-text" }
                         span { "Export" }

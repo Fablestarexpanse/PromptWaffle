@@ -30,7 +30,8 @@ if (!window.__pwOffBoard) {
     cue.hidden = off.length === 0;
     if (off.length) {
       const q = off[0].getBoundingClientRect();
-      const dir = q.left >= r.right - 40 ? 'right' : q.right <= r.left + 40 ? 'left' : q.top < r.top ? 'up' : 'down';
+      // The axis the card is cut on: past the right or bottom edge first.
+      const dir = q.right > r.right + 1 ? 'right' : q.bottom > r.bottom + 1 ? 'down' : q.left < r.left - 1 ? 'left' : 'up';
       if (cue.dataset.dir !== dir) cue.dataset.dir = dir;
     }
     const t = off.length + (off.length === 1 ? ' card' : ' cards') + ' out of view';
@@ -93,8 +94,9 @@ pub fn MainContent() -> Element {
                                 class: "control-group",
                                 button {
                                     id: "clearBoardBtn",
-                                    class: "control-btn secondary",
-                                    title: "Remove all cards from current board",
+                                    class: "control-btn",
+                                    title: "Remove all cards from the current board",
+                                    disabled: ui.boards.read().get(&ui.active_board_id.read()).map_or(true, |b| b.get("cards").and_then(|c| c.as_array()).map_or(true, |c| c.is_empty())),
                                     onclick: move |_| board::click("clearBoardBtn"),
                                     Icon { name: "trash-2" }
                                     " "
@@ -243,6 +245,14 @@ pub fn MainContent() -> Element {
                         },
                         Icon { name: "arrow-right" }
                         span {}
+                    }
+                    button {
+                        r#type: "button",
+                        id: "fitCardsBtn",
+                        title: "Move the cards that are out of view onto the visible board (Ctrl+Z puts them back)",
+                        onclick: move |_| board::fit_cards(ui),
+                        Icon { name: "minimize" }
+                        "Fit cards to view"
                     }
                 }
             }

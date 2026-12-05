@@ -211,7 +211,7 @@ fn ViewMenu(menu: Menu) -> Element {
                 aria_checked: if on { "true" } else { "false" },
                 onclick: move |_| { ui.menu.set(None); crate::board::click("toggleSnippetColorsBtn"); },
                 if on { Icon { name: "check" } } else { span { class: "menu-check-space" } }
-                "Card colors"
+                "Card colors on the board"
             }
             div { id: "toggleMetadataMenuItem", class: "context-menu-item", role: "menuitemcheckbox", tabindex: "-1",
                 aria_checked: if meta_open { "true" } else { "false" },
@@ -219,9 +219,10 @@ fn ViewMenu(menu: Menu) -> Element {
                 if meta_open { Icon { name: "check" } } else { span { class: "menu-check-space" } }
                 "Image metadata panel"
             }
+            div { class: "context-menu-separator", role: "separator" }
             div { id: "backgroundColorBtn", class: "context-menu-item", role: "menuitem", tabindex: "-1",
                 onclick: move |_| { ui.menu.set(None); crate::board::click("backgroundColorBtn"); },
-                Icon { name: "square" }
+                Icon { name: "grid" }
                 "Board background…"
             }
         }

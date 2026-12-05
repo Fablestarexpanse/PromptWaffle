@@ -7217,9 +7217,9 @@ textarea::placeholder {
 .off-board-cue svg {
   transition: transform 0.15s ease-out;
 }
-.off-board-cue[data-dir="left"] svg { transform: rotate(180deg); }
-.off-board-cue[data-dir="up"] svg { transform: rotate(-90deg); }
-.off-board-cue[data-dir="down"] svg { transform: rotate(90deg); }
+.off-board-cue[data-dir="left"] button:first-child svg { transform: rotate(180deg); }
+.off-board-cue[data-dir="up"] button:first-child svg { transform: rotate(-90deg); }
+.off-board-cue[data-dir="down"] button:first-child svg { transform: rotate(90deg); }
 @media (prefers-reduced-motion: reduce) {
   .off-board-cue svg { transition: none; }
 }
@@ -7445,4 +7445,45 @@ textarea::placeholder {
 }
 .metadata-panel:not(.collapsed) .metadata-header-controls {
   padding-right: 36px;
+}
+
+/* Critique 6 F4: "Fit cards to view" sits beside the out-of-view count. */
+.off-board-cue:not([hidden]) {
+  display: flex;
+  gap: 8px;
+}
+/* F18: toasts at the bottom centre, above the dock, so they never cover a
+   dialog's Close. Graphite with a 1px border in the kind's colour (set
+   inline); no coloured fill. */
+body .notyf {
+  align-items: center;
+  justify-content: flex-end;
+  padding-bottom: 200px;
+}
+body .notyf__toast {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-medium);
+  border-radius: 8px;
+  color: var(--text-primary);
+}
+body .notyf__icon--success,
+body .notyf__icon--error {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+/* F2: below 1500px the long toolbar buttons keep their icon and title and
+   drop the visible words, so the toolbar stays one row at 1366-1440. The
+   words stay in the accessibility tree. */
+@media (max-width: 1499px) {
+  #openCharacterBuilderBtn span,
+  #openWildcardStudioBtn span,
+  #addImageBtn span,
+  #setFolderBtn span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
