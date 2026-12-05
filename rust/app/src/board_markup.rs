@@ -34,7 +34,7 @@ if (!window.__pwOffBoard) {
       const dir = q.right > r.right + 1 ? 'right' : q.bottom > r.bottom + 1 ? 'down' : q.left < r.left - 1 ? 'left' : 'up';
       if (cue.dataset.dir !== dir) cue.dataset.dir = dir;
     }
-    const t = off.length + (off.length === 1 ? ' card' : ' cards') + ' out of view';
+    const t = off.length + ' out of view';
     const s = cue.querySelector('span');
     if (s && s.textContent !== t) s.textContent = t;
   };
@@ -116,7 +116,8 @@ pub fn MainContent() -> Element {
                                     Icon { name: "user-plus" }
                                     " "
                                     span {
-                                        "Character Builder"
+                                        span { class: "label-long", "Character Builder" }
+                                        span { class: "label-short", "Characters" }
                                     }
                                 }
                             }
@@ -131,7 +132,8 @@ pub fn MainContent() -> Element {
                                     Icon { name: "shuffle" }
                                     " "
                                     span {
-                                        "Wildcard Studio"
+                                        span { class: "label-long", "Wildcard Studio" }
+                                        span { class: "label-short", "Wildcards" }
                                     }
                                 }
                             }
@@ -206,6 +208,7 @@ pub fn MainContent() -> Element {
                                     class: "control-btn",
                                     title: "Card colors, image metadata panel and board background",
                                     aria_haspopup: "menu",
+                                    aria_expanded: if ui.menu.read().as_ref().is_some_and(|m| m.kind == crate::ui::MenuKind::View) { "true" } else { "false" },
                                     onclick: move |e: MouseEvent| {
                                         e.stop_propagation();
                                         crate::menus::open_under(ui, "viewMenuBtn".into(), crate::ui::MenuKind::View, String::new(), false);
@@ -233,27 +236,6 @@ pub fn MainContent() -> Element {
                     board::PromptBoard {}
                     " "
                     crate::metadata::MetadataPanel {}
-                }
-                // Shown by OFF_BOARD_JS while cards sit past the board's
-                // visible edge; a click brings the next one into view.
-                div { id: "offBoardCue", class: "off-board-cue", hidden: true,
-                    button {
-                        r#type: "button",
-                        title: "Scroll the board to the next card out of view",
-                        onclick: move |_| {
-                            document::eval("const o = document.getElementById('offBoardCue')?.__off; if (o && o.length) o[0].scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });");
-                        },
-                        Icon { name: "arrow-right" }
-                        span {}
-                    }
-                    button {
-                        r#type: "button",
-                        id: "fitCardsBtn",
-                        title: "Move the cards that are out of view onto the visible board (Ctrl+Z puts them back)",
-                        onclick: move |_| board::fit_cards(ui),
-                        Icon { name: "minimize" }
-                        "Fit cards to view"
-                    }
                 }
             }
             " "

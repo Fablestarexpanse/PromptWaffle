@@ -7471,14 +7471,19 @@ body .notyf__icon--error {
   background: transparent;
   box-shadow: inset 0 0 0 2px currentColor;
 }
-/* F2: below 1600px (Inter is wider than Segoe UI) the long toolbar
-   buttons keep their icon and title and drop the visible words, so the
-   toolbar stays one row. The words stay in the accessibility tree. */
+/* F2 / critique 7 F4: below 1600px (Inter is wider than Segoe UI) Add
+   image and Watch folder keep icon and title and drop their words (still
+   in the accessibility tree); Character Builder and Wildcard Studio keep
+   a short label, "Characters" and "Wildcards", since their icons alone
+   are not recognisable. */
+.control-btn .label-short {
+  display: none;
+}
 @media (max-width: 1599px) {
-  #openCharacterBuilderBtn span,
-  #openWildcardStudioBtn span,
   #addImageBtn span,
-  #setFolderBtn span {
+  #setFolderBtn span,
+  #openCharacterBuilderBtn .label-long,
+  #openWildcardStudioBtn .label-long {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -7486,7 +7491,16 @@ body .notyf__icon--error {
     clip-path: inset(50%);
     white-space: nowrap;
   }
+  #openCharacterBuilderBtn .label-short,
+  #openWildcardStudioBtn .label-short {
+    display: inline;
+  }
 }
+/* F5: the group divider sits in the gap, not flush on the last button. */
+.board-header .board-section {
+  padding-right: 12px;
+}
+
 
 /* Critique 6 F20: "New character" sits on the Library heading's row. */
 .character-library-header {
@@ -7739,4 +7753,73 @@ body .notyf__icon--error {
 }
 #tutorialDescription {
   text-wrap: pretty;
+}
+/* Critique 7 F26: the out-of-view cue and Fit sit in the dock's header,
+   so they never cover a card. */
+.compiled-prompt-title .off-board-cue {
+  position: static;
+  display: inline-flex;
+  gap: 6px;
+  margin-left: 8px;
+}
+.compiled-prompt-title .off-board-cue[hidden] {
+  display: none;
+}
+.compiled-prompt-title .off-board-cue button {
+  height: 26px;
+  margin: 0;
+  padding: 0 10px;
+  font-size: 12px;
+  box-shadow: none;
+}
+.compiled-prompt-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+/* F27: the clear-search X centred in the box (global button margin). */
+#clearSearchBtn {
+  margin: 0;
+}
+/* F29: the board picker keeps its chevron while focused. */
+.board-select:focus {
+  background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6,9 12,15 18,9'%3e%3c/polyline%3e%3c/svg%3e");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  background-size: 16px;
+}
+/* F31: the dock's expand toggle says what it does. */
+#expandCompiledBtn {
+  width: auto;
+  gap: 6px;
+  padding: 0 10px;
+}
+/* F35: the heading over snippets that are in no folder. */
+.tree-heading {
+  margin: 12px 8px 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+/* F36: while a folder's actions show, its name makes room and truncates
+   instead of running under them. */
+.folder-header-left {
+  min-width: 0;
+}
+.folder-header-left > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folder-header:hover .folder-header-left,
+.folder-header:focus-within .folder-header-left {
+  padding-right: 148px;
+}
+.compiled-prompt-title .off-board-cue button {
+  white-space: nowrap;
 }

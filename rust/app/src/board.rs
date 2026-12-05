@@ -1192,8 +1192,9 @@ pub fn CardMenu(menu: Menu) -> Element {
                 Icon { name: lock_icon }
                 "{lock_text}"
             }
+            div { class: "context-menu-separator", role: "separator" }
             div {
-                class: "context-menu-item", role: "menuitem", tabindex: "-1",
+                class: "context-menu-item danger", role: "menuitem", tabindex: "-1",
                 onclick: move |_| {
                     ui.menu.set(None);
                     remove_card(ui, &id_x);
@@ -1487,6 +1488,28 @@ pub fn CompiledPrompt() -> Element {
                 div { class: "compiled-prompt-title",
                     h3 { "Prompt" }
                     span { class: "compiled-prompt-meta", "{meta}" }
+                    // Shown by OFF_BOARD_JS while cards sit past the board's
+                    // visible edge; a click brings the next one into view. In
+                    // the dock's header, so it never covers a card.
+                    div { id: "offBoardCue", class: "off-board-cue", hidden: true,
+                        button {
+                            r#type: "button",
+                            title: "Scroll the board to the next card out of view",
+                            onclick: move |_| {
+                                document::eval("const o = document.getElementById('offBoardCue')?.__off; if (o && o.length) o[0].scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });");
+                            },
+                            Icon { name: "arrow-right" }
+                            span {}
+                        }
+                        button {
+                            r#type: "button",
+                            id: "fitCardsBtn",
+                            title: "Move the cards that are out of view onto the visible board (Ctrl+Z puts them back)",
+                            onclick: move |_| fit_cards(ui),
+                            Icon { name: "minimize" }
+                            "Fit to view"
+                        }
+                    }
                 }
                 div { class: "compiled-prompt-buttons",
                     button { id: "toggleColorBtn", class: "dock-btn", title: "Show card colors in the prompt",
@@ -1494,7 +1517,7 @@ pub fn CompiledPrompt() -> Element {
                         disabled: cards == 0,
                         onclick: move |_| click("toggleColorBtn"),
                         Icon { name: "droplet" }
-                        span { "Highlight" }
+                        span { "Card colors" }
                     }
                     button { id: "saveCompiledBtn", class: "dock-btn", title: "Save the prompt as a new snippet",
                         disabled: cards == 0,
@@ -1506,7 +1529,7 @@ pub fn CompiledPrompt() -> Element {
                         disabled: cards == 0,
                         onclick: move |_| click("exportToObsidianBtn"),
                         Icon { name: "file-text" }
-                        span { "Export" }
+                        span { "Export .md" }
                     }
                     button {
                         id: "expandCompiledBtn",
@@ -1520,8 +1543,10 @@ pub fn CompiledPrompt() -> Element {
                         },
                         if expanded {
                             Icon { name: "minimize-2" }
+                            span { "Shrink" }
                         } else {
                             Icon { name: "maximize-2" }
+                            span { "Expand" }
                         }
                     }
                     // Send to ComfyUI is gone until it is reworked; copying is

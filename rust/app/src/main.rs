@@ -398,8 +398,10 @@ fn HeaderTool(
     }
 }
 
-/// Sort button and its menu (#sortMenu in index.html). As in Electron,
-/// every choice sorts by name; the time choices only set the direction.
+/// Sort button and its menu (#sortMenu in index.html). Electron offered
+/// six choices, but every one sorted by name and the time ones only set
+/// the direction (critique 7 F20), so the menu offers the two that are
+/// true. It is a context menu like the others (arrows, Escape, focus back).
 #[component]
 fn SortTool() -> Element {
     let mut ui = use_context::<ui::Ui>();
@@ -407,14 +409,11 @@ fn SortTool() -> Element {
     let mut at: Signal<(f64, f64)> = use_signal(|| (0.0, 0.0));
     let open = *ui.sort_menu_open.read();
     let (top, left) = at();
-    const CHOICES: [(&str, &str, &str); 6] = [
-        ("name", "asc", "File name (A to Z)"),
-        ("name", "desc", "File name (Z to A)"),
-        ("modifiedAt", "desc", "Modified time (new → old)"),
-        ("modifiedAt", "asc", "Modified time (old → new)"),
-        ("createdAt", "desc", "Created time (new → old)"),
-        ("createdAt", "asc", "Created time (old → new)"),
+    const CHOICES: [(&str, &str, &str); 2] = [
+        ("name", "asc", "Name, A to Z"),
+        ("name", "desc", "Name, Z to A"),
     ];
+    let ascending = *ui.sort_ascending.read();
     rsx! {
         div { class: "header-tool",
             div { class: "dropdown", onclick: move |e| e.stop_propagation(),
@@ -443,24 +442,36 @@ fn SortTool() -> Element {
                     Icon { name: "list" }
                     span { class: "header-tool-label", "Sort" }
                 }
+                if open {
                 div {
                     id: "sortMenu",
-                    class: "dropdown-content",
-                    style: if open { format!("display: block; top: {top}px; left: {left}px;") } else { "display: none;".to_string() },
+                    class: "context-menu",
+                    role: "menu",
+                    aria_label: "Sort the library",
+                    style: "position: fixed; top: {top}px; left: {left}px; z-index: 999999;",
                     for (field, direction, label) in CHOICES {
-                        a {
-                            href: "#",
-                            "data-sort": field,
-                            "data-direction": direction,
-                            onclick: move |e| {
-                                e.prevent_default();
-                                ui.sort_field.set(field.to_string());
-                                ui.sort_ascending.set(direction == "asc");
-                                ui.sort_menu_open.set(false);
-                            },
-                            "{label}"
+                        {
+                            let on = ascending == (direction == "asc");
+                            rsx! {
+                                div {
+                                    class: "context-menu-item",
+                                    role: "menuitemradio",
+                                    tabindex: "-1",
+                                    aria_checked: if on { "true" } else { "false" },
+                                    "data-sort": field,
+                                    "data-direction": direction,
+                                    onclick: move |_| {
+                                        ui.sort_field.set(field.to_string());
+                                        ui.sort_ascending.set(direction == "asc");
+                                        ui.sort_menu_open.set(false);
+                                    },
+                                    if on { Icon { name: "check" } } else { span { class: "menu-check-space" } }
+                                    "{label}"
+                                }
+                            }
                         }
                     }
+                }
                 }
             }
         }
