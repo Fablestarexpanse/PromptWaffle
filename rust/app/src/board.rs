@@ -153,7 +153,7 @@ pub fn PromptBoard() -> Element {
     let joined = joints(&laid);
     let bg_of = |c: &Card| if show_colors { c.color_or_default().to_string() } else { "#36393f".to_string() };
     let joint_at = |l: &Card, r: &Card| {
-        let y = l.y + l.height.min(r.height) / 2.0 - 12.0;
+        let y = l.y + l.height.min(r.height) / 2.0 - 20.0;
         format!("left: {}px; top: {y}px; background-color: {};", l.x + l.width - 1.0, bg_of(l))
     };
     let joint_els: Vec<(String, String)> = joined

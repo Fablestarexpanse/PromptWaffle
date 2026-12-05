@@ -7752,6 +7752,8 @@ body .notyf__icon--error {
 .board-card.joined-left {
   border-top-left-radius: 0;
   border-bottom-left-radius: 0;
+  /* Room for the tab, so it never sits on the card's text. */
+  padding-left: 30px;
   animation: pw-join-seat 0.22s ease-out;
 }
 /* No hover lift: a lifted card would come off its joint. */
@@ -7762,12 +7764,14 @@ body .notyf__icon--error {
 .card-joint {
   position: absolute;
   z-index: 11;
-  width: 12px;
-  height: 24px;
+  width: 20px;
+  height: 40px;
   box-sizing: border-box;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   border-left: 0;
-  border-radius: 0 12px 12px 0;
+  border-radius: 0 20px 20px 0;
+  /* Raised over the right card, so it reads as a tab sitting in a socket. */
+  box-shadow: 3px 0 6px rgba(0, 0, 0, 0.45);
   background-image: linear-gradient(rgba(0, 0, 0, 0.38), rgba(0, 0, 0, 0.38));
   pointer-events: none;
   transform-origin: left center;
