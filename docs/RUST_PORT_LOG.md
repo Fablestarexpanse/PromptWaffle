@@ -1138,6 +1138,12 @@ show a run.
   - Ronan's ruling on F8 (2026-12-05): "snap together cards are what make
     the prompt". Joining is the prompt model, not decoration; the
     visual-only link is to become how cards compose the prompt.
+    Rules he picked: a joined chain is one phrase (space-joined, no comma)
+    and drags as one; loose cards stay separate phrases.
+  - Ronan: fix all 39 remaining findings and push to main. GitHub
+    cleanup he chose: close PR #8 (Electron lint, obsolete) and delete
+    fix/lint-errors; delete merged rust-port and the card-snap branch;
+    merge cleanup/code-review into main, then delete it.
   - F1 fixed in f9523bc (closing brace, plus app/tests/stylesheet.rs, which
     fails on unbalanced braces). Other 39 findings still open.
 - 2026-12-05: Ronan said push all changes to main. main fast-forwarded
