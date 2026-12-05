@@ -254,7 +254,7 @@ pub const SHORTCUTS: [(&str, &str); 14] = [
     ("Ctrl+Z", "Undo the last change to the board"),
     ("Escape", "Close the menu or dialog on top"),
     ("Arrow keys", "Move the focused card (Shift: further)"),
-    ("Alt+Up or Alt+Down", "Swap the focused card with its neighbour in the prompt"),
+    ("Alt+Up or Alt+Down", "Swap the focused card with the next or previous one"),
     ("Delete", "Remove the focused card"),
     ("Enter", "Edit the focused card's snippet"),
     ("Shift+F10", "Open the menu of the focused card or snippet"),

@@ -7,53 +7,75 @@ use crate::ui::Ui;
 use dioxus::prelude::*;
 use pw_core::metadata::{self as meta, Fields};
 
-const SAMPLERS: [&str; 19] = [
-    "Euler a",
-    "Euler",
-    "LMS",
-    "Heun",
-    "DPM2",
-    "DPM2 a",
-    "DPM++ 2S a",
-    "DPM++ 2M",
-    "DPM++ SDE",
-    "DPM fast",
-    "DPM adaptive",
-    "LMS Karras",
-    "DPM2 Karras",
-    "DPM2 a Karras",
-    "DPM++ 2S a Karras",
-    "DPM++ 2M Karras",
-    "DPM++ SDE Karras",
-    "DDIM",
-    "PLMS",
+/// ComfyUI KSampler sampler names (the value) with readable labels.
+const SAMPLERS: [(&str, &str); 22] = [
+    ("euler", "Euler"),
+    ("euler_ancestral", "Euler ancestral"),
+    ("heun", "Heun"),
+    ("heunpp2", "Heun++ 2"),
+    ("dpm_2", "DPM2"),
+    ("dpm_2_ancestral", "DPM2 ancestral"),
+    ("lms", "LMS"),
+    ("dpm_fast", "DPM fast"),
+    ("dpm_adaptive", "DPM adaptive"),
+    ("dpmpp_2s_ancestral", "DPM++ 2S ancestral"),
+    ("dpmpp_sde", "DPM++ SDE"),
+    ("dpmpp_2m", "DPM++ 2M"),
+    ("dpmpp_2m_sde", "DPM++ 2M SDE"),
+    ("dpmpp_3m_sde", "DPM++ 3M SDE"),
+    ("ddpm", "DDPM"),
+    ("lcm", "LCM"),
+    ("ipndm", "iPNDM"),
+    ("deis", "DEIS"),
+    ("ddim", "DDIM"),
+    ("uni_pc", "UniPC"),
+    ("uni_pc_bh2", "UniPC BH2"),
+    ("res_multistep", "Res multistep"),
 ];
 
-const SCHEDULERS: [(&str, &str); 20] = [
-    ("simple", "Simple"),
-    ("sgm_uniform", "SGM Uniform"),
+/// ComfyUI KSampler schedulers. (The old list also had training learning
+/// rate schedulers, such as SGDR, that no sampler offers.)
+const SCHEDULERS: [(&str, &str); 9] = [
+    ("normal", "Normal"),
     ("karras", "Karras"),
     ("exponential", "Exponential"),
-    ("ddim_uniform", "DDIM Uniform"),
+    ("sgm_uniform", "SGM uniform"),
+    ("simple", "Simple"),
+    ("ddim_uniform", "DDIM uniform"),
     ("beta", "Beta"),
-    ("normal", "Normal"),
-    ("linear_quadratic", "Linear Quadratic"),
-    ("kl_optimal", "KL Optimal"),
-    ("UniPC", "UniPC"),
-    ("Linear", "Linear"),
-    ("Cosine", "Cosine"),
-    ("Cosine with Restarts", "Cosine with Restarts"),
-    ("Polynomial", "Polynomial"),
-    ("Constant", "Constant"),
-    ("SGDR", "SGDR"),
-    ("Inverse", "Inverse"),
-    ("Inverse Sqrt", "Inverse Sqrt"),
-    ("Cosine Annealing", "Cosine Annealing"),
-    (
-        "Cosine Annealing Warm Restarts",
-        "Cosine Annealing Warm Restarts",
-    ),
+    ("linear_quadratic", "Linear quadratic"),
+    ("kl_optimal", "KL optimal"),
 ];
+
+/// A saved or pasted sampler as a ComfyUI name: the name itself, or an
+/// A1111 label ("DPM++ 2M Karras" is dpmpp_2m; Karras is the scheduler).
+fn comfy_sampler(s: &str) -> Option<&'static str> {
+    let base = s.trim().trim_end_matches(" Karras").trim_end_matches(" Exponential");
+    let a1111 = [
+        ("Euler a", "euler_ancestral"),
+        ("DPM2 a", "dpm_2_ancestral"),
+        ("DPM++ 2S a", "dpmpp_2s_ancestral"),
+        ("DPM++ 2M SDE", "dpmpp_2m_sde"),
+        ("DPM++ 3M SDE", "dpmpp_3m_sde"),
+        ("PLMS", "lms"),
+        ("UniPC", "uni_pc"),
+    ];
+    SAMPLERS
+        .iter()
+        .find(|(v, l)| *v == base || l.eq_ignore_ascii_case(base))
+        .map(|(v, _)| *v)
+        .or_else(|| a1111.iter().find(|(l, _)| *l == base).map(|(_, v)| *v))
+}
+
+/// A saved or pasted scheduler as a ComfyUI name, matched without case
+/// ("Karras" is karras; "Schedule type: Exponential" too).
+fn comfy_scheduler(s: &str) -> Option<&'static str> {
+    let s = s.trim();
+    SCHEDULERS
+        .iter()
+        .find(|(v, l)| v.eq_ignore_ascii_case(s) || l.eq_ignore_ascii_case(s))
+        .map(|(v, _)| *v)
+}
 
 /// An HTML "valid floating-point number": what a number input keeps.
 fn valid_number(s: &str) -> bool {
@@ -77,16 +99,17 @@ fn valid_number(s: &str) -> bool {
 fn shown(f: &Fields) -> Fields {
     let mut out = f.clone();
     for (k, v) in out.iter_mut() {
-        let s = v.as_str().unwrap_or("");
-        let keep = match k.as_str() {
-            "cfg" | "seed" | "steps" | "clipskip" => s.is_empty() || valid_number(s),
-            "sampler" => s.is_empty() || SAMPLERS.contains(&s),
-            "scheduler" => s.is_empty() || SCHEDULERS.iter().any(|(v, _)| *v == s),
-            _ => true,
+        let s = v.as_str().unwrap_or("").to_string();
+        // A number field drops a non-number; older sampler names (A1111
+        // labels, mixed case) become the ComfyUI one, and a name with no
+        // option is dropped, as the select would.
+        let shown = match k.as_str() {
+            "cfg" | "seed" | "steps" | "clipskip" if !(s.is_empty() || valid_number(&s)) => "",
+            "sampler" => comfy_sampler(&s).unwrap_or(""),
+            "scheduler" => comfy_scheduler(&s).unwrap_or(""),
+            _ => continue,
         };
-        if !keep {
-            *v = "".into();
-        }
+        *v = shown.into();
     }
     out
 }
@@ -254,9 +277,11 @@ pub fn MetadataPanel() -> Element {
                     button {
                         id: "lockMetadataBtn",
                         class: if locked { "metadata-lock-btn locked" } else { "metadata-lock-btn" },
-                        title: "Lock metadata fields (prevent editing)",
+                        title: "Lock the fields so they can't be edited",
+                        aria_pressed: "{locked}",
                         onclick: move |_| toggle_lock(ui),
                         Icon { name: lock_icon }
+                        span { if locked { "Locked" } else { "Lock fields" } }
                     }
                 }
             }
@@ -328,8 +353,8 @@ pub fn MetadataPanel() -> Element {
                         cursor: field_cursor,
                         oninput: move |e| edit(ui, "sampler", e.value()),
                         option { value: "", "Select sampler..." }
-                        for s in SAMPLERS {
-                            option { value: s, selected: v("sampler") == s, "{s}" }
+                        for (val, label) in SAMPLERS {
+                            option { value: val, selected: comfy_sampler(&v("sampler")) == Some(val), "{label}" }
                         }
                     }
                 }
@@ -344,12 +369,12 @@ pub fn MetadataPanel() -> Element {
                         oninput: move |e| edit(ui, "scheduler", e.value()),
                         option { value: "", "Select scheduler..." }
                         for (val, label) in SCHEDULERS {
-                            option { value: val, selected: v("scheduler") == val, "{label}" }
+                            option { value: val, selected: comfy_scheduler(&v("scheduler")) == Some(val), "{label}" }
                         }
                     }
                 }
                 div { class: "metadata-field",
-                    label { r#for: "clipskipInput", "Clip Skip" }
+                    label { r#for: "clipskipInput", "Clip skip" }
                     input {
                         r#type: "number",
                         id: "clipskipInput",
@@ -405,13 +430,13 @@ pub fn MetadataPanel() -> Element {
                     }
                     button {
                         id: "pasteMetadataBtn",
-                        class: "metadata-btn primary",
+                        class: "metadata-btn secondary",
                         disabled: locked,
                         opacity,
                         cursor: btn_cursor,
                         onclick: move |_| paste(ui),
                         Icon { name: "clipboard" }
-                        "Paste"
+                        "Paste settings"
                     }
                     button {
                         id: "clearMetadataBtn",

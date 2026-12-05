@@ -7382,3 +7382,67 @@ textarea::placeholder {
 .folder-header:focus-within .folder-actions {
   pointer-events: auto;
 }
+
+/* Critique 6 F11: the open metadata panel scrolls as one; no 640px cap. */
+.metadata-panel:not(.collapsed) .metadata-content {
+  max-height: none;
+}
+/* F13: secondary metadata buttons are toolbar buttons: Graphite with a
+   seam and Chalk text (was Fog on Pewter, 3.9:1). */
+.metadata-btn.secondary {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+}
+.metadata-btn.secondary:hover {
+  background: #363b47;
+}
+/* F14: the empty-board hint is read, so Text Fog. */
+.board-placeholder {
+  color: var(--text-secondary);
+}
+/* F37: the lock toggle names itself; indigo border while locked. */
+#lockMetadataBtn {
+  display: inline-flex;
+  align-items: center;
+  width: auto;
+  height: 28px;
+  margin: 0;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid var(--border-subtle);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+#lockMetadataBtn svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+#lockMetadataBtn[aria-pressed="true"] {
+  border-color: var(--border-focus);
+}
+/* The fold chevron sits at the header's right end, after Lock fields. */
+.metadata-panel:not(.collapsed) {
+  position: relative;
+}
+.metadata-panel:not(.collapsed) .metadata-toggle-btn,
+.metadata-panel:not(.collapsed) .metadata-toggle-btn:hover {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  left: auto;
+  bottom: auto;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transform: none;
+  z-index: 1;
+}
+.metadata-panel:not(.collapsed) .metadata-header-controls {
+  padding-right: 36px;
+}

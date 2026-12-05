@@ -6,7 +6,7 @@
  ],
  [
   "The order is the prompt",
-  "The number on each card is its place in the prompt: top to bottom, then left to right. Move a card to change the order, or focus it and press Alt+Up or Alt+Down to swap it with its neighbour.",
+  "The number on each card is its place in the prompt: top to bottom, then left to right. Move a card to change the order, or focus it and press Alt+Up or Alt+Down to swap it with the card before or after it.",
   ""
  ],
  [

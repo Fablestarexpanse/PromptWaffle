@@ -1223,6 +1223,32 @@ const PRESETS: [(&str, &str, &str); 8] = [
     ),
 ];
 
+/// Card presets: the card palette's own hues, each at least 4.5:1 for the
+/// white card text under the 38% dark overlay. The light presets above are
+/// for the board background only; on a card they gave about 2.7:1.
+const CARD_PRESETS: [(&str, &str); 8] = [
+    ("#E74C3C", "Red"),
+    ("#E91E63", "Pink"),
+    ("#9B59B6", "Purple"),
+    ("#3498DB", "Blue"),
+    ("#1ABC9C", "Teal"),
+    ("#2ECC71", "Green"),
+    ("#F39C12", "Orange"),
+    ("#607D8B", "Slate"),
+];
+
+/// Contrast of white card text on `hex` under the card overlay.
+pub fn card_text_contrast(hex: &str) -> f64 {
+    let h = hex.trim_start_matches('#');
+    let ch = |i: usize| u8::from_str_radix(h.get(i..i + 2).unwrap_or("00"), 16).unwrap_or(0);
+    let lin = |v: u8| {
+        let c = f64::from(v) / 255.0 * 0.62;
+        if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    };
+    let l = 0.2126 * lin(ch(0)) + 0.7152 * lin(ch(2)) + 0.0722 * lin(ch(4));
+    1.05 / (l + 0.05)
+}
+
 /// #colorPickerModal (index.html), shown while `ui.picker` is set.
 #[component]
 pub fn ColorPicker() -> Element {
@@ -1231,10 +1257,18 @@ pub fn ColorPicker() -> Element {
     let Some(p) = ui.picker.read().clone() else {
         return rsx! {};
     };
-    let (title, reset) = match p.card_id {
-        Some(_) => ("Choose Card Color", "#40444b"),
-        None => ("Choose Board Background Color", "#2F3136"),
+    let card = p.card_id.is_some();
+    let (title, reset) = if card {
+        ("Card color", "#40444b")
+    } else {
+        ("Board background", "#2F3136")
     };
+    let presets: Vec<(&'static str, &'static str, String)> = if card {
+        CARD_PRESETS.iter().map(|(h, n)| (*h, *n, format!("background: {h}"))).collect()
+    } else {
+        PRESETS.iter().map(|(h, n, s)| (*h, *n, s.to_string())).collect()
+    };
+    let unreadable = card && is_hex6(&p.color) && card_text_contrast(&p.color) < 4.5;
     let pointer = p
         .pointer
         .map(|(x, y)| format!("left: {x}px; top: {y}px;"))
@@ -1266,17 +1300,18 @@ pub fn ColorPicker() -> Element {
             class: "color-picker-modal",
             role: "dialog",
             aria_modal: "true",
+            aria_labelledby: "colorPickerTitle",
             style: "display: flex;",
             onclick: move |e: MouseEvent| {
                 e.stop_propagation();
                 ui.picker.set(None);
             },
             div { class: "color-picker-content", onclick: move |e: MouseEvent| e.stop_propagation(),
-                h3 { {title} }
+                h3 { id: "colorPickerTitle", {title} }
                 div { class: "preset-colors-section",
-                    h4 { "Eye-Friendly Background Colors" }
+                    h4 { if card { "Presets" } else { "Easy-on-the-eyes backgrounds" } }
                     div { class: "preset-colors-grid",
-                        for (hex, name, swatch) in PRESETS {
+                        for (hex, name, swatch) in presets {
                             div {
                                 class: if p.preset.as_deref() == Some(hex) { "preset-color selected" } else { "preset-color" },
                                 "data-color": hex,
@@ -1291,7 +1326,7 @@ pub fn ColorPicker() -> Element {
                 }
                 " "
                 div { class: "custom-color-section",
-                    h4 { "Custom Color" }
+                    h4 { "Custom color" }
                     " "
                     div {
                         class: "color-picker-wheel",
@@ -1332,6 +1367,11 @@ pub fn ColorPicker() -> Element {
                     }
                 }
                 " "
+                if unreadable {
+                    p { class: "promptkit-field-error", role: "status",
+                        "Card text is hard to read on this color. Pick a deeper shade."
+                    }
+                }
                 div { class: "color-picker-buttons",
                     button { class: "reset-btn", id: "colorPickerReset",
                         onclick: move |_| picker_set_hex(ui, reset, None),
