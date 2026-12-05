@@ -1012,6 +1012,19 @@ show a run.
       on Save), and update_images() went with them.
     - Image slots are dashed drop areas. The detector still calls them
       nested cards; that is accepted, because they are deliberate frames.
+- Critique 5 (e00ecc8, 2026-12-05): 21/40. The trend is 17 → 23 → 26 → 23
+  → 21, but the runs are not like-for-like: each review went wider
+  (keyboard use of the board, the context menu, toast copy, the tour).
+  Critique 4's P1s were not raised again. Detector: 0 findings on the main
+  view, Studio and Shortcuts; Builder has 1 (the image slots, accepted);
+  Create Board has 1 advisory (placeholder at 3.9:1).
+  - New P1s: board cards can't be used from the keyboard (F1); the order
+    cards compile in is invisible (F2); "Edit in Wildcard Studio" toasts
+    "not in the Rust app yet" (board.rs:1024), and the fallback at
+    board.rs:44 shows internal ids (F3); the context menu has no roles or
+    keys (F11). F4 (Send to ComfyUI) is Ronan's removal ruling, not acted on.
+  - The snapshot is in .impeccable/critique/ (not committed). Nothing
+    fixed yet; waiting for Ronan to pick.
 
 ## 2.0.0 (2026-12-04): decisions
 
