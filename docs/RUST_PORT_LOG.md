@@ -977,6 +977,41 @@ show a run.
   - F4/F5: Character Builder's text "x" is now a named ghost X ("Close
     Character Builder"). Keyboard Shortcuts gained the same X in its
     header. Wildcard Studio already had one.
+- Dialogs pass (Ronan: "Dialogs pass"), critique 4 findings F6-F17,
+  F30, F32, F34-F36, D1, D2:
+  - Every form dialog has Cancel on the left and an indigo primary on the
+    right (Create Snippet, Create Board, Edit Snippet, Create Folder).
+  - Folder pickers show paths ("snippets / characters") with no emoji and
+    one root label, "Top level (no folder)". Studio uses the same
+    FolderOptions.
+  - Labels have no trailing colons. All dialogs share one backdrop: 70%
+    black, no blur (No-Glass). The tour is role=dialog, so Tab stays
+    inside it.
+  - #6b7280 is no longer used for text that has to be read (wildcard
+    counts, character descriptions). Text on the selected (indigo) library
+    row is white.
+  - Wildcard Studio:
+    - The title is "Wildcard Studio" with a one-line explainer.
+    - The final prompt comes first. Its start/middle/end parts sit in a
+      folded details element, and the placement select reads Start /
+      Middle / End.
+    - One shuffle icon at both levels. An unlocked lock has no fill.
+    - The category list no longer scrolls inside the dialog.
+    - Categories with the same name show their folder.
+    - Name, Tags and Folder are in the pinned footer. An empty name shows
+      an inline error and focuses the field instead of a toast.
+    - Save is disabled while the prompt is empty.
+    - New "Save and add to board".
+    - Section boxes are gone; the category accordions are the only frames.
+  - Character Builder:
+    - One footer: Clear on the left; Copy and Export as ghost buttons; Add
+      to Board; then Save as the one primary. Save reads "Save character",
+      or "Save changes" when a saved character is selected. Add and Update
+      were the same upsert under two names, so update() is gone.
+    - The per-slot "Update" buttons are removed (picked images are written
+      on Save), and update_images() went with them.
+    - Image slots are dashed drop areas. The detector still calls them
+      nested cards; that is accepted, because they are deliberate frames.
 
 ## 2.0.0 (2026-12-04): decisions
 

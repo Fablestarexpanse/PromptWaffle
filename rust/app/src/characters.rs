@@ -75,61 +75,61 @@ impl Builder {
 /// Electron's form: label, id, placeholder, in page order (FIELDS index).
 const INPUTS: [(&str, &str, &str, usize); 10] = [
     (
-        "Character Name:",
+        "Character Name",
         "characterName",
         "Enter character name...",
         0,
     ),
     (
-        "Gender:",
+        "Gender",
         "characterGender",
         "e.g., male, female, non-binary...",
         1,
     ),
     (
-        "Age:",
+        "Age",
         "characterAge",
         "e.g., young adult, middle-aged, elderly...",
         2,
     ),
     (
-        "Hair:",
+        "Hair",
         "characterHair",
         "e.g., long blonde hair, short black hair...",
         3,
     ),
     (
-        "Eyes:",
+        "Eyes",
         "characterEyes",
         "e.g., blue eyes, cybernetic eyes...",
         4,
     ),
     (
-        "Clothing:",
+        "Clothing",
         "characterClothing",
         "e.g., leather jacket, formal suit...",
         5,
     ),
     (
-        "Style/Theme:",
+        "Style/Theme",
         "characterStyle",
         "e.g., cyberpunk, medieval, modern...",
         6,
     ),
     (
-        "Personality:",
+        "Personality",
         "characterPersonality",
         "e.g., confident, mysterious, cheerful...",
         7,
     ),
     (
-        "Genitals:",
+        "Genitals",
         "characterGenitals",
         "e.g., penis, vagina, both, none...",
         8,
     ),
     (
-        "Tags:",
+        "Tags",
         "characterTags",
         "e.g., warrior, mage, engineer (comma separated)",
         9,
@@ -229,35 +229,11 @@ fn save(mut ui: Ui) -> bool {
     };
     ui.toast(
         "success",
-        format!("Character \"{name}\" added successfully!"),
+        format!("Character \"{name}\" saved"),
     );
     true
 }
 
-/// updateCharacter: save, then the board shows the new text. Stops at a
-/// refusal (Electron toasts "updated" anyway).
-fn update(mut ui: Ui) {
-    if ui.builder.peek().form[0].trim().is_empty() {
-        ui.toast(
-            "warning",
-            "Please enter a character name before updating the character",
-        );
-        return;
-    }
-    if !save(ui) {
-        return;
-    }
-    let name = ui.builder.peek().current.get("name").to_string();
-    let name = if name.is_empty() {
-        "Unnamed".to_string()
-    } else {
-        name
-    };
-    ui.toast(
-        "success",
-        format!("Character \"{name}\" updated successfully!"),
-    );
-}
 
 fn copy(mut ui: Ui) {
     let prompt = ch::prompt(&ui.builder.peek().form);
@@ -487,26 +463,6 @@ pub fn remove_image(mut ui: Ui, n: u8) {
     save(ui);
 }
 
-/// The slots' Update: refuses for an unsaved character; with a picked
-/// image, Update Character.
-fn update_images(mut ui: Ui) {
-    let (saved, picked) = {
-        let b = ui.builder.peek();
-        (
-            !b.current.get("filePath").is_empty(),
-            b.pending.iter().any(Option::is_some),
-        )
-    };
-    if !saved {
-        ui.toast(
-            "warning",
-            "Please save the character first before updating images",
-        );
-    } else if picked {
-        update(ui);
-    }
-}
-
 /// exportToMarkdown: the prompt and fields as `<name>_export.md`, where
 /// the save dialog says.
 fn export_markdown(mut ui: Ui) {
@@ -659,63 +615,60 @@ pub fn CharacterBuilder() -> Element {
                                     }
                                 }
                                 div { class: "form-group",
-                                    label { "Reference Images:" }
+                                    label { "Reference Images" }
                                     div { class: "character-image-sections",
                                         ImageSlot { n: 1 }
                                         ImageSlot { n: 2 }
                                     }
                                 }
                                 div { class: "character-preview-section",
-                                    h4 { "Preview:" }
+                                    h4 { "Preview" }
                                     div { id: "characterPreview", class: "character-preview-text", "{preview}" }
-                                    div { class: "preview-actions",
-                                        button {
-                                            id: "copyToClipboardBtn",
-                                            class: "character-builder-btn character-builder-btn-secondary",
-                                            onclick: move |_| copy(ui),
-                                            "Copy to Clipboard"
-                                        }
-                                        button {
-                                            id: "exportMarkdownBtn",
-                                            class: "character-builder-btn character-builder-btn-secondary",
-                                            onclick: move |_| export_markdown(ui),
-                                            "Export Markdown"
-                                        }
-                                    }
                                 }
                             }
+                            // One footer: Clear set apart, the outputs as quiet
+                            // buttons, Add to Board, then the one primary, Save.
                             div { class: "character-builder-actions",
-                                div { class: "image-controls" }
+                                button {
+                                    id: "clearCharacterBtn",
+                                    class: "character-builder-btn character-builder-ghost",
+                                    title: "Empty the form to start a new character",
+                                    onclick: move |_| clear(ui),
+                                    "Clear"
+                                }
                                 div { class: "main-actions",
                                     button {
-                                        id: "saveCharacterBtn",
-                                        class: "character-builder-btn character-builder-btn-primary",
-                                        onclick: move |_| {
-                                            save(ui);
-                                        },
-                                        "Add Character"
+                                        id: "copyToClipboardBtn",
+                                        class: "character-builder-btn character-builder-ghost",
+                                        title: "Copy the character prompt",
+                                        onclick: move |_| copy(ui),
+                                        Icon { name: "copy" }
+                                        "Copy"
                                     }
                                     button {
-                                        id: "updateCharacterBtn",
-                                        class: "character-builder-btn character-builder-btn-secondary",
-                                        disabled: none_selected,
-                                        title: if none_selected { "Select a character in the library first" } else { "" },
-                                        onclick: move |_| update(ui),
-                                        "Update Character"
-                                    }
-                                    button {
-                                        id: "clearCharacterBtn",
-                                        class: "character-builder-btn character-builder-btn-secondary",
-                                        onclick: move |_| clear(ui),
-                                        "Clear"
+                                        id: "exportMarkdownBtn",
+                                        class: "character-builder-btn character-builder-ghost",
+                                        title: "Export the character to a Markdown file",
+                                        onclick: move |_| export_markdown(ui),
+                                        Icon { name: "file-text" }
+                                        "Export"
                                     }
                                     button {
                                         id: "addToBoardBtn",
                                         class: "character-builder-btn character-builder-btn-secondary",
                                         disabled: none_selected,
-                                        title: if none_selected { "Select a character in the library first" } else { "" },
+                                        title: if none_selected { "Save the character first" } else { "Put this character on the board" },
                                         onclick: move |_| add_to_board(ui),
                                         "Add to Board"
+                                    }
+                                    button {
+                                        id: "saveCharacterBtn",
+                                        class: "character-builder-btn character-builder-btn-primary",
+                                        title: if none_selected { "Save as a new character in the library" } else { "Save changes to this character" },
+                                        onclick: move |_| {
+                                            save(ui);
+                                        },
+                                        if none_selected { "Save character" } else { "Save changes" }
                                     }
                                 }
                             }
@@ -847,13 +800,6 @@ fn ImageSlot(n: u8) -> Element {
                     style: if shown { "display: inline-block;" } else { "display: none" },
                     onclick: move |_| ask_remove_image(ui, n),
                     "Remove"
-                }
-                button {
-                    r#type: "button",
-                    id: "updateImageBtn{n}",
-                    class: "character-image-btn",
-                    onclick: move |_| update_images(ui),
-                    "Update"
                 }
             }
         }

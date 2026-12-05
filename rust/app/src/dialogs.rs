@@ -34,26 +34,19 @@ async fn focus(e: MountedEvent) {
     let _ = e.set_focus(true).await;
 }
 
-/// `<select>` of every folder (`populateFolderDropdown`): "Root (no folder)"
-/// then each folder indented by depth.
+/// The `<option>`s of every folder: "Top level (no folder)", then each
+/// folder by its path ("snippets / characters"), so two folders with one
+/// name can be told apart. Shared by the dialogs and Wildcard Studio.
 #[component]
-fn FolderOptions(selected: String) -> Element {
+pub fn FolderOptions(selected: String) -> Element {
     let ui = use_context::<Ui>();
     rsx! {
-        option { value: "", selected: selected.is_empty(), "Root (no folder)" }
-        for (name, path, depth) in ui.all_folders() {
+        option { value: "", selected: selected.is_empty(), "Top level (no folder)" }
+        for (_name, path, _depth) in ui.all_folders() {
             option {
                 value: "{path}",
                 selected: !selected.is_empty() && same_path(&path, &selected),
-                {
-                    let indent = "  ".repeat(depth);
-                    // Only a "/" counts, so Windows tree paths never get
-                    // the parent, as in Electron.
-                    match path.rsplit('/').nth(1) {
-                        Some(parent) => format!("{indent}📁 {name} (in {parent})"),
-                        None => format!("{indent}📁 {name}"),
-                    }
-                }
+                {path.split(['/', '\\']).collect::<Vec<_>>().join(" / ")}
             }
         }
     }
@@ -106,7 +99,7 @@ fn SnippetModal(folder: String, text: String, tags: String, compiled: bool) -> E
                 h3 { id: "snippetModalTitle",
                     if compiled { "Save Compiled Prompt as Snippet" } else { "Create Snippet" }
                 }
-                label { r#for: "snippetTextInput", "Snippet Text:" }
+                label { r#for: "snippetTextInput", "Snippet Text" }
                 textarea {
                     id: "snippetTextInput",
                     placeholder: "Enter your snippet text here...",
@@ -115,14 +108,14 @@ fn SnippetModal(folder: String, text: String, tags: String, compiled: bool) -> E
                     oninput: move |e| text.set(e.value()),
                     onmounted: focus,
                 }
-                label { r#for: "snippetTagsInput", "Tags:" }
+                label { r#for: "snippetTagsInput", "Tags" }
                 input {
                     id: "snippetTagsInput",
                     placeholder: "comma, separated, tags",
                     value: "{tags}",
                     oninput: move |e| tags.set(e.value()),
                 }
-                label { r#for: "snippetFolderSelect", "Folder:" }
+                label { r#for: "snippetFolderSelect", "Folder" }
                 div { class: "folder-selector-container",
                     select {
                         id: "snippetFolderSelect",
@@ -145,7 +138,7 @@ fn SnippetModal(folder: String, text: String, tags: String, compiled: bool) -> E
                     rsx! {
                     div { id: "inlineFolderCreation", class: "inline-folder-creation",
                         style: if shown { "display: block;" } else { "display: none;" },
-                        label { r#for: "newFolderNameInput", "New Folder Name:" }
+                        label { r#for: "newFolderNameInput", "New Folder Name" }
                         div { class: "inline-folder-input-container",
                             input {
                                 r#type: "text",
@@ -169,10 +162,10 @@ fn SnippetModal(folder: String, text: String, tags: String, compiled: bool) -> E
                     }
                 }
                 div { class: "modal-buttons",
-                    button { id: "createSnippetConfirmBtn", onclick: move |_| create(),
+                    button { id: "cancelSnippetBtn", class: "character-builder-btn character-builder-btn-secondary", onclick: move |_| ui.modal.set(Modal::None), "Cancel" }
+                    button { id: "createSnippetConfirmBtn", class: "character-builder-btn character-builder-btn-primary", onclick: move |_| create(),
                         if compiled { "Save Snippet" } else { "Create" }
                     }
-                    button { id: "cancelSnippetBtn", onclick: move |_| ui.modal.set(Modal::None), "Cancel" }
                 }
             }
         }
@@ -210,7 +203,7 @@ fn BoardModal(folder: String) -> Element {
         div { id: "boardModal", class: "modal", role: "dialog", aria_modal: "true", style: "display: flex;",
             div { class: "modal-content",
                 h3 { id: "boardModalTitle", "Create Board" }
-                label { r#for: "boardNameInput", "Board Name:" }
+                label { r#for: "boardNameInput", "Board Name" }
                 input {
                     id: "boardNameInput",
                     placeholder: "Enter board name...",
@@ -218,14 +211,14 @@ fn BoardModal(folder: String) -> Element {
                     oninput: move |e| name.set(e.value()),
                     onmounted: focus,
                 }
-                label { r#for: "boardTagsInput", "Tags:" }
+                label { r#for: "boardTagsInput", "Tags" }
                 input {
                     id: "boardTagsInput",
                     placeholder: "comma, separated, tags",
                     value: "{tags}",
                     oninput: move |e| tags.set(e.value()),
                 }
-                label { r#for: "boardFolderSelect", "Folder:" }
+                label { r#for: "boardFolderSelect", "Folder" }
                 div { class: "folder-selector-container",
                     select {
                         id: "boardFolderSelect",
@@ -242,8 +235,8 @@ fn BoardModal(folder: String) -> Element {
                     }
                 }
                 div { class: "modal-buttons",
-                    button { id: "createBoardConfirmBtn", onclick: create, "Create" }
-                    button { id: "cancelBoardBtn", onclick: move |_| ui.modal.set(Modal::None), "Cancel" }
+                    button { id: "cancelBoardBtn", class: "character-builder-btn character-builder-btn-secondary", onclick: move |_| ui.modal.set(Modal::None), "Cancel" }
+                    button { id: "createBoardConfirmBtn", class: "character-builder-btn character-builder-btn-primary", onclick: create, "Create" }
                 }
             }
         }
@@ -268,7 +261,7 @@ fn EditSnippetModal(path: String, text: String, tags: String) -> Element {
         div { id: "editSnippetModal", class: "modal", role: "dialog", aria_modal: "true", style: "display: flex;",
             div { class: "modal-content",
                 h3 { "Edit Snippet" }
-                label { r#for: "editSnippetTextInput", "Snippet Text:" }
+                label { r#for: "editSnippetTextInput", "Snippet Text" }
                 textarea {
                     id: "editSnippetTextInput",
                     placeholder: "Enter your snippet text here...",
@@ -277,7 +270,7 @@ fn EditSnippetModal(path: String, text: String, tags: String) -> Element {
                     oninput: move |e| text.set(e.value()),
                     onmounted: focus,
                 }
-                label { r#for: "editSnippetTagsInput", "Tags:" }
+                label { r#for: "editSnippetTagsInput", "Tags" }
                 input {
                     id: "editSnippetTagsInput",
                     placeholder: "comma, separated, tags",
@@ -285,8 +278,8 @@ fn EditSnippetModal(path: String, text: String, tags: String) -> Element {
                     oninput: move |e| tags.set(e.value()),
                 }
                 div { class: "modal-buttons",
-                    button { id: "saveEditedSnippetBtn", onclick: save, "Save" }
-                    button { id: "cancelEditSnippetBtn", onclick: move |_| ui.modal.set(Modal::None), "Cancel" }
+                    button { id: "cancelEditSnippetBtn", class: "character-builder-btn character-builder-btn-secondary", onclick: move |_| ui.modal.set(Modal::None), "Cancel" }
+                    button { id: "saveEditedSnippetBtn", class: "character-builder-btn character-builder-btn-primary", onclick: save, "Save" }
                 }
             }
         }
@@ -320,8 +313,10 @@ fn FolderModal() -> Element {
                     onkeydown: move |e| if e.key() == Key::Enter { create() },
                     onmounted: focus,
                 }
-                button { id: "createFolderConfirmBtn", onclick: move |_| create(), "Create" }
-                button { id: "cancelFolderBtn", onclick: move |_| ui.modal.set(Modal::None), "Cancel" }
+                div { class: "modal-buttons",
+                    button { id: "cancelFolderBtn", class: "character-builder-btn character-builder-btn-secondary", onclick: move |_| ui.modal.set(Modal::None), "Cancel" }
+                    button { id: "createFolderConfirmBtn", class: "character-builder-btn character-builder-btn-primary", onclick: move |_| create(), "Create" }
+                }
             }
         }
     }

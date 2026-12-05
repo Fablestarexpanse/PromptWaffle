@@ -512,7 +512,7 @@ pub fn InlineFolderCreation() -> Element {
     };
     rsx! {
         div { id: "inlineFolderCreation", class: "inline-folder-creation", style: "display: block;",
-            label { r#for: "newFolderNameInput", "New Folder Name:" }
+            label { r#for: "newFolderNameInput", "New Folder Name" }
             div { class: "inline-folder-input-container",
                 input {
                     r#type: "text",

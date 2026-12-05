@@ -228,7 +228,7 @@ pub fn MetadataPanel() -> Element {
             }
             div { class: "metadata-content",
                 div { class: "metadata-field",
-                    label { r#for: "checkpointInput", "Checkpoint:" }
+                    label { r#for: "checkpointInput", "Checkpoint" }
                     input {
                         r#type: "text",
                         id: "checkpointInput",
@@ -241,7 +241,7 @@ pub fn MetadataPanel() -> Element {
                     }
                 }
                 div { class: "metadata-field",
-                    label { r#for: "cfgInput", "CFG Scale:" }
+                    label { r#for: "cfgInput", "CFG Scale" }
                     input {
                         r#type: "number",
                         id: "cfgInput",
@@ -257,7 +257,7 @@ pub fn MetadataPanel() -> Element {
                     }
                 }
                 div { class: "metadata-field",
-                    label { r#for: "seedInput", "Seed:" }
+                    label { r#for: "seedInput", "Seed" }
                     input {
                         r#type: "number",
                         id: "seedInput",
@@ -270,7 +270,7 @@ pub fn MetadataPanel() -> Element {
                     }
                 }
                 div { class: "metadata-field",
-                    label { r#for: "stepsInput", "Steps:" }
+                    label { r#for: "stepsInput", "Steps" }
                     input {
                         r#type: "number",
                         id: "stepsInput",
@@ -285,7 +285,7 @@ pub fn MetadataPanel() -> Element {
                     }
                 }
                 div { class: "metadata-field",
-                    label { r#for: "samplerInput", "Sampler:" }
+                    label { r#for: "samplerInput", "Sampler" }
                     select {
                         id: "samplerInput",
                         value: v("sampler"),
@@ -300,7 +300,7 @@ pub fn MetadataPanel() -> Element {
                     }
                 }
                 div { class: "metadata-field",
-                    label { r#for: "schedulerInput", "Scheduler:" }
+                    label { r#for: "schedulerInput", "Scheduler" }
                     select {
                         id: "schedulerInput",
                         value: v("scheduler"),
@@ -315,7 +315,7 @@ pub fn MetadataPanel() -> Element {
                     }
                 }
                 div { class: "metadata-field",
-                    label { r#for: "clipskipInput", "Clip Skip:" }
+                    label { r#for: "clipskipInput", "Clip Skip" }
                     input {
                         r#type: "number",
                         id: "clipskipInput",
@@ -330,7 +330,7 @@ pub fn MetadataPanel() -> Element {
                     }
                 }
                 div { class: "metadata-field",
-                    label { r#for: "sizeInput", "Size:" }
+                    label { r#for: "sizeInput", "Size" }
                     input {
                         r#type: "text",
                         id: "sizeInput",
@@ -343,7 +343,7 @@ pub fn MetadataPanel() -> Element {
                     }
                 }
                 div { class: "metadata-field",
-                    label { r#for: "negativePromptInput", "Negative Prompt:" }
+                    label { r#for: "negativePromptInput", "Negative Prompt" }
                     textarea {
                         id: "negativePromptInput",
                         placeholder: "Enter negative prompt...",

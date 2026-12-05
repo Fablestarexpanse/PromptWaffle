@@ -6847,3 +6847,227 @@ textarea::placeholder,
   width: 14px;
   height: 14px;
 }
+
+/* Dialogs pass (2026-12-05). One backdrop for every dialog: 70% black,
+   no blur (DESIGN.md No-Glass rule). Character Builder used no blur and
+   the others 4px, so they looked like different kinds of window. */
+.modal,
+.color-picker-modal,
+.image-viewer-overlay,
+.tutorial-backdrop,
+.promptkit-modal,
+.promptkit-save-modal,
+.character-builder-modal {
+  backdrop-filter: none;
+  background-color: rgba(0, 0, 0, 0.7);
+}
+/* Counts and descriptions a user reads: Text Fog, not Text Smoke
+   (#6b7280 was 3.1:1 and 3.9:1). */
+.wildcard-count,
+.character-description {
+  color: var(--text-secondary);
+}
+
+/* Wildcard Studio, dialogs pass. Title left-aligned with a one-line
+   explainer; the close X stays at the right. */
+.promptkit-header {
+  justify-content: flex-start;
+  padding-right: 48px;
+}
+.promptkit-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.promptkit-header h2 {
+  font-size: 20px;
+}
+.promptkit-intro {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.4;
+}
+/* One scroll container: the category list grows with the dialog. */
+.promptkit-wildcard-categories {
+  max-height: none;
+  overflow: visible;
+  padding-right: 0;
+}
+/* Unlocked reads as off (no fill); locked is the filled state. */
+.wildcard-lock-btn {
+  background: transparent;
+}
+.wildcard-lock-btn.locked {
+  background: var(--bg-active);
+  color: var(--text-primary);
+  box-shadow: inset 0 0 0 1px var(--accent-primary);
+}
+/* The prompt first; its three parts folded away. */
+.promptkit-output #promptKitPositiveOutput {
+  min-height: 140px;
+}
+.promptkit-parts {
+  margin-top: 12px;
+}
+.promptkit-parts summary {
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 4px 0;
+}
+.promptkit-parts summary:hover {
+  color: var(--text-primary);
+}
+.promptkit-parts[open] summary {
+  margin-bottom: 8px;
+}
+/* Pinned footer: save fields on one row, buttons below. */
+.promptkit-actions {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+.promptkit-save-fields {
+  display: grid;
+  grid-template-columns: 2fr 2fr 1.5fr;
+  gap: 12px;
+}
+.promptkit-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.promptkit-field label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.promptkit-field input,
+.promptkit-field select {
+  height: 36px;
+  padding: 0 10px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  font-size: 13px;
+  box-sizing: border-box;
+  width: 100%;
+}
+.promptkit-field input:focus,
+.promptkit-field select:focus {
+  outline: none;
+  border-color: var(--accent-primary);
+}
+.promptkit-field.invalid input {
+  border-color: var(--accent-danger);
+}
+.promptkit-field-error {
+  color: #f87171;
+  font-size: 12px;
+}
+.promptkit-action-buttons {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+}
+.promptkit-action-buttons #promptKitClearBtn {
+  margin-right: auto;
+}
+.promptkit-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+@media (max-width: 1100px) {
+  .promptkit-save-fields {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* Character Builder, dialogs pass: one footer row. Clear on the left;
+   Copy and Export quiet; Add to Board secondary; Save the one primary. */
+.character-builder-actions {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+.character-builder-actions .main-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.character-builder-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-secondary);
+}
+.character-builder-ghost:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.character-builder-ghost svg {
+  width: 15px;
+  height: 15px;
+}
+.character-builder-btn-primary {
+  background: var(--accent-hover);
+}
+.character-builder-btn-primary:hover {
+  background: #4338ca;
+}
+.promptkit-wildcard-category-header .category-source {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 400;
+}
+/* Selected library row is indigo: its text and icons go white. */
+.character-item.selected .character-description,
+.character-item.selected .character-actions .character-action-btn {
+  color: rgba(255, 255, 255, 0.85);
+}
+/* Flatter studio and builder: a wildcard row is a row inside its category
+   (divider, no box), and an image slot is a dashed drop area, not a card
+   inside the editor card. */
+.promptkit-wildcard-grid .promptkit-wildcard-item {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  border-radius: 0;
+  border-top: 1px solid var(--border-subtle);
+}
+.promptkit-wildcard-grid .promptkit-wildcard-item:first-child {
+  border-top: none;
+}
+.promptkit-wildcard-category.expanded .promptkit-wildcard-grid {
+  background: transparent;
+}
+.character-image-sections .character-image-section {
+  background: transparent;
+  box-shadow: none;
+  border: 1px dashed var(--border-medium);
+}
+/* Studio sections are groups, not boxes: a heading and space set them
+   apart, so the category accordions are the only framed things. */
+.promptkit-left .promptkit-section,
+.promptkit-right .promptkit-section {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+}
+.promptkit-left,
+.promptkit-right {
+  gap: 24px;
+}

@@ -113,6 +113,7 @@ pub fn Tutorial(shown: bool) -> Element {
     let last = i + 1 == STEPS.len();
     rsx! {
         div { id: "tutorialOverlay", class: "tutorial-overlay", style: "display: flex;",
+            role: "dialog", aria_modal: "true", aria_labelledby: "tutorialTitle",
             div { class: "tutorial-backdrop", onclick: move |_| finish(ui, step) }
             div { class: "tutorial-container",
                 div { class: "tutorial-header",
