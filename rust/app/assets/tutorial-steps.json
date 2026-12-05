@@ -15,8 +15,13 @@
   ""
  ],
  [
-  "Make it yours",
-  "Snippet in the sidebar makes a new snippet (Ctrl+N). Select text inside a card to split it into two cards. Wildcard Studio and Character Builder in the toolbar build bigger snippets. Keyboard shortcuts and this tour live in the … menu next to the logo.",
+  "Make your own snippets",
+  "Snippet in the sidebar makes a new snippet (Ctrl+N). Select text inside a card to split it into two cards.",
+  ""
+ ],
+ [
+  "Build bigger snippets",
+  "Characters and Wildcards in the toolbar open Character Builder and Wildcard Studio, which build bigger snippets from parts. Keyboard shortcuts and this tour live in the … menu next to the logo.",
   ""
  ]
 ]

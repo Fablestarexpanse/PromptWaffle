@@ -121,7 +121,20 @@ pub fn FoldersContainer() -> Element {
                     }
                 }
             }
-            Items { entries, depth: 0, parent_path: String::new() }
+            // Loose snippets and boards get a heading under the folders, so
+            // they read as a group, not as stray rows (critique 7 F35).
+            {
+                let (folders, loose): (Vec<Entry>, Vec<Entry>) =
+                    entries.into_iter().partition(|e| matches!(e, Entry::Folder { .. }));
+                let heading = !folders.is_empty() && !loose.is_empty();
+                rsx! {
+                    Items { entries: folders, depth: 0, parent_path: String::new() }
+                    if heading {
+                        div { class: "tree-heading", role: "presentation", "Not in a folder" }
+                    }
+                    Items { entries: loose, depth: 0, parent_path: String::new() }
+                }
+            }
         }
     }
 }
@@ -156,7 +169,9 @@ fn Items(entries: Vec<Entry>, depth: usize, parent_path: String) -> Element {
 /// `tree-indicator` for folders and snippets (`createTreeStyles` in utils.js).
 #[component]
 fn TreeIndicator(depth: usize, is_last: bool) -> Element {
-    let line_left = depth * DEPTH + 10;
+    // The stub leaves the parent's line and stops short of the chevron (it
+    // started at the chevron and read as an arrow; critique 7 F28).
+    let line_left = depth.saturating_sub(1) * DEPTH + 10;
     rsx! {
         div {
             class: "tree-indicator",
@@ -170,7 +185,7 @@ fn TreeIndicator(depth: usize, is_last: bool) -> Element {
             if depth > 0 {
                 div {
                     class: "tree-connector",
-                    style: "position: absolute; left: {line_left}px; top: 20px; width: 10px; height: 1px; background: {CONNECTOR_BG};",
+                    style: "position: absolute; left: {line_left}px; top: 20px; width: 6px; height: 1px; background: {CONNECTOR_BG};",
                 }
             }
         }
@@ -396,7 +411,7 @@ fn SnippetItem(path: String, snippet: Snippet, depth: usize, is_last: bool) -> E
                     crate::board::add_to_board(ui, &p_key);
                 }
             },
-            style: "position: relative; display: flex; align-items: center; min-height: 60px; max-height: 60px; overflow: hidden; padding: 8px 8px 8px {pad}px; margin: 2px 0px;",
+            style: "position: relative; display: flex; align-items: center; min-height: 44px; max-height: 64px; overflow: hidden; padding: 8px 8px 8px {pad}px; margin: 2px 0px;",
             TreeIndicator { depth, is_last }
             span {
                 class: if character { "snippet-indicator character-indicator" } else { "snippet-indicator" },

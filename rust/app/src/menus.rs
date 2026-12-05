@@ -201,6 +201,7 @@ fn BoardMenu(menu: Menu) -> Element {
 fn ViewMenu(menu: Menu) -> Element {
     let mut ui = use_context::<Ui>();
     let on = ui.boards.read().settings.show_card_colors;
+    let prompt_colors = ui.boards.read().settings.show_compiled_colors;
     let meta_open = !*ui.meta_collapsed.read();
     rsx! {
         div {
@@ -212,6 +213,12 @@ fn ViewMenu(menu: Menu) -> Element {
                 onclick: move |_| { ui.menu.set(None); crate::board::click("toggleSnippetColorsBtn"); },
                 if on { Icon { name: "check" } } else { span { class: "menu-check-space" } }
                 "Card colors on the board"
+            }
+            div { id: "toggleColorMenuItem", class: "context-menu-item", role: "menuitemcheckbox", tabindex: "-1",
+                aria_checked: if prompt_colors { "true" } else { "false" },
+                onclick: move |_| { ui.menu.set(None); crate::board::click("toggleColorBtn"); },
+                if prompt_colors { Icon { name: "check" } } else { span { class: "menu-check-space" } }
+                "Card colors in the prompt"
             }
             div { id: "toggleMetadataMenuItem", class: "context-menu-item", role: "menuitemcheckbox", tabindex: "-1",
                 aria_checked: if meta_open { "true" } else { "false" },
@@ -254,12 +261,12 @@ fn AppMenu(menu: Menu) -> Element {
             div { id: "exportDataBtn", class: "context-menu-item", role: "menuitem", tabindex: "-1", title: "Export all data to ZIP file",
                 onclick: move |_| { ui.menu.set(None); crate::backup::export(ui); },
                 Icon { name: "download" }
-                "Export data"
+                "Back up…"
             }
             div { id: "importDataBtn", class: "context-menu-item", role: "menuitem", tabindex: "-1", title: "Import data from ZIP file",
                 onclick: move |_| { ui.menu.set(None); crate::backup::import(ui); },
                 Icon { name: "upload" }
-                "Import data"
+                "Restore backup…"
             }
             div { id: "verifyBackupBtn", class: "context-menu-item", role: "menuitem", tabindex: "-1", title: "Verify backup ZIP file",
                 onclick: move |_| { ui.menu.set(None); crate::backup::verify(ui); },

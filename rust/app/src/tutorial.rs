@@ -150,7 +150,7 @@ pub fn Tutorial(shown: bool) -> Element {
                     "U" => crate::update::check(ui, false),
                     "ArrowLeft" => back(step),
                     "ArrowRight" | "Enter" => next(ui, step),
-                    "Escape" => finish(ui, step),
+                    "Escape" => skip(step),
                     "Close" => close_top(ui),
                     "Copy" => crate::board::click("copyCompiledBtn"),
                     "Undo" => crate::board::undo(ui),
@@ -182,7 +182,8 @@ pub fn Tutorial(shown: bool) -> Element {
     rsx! {
         div { id: "tutorialOverlay", class: "tutorial-overlay", style: "display: flex;",
             role: "dialog", aria_modal: "true", aria_labelledby: "tutorialTitle",
-            div { class: "tutorial-backdrop", onclick: move |_| finish(ui, step) }
+            // A stray click outside the card does not end the tour (critique 7 F15).
+            div { class: "tutorial-backdrop" }
             div { id: "tutorialSpot", class: "tutorial-spot", aria_hidden: "true" }
             div { class: "tutorial-container",
                 div { class: "tutorial-header",
@@ -190,7 +191,7 @@ pub fn Tutorial(shown: bool) -> Element {
                     button {
                         id: "tutorialSkipBtn",
                         class: "tutorial-skip-btn",
-                        onclick: move |_| finish(ui, step),
+                        onclick: move |_| skip(step),
                         "Skip tour"
                     }
                 }
@@ -246,9 +247,12 @@ fn next(ui: Ui, mut step: Signal<Option<usize>>) {
     }
 }
 
-/// Finish, Skip, Escape, a backdrop click. Electron toasts even when the
-/// tour is not open (its Skip button is always in the page); here only an
-/// open tour finishes.
+/// Skip or Escape: close without a "completed" toast (critique 7 F15).
+fn skip(mut step: Signal<Option<usize>>) {
+    step.set(None);
+}
+
+/// Finish on the last step: the tour ran to the end, so say so.
 fn finish(mut ui: Ui, mut step: Signal<Option<usize>>) {
     if step().is_some() {
         step.set(None);
@@ -291,7 +295,13 @@ pub fn start(ui: Ui) {
 }
 
 /// What each tour step points at, in order.
-const TARGETS: [&str; 4] = ["#foldersContainer", "#promptBoard", ".compiled-prompt", ".board-header"];
+const TARGETS: [&str; 5] = [
+    "#foldersContainer",
+    "#promptBoard",
+    ".compiled-prompt",
+    "#newSnippetBtn",
+    ".board-header",
+];
 
 /// Places the tour beside its target: the ring over the target, the card
 /// to its right if there is room, else left, below or above, kept inside

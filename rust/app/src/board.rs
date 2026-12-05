@@ -583,11 +583,37 @@ fn nudge(mut ui: Ui, id: &str, dx: f64, dy: f64) {
         ui.toast("warning", "Card is locked. Unlock it to move it.");
         return;
     }
+    let before = prompt_place(ui, id);
     edit_card(ui, id, |m| {
         m.insert("x".into(), js_num((c.x + dx).max(0.0)));
         m.insert("y".into(), js_num((c.y + dy).max(0.0)));
     });
     save(ui);
+    // A move that changes the prompt order is read out (critique 7 F17).
+    let after = prompt_place(ui, id);
+    if after != before {
+        if let Some((i, n)) = after {
+            announce(&format!("Card now {} of {n} in the prompt", i + 1));
+        }
+    }
+}
+
+/// The card's place in the prompt order, and how many cards there are.
+fn prompt_place(ui: Ui, id: &str) -> Option<(usize, usize)> {
+    let boards = ui.boards.peek();
+    let order = boards
+        .get(&ui.active_board_id.peek())
+        .map(|b| boards.compile_order(b))
+        .unwrap_or_default();
+    order.iter().position(|o| o == id).map(|i| (i, order.len()))
+}
+
+/// Say something to a screen reader through the page's polite live region
+/// (#srAnnounce, in Toasts). Cleared first so the same words are re-read.
+pub fn announce(text: &str) {
+    document::eval(&format!(
+        "const r = document.getElementById('srAnnounce'); if (r) {{ r.textContent = ''; setTimeout(() => r.textContent = {text:?}, 50); }}"
+    ));
 }
 
 /// "Fit cards to view": every unlocked card that runs past the visible
@@ -665,6 +691,9 @@ fn reorder(mut ui: Ui, id: &str, earlier: bool) {
         m.insert("y".into(), js_num(a.y));
     });
     save(ui);
+    if let Some((i, n)) = prompt_place(ui, id) {
+        announce(&format!("Card now {} of {n} in the prompt", i + 1));
+    }
 }
 
 /// "1 card", "3 cards".
@@ -1263,8 +1292,9 @@ pub fn CardMenu(menu: Menu) -> Element {
                 Icon { name: lock_icon }
                 "{lock_text}"
             }
+            div { class: "context-menu-separator", role: "separator" }
             div {
-                class: "context-menu-item", role: "menuitem", tabindex: "-1",
+                class: "context-menu-item danger", role: "menuitem", tabindex: "-1",
                 onclick: move |_| {
                     ui.menu.set(None);
                     remove_card(ui, &id_x);
@@ -1558,6 +1588,28 @@ pub fn CompiledPrompt() -> Element {
                 div { class: "compiled-prompt-title",
                     h3 { "Prompt" }
                     span { class: "compiled-prompt-meta", "{meta}" }
+                    // Shown by OFF_BOARD_JS while cards sit past the board's
+                    // visible edge; a click brings the next one into view. In
+                    // the dock's header, so it never covers a card.
+                    div { id: "offBoardCue", class: "off-board-cue", hidden: true,
+                        button {
+                            r#type: "button",
+                            title: "Scroll the board to the next card out of view",
+                            onclick: move |_| {
+                                document::eval("const o = document.getElementById('offBoardCue')?.__off; if (o && o.length) o[0].scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });");
+                            },
+                            Icon { name: "arrow-right" }
+                            span {}
+                        }
+                        button {
+                            r#type: "button",
+                            id: "fitCardsBtn",
+                            title: "Move the cards that are out of view onto the visible board (Ctrl+Z puts them back)",
+                            onclick: move |_| fit_cards(ui),
+                            Icon { name: "minimize" }
+                            "Fit to view"
+                        }
+                    }
                 }
                 div { class: "compiled-prompt-buttons",
                     button { id: "toggleColorBtn", class: "dock-btn", title: "Show card colors in the prompt",
@@ -1565,7 +1617,7 @@ pub fn CompiledPrompt() -> Element {
                         disabled: cards == 0,
                         onclick: move |_| click("toggleColorBtn"),
                         Icon { name: "droplet" }
-                        span { "Highlight" }
+                        span { "Card colors" }
                     }
                     button { id: "saveCompiledBtn", class: "dock-btn", title: "Save the prompt as a new snippet",
                         disabled: cards == 0,
@@ -1577,7 +1629,7 @@ pub fn CompiledPrompt() -> Element {
                         disabled: cards == 0,
                         onclick: move |_| click("exportToObsidianBtn"),
                         Icon { name: "file-text" }
-                        span { "Export" }
+                        span { "Export .md" }
                     }
                     button {
                         id: "expandCompiledBtn",
@@ -1591,8 +1643,10 @@ pub fn CompiledPrompt() -> Element {
                         },
                         if expanded {
                             Icon { name: "minimize-2" }
+                            span { "Shrink" }
                         } else {
                             Icon { name: "maximize-2" }
+                            span { "Expand" }
                         }
                     }
                     // Send to ComfyUI is gone until it is reworked; copying is
