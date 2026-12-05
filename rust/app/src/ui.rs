@@ -79,6 +79,8 @@ pub enum Pending {
     Nothing,
     /// Discard Character Builder's unsaved changes and start a new one.
     ClearCharacter,
+    /// Empty the active board's image metadata fields.
+    ClearMetadata,
 }
 
 #[derive(Clone, PartialEq, Debug)]

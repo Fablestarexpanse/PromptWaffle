@@ -7948,3 +7948,110 @@ body .notyf.notyf--top {
 @media (prefers-reduced-motion: reduce) {
   .promptkit-parts summary::before { transition: none; }
 }
+
+/* Critique 7 F13: the metadata heading says what the panel holds. */
+.metadata-heading {
+  min-width: 0;
+}
+.metadata-subtitle {
+  margin: 2px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.metadata-panel.collapsed .metadata-subtitle {
+  display: none;
+}
+/* Critique 7 F14: the footer actions are quiet text rows, not four
+   bordered slabs. */
+.metadata-actions {
+  gap: 2px;
+}
+body .metadata-actions .metadata-btn.secondary {
+  justify-content: flex-start;
+  white-space: nowrap;
+  padding: 6px 10px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-secondary);
+}
+body .metadata-actions .metadata-btn.secondary:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+body .metadata-actions .metadata-btn.secondary:focus-visible {
+  border-color: var(--border-focus);
+}
+body .metadata-actions .metadata-btn.secondary:disabled {
+  background: transparent !important;
+}
+
+/* Critique 7 F21: the dialog title has room above the first field. */
+.modal-content .dialog-header {
+  margin-bottom: 16px;
+}
+/* Critique 7 F22: a focused field keeps its fill; the ring says focus. */
+.modal-content input:focus,
+.modal-content textarea:focus,
+.modal-content select:focus {
+  background: var(--bg-input);
+}
+/* Critique 7 F23: why the primary button is off, beside it. */
+.modal-buttons .modal-hint {
+  margin-right: auto;
+  align-self: center;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+/* Critique 7 F24: the Builder's buttons stay right with or without a
+   hint on the left. */
+.character-builder-actions .main-actions {
+  margin-left: auto;
+}
+/* Critique 7 F25: the empty preview is a hint, not prompt text. */
+.character-side .character-preview-text.empty {
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+/* Critique 7 F13: heading and lock button align at the top once the
+   subtitle adds a line. */
+.metadata-panel:not(.collapsed) .metadata-header {
+  align-items: flex-start;
+  gap: 12px;
+}
+
+/* Critique 7 F33: the colour in use carries an indigo ring; Cancel is a
+   real secondary button and Reset steps aside to the left. */
+.preset-color.selected .preset-color-swatch {
+  box-shadow: 0 0 0 2px var(--bg-panel), 0 0 0 4px var(--border-focus);
+}
+.preset-color:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+.color-picker-buttons .cancel-btn {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-medium);
+  color: var(--text-primary);
+}
+.color-picker-buttons .reset-btn {
+  margin-right: auto;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-secondary);
+}
+.color-picker-buttons .reset-btn:hover {
+  background: var(--bg-hover);
+  border-color: transparent;
+  color: var(--text-primary);
+}
+/* Critique 7 F34: Apply waits for a whole hex value. */
+.color-picker-buttons .apply-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.color-hex-input[aria-invalid='true'],
+.color-hex-input[aria-invalid='true']:focus {
+  border-color: var(--accent-danger);
+}

@@ -212,12 +212,26 @@ fn fill_from_image(mut ui: Ui, path: &str) {
     set_fields(ui, &f);
 }
 
+/// Clear asks first when there is something to lose: nothing undoes it
+/// (critique 7 F12).
 fn clear(mut ui: Ui) {
     let id = ui.active_board_id.peek().clone();
     if ui.meta.peek().locked(&id) {
         ui.toast("warning", "Metadata is locked. Unlock it to clear.");
         return;
     }
+    if meta::format_for_copy(&ui.meta.peek().fields(&id)).is_empty() {
+        return;
+    }
+    ui.modal.set(crate::ui::Modal::Confirm {
+        title: "Clear metadata".into(),
+        message: "Empty every metadata field for this board? This can't be undone.".into(),
+        confirm: "Clear".into(),
+        action: crate::ui::Pending::ClearMetadata,
+    });
+}
+
+pub fn clear_now(mut ui: Ui) {
     set_fields(ui, &meta::empty());
     ui.toast("info", "Metadata cleared!");
 }
@@ -272,7 +286,13 @@ pub fn MetadataPanel() -> Element {
                 Icon { name: chevron }
             }
             div { class: "metadata-header",
-                h3 { "Image metadata" }
+                div { class: "metadata-heading",
+                    h3 { "Image metadata" }
+                    // What the panel is for and where Paste reads from (F13).
+                    p { class: "metadata-subtitle",
+                        "Settings behind this board's images."
+                    }
+                }
                 div { class: "metadata-header-controls",
                     button {
                         id: "lockMetadataBtn",
@@ -431,6 +451,7 @@ pub fn MetadataPanel() -> Element {
                     button {
                         id: "pasteMetadataBtn",
                         class: "metadata-btn secondary",
+                        title: "Fill the fields from A1111-style parameters text on the clipboard",
                         disabled: locked,
                         opacity,
                         cursor: btn_cursor,
