@@ -8,7 +8,7 @@ use crate::ui::{
     Drag, Gesture, Menu, MenuKind, Modal, Pending, Picker, Selection, Ui, BOARD_TARGET,
 };
 use dioxus::prelude::*;
-use pw_core::board::{board_tags, card_tags, js_num, Card};
+use pw_core::board::{board_tags, card_tags, joints, js_num, snap_target, Card};
 use pw_core::color::{is_hex6, pointer_for, wheel_pick};
 use serde_json::json;
 
@@ -148,6 +148,34 @@ pub fn PromptBoard() -> Element {
         .collect();
     let order = board.map(|b| boards.compile_order(b)).unwrap_or_default();
     let total = order.len();
+    // Snapped pairs drawn joined, and where a dragged card would snap.
+    let laid: Vec<Card> = cards.iter().map(|c| c.0.clone()).collect();
+    let joined = joints(&laid);
+    let bg_of = |c: &Card| if show_colors { c.color_or_default().to_string() } else { "#36393f".to_string() };
+    let joint_at = |l: &Card, r: &Card| {
+        let y = l.y + l.height.min(r.height) / 2.0 - 20.0;
+        format!("left: {}px; top: {y}px; background-color: {};", l.x + l.width - 1.0, bg_of(l))
+    };
+    let joint_els: Vec<(String, String)> = joined
+        .iter()
+        .filter_map(|(l, r)| {
+            let (l, r) = (laid.iter().find(|c| c.id == *l)?, laid.iter().find(|c| c.id == *r)?);
+            Some((format!("{}-{}", l.id, r.id), joint_at(l, r)))
+        })
+        .collect();
+    let preview = ui
+        .gesture
+        .read()
+        .clone()
+        .filter(|g| !g.resize)
+        .and_then(|g| {
+            let m = laid.iter().find(|c| c.id == g.card_id)?;
+            let (to, x, y) = snap_target(&laid, m)?;
+            let t = laid.iter().find(|c| c.id == to)?;
+            let ghost = format!("left: {x}px; top: {y}px; width: {}px; height: {}px;", m.width, m.height);
+            let at = Card { x, y, ..m.clone() };
+            Some((ghost, joint_at(t, &at)))
+        });
     let over = ui.drag_over.read().as_deref() == Some(BOARD_TARGET);
     rsx! {
         div { id: "promptBoard",
@@ -213,8 +241,17 @@ pub fn PromptBoard() -> Element {
                     promptkit,
                     order: order.iter().position(|id| *id == card.id).map(|i| i + 1),
                     total,
-                    bg: if show_colors { card.color_or_default().to_string() } else { "#36393f".to_string() },
+                    bg: bg_of(&card),
+                    joined_left: joined.iter().any(|(_, r)| *r == card.id),
+                    joined_right: joined.iter().any(|(l, _)| *l == card.id),
                 }
+            }
+            for (key, style) in joint_els {
+                div { key: "{key}", class: "card-joint", style, aria_hidden: "true" }
+            }
+            if let Some((ghost, joint)) = preview {
+                div { class: "snap-ghost", style: ghost, aria_hidden: "true" }
+                div { class: "card-joint preview", style: joint, aria_hidden: "true" }
             }
         }
     }
@@ -230,6 +267,9 @@ struct BoardCardProps {
     /// Place in the compiled prompt; None when the card adds no text.
     order: Option<usize>,
     total: usize,
+    /// Snapped onto the card to its left / has a card snapped to its right.
+    joined_left: bool,
+    joined_right: bool,
 }
 
 #[component]
@@ -243,6 +283,12 @@ fn BoardCard(props: BoardCardProps) -> Element {
     }
     if c.width <= 220.0 {
         class.push("min-width");
+    }
+    if props.joined_left {
+        class.push("joined-left");
+    }
+    if props.joined_right {
+        class.push("joined-right");
     }
     match &gesture {
         Some(g) if g.resize => class.push("resizing"),
@@ -427,6 +473,8 @@ pub fn save(mut ui: Ui) -> bool {
     let data = ui.data.peek().clone();
     let active = ui.active_board_id.peek().clone();
     let expanded = *ui.compiled_expanded.peek();
+    // Links whose cards were moved apart or removed go with this save.
+    ui.boards.write().prune_links();
     let result = ui.boards.peek().save(&data, &active, expanded);
     match result {
         Ok(()) => {
@@ -1143,15 +1191,38 @@ pub fn GestureLayer() -> Element {
                 let Some(g) = ui.gesture.peek().clone() else { return };
                 ui.gesture.set(None);
                 let Some(c) = card(ui, &g.card_id) else { return };
+                let snap = if g.resize {
+                    None
+                } else {
+                    let all = ui
+                        .boards
+                        .peek()
+                        .get(&ui.active_board_id.peek())
+                        .map(pw_core::board::cards)
+                        .unwrap_or_default();
+                    snap_target(&all, &c)
+                };
                 edit_card(ui, &g.card_id, |m| {
                     if g.resize {
                         // stopResize: parseInt of the style, then the minimums.
                         m.insert("width".into(), js_num(c.width.trunc().max(220.0)));
                         m.insert("height".into(), js_num(c.height.trunc().max(140.0)));
                     } else {
-                        // stopDrag: Math.round.
-                        m.insert("x".into(), js_num((c.x + 0.5).floor()));
-                        m.insert("y".into(), js_num((c.y + 0.5).floor()));
+                        // Near another card's right end: snap flush beside
+                        // it and link the two (visual only). Otherwise
+                        // stopDrag's Math.round, and any old link goes.
+                        match snap.clone() {
+                            Some((to, x, y)) => {
+                                m.insert("x".into(), js_num(x));
+                                m.insert("y".into(), js_num(y));
+                                m.insert("linkedTo".into(), json!(to));
+                            }
+                            None => {
+                                m.insert("x".into(), js_num((c.x + 0.5).floor()));
+                                m.insert("y".into(), js_num((c.y + 0.5).floor()));
+                                m.remove("linkedTo");
+                            }
+                        }
                     }
                 });
                 save(ui);

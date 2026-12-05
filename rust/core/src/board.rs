@@ -25,6 +25,9 @@ pub struct Card {
     pub locked: bool,
     pub color: Option<String>,
     pub custom_text: Option<String>,
+    /// `linkedTo`: the card this one is snapped onto the right end of.
+    /// Visual only; the compiled prompt ignores it.
+    pub linked_to: Option<String>,
 }
 
 fn num_or(v: &Value, default: f64) -> f64 {
@@ -50,6 +53,7 @@ impl Card {
             locked: v["locked"].as_bool().unwrap_or(false),
             color: nonempty(&v["color"]),
             custom_text: nonempty(&v["customText"]),
+            linked_to: nonempty(&v["linkedTo"]),
         }
     }
 
@@ -427,7 +431,9 @@ impl Boards {
             .get_mut("cards")?
             .as_array_mut()?;
         let i = cards.iter().position(|c| c["id"] == card_id)?;
-        Some((i, cards.remove(i)))
+        let taken = cards.remove(i);
+        self.prune_links();
+        Some((i, taken))
     }
 
     /// Put a card taken by `take_card` back where it was.
@@ -454,7 +460,9 @@ impl Boards {
         };
         let before = cards.len();
         cards.retain(|c| c["id"] != card_id);
-        cards.len() != before
+        let removed = cards.len() != before;
+        self.prune_links();
+        removed
     }
 
     /// saveApplicationState: boards/boards.json (the board list),
@@ -998,5 +1006,74 @@ impl Boards {
             return None;
         }
         Some(self.boards.remove(i))
+    }
+}
+
+/// How far (px) a dragged card's left edge may be from another card's right
+/// end and still snap onto it.
+pub const SNAP_DISTANCE: f64 = 24.0;
+
+/// Slack for "flush", since positions are rounded on drop.
+const TOUCH: f64 = 1.0;
+
+fn touching(left: &Card, right: &Card) -> bool {
+    (right.x - (left.x + left.width)).abs() <= TOUCH && (right.y - left.y).abs() <= TOUCH
+}
+
+/// Snapped pairs that still sit flush, as (left id, right id). A link whose
+/// cards were pulled apart, or whose left card is gone, is not one.
+pub fn joints(cards: &[Card]) -> Vec<(String, String)> {
+    cards
+        .iter()
+        .filter_map(|r| {
+            let to = r.linked_to.as_deref()?;
+            let l = cards.iter().find(|c| c.id == to && c.id != r.id)?;
+            touching(l, r).then(|| (l.id.clone(), r.id.clone()))
+        })
+        .collect()
+}
+
+/// Where `moving` would snap while dragged: the nearest card whose right end
+/// its left edge is within SNAP_DISTANCE of, with half the shorter card's
+/// height overlapping, and that has nothing snapped to it yet. Returns the
+/// card's id and the flush position (its right end, its top).
+pub fn snap_target(cards: &[Card], moving: &Card) -> Option<(String, f64, f64)> {
+    let taken: Vec<String> = joints(cards)
+        .into_iter()
+        .filter(|(_, r)| *r != moving.id)
+        .map(|(l, _)| l)
+        .collect();
+    cards
+        .iter()
+        .filter(|t| t.id != moving.id && t.linked_to.as_deref() != Some(&moving.id))
+        .filter(|t| !taken.contains(&t.id))
+        .filter_map(|t| {
+            let dx = moving.x - (t.x + t.width);
+            let overlap = (moving.y + moving.height).min(t.y + t.height) - moving.y.max(t.y);
+            (dx.abs() <= SNAP_DISTANCE && overlap >= moving.height.min(t.height) / 2.0)
+                .then(|| (dx.abs() + (moving.y - t.y).abs(), t))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, t)| (t.id.clone(), t.x + t.width, t.y))
+}
+
+impl Boards {
+    /// Drop every `linkedTo` that no longer joins two flush cards (moved
+    /// apart, or the other card removed). True if any went.
+    pub fn prune_links(&mut self) -> bool {
+        let mut changed = false;
+        for b in &mut self.boards {
+            let all = cards(b);
+            let keep: Vec<String> = joints(&all).into_iter().map(|(_, r)| r).collect();
+            let Some(Value::Array(list)) = b.get_mut("cards") else { continue };
+            for c in list.iter_mut().filter_map(Value::as_object_mut) {
+                let id = c.get("id").and_then(Value::as_str).unwrap_or_default();
+                if c.contains_key("linkedTo") && !keep.iter().any(|k| k == id) {
+                    c.remove("linkedTo");
+                    changed = true;
+                }
+            }
+        }
+        changed
     }
 }

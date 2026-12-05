@@ -7757,6 +7757,73 @@ body .notyf__icon--error {
 #tutorialDescription {
   text-wrap: pretty;
 }
+
+/* Snapped cards: a card dropped near another's right end joins it flush.
+   The seam's corners square off so the pair reads as one strip, and a
+   knuckle of the left card's colour sits in the right card's edge. Visual
+   only: the compiled prompt ignores links. */
+.board-card.joined-right {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.board-card.joined-left {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  /* Room for the tab, so it never sits on the card's text. */
+  padding-left: 30px;
+  animation: pw-join-seat 0.22s ease-out;
+}
+/* No hover lift: a lifted card would come off its joint. */
+.board-card.joined-left:hover,
+.board-card.joined-right:hover {
+  transform: none;
+}
+.card-joint {
+  position: absolute;
+  z-index: 11;
+  width: 20px;
+  height: 40px;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-left: 0;
+  border-radius: 0 20px 20px 0;
+  /* Raised over the right card, so it reads as a tab sitting in a socket. */
+  box-shadow: 3px 0 6px rgba(0, 0, 0, 0.45);
+  background-image: linear-gradient(rgba(0, 0, 0, 0.38), rgba(0, 0, 0, 0.38));
+  pointer-events: none;
+  transform-origin: left center;
+  animation: pw-joint-in 0.18s ease-out;
+}
+/* While dragging: where the card will land, and the joint it will make. */
+.card-joint.preview {
+  opacity: 0.6;
+  animation: none;
+}
+.snap-ghost {
+  position: absolute;
+  z-index: 5;
+  box-sizing: border-box;
+  border: 1px solid var(--accent-primary);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  background: rgba(99, 102, 241, 0.08);
+  pointer-events: none;
+}
+@keyframes pw-joint-in {
+  from {
+    transform: scaleX(0.3);
+    opacity: 0.4;
+  }
+}
+@keyframes pw-join-seat {
+  from {
+    box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.55);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card-joint,
+  .board-card.joined-left {
+    animation: none;
+  }
 /* Critique 7 F26: the out-of-view cue and Fit sit in the dock's header,
    so they never cover a card. */
 .compiled-prompt-title .off-board-cue {
