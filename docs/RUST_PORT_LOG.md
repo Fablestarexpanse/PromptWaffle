@@ -954,6 +954,29 @@ show a run.
   - Below 1100px the ghost buttons show icons only.
   - Labels changed: "Copy to Clipboard" -> "Copy", "Highlight cards" ->
     "Highlight", "Export to Markdown" -> "Export".
+- Critique 4 P1 fixes (Ronan: "The 4 major issues"):
+  - F1: the main column is now exactly the window's height and the board
+    takes what the toolbar and dock leave, so the dock no longer covers
+    the board's bottom or its scrollbar. The board's padding made it 16px
+    too tall until box-sizing became border-box. A "N cards out of view"
+    pill (bottom left of the board) appears while cards are less than
+    half visible; clicking it scrolls to the next one. It is polled every
+    400 ms from JS (OFF_BOARD_JS). Also checked with the metadata panel
+    open.
+  - F2: closing Character Builder or Wildcard Studio keeps the draft
+    instead of asking. The builder keeps a changed form or picked images;
+    the studio keeps its picks when the wildcards are unchanged. Clear
+    and Clear All start over; a successful Studio save clears the picks.
+    No "still here" toast: it covered the builder's close button, and the
+    kept fields show it anyway.
+  - F3: error toasts stay until dismissed; warnings last 6 s and the rest
+    3 s. Every toast has a dismiss X. Errors use role=alert, the rest
+    role=status. "(os error N)" text becomes a plain sentence for codes
+    2/3/5/32/33/39/112 and network failures (ui::plain_error, unit
+    tested).
+  - F4/F5: Character Builder's text "x" is now a named ghost X ("Close
+    Character Builder"). Keyboard Shortcuts gained the same X in its
+    header. Wildcard Studio already had one.
 
 ## 2.0.0 (2026-12-04): decisions
 

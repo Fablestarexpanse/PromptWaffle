@@ -7,7 +7,33 @@ use crate::board;
 use crate::icons::Icon;
 use dioxus::prelude::*;
 
+/// Counts the cards less than half visible inside #promptBoard and shows
+/// #offBoardCue while there are any (absolute card positions can run past a
+/// narrow window). One interval per page; it finds the board by id each
+/// time, so a rebuilt UI keeps working.
+const OFF_BOARD_JS: &str = r#"
+if (!window.__pwOffBoard) window.__pwOffBoard = setInterval(() => {
+  const b = document.getElementById('promptBoard'), cue = document.getElementById('offBoardCue');
+  if (!b || !cue) return;
+  const r = b.getBoundingClientRect();
+  const off = [...b.querySelectorAll('.board-card')].filter(c => {
+    const q = c.getBoundingClientRect();
+    const w = Math.max(0, Math.min(q.right, r.right) - Math.max(q.left, r.left));
+    const h = Math.max(0, Math.min(q.bottom, r.bottom) - Math.max(q.top, r.top));
+    return w * h < 0.5 * q.width * q.height;
+  });
+  cue.__off = off;
+  cue.hidden = off.length === 0;
+  const t = off.length + (off.length === 1 ? ' card' : ' cards') + ' out of view';
+  const s = cue.querySelector('span');
+  if (s && s.textContent !== t) s.textContent = t;
+}, 400);
+"#;
+
 pub fn MainContent() -> Element {
+    use_hook(|| {
+        document::eval(OFF_BOARD_JS);
+    });
     rsx! {
         main {
             class: "main-content",
@@ -185,6 +211,19 @@ pub fn MainContent() -> Element {
                     board::PromptBoard {}
                     " "
                     crate::metadata::MetadataPanel {}
+                }
+                // Shown by OFF_BOARD_JS while cards sit past the board's
+                // visible edge; a click brings the next one into view.
+                div { id: "offBoardCue", class: "off-board-cue", hidden: true,
+                    button {
+                        r#type: "button",
+                        title: "Scroll the board to the next card out of view",
+                        onclick: move |_| {
+                            document::eval("const o = document.getElementById('offBoardCue')?.__off; if (o && o.length) o[0].scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });");
+                        },
+                        Icon { name: "arrow-right" }
+                        span {}
+                    }
                 }
             }
             " "

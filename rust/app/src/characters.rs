@@ -141,10 +141,17 @@ const INPUTS: [(&str, &str, &str, usize); 10] = [
 pub fn open(mut ui: Ui) {
     let data = ui.data.peek().clone();
     let characters = ch::load(&data);
+    // Closing (Escape, x, backdrop) keeps an unsaved draft: it is still
+    // here when the builder is opened again, until saved or cleared.
     {
         let mut b = ui.builder.write();
         b.characters = characters;
-        b.reset_editor(ch::new_character());
+        let dirty = b.form != b.current.form()
+            || b.pending.iter().any(Option::is_some)
+            || b.cleared.iter().any(|c| *c);
+        if !dirty {
+            b.reset_editor(ch::new_character());
+        }
         b.refresh_urls(&data);
         b.open = true;
     }
@@ -603,7 +610,14 @@ pub fn CharacterBuilder() -> Element {
                 onclick: move |e| e.stop_propagation(),
                 div { class: "character-builder-header",
                     h2 { "Character Builder" }
-                    button { class: "close-btn", id: "closeCharacterBuilder", onclick: move |_| close(ui), "×" }
+                    button {
+                        class: "close-btn dialog-close",
+                        id: "closeCharacterBuilder",
+                        title: "Close (Esc)",
+                        aria_label: "Close Character Builder",
+                        onclick: move |_| close(ui),
+                        Icon { name: "x" }
+                    }
                 }
                 div { class: "character-builder-body",
                     div { class: "character-builder-left",

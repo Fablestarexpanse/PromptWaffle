@@ -287,22 +287,33 @@ impl Ui {
         self.tree.set(tree);
     }
 
-    /// Notyf-style toast for 3 s, top right (src/utils/toast.js).
+    /// Notyf-style toast, top right (src/utils/toast.js). Errors stay until
+    /// dismissed (they need reading), warnings 6 s, the rest 3 s. OS error
+    /// text ("Access is denied. (os error 5)") becomes a plain sentence.
     pub fn toast(&mut self, kind: &'static str, message: impl Into<String>) {
         let id = *self.next_toast.peek();
         self.next_toast.set(id + 1);
         self.toasts.write().push(Toast {
             id,
             kind,
-            message: message.into(),
+            message: plain_error(message.into()),
         });
+        let ms = match kind {
+            "error" => return,
+            "warning" => 6000,
+            _ => 3000,
+        };
         let mut toasts = self.toasts;
         // spawn_forever: a toast raised from a component that then unmounts
         // (a removed card) must still go away.
         dioxus::core::spawn_forever(async move {
-            tokio::time::sleep(Duration::from_millis(3000)).await;
+            tokio::time::sleep(Duration::from_millis(ms)).await;
             toasts.write().retain(|t| t.id != id);
         });
+    }
+
+    pub fn dismiss_toast(&mut self, id: u64) {
+        self.toasts.write().retain(|t| t.id != id);
     }
 
     /// Run a store write; on success reload the tree and toast `ok`, on
@@ -488,4 +499,56 @@ impl Ui {
 /// Paths compare equal whatever separator they use.
 pub fn same_path(a: &str, b: &str) -> bool {
     a.replace('\\', "/") == b.replace('\\', "/")
+}
+
+/// "Could not save boards: Access is denied. (os error 5)" becomes
+/// "Could not save boards: Windows denied access. ...": the part before the
+/// first ": " says what failed, the OS text after it is replaced.
+pub fn plain_error(message: String) -> String {
+    let Some(at) = message.find("(os error ") else {
+        return message;
+    };
+    let code: u32 = message[at + 10..]
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect::<String>()
+        .parse()
+        .unwrap_or(0);
+    let plain = match code {
+        2 | 3 => "the file or folder could not be found.",
+        5 => "Windows denied access. The file may be open in another program or read-only.",
+        32 | 33 => "the file is in use by another program. Close it and try again.",
+        39 | 112 => "the disk is full. Free some space and try again.",
+        10051 | 10060 | 10061 | 10065 | 11001 => {
+            "could not connect. Check your internet connection and try again."
+        }
+        _ => return message,
+    };
+    match message.find(": ") {
+        Some(i) if i < at => format!("{}: {plain}", &message[..i]),
+        _ => {
+            let mut p = plain.to_string();
+            p[..1].make_ascii_uppercase();
+            p
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::plain_error;
+
+    #[test]
+    fn os_errors_read_as_sentences() {
+        assert_eq!(
+            plain_error("Could not save boards: Access is denied. (os error 5)".into()),
+            "Could not save boards: Windows denied access. The file may be open in another program or read-only."
+        );
+        assert_eq!(
+            plain_error("Update check failed: io: No connection could be made because the target machine actively refused it. (os error 10061)".into()),
+            "Update check failed: could not connect. Check your internet connection and try again."
+        );
+        assert_eq!(plain_error("Snippet saved".into()), "Snippet saved");
+        assert_eq!(plain_error("odd (os error 999)".into()), "odd (os error 999)");
+    }
 }

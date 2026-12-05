@@ -94,13 +94,19 @@ pub fn open(mut ui: Ui) {
     }
     let profiles = wc::load_profiles(&data);
     let mut s = ui.studio.write();
-    // Electron keeps the profile and the sections behind selects it has
-    // reset (RUST_PORT_LOG.md); here what is shown is what counts.
+    // Closing keeps the work: if the wildcards are the same as last time
+    // and something was picked, the picks come back with the studio.
+    let kept = s.known.as_ref() == Some(&ids)
+        && (!s.selections.is_empty() || !s.sections.is_empty() || !s.profile.is_empty());
     s.open = true;
-    s.expanded = ids.first().cloned().into_iter().collect();
-    s.known = Some(ids);
+    s.known = Some(ids.clone());
     s.categories = categories;
     s.profiles = profiles;
+    s.pulse = None;
+    if kept {
+        return;
+    }
+    s.expanded = ids.first().cloned().into_iter().collect();
     s.profile.clear();
     // populateFolderDropdown rebuilds the select: back to "Root folder".
     s.snippet_folder.clear();
@@ -108,7 +114,6 @@ pub fn open(mut ui: Ui) {
     s.sections.clear();
     s.rolled.clear();
     s.shuffled.clear();
-    s.pulse = None;
 }
 
 fn pulse(mut ui: Ui, id: String) {
@@ -240,7 +245,14 @@ fn save_snippet(mut ui: Ui) {
     match ui.store().save_studio_snippet(&folder, &name, &text, &tags) {
         Ok(_) => {
             ui.reload();
-            ui.studio.write().open = false;
+            {
+                // Saved: nothing is left to keep for the next open.
+                let mut s = ui.studio.write();
+                s.open = false;
+                s.selections.clear();
+                s.sections.clear();
+                s.profile.clear();
+            }
             ui.toast("success", format!("Snippet \"{name}\" saved successfully!"));
         }
         Err(e) => {

@@ -6726,3 +6726,124 @@ textarea::placeholder,
     justify-content: center;
   }
 }
+
+/* Toasts can be dismissed; errors stay until they are. */
+.notyf__toast .notyf__wrapper {
+  gap: 0.5rem;
+}
+.toast-dismiss {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin: 0 -0.25rem 0 auto;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  opacity: 0.85;
+  cursor: pointer;
+}
+.toast-dismiss:hover {
+  background: rgba(0, 0, 0, 0.2);
+  opacity: 1;
+}
+.toast-dismiss svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* One dialog close: a 32px ghost X at the header's right, named for screen
+   readers (Wildcard Studio's .promptkit-close is the same button, placed
+   absolutely). */
+.dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.dialog-header h3 {
+  margin: 0;
+}
+.dialog-close,
+.character-builder-header .dialog-close {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.dialog-close:hover,
+.character-builder-header .dialog-close:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.dialog-close svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* The main column fits the window: the board takes what the toolbar and
+   the prompt dock leave, so the dock never covers the board's bottom edge
+   or its horizontal scrollbar (critique 4, F1). */
+.main-content {
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
+}
+.board-container {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.board-container > .board-layout {
+  flex: 1;
+  min-height: 0;
+}
+.board-container .prompt-board {
+  box-sizing: border-box;
+  min-height: 160px;
+}
+/* "N cards out of view": bottom-left of the board, over its content. */
+.off-board-cue {
+  position: absolute;
+  left: 1.75rem;
+  bottom: 1.5rem;
+  z-index: 150;
+}
+.off-board-cue[hidden] {
+  display: none;
+}
+.off-board-cue button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  height: 32px;
+  padding: 0 0.75rem;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-full, 9999px);
+  color: var(--text-primary);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.3);
+}
+.off-board-cue button:hover {
+  background: var(--bg-hover);
+}
+.off-board-cue svg {
+  width: 14px;
+  height: 14px;
+}

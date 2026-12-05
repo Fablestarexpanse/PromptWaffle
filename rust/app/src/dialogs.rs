@@ -384,7 +384,16 @@ fn ShortcutsModal() -> Element {
             tabindex: "-1",
             onclick: move |_| ui.modal.set(Modal::None),
             div { class: "modal-content", onclick: move |e| e.stop_propagation(),
-                h3 { id: "shortcutsTitle", "Keyboard Shortcuts" }
+                div { class: "dialog-header",
+                    h3 { id: "shortcutsTitle", "Keyboard Shortcuts" }
+                    button {
+                        class: "dialog-close",
+                        title: "Close (Esc)",
+                        aria_label: "Close Keyboard Shortcuts",
+                        onclick: move |_| ui.modal.set(Modal::None),
+                        Icon { name: "x" }
+                    }
+                }
                 dl { class: "shortcuts-list",
                     for (keys, what) in crate::tutorial::SHORTCUTS {
                         dt {
@@ -429,11 +438,12 @@ pub fn delete_confirmation(item_name: &str, item_type: &str, action: Pending) ->
 /// Notyf toasts, top right, 3 s (src/utils/toast.js colours).
 #[component]
 pub fn Toasts() -> Element {
-    let ui = use_context::<Ui>();
+    let mut ui = use_context::<Ui>();
     rsx! {
-        div { class: "notyf", role: "alert", style: "justify-content: flex-start;",
+        div { class: "notyf", style: "justify-content: flex-start;",
             for t in ui.toasts.read().iter().cloned() {
                 div { key: "{t.id}", class: "notyf__toast notyf__toast--upper notyf__toast--{t.kind}",
+                    role: if t.kind == "error" { "alert" } else { "status" },
                     div { class: "notyf__ripple", style: "background: {toast_color(t.kind)};" }
                     div { class: "notyf__wrapper",
                         if t.kind == "success" || t.kind == "error" {
@@ -442,6 +452,13 @@ pub fn Toasts() -> Element {
                             }
                         }
                         div { class: "notyf__message", "{t.message}" }
+                        button {
+                            class: "toast-dismiss",
+                            title: "Dismiss",
+                            aria_label: "Dismiss notification",
+                            onclick: move |_| ui.dismiss_toast(t.id),
+                            crate::icons::Icon { name: "x" }
+                        }
                     }
                 }
             }
