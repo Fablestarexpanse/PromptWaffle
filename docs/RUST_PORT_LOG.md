@@ -1135,6 +1135,9 @@ show a run.
     cards jump and snapping is unreachable at <=1400 (F7).
   - 40 findings: 1 P0, 6 P1, 15 P2, 18 P3. Snapshot in .impeccable/critique/.
   - Nothing fixed yet.
+  - Ronan's ruling on F8 (2026-12-05): "snap together cards are what make
+    the prompt". Joining is the prompt model, not decoration; the
+    visual-only link is to become how cards compose the prompt.
 
 ## 2.0.0 (2026-12-04): decisions
 
