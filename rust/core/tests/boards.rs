@@ -126,7 +126,7 @@ fn compiled_prompt_orders_rows_then_columns() {
     let texts: Vec<_> = b
         .compiled(b.get("b").unwrap())
         .into_iter()
-        .map(|(t, _)| t)
+        .map(|(t, _, _)| t)
         .collect();
     // y 100/120/125 are one row (within 30 px of each other pairwise), x order.
     assert_eq!(texts, ["c", "b", "a", "custom"]);

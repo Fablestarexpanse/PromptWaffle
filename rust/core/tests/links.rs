@@ -1,7 +1,7 @@
-//! Snapping cards together: a visual link (`linkedTo`) that never touches
-//! the compiled prompt, and goes when the cards part or one is removed.
+//! Snapping cards together: a link (`linkedTo`) that makes the cards one
+//! phrase of the prompt, and goes when the cards part or one is removed.
 
-use pw_core::board::{cards, joints, snap_target, Boards, Card};
+use pw_core::board::{cards, chain_after, compiled_text, joints, snap_target, Boards, Card};
 use serde_json::{json, Value};
 
 fn card(v: Value) -> Card {
@@ -68,14 +68,89 @@ fn removing_a_card_clears_links_to_it() {
 }
 
 #[test]
-fn pulled_apart_links_are_pruned_and_the_prompt_ignores_links() {
+fn pulled_apart_links_are_pruned() {
     let mut boards = board_with(json!([
         {"id": "a", "x": 100, "y": 100, "width": 200, "height": 140},
         {"id": "b", "x": 360, "y": 100, "width": 200, "height": 140, "linkedTo": "a"}
     ]));
-    let before = boards.compile_order(&boards.boards[0].clone());
     assert!(boards.prune_links());
     assert!(!boards.prune_links());
     assert!(boards.boards[0]["cards"][1].get("linkedTo").is_none());
-    assert_eq!(boards.compile_order(&boards.boards[0].clone()), before);
+}
+
+#[test]
+fn chain_after_follows_links_to_the_right() {
+    let all: Vec<Card> = [
+        json!({"id": "a", "x": 10, "y": 10, "width": 100, "height": 100}),
+        json!({"id": "b", "x": 110, "y": 10, "width": 100, "height": 100, "linkedTo": "a"}),
+        json!({"id": "c", "x": 210, "y": 10, "width": 100, "height": 100, "linkedTo": "b"}),
+        json!({"id": "d", "x": 500, "y": 10, "width": 100, "height": 100}),
+    ]
+    .into_iter()
+    .map(card)
+    .collect();
+    assert_eq!(chain_after(&all, "a"), ["b", "c"]);
+    assert_eq!(chain_after(&all, "b"), ["c"]);
+    assert!(chain_after(&all, "c").is_empty());
+    assert!(chain_after(&all, "d").is_empty());
+}
+
+fn board_in(dir: &std::path::Path, cards: Value) -> Boards {
+    for t in ["red", "dress", "blue", "sky", "night"] {
+        std::fs::create_dir_all(dir.join("snippets")).unwrap();
+        std::fs::write(
+            dir.join(format!("snippets/{t}.json")),
+            json!({"id": t, "text": t, "tags": []}).to_string(),
+        )
+        .unwrap();
+    }
+    std::fs::create_dir_all(dir.join("boards")).unwrap();
+    std::fs::write(
+        dir.join("boards/app-state.json"),
+        json!({"boards": [{"id": "b", "name": "B", "tags": [], "cards": cards}]}).to_string(),
+    )
+    .unwrap();
+    let mut errors = Vec::new();
+    let tree = pw_core::tree::build_tree(&dir.join("snippets"), &mut errors);
+    Boards::load(dir, &tree)
+}
+
+#[test]
+fn a_snapped_chain_is_one_phrase_placed_by_its_first_card() {
+    let dir = tempfile::tempdir().unwrap();
+    // "red dress" is a chain whose right card sits lower on the board than
+    // "blue" would put it; the chain is read where its first card is.
+    let b = board_in(
+        dir.path(),
+        json!([
+            {"id": "c1", "snippetPath": "red.json", "x": 10, "y": 100, "width": 100, "height": 100},
+            {"id": "c2", "snippetPath": "dress.json", "x": 110, "y": 100, "width": 100, "height": 100, "linkedTo": "c1"},
+            {"id": "c3", "snippetPath": "blue.json", "x": 50, "y": 10, "width": 100, "height": 100},
+            {"id": "c4", "snippetPath": "sky.json", "x": 150, "y": 10, "width": 100, "height": 100, "linkedTo": "c3"},
+            {"id": "c5", "snippetPath": "night.json", "x": 400, "y": 300, "width": 100, "height": 100}
+        ]),
+    );
+    let board = b.get("b").unwrap();
+    let parts = b.compiled(board);
+    assert_eq!(compiled_text(&parts), "blue sky,red dress,night");
+    let joined: Vec<bool> = parts.iter().map(|p| p.2).collect();
+    assert_eq!(joined, [false, true, false, true, false]);
+    assert_eq!(b.compile_order(board), ["c3", "c4", "c1", "c2", "c5"]);
+}
+
+#[test]
+fn rows_do_not_depend_on_which_cards_are_compared() {
+    let dir = tempfile::tempdir().unwrap();
+    // Tops 10, 35 and 60: pairwise "within 30px" would put 10 and 60 in
+    // different rows but both in a row with 35. Rows start at their
+    // highest card: 10 and 35 are a row, 60 starts the next.
+    let b = board_in(
+        dir.path(),
+        json!([
+            {"id": "low", "snippetPath": "red.json", "x": 10, "y": 60, "width": 50, "height": 50},
+            {"id": "mid", "snippetPath": "dress.json", "x": 200, "y": 35, "width": 50, "height": 50},
+            {"id": "top", "snippetPath": "blue.json", "x": 400, "y": 10, "width": 50, "height": 50}
+        ]),
+    );
+    assert_eq!(b.compile_order(b.get("b").unwrap()), ["mid", "top", "low"]);
 }

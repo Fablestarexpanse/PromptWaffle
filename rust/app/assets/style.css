@@ -8056,3 +8056,34 @@ body .metadata-actions .metadata-btn.secondary:disabled {
 .color-hex-input[aria-invalid='true']:focus {
   border-color: var(--accent-danger);
 }
+
+/* Critique 8 F9: while a card is dragged over a snap point, the place it
+   will land is plain to see, and the dragged card lets it show through. */
+.snap-ghost {
+  border: 2px solid var(--accent-primary);
+  background: rgba(99, 102, 241, 0.16);
+}
+.prompt-board:has(.snap-ghost) .board-card.dragging {
+  opacity: 0.85;
+}
+/* Critique 8 F33: a card with no tags has no divider under its badge. */
+.board-card .card-header.no-tags {
+  border-bottom-color: transparent;
+}
+/* Critique 8 F22: the tour's Previous is a quiet secondary with readable
+   text, and its title sits on the dialog scale. */
+#tutorialOverlay .tutorial-btn.secondary {
+  background: transparent;
+  border: 1px solid var(--border-medium);
+  color: var(--text-primary);
+}
+#tutorialOverlay .tutorial-btn.secondary:hover:not(:disabled) {
+  background: var(--bg-hover);
+  transform: none;
+}
+#tutorialOverlay .tutorial-btn.secondary:disabled {
+  color: var(--text-secondary);
+}
+#tutorialOverlay .tutorial-header h2 {
+  font-size: 1.25rem;
+}

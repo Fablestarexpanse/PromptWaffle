@@ -10,15 +10,15 @@ use std::fs;
 
 #[test]
 fn card_size_follows_the_text() {
-    // Electron's calculateOptimalCardSize, except that 70 characters is the
-    // widest a new card starts, not the narrowest.
+    // Electron's calculateOptimalCardSize, except that a new card wraps at
+    // about 40 characters (it used 70 as the minimum width).
     for (text, size) in [
         (String::new(), (220, 140)),
         ("short".into(), (220, 140)),
-        ("a".repeat(200), (569, 140)),
+        ("a".repeat(200), (344, 173)),
         ("x\n".repeat(40), (220, 600)),
-        (format!("line one\n{}\nthree", "b".repeat(90)), (569, 156)),
-        ("é😀".repeat(30), (569, 140)),
+        (format!("line one\n{}\nthree", "b".repeat(90)), (344, 173)),
+        ("é😀".repeat(30), (344, 140)),
     ] {
         assert_eq!(optimal_card_size(&text), size, "{text:?}");
     }

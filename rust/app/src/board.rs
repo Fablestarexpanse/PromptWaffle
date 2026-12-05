@@ -8,7 +8,7 @@ use crate::ui::{
     Drag, Gesture, Menu, MenuKind, Modal, Pending, Picker, Selection, Ui, BOARD_TARGET,
 };
 use dioxus::prelude::*;
-use pw_core::board::{board_tags, card_tags, joints, js_num, snap_target, Card};
+use pw_core::board::{board_tags, card_tags, chain_after, joints, js_num, snap_target, Card};
 use pw_core::color::{is_hex6, pointer_for, wheel_pick};
 use serde_json::json;
 
@@ -378,7 +378,9 @@ fn BoardCard(props: BoardCardProps) -> Element {
                 }));
             },
             div {
-                class: "card-header",
+                // No tags: the header is just the badge, with no divider
+                // under an empty row (critique 8 F33).
+                class: if props.tags.is_empty() { "card-header no-tags" } else { "card-header" },
                 title: "Drag to move card",
                 draggable: "true",
                 onmousedown: move |e: MouseEvent| {
@@ -507,6 +509,7 @@ fn record(mut ui: Ui) {
             if h.len() > 50 {
                 h.remove(0);
             }
+            ui.future.write().clear();
         }
     }
     ui.baseline.set(Some((active, now)));
@@ -526,6 +529,26 @@ pub fn undo(mut ui: Ui) {
         ui.toast("info", "Nothing to undo");
         return;
     };
+    if let Some(now) = cards_of(ui, &id) {
+        ui.future.write().push((id.clone(), now));
+    }
+    restore(ui, id, cards);
+}
+
+/// Ctrl+Y (or Ctrl+Shift+Z): put back the change Ctrl+Z took away
+/// (critique 8 F31).
+pub fn redo(mut ui: Ui) {
+    let Some((id, cards)) = ui.future.write().pop() else {
+        ui.toast("info", "Nothing to redo");
+        return;
+    };
+    if let Some(now) = cards_of(ui, &id) {
+        ui.history.write().push((id.clone(), now));
+    }
+    restore(ui, id, cards);
+}
+
+fn restore(mut ui: Ui, id: String, cards: serde_json::Value) {
     {
         let mut boards = ui.boards.write();
         let Some(b) = boards.boards.iter_mut().find(|b| b["id"] == id.as_str()) else {
@@ -584,10 +607,13 @@ fn nudge(mut ui: Ui, id: &str, dx: f64, dy: f64) {
         return;
     }
     let before = prompt_place(ui, id);
+    let chain = chain_with_starts(ui, id);
+    let (x, y) = ((c.x + dx).max(0.0), (c.y + dy).max(0.0));
     edit_card(ui, id, |m| {
-        m.insert("x".into(), js_num((c.x + dx).max(0.0)));
-        m.insert("y".into(), js_num((c.y + dy).max(0.0)));
+        m.insert("x".into(), js_num(x));
+        m.insert("y".into(), js_num(y));
     });
+    move_chain(ui, &chain, x - c.x, y - c.y);
     save(ui);
     // A move that changes the prompt order is read out (critique 7 F17).
     let after = prompt_place(ui, id);
@@ -595,6 +621,33 @@ fn nudge(mut ui: Ui, id: &str, dx: f64, dy: f64) {
         if let Some((i, n)) = after {
             announce(&format!("Card now {} of {n} in the prompt", i + 1));
         }
+    }
+}
+
+/// The cards snapped on after `id`, with where they are now: what a drag
+/// or nudge of `id` carries along. The chain stops at a locked card.
+fn chain_with_starts(ui: Ui, id: &str) -> Vec<(String, f64, f64)> {
+    let all = ui
+        .boards
+        .peek()
+        .get(&ui.active_board_id.peek())
+        .map(pw_core::board::cards)
+        .unwrap_or_default();
+    chain_after(&all, id)
+        .into_iter()
+        .filter_map(|r| all.iter().find(|c| c.id == r).cloned())
+        .take_while(|c| !c.locked)
+        .map(|c| (c.id, c.x, c.y))
+        .collect()
+}
+
+/// Put each chained card at its start plus (dx, dy).
+fn move_chain(ui: Ui, chain: &[(String, f64, f64)], dx: f64, dy: f64) {
+    for (id, x, y) in chain {
+        edit_card(ui, id, |m| {
+            m.insert("x".into(), js_num(x + dx));
+            m.insert("y".into(), js_num(y + dy));
+        });
     }
 }
 
@@ -925,18 +978,21 @@ fn ask_clear_board(mut ui: Ui) {
             cards.iter().filter(|c| c.locked).count(),
         )
     };
-    if locked > 0 {
-        ui.toast(
-            "warning",
-            format!("Cannot clear the board: {} locked. Unlock {} first.", plural(locked, "card is", "cards are"), if locked == 1 { "it" } else { "them" }),
-        );
+    // Locked cards stay: that is what the lock is for (critique 8 F30).
+    if locked == n {
+        ui.toast("warning", "Every card on this board is locked; nothing to clear.");
         return;
     }
+    let kept = if locked > 0 {
+        format!(" {} stay.", plural(locked, "locked card", "locked cards"))
+    } else {
+        String::new()
+    };
     ui.modal.set(Modal::Confirm {
         title: "Clear board".into(),
         message: format!(
-            "Clear \"{name}\"? This removes {} from the board. Ctrl+Z puts them back.",
-            plural(n, "card", "cards")
+            "Clear \"{name}\"? This removes {} from the board.{kept} Ctrl+Z puts them back.",
+            plural(n - locked, "card", "cards")
         ),
         confirm: "Clear board".into(),
         action: Pending::ClearBoard(active),
@@ -949,12 +1005,12 @@ pub fn clear_board(mut ui: Ui, id: &str) {
         let Some(b) = boards.boards.iter_mut().find(|b| b["id"] == id) else {
             return;
         };
-        let n = b
-            .get("cards")
-            .and_then(|c| c.as_array())
-            .map_or(0, |c| c.len());
-        b.insert("cards".into(), json!([]));
-        n
+        let Some(serde_json::Value::Array(list)) = b.get_mut("cards") else {
+            return;
+        };
+        let before = list.len();
+        list.retain(|c| c["locked"].as_bool() == Some(true));
+        before - list.len()
     };
     if save(ui) {
         ui.toast("info", format!("Cleared {}. Press Ctrl+Z to undo.", plural(n, "card", "cards")));
@@ -1136,6 +1192,7 @@ fn start_gesture(mut ui: Ui, id: &str, resize: bool, at: dioxus::html::geometry:
     }
     let el = ui.card_els.peek().get(id).cloned();
     let board = ui.board_el.peek().clone();
+    let chain = chain_with_starts(ui, id);
     let id = id.to_string();
     spawn(async move {
         let (Some(el), Some(board)) = (el, board) else {
@@ -1152,6 +1209,7 @@ fn start_gesture(mut ui: Ui, id: &str, resize: bool, at: dioxus::html::geometry:
             board: (br.min_x(), br.min_y(), br.width(), br.height()),
             start: (c.x, c.y, c.width, c.height),
             size: (cr.width(), cr.height()),
+            chain,
         }));
     });
 }
@@ -1170,7 +1228,6 @@ pub fn GestureLayer() -> Element {
             onmousemove: move |e: MouseEvent| {
                 let Some(g) = ui.gesture.peek().clone() else { return };
                 let p = e.client_coordinates();
-                let (bl, bt, bw, bh) = g.board;
                 if g.resize {
                     let w = (g.start.2 + p.x - g.mouse.0).max(220.0);
                     let h = (g.start.3 + p.y - g.mouse.1).max(140.0);
@@ -1179,12 +1236,18 @@ pub fn GestureLayer() -> Element {
                         c.insert("height".into(), js_num(h));
                     });
                 } else {
-                    let x = (p.x - bl - g.offset.0).min(bw - g.size.0).max(0.0);
-                    let y = (p.y - bt - g.offset.1).min(bh - g.size.1).max(0.0);
+                    // The card follows the pointer from where it started.
+                    // No clamp at the right or bottom: the board scrolls, and
+                    // a clamp to the visible width made a card that already
+                    // ran past the edge jump on grab (critique 8 F7).
+                    let x = (g.start.0 + p.x - g.mouse.0).max(0.0);
+                    let y = (g.start.1 + p.y - g.mouse.1).max(0.0);
+                    let (dx, dy) = (x - g.start.0, y - g.start.1);
                     edit_card(ui, &g.card_id, |c| {
                         c.insert("x".into(), js_num(x));
                         c.insert("y".into(), js_num(y));
                     });
+                    move_chain(ui, &g.chain, dx, dy);
                 }
             },
             onmouseup: move |_| {
@@ -1202,6 +1265,11 @@ pub fn GestureLayer() -> Element {
                         .unwrap_or_default();
                     snap_target(&all, &c)
                 };
+                // The chain shifts with the lead's snap or rounding.
+                let end = snap.as_ref().map_or(((c.x + 0.5).floor(), (c.y + 0.5).floor()), |s| (s.1, s.2));
+                if !g.resize {
+                    move_chain(ui, &g.chain, end.0 - g.start.0, end.1 - g.start.1);
+                }
                 edit_card(ui, &g.card_id, |m| {
                     if g.resize {
                         // stopResize: parseInt of the style, then the minimums.
@@ -1209,7 +1277,7 @@ pub fn GestureLayer() -> Element {
                         m.insert("height".into(), js_num(c.height.trunc().max(140.0)));
                     } else {
                         // Near another card's right end: snap flush beside
-                        // it and link the two (visual only). Otherwise
+                        // it and join the two into one phrase. Otherwise
                         // stopDrag's Math.round, and any old link goes.
                         match snap.clone() {
                             Some((to, x, y)) => {
@@ -1598,7 +1666,7 @@ pub fn CompiledPrompt() -> Element {
     let colors = boards.settings.show_compiled_colors;
     let expanded = *ui.compiled_expanded.read();
     let cards = parts.len();
-    let words: usize = parts.iter().map(|(t, _)| t.split_whitespace().count()).sum();
+    let words: usize = parts.iter().map(|(t, _, _)| t.split_whitespace().count()).sum();
     let meta = match (cards, words) {
         (0, _) => "empty".to_string(),
         (1, w) => format!("1 card · {w} {}", if w == 1 { "word" } else { "words" }),
@@ -1686,8 +1754,10 @@ pub fn CompiledPrompt() -> Element {
                 if cards == 0 {
                     span { class: "compiled-prompt-empty", "Add snippets to the board to build a prompt." }
                 }
-                for (i, (text, color)) in parts.into_iter().enumerate() {
-                    if i > 0 { "," }
+                // A snapped chain is one phrase: its cards follow with a
+                // space, phrases with a comma.
+                for (i, (text, color, joined)) in parts.into_iter().enumerate() {
+                    if i > 0 { if joined { " " } else { "," } }
                     if colors {
                         span { style: "background-color: {color}; background-image: linear-gradient(rgba(0,0,0,0.38), rgba(0,0,0,0.38)); color: white;", "{text}" }
                     } else {

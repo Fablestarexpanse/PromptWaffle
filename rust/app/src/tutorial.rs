@@ -80,6 +80,7 @@ window.__pwKeys = e => {
     let k = null;
     if (e.ctrlKey && e.shiftKey && (e.key === 'C' || e.key === 'c')) k = 'Copy';
     else if (e.ctrlKey && !e.shiftKey && (e.key === 'z' || e.key === 'Z') && !typing) k = 'Undo';
+    else if (e.ctrlKey && ((e.shiftKey && (e.key === 'z' || e.key === 'Z')) || (!e.shiftKey && (e.key === 'y' || e.key === 'Y'))) && !typing) k = 'Redo';
     else if (e.ctrlKey && !e.shiftKey && (e.key === 'f' || e.key === 'F')) k = 'Search';
     else if (!e.ctrlKey && !e.altKey && e.key === '/' && !typing) k = 'Search';
     else if (e.ctrlKey && !e.shiftKey && (e.key === 'n' || e.key === 'N')) k = 'NewSnippet';
@@ -154,6 +155,7 @@ pub fn Tutorial(shown: bool) -> Element {
                     "Close" => close_top(ui),
                     "Copy" => crate::board::click("copyCompiledBtn"),
                     "Undo" => crate::board::undo(ui),
+                    "Redo" => crate::board::redo(ui),
                     "NewSnippet" => {
                         let mut modal = ui.modal;
                         modal.set(crate::ui::Modal::new_snippet(""));
@@ -297,7 +299,9 @@ pub fn start(ui: Ui) {
 /// What each tour step points at, in order.
 const TARGETS: [&str; 5] = [
     "#foldersContainer",
-    "#promptBoard",
+    // The first card, not the board: the step card sits beside it, so it
+    // never hides the number badge it explains (critique 8 F21).
+    "#promptBoard .board-card",
     ".compiled-prompt",
     "#newSnippetBtn",
     ".board-header",
@@ -349,6 +353,7 @@ pub const SHORTCUTS: [(&str, &[(&str, &str)]); 4] = [
             ("Ctrl+N", "New snippet"),
             ("Ctrl+F or /", "Search snippets and tags"),
             ("Ctrl+Z", "Undo the last change to the board"),
+            ("Ctrl+Y", "Redo what Ctrl+Z undid"),
             ("F6 or Shift+F6", "Move between the library, toolbar, board and prompt"),
             ("Escape", "Close the menu or dialog on top"),
         ],

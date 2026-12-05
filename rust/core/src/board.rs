@@ -296,55 +296,72 @@ impl Boards {
             .collect()
     }
 
-    /// generateCompiledPrompt: (text, colour) per card, top to bottom with a
-    /// 30 px same-row tolerance, then left to right; cards with no text are
-    /// left out.
-    pub fn compiled(&self, board: &Map<String, Value>) -> Vec<(String, String)> {
+    /// The prompt's parts, in order: (text, colour, joined). `joined` is
+    /// true when the part continues a snapped chain, so it follows the part
+    /// before it with a space instead of a comma. Cards with no text are
+    /// left out (a chain carries on past them).
+    pub fn compiled(&self, board: &Map<String, Value>) -> Vec<(String, String, bool)> {
         self.ordered(board)
             .into_iter()
-            .map(|(c, text)| (text, c.color_or_default().to_string()))
+            .map(|(c, text, joined)| (text, c.color_or_default().to_string(), joined))
             .collect()
     }
 
     /// Ids of the cards that reach the compiled prompt, in prompt order: the
     /// order badges on the board.
     pub fn compile_order(&self, board: &Map<String, Value>) -> Vec<String> {
-        self.ordered(board).into_iter().map(|(c, _)| c.id).collect()
+        self.ordered(board).into_iter().map(|(c, _, _)| c.id).collect()
     }
 
-    fn ordered(&self, board: &Map<String, Value>) -> Vec<(Card, String)> {
-        let raw: Vec<&Value> = board
-            .get("cards")
-            .and_then(Value::as_array)
-            .map(|a| a.iter().collect())
-            .unwrap_or_default();
-        let pos = |v: &Value, k: &str| v[k].as_f64().unwrap_or(0.0);
-        let mut sorted = raw.clone();
-        // JS sort with this comparator; a stable sort gives the same result
-        // for the consistent cases and the same input order for ties.
-        sorted.sort_by(|a, b| {
-            let dy = pos(a, "y") - pos(b, "y");
-            let d = if dy.abs() < 30.0 {
-                pos(a, "x") - pos(b, "x")
-            } else {
-                dy
-            };
-            d.partial_cmp(&0.0).unwrap_or(std::cmp::Ordering::Equal)
-        });
-        sorted
-            .into_iter()
-            .filter_map(|v| {
-                let c = Card::from_value(v);
-                let s = self.snippets.get(&c.snippet_path)?;
-                let text = c
-                    .custom_text
-                    .clone()
-                    .or_else(|| s.text.clone().filter(|t| !t.is_empty()))?;
-                Some((c, text))
-            })
-            .collect()
+    /// Prompt order. Snapped cards make one phrase (Ronan, 2026-12-05): a
+    /// chain is placed by its first card and read left to right along its
+    /// links. Chains and loose cards are read in rows, top to bottom, then
+    /// left to right; a row is every card whose top is less than ROW_BAND
+    /// below the row's first (highest) card, so the order never depends on
+    /// which pair is compared first.
+    fn ordered(&self, board: &Map<String, Value>) -> Vec<(Card, String, bool)> {
+        let all = cards(board);
+        let links = joints(&all);
+        let mut heads: Vec<&Card> = all
+            .iter()
+            .filter(|c| !links.iter().any(|(_, r)| *r == c.id))
+            .collect();
+        heads.sort_by(|a, b| a.y.total_cmp(&b.y));
+        let mut rows: Vec<Vec<&Card>> = Vec::new();
+        for c in heads {
+            match rows.last_mut() {
+                Some(row) if c.y - row[0].y < ROW_BAND => row.push(c),
+                _ => rows.push(vec![c]),
+            }
+        }
+        let mut out = Vec::new();
+        for mut row in rows {
+            row.sort_by(|a, b| a.x.total_cmp(&b.x));
+            for head in row {
+                let mut first = true;
+                for id in std::iter::once(head.id.clone()).chain(chain_after(&all, &head.id)) {
+                    let Some(c) = all.iter().find(|c| c.id == id) else { continue };
+                    let Some(text) = self.text_of(c) else { continue };
+                    out.push((c.clone(), text, !first));
+                    first = false;
+                }
+            }
+        }
+        out
+    }
+
+    /// The text a card puts in the prompt: its own, else its snippet's.
+    fn text_of(&self, c: &Card) -> Option<String> {
+        let s = self.snippets.get(&c.snippet_path)?;
+        c.custom_text
+            .clone()
+            .or_else(|| s.text.clone().filter(|t| !t.is_empty()))
     }
 }
+
+/// How far below a row's first card another card's top may sit and still
+/// be read in that row.
+pub const ROW_BAND: f64 = 30.0;
 
 /// The cards of a board object.
 pub fn cards(board: &Map<String, Value>) -> Vec<Card> {
@@ -644,10 +661,11 @@ pub fn optimal_card_size(text: &str) -> (i64, i64) {
     let (char_w, line_h, pad) = (7.5_f64, 17.0, 24.0);
     let lines: Vec<&str> = text.split('\n').collect();
     let longest = lines.iter().map(|l| js_len(l)).max().unwrap_or(0) as f64;
-    let target = 70.0 * char_w + pad + 20.0;
+    let target = 40.0 * char_w + pad + 20.0;
     // Sized to the text: short snippets get small cards, long ones wrap at
-    // about 70 characters. (Electron used 70 characters as the minimum
-    // width, so "short" took ~570 px and boards overflowed narrow windows.)
+    // about 40 characters (~344 px), so three new cards fit side by side on
+    // a 1366 px window's board (critique 8 F32; was 70, ~570 px). Electron
+    // used 70 characters as the minimum width.
     let width = max_w.min(min_w.max(target.min(longest * char_w + pad + 30.0)));
     let per_line = ((width - pad - 20.0) / char_w).floor();
     let total: f64 = lines
@@ -797,13 +815,17 @@ pub fn create_board_file(
     Ok(board)
 }
 
-/// The compiled prompt as text (the element's textContent): parts joined by ",".
-pub fn compiled_text(parts: &[(String, String)]) -> String {
-    parts
-        .iter()
-        .map(|(t, _)| t.as_str())
-        .collect::<Vec<_>>()
-        .join(",")
+/// The compiled prompt as text (the element's textContent): phrases
+/// joined by ",", the cards of a snapped chain by " ".
+pub fn compiled_text(parts: &[(String, String, bool)]) -> String {
+    let mut out = String::new();
+    for (i, (text, _, joined)) in parts.iter().enumerate() {
+        if i > 0 {
+            out.push_str(if *joined { " " } else { "," });
+        }
+        out.push_str(text);
+    }
+    out
 }
 
 /// getPlainTextPrompt: whitespace runs to one space, trimmed.
@@ -1031,6 +1053,22 @@ pub fn joints(cards: &[Card]) -> Vec<(String, String)> {
             touching(l, r).then(|| (l.id.clone(), r.id.clone()))
         })
         .collect()
+}
+
+/// The cards snapped on after `id`, in chain order: its right partner,
+/// that card's, and so on. A drag or nudge carries them along.
+pub fn chain_after(cards: &[Card], id: &str) -> Vec<String> {
+    let links = joints(cards);
+    let mut out: Vec<String> = Vec::new();
+    let mut at = id.to_string();
+    while let Some((_, r)) = links.iter().find(|(l, _)| *l == at) {
+        if r == id || out.contains(r) {
+            break;
+        }
+        out.push(r.clone());
+        at = r.clone();
+    }
+    out
 }
 
 /// Where `moving` would snap while dragged: the nearest card whose right end

@@ -111,6 +111,9 @@ pub struct Gesture {
     pub start: (f64, f64, f64, f64),
     /// The card's rendered size (Electron's offsetWidth/Height).
     pub size: (f64, f64),
+    /// Cards snapped on after this one, with their start x, y: a move
+    /// carries the chain along.
+    pub chain: Vec<(String, f64, f64)>,
 }
 
 /// The colour picker modal (ui/menus/color.js), open for a card, or for
@@ -236,6 +239,8 @@ pub struct Ui {
     /// Card lists before each saved board change (board id, cards), newest
     /// last, for Ctrl+Z.
     pub history: Signal<Vec<(String, serde_json::Value)>>,
+    /// Undone changes Ctrl+Y puts back; a new change empties it.
+    pub future: Signal<Vec<(String, serde_json::Value)>>,
     /// The active board's cards as last saved: the next save is diffed
     /// against this to decide whether it was a change worth undoing.
     pub baseline: Signal<Option<(String, serde_json::Value)>>,
@@ -290,6 +295,7 @@ impl Ui {
             meta: Signal::new(pw_core::metadata::Saved::load(&data)),
             meta_collapsed: Signal::new(false),
             history: Signal::new(Vec::new()),
+            future: Signal::new(Vec::new()),
             baseline: Signal::new(None),
             next_toast: Signal::new(0),
         }
