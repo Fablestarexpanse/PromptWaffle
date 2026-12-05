@@ -1138,6 +1138,12 @@ show a run.
   - Ronan's ruling on F8 (2026-12-05): "snap together cards are what make
     the prompt". Joining is the prompt model, not decoration; the
     visual-only link is to become how cards compose the prompt.
+  - F1 fixed in f9523bc (closing brace, plus app/tests/stylesheet.rs, which
+    fails on unbalanced braces). Other 39 findings still open.
+- 2026-12-05: Ronan said push all changes to main. main fast-forwarded
+  719410c..f9523bc: the Rust 2.0 port with the redesign and card snap on
+  top. PR #9 shows merged by that push. No release published; the
+  installer in dist-rust predates all this, rebuild before releasing.
 
 ## 2.0.0 (2026-12-04): decisions
 
