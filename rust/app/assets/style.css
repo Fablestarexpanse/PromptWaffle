@@ -7824,6 +7824,7 @@ body .notyf__icon--error {
   .board-card.joined-left {
     animation: none;
   }
+}
 /* Critique 7 F26: the out-of-view cue and Fit sit in the dock's header,
    so they never cover a card. */
 .compiled-prompt-title .off-board-cue {
