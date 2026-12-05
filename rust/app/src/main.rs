@@ -289,7 +289,7 @@ fn Main(generation: u32) -> Element {
                             r#type: "text",
                             id: "tagSearchInput",
                             aria_label: "Search snippets by tag",
-                            placeholder: "Search by tags (Ctrl+F)",
+                            placeholder: "Search snippets and tags (Ctrl+F)",
                             value: "{ui.search}",
                             oninput: move |e| ui.search.set(e.value()),
                         }

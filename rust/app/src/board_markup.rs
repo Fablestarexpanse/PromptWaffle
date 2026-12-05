@@ -34,6 +34,7 @@ pub fn MainContent() -> Element {
     use_hook(|| {
         document::eval(OFF_BOARD_JS);
     });
+    let ui = use_context::<crate::ui::Ui>();
     rsx! {
         main {
             class: "main-content",
@@ -61,7 +62,7 @@ pub fn MainContent() -> Element {
                                     Icon { name: "plus" }
                                     " "
                                     span {
-                                        "New"
+                                        "New board"
                                     }
                                 }
                             }
@@ -158,7 +159,7 @@ pub fn MainContent() -> Element {
                         class: "board-section reference-images-section",
                         div {
                             class: "section-label",
-                            "Reference Images"
+                            "Reference images"
                         }
                         " "
                         crate::images::ReferenceImages {}
@@ -179,21 +180,23 @@ pub fn MainContent() -> Element {
                             class: "section-controls",
                             div {
                                 class: "control-group",
-                                board::CardColorsButton {}
-                            }
-                            " "
-                            div {
-                                class: "control-group",
+                                // Card colors and Background, in one menu so
+                                // the toolbar stays one row.
                                 button {
-                                    id: "backgroundColorBtn",
+                                    id: "viewMenuBtn",
                                     class: "control-btn",
-                                    title: "Set board background color",
-                                    onclick: move |_| board::click("backgroundColorBtn"),
-                                    Icon { name: "square" }
+                                    title: "Card colors and board background",
+                                    aria_haspopup: "menu",
+                                    onclick: move |e: MouseEvent| {
+                                        e.stop_propagation();
+                                        crate::menus::open_under(ui, "viewMenuBtn".into(), crate::ui::MenuKind::View, String::new(), false);
+                                    },
+                                    Icon { name: "eye" }
                                     " "
                                     span {
-                                        "Background"
+                                        "View"
                                     }
+                                    Icon { name: "chevron-down" }
                                 }
                             }
                         }

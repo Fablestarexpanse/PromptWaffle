@@ -215,7 +215,7 @@ pub fn MetadataPanel() -> Element {
                 Icon { name: chevron }
             }
             div { class: "metadata-header",
-                h3 { "Image Metadata" }
+                h3 { "Image metadata" }
                 div { class: "metadata-header-controls",
                     button {
                         id: "lockMetadataBtn",

@@ -24,7 +24,7 @@ window.__pwKeys = e => {
   // An open menu owns the arrows, Home/End, Tab, Enter and Space.
   const menu = document.querySelector('.context-menu');
   if (menu && ['ArrowDown', 'ArrowUp', 'Home', 'End', 'Tab', 'Enter', ' '].includes(e.key)) {
-    const items = [...menu.querySelectorAll('[role=menuitem]')];
+    const items = [...menu.querySelectorAll('[role^=menuitem]')];
     const i = items.indexOf(document.activeElement);
     const n = items.length;
     if (!n) return;
@@ -77,7 +77,7 @@ window.__pwDialogs = new MutationObserver(() => {
   if (m && !m.__pwFocused) {
     m.__pwFocused = true;
     window.__pwMenuOpener = document.activeElement;
-    m.querySelector('[role=menuitem]')?.focus();
+    m.querySelector('[role^=menuitem]')?.focus();
   } else if (!m && window.__pwMenuOpener) {
     const o = window.__pwMenuOpener;
     window.__pwMenuOpener = null;
@@ -148,7 +148,7 @@ pub fn Tutorial(shown: bool) -> Element {
                         id: "tutorialSkipBtn",
                         class: "tutorial-skip-btn",
                         onclick: move |_| finish(ui, step),
-                        "Skip Tutorial"
+                        "Skip tour"
                     }
                 }
                 div { class: "tutorial-content",

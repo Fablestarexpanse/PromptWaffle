@@ -46,6 +46,7 @@ pub fn Menus() -> Element {
                 MenuKind::Card(_) => rsx! { crate::board::CardMenu { menu } },
                 MenuKind::Board => rsx! { BoardMenu { menu } },
                 MenuKind::App => rsx! { AppMenu { menu } },
+                MenuKind::View => rsx! { ViewMenu { menu } },
             }
         }
         if let Some((x, y, text)) = tooltip {
@@ -99,7 +100,7 @@ fn ContextMenu(menu: Menu) -> Element {
                     crate::board::add_to_board(ui, &p_add);
                 },
                 Icon { name: "plus-square" }
-                "Add to Board"
+                "Add to board"
             }
             div { class: "context-menu-separator", role: "separator" }
             if menu.promptkit {
@@ -119,11 +120,11 @@ fn ContextMenu(menu: Menu) -> Element {
                     crate::wildcards::profile_from_snippet(ui, &p_profile);
                 },
                 Icon { name: "shuffle" }
-                "Create Wildcard Studio Profile"
+                "Create Wildcard Studio profile"
             }
             div { class: "context-menu-item", role: "menuitem", tabindex: "-1", onclick: move |_| edit(ui, &p_edit),
                 Icon { name: "edit-3" }
-                "Edit Snippet"
+                "Edit snippet"
             }
             div {
                 class: "context-menu-item", role: "menuitem", tabindex: "-1",
@@ -131,7 +132,7 @@ fn ContextMenu(menu: Menu) -> Element {
                     ui.write("Snippet duplicated", |s| s.duplicate_snippet(&p_dup));
                 },
                 Icon { name: "copy" }
-                "Duplicate Snippet"
+                "Duplicate snippet"
             }
             div { class: "context-menu-separator", role: "separator" }
             div {
@@ -146,7 +147,7 @@ fn ContextMenu(menu: Menu) -> Element {
                     ui.modal.set(delete_confirmation(&name, "snippet", Pending::DeleteSnippet(p_del.clone())));
                 },
                 Icon { name: "trash-2" }
-                "Delete Snippet"
+                "Delete snippet"
             }
         }
     }
@@ -167,14 +168,14 @@ fn BoardMenu(menu: Menu) -> Element {
                     ui.modal.set(Modal::new_snippet(""));
                 },
                 Icon { name: "file-plus" }
-                "Create New Snippet"
+                "New snippet"
             }
             div { class: "context-menu-item", role: "menuitem", tabindex: "-1", onclick: move |_| {
                     ui.menu.set(None);
                     snippet_from_clipboard(ui);
                 },
                 Icon { name: "clipboard" }
-                "Create from Clipboard"
+                "New snippet from clipboard"
             }
             div { class: "context-menu-separator", role: "separator" }
             div { class: "context-menu-item", role: "menuitem", tabindex: "-1", onclick: move |_| {
@@ -182,14 +183,39 @@ fn BoardMenu(menu: Menu) -> Element {
                     ui.modal.set(Modal::NewBoard { folder: String::new() });
                 },
                 Icon { name: "layout" }
-                "Create New Board"
+                "New board"
             }
             div { class: "context-menu-item", role: "menuitem", tabindex: "-1", onclick: move |_| {
                     ui.menu.set(None);
                     crate::images::upload(ui);
                 },
                 Icon { name: "image" }
-                "Add Reference Image"
+                "Add reference image"
+            }
+        }
+    }
+}
+
+/// The toolbar's View menu.
+#[component]
+fn ViewMenu(menu: Menu) -> Element {
+    let mut ui = use_context::<Ui>();
+    let on = ui.boards.read().settings.show_card_colors;
+    rsx! {
+        div {
+            id: "viewMenu", aria_label: "View",
+            class: "context-menu", role: "menu",
+            style: "position: fixed; left: {menu.x}px; top: {menu.y}px; z-index: 999999;",
+            div { id: "toggleSnippetColorsBtn", class: "context-menu-item", role: "menuitemcheckbox", tabindex: "-1",
+                aria_checked: if on { "true" } else { "false" },
+                onclick: move |_| { ui.menu.set(None); crate::board::click("toggleSnippetColorsBtn"); },
+                if on { Icon { name: "check" } } else { span { class: "menu-check-space" } }
+                "Card colors"
+            }
+            div { id: "backgroundColorBtn", class: "context-menu-item", role: "menuitem", tabindex: "-1",
+                onclick: move |_| { ui.menu.set(None); crate::board::click("backgroundColorBtn"); },
+                Icon { name: "square" }
+                "Board background…"
             }
         }
     }
@@ -220,28 +246,28 @@ fn AppMenu(menu: Menu) -> Element {
             div { id: "exportDataBtn", class: "context-menu-item", role: "menuitem", tabindex: "-1", title: "Export all data to ZIP file",
                 onclick: move |_| { ui.menu.set(None); crate::backup::export(ui); },
                 Icon { name: "download" }
-                "Export Data"
+                "Export data"
             }
             div { id: "importDataBtn", class: "context-menu-item", role: "menuitem", tabindex: "-1", title: "Import data from ZIP file",
                 onclick: move |_| { ui.menu.set(None); crate::backup::import(ui); },
                 Icon { name: "upload" }
-                "Import Data"
+                "Import data"
             }
             div { id: "verifyBackupBtn", class: "context-menu-item", role: "menuitem", tabindex: "-1", title: "Verify backup ZIP file",
                 onclick: move |_| { ui.menu.set(None); crate::backup::verify(ui); },
                 Icon { name: "check-circle" }
-                "Verify Backup"
+                "Verify backup"
             }
             div { class: "context-menu-separator", role: "separator" }
             div { id: "shortcutsBtn", class: "context-menu-item", role: "menuitem", tabindex: "-1",
                 onclick: move |_| { ui.menu.set(None); ui.modal.set(Modal::Shortcuts); },
                 Icon { name: "command" }
-                "Keyboard Shortcuts"
+                "Keyboard shortcuts"
             }
             div { id: "restartTourBtn", class: "context-menu-item", role: "menuitem", tabindex: "-1",
                 onclick: move |_| { ui.menu.set(None); crate::tutorial::start(ui); },
                 Icon { name: "help-circle" }
-                "Restart Tour"
+                "Restart tour"
             }
             div { class: "context-menu-separator", role: "separator" }
             div { id: "kofiLink", class: "context-menu-item", role: "menuitem", tabindex: "-1", title: "Support PromptWaffle development",

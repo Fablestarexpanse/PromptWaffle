@@ -164,7 +164,7 @@ fn Thumb(image: Map<String, Value>) -> Element {
                 // img.onerror: the thumbnail becomes this, without controls.
                 div {
                     style: "width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: rgb(136, 136, 136); font-size: 12px; background: rgb(238, 238, 238);",
-                    "Missing Image"
+                    "Missing image"
                 }
             }
         }

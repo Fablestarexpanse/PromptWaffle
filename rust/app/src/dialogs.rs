@@ -97,7 +97,7 @@ fn SnippetModal(folder: String, text: String, tags: String, compiled: bool) -> E
         div { id: "snippetModal", class: "modal", role: "dialog", aria_modal: "true", style: "display: flex;",
             div { class: "modal-content",
                 h3 { id: "snippetModalTitle",
-                    if compiled { "Save Compiled Prompt as Snippet" } else { "Create Snippet" }
+                    if compiled { "Save prompt as snippet" } else { "New snippet" }
                 }
                 label { r#for: "snippetTextInput", "Snippet Text" }
                 textarea {
@@ -202,7 +202,7 @@ fn BoardModal(folder: String) -> Element {
     rsx! {
         div { id: "boardModal", class: "modal", role: "dialog", aria_modal: "true", style: "display: flex;",
             div { class: "modal-content",
-                h3 { id: "boardModalTitle", "Create Board" }
+                h3 { id: "boardModalTitle", "New board" }
                 label { r#for: "boardNameInput", "Board Name" }
                 input {
                     id: "boardNameInput",
@@ -260,7 +260,7 @@ fn EditSnippetModal(path: String, text: String, tags: String) -> Element {
     rsx! {
         div { id: "editSnippetModal", class: "modal", role: "dialog", aria_modal: "true", style: "display: flex;",
             div { class: "modal-content",
-                h3 { "Edit Snippet" }
+                h3 { "Edit snippet" }
                 label { r#for: "editSnippetTextInput", "Snippet Text" }
                 textarea {
                     id: "editSnippetTextInput",
@@ -304,7 +304,7 @@ fn FolderModal() -> Element {
     rsx! {
         div { id: "folderModal", class: "modal", role: "dialog", aria_modal: "true", style: "display: flex;",
             div { class: "modal-content",
-                h3 { "Create Folder" }
+                h3 { "New folder" }
                 input {
                     id: "folderNameInput",
                     placeholder: "Folder name",
@@ -380,7 +380,7 @@ fn ShortcutsModal() -> Element {
             onclick: move |_| ui.modal.set(Modal::None),
             div { class: "modal-content", onclick: move |e| e.stop_propagation(),
                 div { class: "dialog-header",
-                    h3 { id: "shortcutsTitle", "Keyboard Shortcuts" }
+                    h3 { id: "shortcutsTitle", "Keyboard shortcuts" }
                     button {
                         class: "dialog-close",
                         title: "Close (Esc)",
@@ -463,9 +463,10 @@ pub fn Toasts() -> Element {
 
 fn toast_color(kind: &str) -> &'static str {
     match kind {
-        "success" => "#3dc763",
-        "error" => "#ed3d3d",
-        "warning" => "orange",
-        _ => "#007bff",
+        // DESIGN.md semantic tokens.
+        "success" => "#10b981",
+        "error" => "#ef4444",
+        "warning" => "#f59e0b",
+        _ => "#3b82f6",
     }
 }

@@ -436,11 +436,11 @@ fn watch_input(ui: Ui, n: usize) {
 
 fn ask_remove_image(mut ui: Ui, n: u8) {
     ui.modal.set(crate::ui::Modal::Confirm {
-        title: "Delete Image".into(),
+        title: "Delete image".into(),
         message: format!(
             "Are you sure you want to permanently delete Image {n}? This action cannot be undone."
         ),
-        confirm: "Confirm".into(),
+        confirm: "Delete image".into(),
         action: crate::ui::Pending::RemoveCharacterImage(n),
     });
 }
@@ -578,7 +578,7 @@ pub fn CharacterBuilder() -> Element {
                 div { class: "character-builder-body",
                     div { class: "character-builder-left",
                         div { class: "character-builder-section",
-                            h3 { "Character Library" }
+                            h3 { "Library" }
                             div { id: "characterLibrary", class: "character-library",
                                 if characters.is_empty() {
                                     div { class: "character-item",
@@ -598,7 +598,7 @@ pub fn CharacterBuilder() -> Element {
                     }
                     div { class: "character-builder-right",
                         div { class: "character-builder-section",
-                            h3 { "Character Editor" }
+                            h3 { "Editor" }
                             div { id: "characterEditor", class: "character-editor",
                                 div { class: "character-form-section",
                                     for (label, id, placeholder, f) in INPUTS {
@@ -659,7 +659,7 @@ pub fn CharacterBuilder() -> Element {
                                         disabled: none_selected,
                                         title: if none_selected { "Save the character first" } else { "Put this character on the board" },
                                         onclick: move |_| add_to_board(ui),
-                                        "Add to Board"
+                                        "Add to board"
                                     }
                                     button {
                                         id: "saveCharacterBtn",

@@ -386,7 +386,7 @@ pub fn WildcardStudio() -> Element {
                 }
                 div { class: "promptkit-left",
                     div { class: "promptkit-section promptkit-profiles",
-                        h3 { "Profile Selection" }
+                        h3 { "Profile" }
                         select {
                             id: "promptKitProfileSelect",
                             value: "{s.profile}",
@@ -398,7 +398,7 @@ pub fn WildcardStudio() -> Element {
                         }
                     }
                     div { class: "promptkit-section",
-                        h3 { "Wildcard Categories" }
+                        h3 { "Categories" }
                         div { id: "promptKitWildcardCategories", class: "promptkit-wildcard-categories",
                             for (ci, c) in s.categories.iter().enumerate() {
                                 CategoryView { key: "{c.id}", ci, category: c.clone(),
@@ -429,7 +429,7 @@ pub fn WildcardStudio() -> Element {
                             } else {
                                 Icon { name: "plus" }
                             }
-                            "Create New Profile"
+                            "Create new profile"
                         }
                         if creating {
                         div { id: "profileCreatorForm", class: "profile-creator-form",
@@ -467,7 +467,7 @@ pub fn WildcardStudio() -> Element {
                                     id: "createProfileBtn",
                                     class: "promptkit-btn promptkit-btn-secondary",
                                     onclick: move |_| create_profile(ui),
-                                    "Create Profile"
+                                    "Create profile"
                                 }
                                 button {
                                     id: "clearProfileFormBtn",
@@ -478,7 +478,7 @@ pub fn WildcardStudio() -> Element {
                                         s.profile_description.clear();
                                         s.profile_positive.clear();
                                     },
-                                    "Clear Form"
+                                    "Clear form"
                                 }
                             }
                         }
@@ -487,7 +487,7 @@ pub fn WildcardStudio() -> Element {
                 }
                 div { class: "promptkit-right",
                     div { class: "promptkit-section promptkit-output",
-                        h3 { "Generated Prompt" }
+                        h3 { "Generated prompt" }
                         Output { id: "promptKitPositiveOutput", label: "Prompt",
                             placeholder: "Roll a wildcard or pick a profile to start a prompt.", value: prompt.positive }
                         // The three parts the prompt is built from: only for
@@ -590,7 +590,7 @@ pub fn WildcardStudio() -> Element {
                             disabled: empty,
                             title: if empty { "Roll a wildcard or pick a profile first" } else { "Save the prompt as a snippet" },
                             onclick: move |_| save_snippet(ui, false),
-                            "Save Snippet"
+                            "Save snippet"
                         }
                     }
                 }
@@ -657,7 +657,7 @@ fn CategoryView(ci: usize, category: Category, same_name: bool) -> Element {
                         e.stop_propagation();
                         shuffle(ui, ci);
                     },
-                    i { "data-feather": "shuffle", Icon { name: "shuffle" } }
+                    i { "data-feather": "refresh-cw", Icon { name: "refresh-cw" } }
                 }
             }
             div { class: "promptkit-wildcard-grid",
@@ -732,7 +732,7 @@ fn WildcardView(ci: usize, wi: usize, category: Category, wildcard: wc::Wildcard
                         e.stop_propagation();
                         roll(ui, ci, wi);
                     },
-                    i { "data-feather": "shuffle", Icon { name: "shuffle" } }
+                    i { "data-feather": "refresh-cw", Icon { name: "refresh-cw" } }
                 }
             }
         }

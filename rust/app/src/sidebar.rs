@@ -338,9 +338,18 @@ fn SnippetItem(path: String, snippet: Snippet, depth: usize, is_last: bool) -> E
     }
 }
 
+/// setCurrentBoard with the id of the loaded board of that name (Electron's
+/// fullBoardData), else the file's own id.
+fn open_board(mut ui: Ui, name: &str, id: &str) {
+    let found = ui.boards.peek().boards.iter()
+        .find(|b| b["name"] == name)
+        .and_then(|b| b["id"].as_str().map(String::from));
+    ui.active_board_id.set(found.unwrap_or_else(|| id.to_string()));
+}
+
 fn board_info(b: &Board) -> String {
     let plural = |n: usize, word: &str| format!("{n} {word}{}", if n == 1 { "" } else { "s" });
-    let mut info = plural(b.cards.len(), "snippet");
+    let mut info = plural(b.cards.len(), "card");
     if b.image_count() > 0 {
         info += &format!(" • {}", plural(b.image_count(), "image"));
     }
@@ -382,11 +391,12 @@ fn BoardItem(path: String, board: Board, depth: usize, is_last: bool) -> Element
             _ => None,
         })
         .collect();
-    let (rgb, bg) = match (active, hover) {
-        (true, false) => ("46, 204, 113", "0.2"),
-        (true, true) => ("46, 204, 113", "0.3"),
-        (false, false) => ("243, 156, 18", "0.1"),
-        (false, true) => ("243, 156, 18", "0.2"),
+    // The open board: a full indigo border and tint, no side stripe.
+    let (border, bg) = match (active, hover) {
+        (true, false) => ("rgba(99, 102, 241, 0.6)", "rgba(99, 102, 241, 0.14)"),
+        (true, true) => ("rgba(99, 102, 241, 0.6)", "rgba(99, 102, 241, 0.2)"),
+        (false, false) => ("transparent", "transparent"),
+        (false, true) => ("transparent", "var(--bg-hover)"),
     };
     let name = if board.name.is_empty() {
         "Untitled Board".to_string()
@@ -406,8 +416,12 @@ fn BoardItem(path: String, board: Board, depth: usize, is_last: bool) -> Element
     // line" query matches the connector, not the line. Kept for parity.
     rsx! {
         div {
-            class: "board-item",
+            class: if active { "board-item current" } else { "board-item" },
             id: "board-{css_id(&path)}",
+            tabindex: "0",
+            role: "button",
+            aria_current: if active { "true" } else { "false" },
+            aria_label: "Open board {name}",
             "data-path": "{path}",
             draggable: "true",
             ondragstart: move |_| ui.drag.set(Some(drag.clone())),
@@ -431,14 +445,16 @@ fn BoardItem(path: String, board: Board, depth: usize, is_last: bool) -> Element
             // (Electron's fullBoardData), else the file's own id.
             onclick: {
                 let (name, id) = (board.name.clone(), board.id.clone());
-                move |_| {
-                    let found = ui.boards.peek().boards.iter()
-                        .find(|b| b["name"] == name.as_str())
-                        .and_then(|b| b["id"].as_str().map(String::from));
-                    ui.active_board_id.set(found.unwrap_or_else(|| id.clone()));
+                move |_| open_board(ui, &name, &id)
+            },
+            onkeydown: {
+                let (name, id) = (board.name.clone(), board.id.clone());
+                move |e: KeyboardEvent| if e.key() == Key::Enter || e.key() == Key::Character(" ".into()) {
+                    e.prevent_default();
+                    open_board(ui, &name, &id);
                 }
             },
-            style: "position: relative; display: flex; align-items: flex-start; min-height: 50px; padding: 8px 8px 8px {depth * DEPTH + 8}px; margin: 2px 0px; cursor: pointer; border-radius: 4px; border-left: 3px solid rgb({rgb}); background: rgba({rgb}, {bg});",
+            style: "position: relative; display: flex; align-items: flex-start; min-height: 50px; padding: 8px 8px 8px {depth * DEPTH + 8}px; margin: 2px 0px; cursor: pointer; border-radius: 6px; border: 1px solid {border}; background: {bg};",
             div {
                 class: "tree-indicator",
                 style: "position: absolute; left: 0px; top: 0px; width: {depth * DEPTH}px; height: 100%; pointer-events: none;",
@@ -458,12 +474,12 @@ fn BoardItem(path: String, board: Board, depth: usize, is_last: bool) -> Element
             span {
                 class: "board-indicator",
                 style: "flex-shrink: 0; width: 20px; height: 20px; margin-right: 8px; display: flex; align-items: center; justify-content: center; font-size: 14px; line-height: 1;",
-                "🧇"
+                Icon { name: "layout" }
             }
             div { class: "board-content", style: "flex: 1 1 0%; min-width: 0px; overflow: hidden;",
                 div {
                     class: "board-name",
-                    style: "font-size: 13px; font-weight: 500; line-height: 1.3; margin-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgb({rgb});",
+                    style: "font-size: 13px; font-weight: 500; line-height: 1.3; margin-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary);",
                     "{name}"
                 }
                 div {

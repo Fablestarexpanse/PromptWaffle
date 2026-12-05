@@ -70,14 +70,15 @@ pub fn BoardSelect() -> Element {
         select {
             id: "boardSelect",
             class: "board-select",
-            title: "Select an existing board",
+            title: "Switch board",
+            aria_label: "Board",
             onchange: move |e| {
                 let id = e.value();
                 if !id.is_empty() {
                     ui.active_board_id.set(id);
                 }
             },
-            option { value: "", "Select Board..." }
+            
             for (id, name) in options {
                 option { value: "{id}", selected: id == active, "{name}" }
             }
@@ -85,25 +86,6 @@ pub fn BoardSelect() -> Element {
     }
 }
 
-/// #toggleSnippetColorsBtn as app.js leaves it after startup.
-#[component]
-pub fn CardColorsButton() -> Element {
-    let ui = use_context::<Ui>();
-    let on = ui.boards.read().settings.show_card_colors;
-    rsx! {
-        button {
-            id: "toggleSnippetColorsBtn",
-            class: if on { "control-btn active" } else { "control-btn" },
-            title: "Show each snippet's color on its card",
-            aria_pressed: if on { "true" } else { "false" },
-            onclick: move |_| click("toggleSnippetColorsBtn"),
-            Icon { name: "droplet" }
-            "Card colors"
-        }
-    }
-}
-
-/// updateBoardTagsDisplay.
 #[component]
 pub fn BoardTags() -> Element {
     let mut ui = use_context::<Ui>();
@@ -539,6 +521,11 @@ fn reorder(mut ui: Ui, id: &str, earlier: bool) {
     save(ui);
 }
 
+/// "1 card", "3 cards".
+fn plural(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
 /// removeCardFromBoard: a locked card stays.
 fn remove_card(mut ui: Ui, id: &str) {
     if card(ui, id).is_some_and(|c| c.locked) {
@@ -790,16 +777,17 @@ fn ask_clear_board(mut ui: Ui) {
     if locked > 0 {
         ui.toast(
             "warning",
-            format!("Cannot clear board: {locked} card(s) are locked. Unlock them first."),
+            format!("Cannot clear the board: {} locked. Unlock {} first.", plural(locked, "card is", "cards are"), if locked == 1 { "it" } else { "them" }),
         );
         return;
     }
     ui.modal.set(Modal::Confirm {
-        title: "Clear Board".into(),
+        title: "Clear board".into(),
         message: format!(
-            "Are you sure you want to clear \"{name}\"? This will remove all {n} card(s) from the board. This action cannot be undone."
+            "Clear \"{name}\"? This removes {} from the board. It cannot be undone.",
+            plural(n, "card", "cards")
         ),
-        confirm: "Clear Board".into(),
+        confirm: "Clear board".into(),
         action: Pending::ClearBoard(active),
     });
 }
@@ -818,7 +806,7 @@ pub fn clear_board(mut ui: Ui, id: &str) {
         n
     };
     if save(ui) {
-        ui.toast("success", format!("Cleared {n} card(s) from board"));
+        ui.toast("success", format!("Cleared {}", plural(n, "card", "cards")));
     }
 }
 
@@ -1102,7 +1090,7 @@ pub fn CardMenu(menu: Menu) -> Element {
                     crate::menus::edit(ui, &path);
                 },
                 Icon { name: "edit-3" }
-                "Edit Snippet"
+                "Edit snippet"
             }
             if menu.promptkit {
                 div {
@@ -1122,7 +1110,7 @@ pub fn CardMenu(menu: Menu) -> Element {
                     open_picker(ui, Some(&id_c), &color);
                 },
                 Icon { name: "droplet" }
-                "Change Color"
+                "Change color"
             }
             div {
                 class: "context-menu-item", role: "menuitem", tabindex: "-1",
@@ -1140,7 +1128,7 @@ pub fn CardMenu(menu: Menu) -> Element {
                     remove_card(ui, &id_x);
                 },
                 Icon { name: "trash-2" }
-                "Remove from Board"
+                "Remove from board"
             }
         }
     }
@@ -1323,7 +1311,7 @@ pub fn ColorPicker() -> Element {
                 div { class: "color-picker-buttons",
                     button { class: "reset-btn", id: "colorPickerReset",
                         onclick: move |_| picker_set_hex(ui, reset, None),
-                        "Reset to Default"
+                        "Reset to default"
                     }
                     " "
                     button { class: "cancel-btn", id: "colorPickerCancel",

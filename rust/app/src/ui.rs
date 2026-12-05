@@ -78,6 +78,8 @@ pub enum MenuKind {
     Board,
     /// The sidebar's app menu: updates, backup, Ko-fi.
     App,
+    /// The toolbar's View menu: card colors and the board background.
+    View,
 }
 
 /// A card being moved or resized with the mouse (board/card-drag.js).

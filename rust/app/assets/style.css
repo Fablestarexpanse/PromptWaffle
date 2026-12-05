@@ -7135,3 +7135,74 @@ textarea::placeholder,
   width: 16px;
   height: 16px;
 }
+
+/* Critique 5 consistency sweep. */
+/* F33: card actions are ghost buttons on the card's colour. */
+.board-card .card-actions button {
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: rgba(255, 255, 255, 0.8);
+  min-width: 28px;
+  min-height: 28px;
+}
+.board-card .card-actions button:hover {
+  background: rgba(0, 0, 0, 0.3);
+  color: #fff;
+  transform: none;
+  box-shadow: none;
+}
+.board-card .card-actions button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 1px;
+}
+/* F8: one toolbar size, face and fill. */
+#boardSelect {
+  height: 36px;
+  box-sizing: border-box;
+}
+#addImageBtn,
+#setFolderBtn {
+  font-size: 0.85rem;
+}
+#setFolderBtn:not(.monitoring) {
+  background: var(--bg-panel);
+}
+/* F41: a solid seam at rest; dashed only while something can drop. */
+.board-container .prompt-board {
+  border: 1px solid var(--border-subtle);
+}
+.board-container .prompt-board.drag-over-board {
+  border: 2px dashed var(--accent-primary);
+}
+/* F30: no white scrollbar corner. */
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+/* D1: placeholders reach 4.5:1 on the lighter fields. */
+input::placeholder,
+textarea::placeholder {
+  color: #aab1bd;
+  opacity: 1;
+}
+/* Sidebar board rows: icon in place of the emoji. */
+.board-item .board-indicator svg {
+  width: 16px;
+  height: 16px;
+  color: var(--text-secondary);
+}
+.board-item:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -2px;
+}
+/* View menu: the unchecked row keeps the check's space. */
+.menu-check-space {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+}
+#viewMenuBtn svg:last-child {
+  width: 14px;
+  height: 14px;
+  margin-left: 2px;
+}
