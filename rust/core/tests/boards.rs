@@ -130,6 +130,8 @@ fn compiled_prompt_orders_rows_then_columns() {
         .collect();
     // y 100/120/125 are one row (within 30 px of each other pairwise), x order.
     assert_eq!(texts, ["c", "b", "a", "custom"]);
+    // The badges follow the same order and skip cards with no text.
+    assert_eq!(b.compile_order(b.get("b").unwrap()), ["c3", "c1", "c2", "c4"]);
 }
 
 #[test]

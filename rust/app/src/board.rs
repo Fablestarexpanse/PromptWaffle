@@ -41,7 +41,9 @@ pub fn click(id: &'static str) {
                 .unwrap_or_else(|| "#0f1115".into());
             open_picker(ui, None, &current);
         }
-        _ => ui.toast("info", format!("{id}: not in the Rust app yet")),
+        // Every toolbar id is handled above; a new one is a bug, not news
+        // for the user.
+        _ => eprintln!("board::click: no handler for {id}"),
     }
 }
 
@@ -157,6 +159,8 @@ pub fn PromptBoard() -> Element {
             (c, card_tags(s).to_vec(), s.text.clone(), promptkit)
         })
         .collect();
+    let order = board.map(|b| boards.compile_order(b)).unwrap_or_default();
+    let total = order.len();
     let over = ui.drag_over.read().as_deref() == Some(BOARD_TARGET);
     rsx! {
         div { id: "promptBoard",
@@ -220,6 +224,8 @@ pub fn PromptBoard() -> Element {
                     tags,
                     text: card.custom_text.clone().or(text.filter(|t| !t.is_empty())).unwrap_or_else(|| "No text available".into()),
                     promptkit,
+                    order: order.iter().position(|id| *id == card.id).map(|i| i + 1),
+                    total,
                     bg: if show_colors { card.color_or_default().to_string() } else { "#36393f".to_string() },
                 }
             }
@@ -234,6 +240,9 @@ struct BoardCardProps {
     text: String,
     bg: String,
     promptkit: bool,
+    /// Place in the compiled prompt; None when the card adds no text.
+    order: Option<usize>,
+    total: usize,
 }
 
 #[component]
@@ -285,12 +294,41 @@ fn BoardCard(props: BoardCardProps) -> Element {
     let locked = c.locked;
     let snippet_path = c.snippet_path.clone();
     let promptkit = props.promptkit;
+    let (id_k, path_k) = (c.id.clone(), c.snippet_path.clone());
+    let excerpt: String = props.text.chars().take(60).collect();
+    let label = match props.order {
+        Some(n) => format!("Card {n} of {}: {excerpt}", props.total),
+        None => format!("Card, not in the prompt: {excerpt}"),
+    };
     rsx! {
         div {
             id: "{c.id}",
             class,
             style,
             draggable: "false",
+            tabindex: "0",
+            role: "group",
+            aria_label: "{label}",
+            aria_keyshortcuts: "ArrowUp ArrowDown ArrowLeft ArrowRight Alt+ArrowUp Alt+ArrowDown Delete Enter",
+            // Keyboard: arrows move, Alt+Up/Down swap prompt order, Delete
+            // removes, Enter edits the snippet, Shift+F10 opens the menu.
+            onkeydown: move |e: KeyboardEvent| {
+                let step = if e.modifiers().shift() { 50.0 } else { 10.0 };
+                let alt = e.modifiers().alt();
+                let (dx, dy) = match e.key() {
+                    Key::ArrowUp if alt => return { e.prevent_default(); reorder(ui, &id_k, true) },
+                    Key::ArrowDown if alt => return { e.prevent_default(); reorder(ui, &id_k, false) },
+                    Key::ArrowUp => (0.0, -step),
+                    Key::ArrowDown => (0.0, step),
+                    Key::ArrowLeft => (-step, 0.0),
+                    Key::ArrowRight => (step, 0.0),
+                    Key::Delete | Key::Backspace => return { e.prevent_default(); remove_card(ui, &id_k) },
+                    Key::Enter => return { e.prevent_default(); crate::menus::edit(ui, &path_k) },
+                    _ => return,
+                };
+                e.prevent_default();
+                nudge(ui, &id_k, dx, dy);
+            },
             onmounted: move |e| {
                 ui.card_els.write().insert(id_m.clone(), e.data());
             },
@@ -314,6 +352,9 @@ fn BoardCard(props: BoardCardProps) -> Element {
                     e.prevent_default();
                     start_gesture(ui, &id_d, false, e.client_coordinates());
                 },
+                if let Some(n) = props.order {
+                    span { class: "card-order", aria_hidden: "true", title: "Place in the prompt", "{n}" }
+                }
                 if n == 0 {
                     "Snippet"
                 }
@@ -351,8 +392,10 @@ fn BoardCard(props: BoardCardProps) -> Element {
                 "{props.text}"
             }
             div { class: "card-actions",
+                onkeydown: move |e: KeyboardEvent| e.stop_propagation(),
                 button {
                     title: color_title,
+                    aria_label: "Card color",
                     onclick: move |e: MouseEvent| {
                         e.stop_propagation();
                         if locked {
@@ -365,6 +408,7 @@ fn BoardCard(props: BoardCardProps) -> Element {
                 }
                 button {
                     title: lock_title,
+                    aria_label: if locked { "Unlock card" } else { "Lock card" },
                     onclick: move |e: MouseEvent| {
                         e.stop_propagation();
                         toggle_lock(ui, &id_l);
@@ -373,6 +417,7 @@ fn BoardCard(props: BoardCardProps) -> Element {
                 }
                 button {
                     title: "Remove card from board",
+                    aria_label: "Remove card",
                     onclick: move |e: MouseEvent| {
                         e.stop_propagation();
                         remove_card(ui, &id_x);
@@ -451,6 +496,47 @@ fn toggle_lock(mut ui: Ui, id: &str) {
             },
         );
     }
+}
+
+/// Arrow keys on a focused card: move it, as a drag would, and save.
+fn nudge(mut ui: Ui, id: &str, dx: f64, dy: f64) {
+    let Some(c) = card(ui, id) else { return };
+    if c.locked {
+        ui.toast("warning", "Card is locked. Unlock it to move it.");
+        return;
+    }
+    edit_card(ui, id, |m| {
+        m.insert("x".into(), js_num((c.x + dx).max(0.0)));
+        m.insert("y".into(), js_num((c.y + dy).max(0.0)));
+    });
+    save(ui);
+}
+
+/// Alt+Up/Down on a focused card: swap places with the card before or
+/// after it in the prompt, so the prompt order changes and nothing else.
+fn reorder(mut ui: Ui, id: &str, earlier: bool) {
+    let order = {
+        let boards = ui.boards.peek();
+        let active = ui.active_board_id.peek();
+        boards.get(&active).map(|b| boards.compile_order(b)).unwrap_or_default()
+    };
+    let Some(i) = order.iter().position(|o| o == id) else { return };
+    let j = if earlier { i.checked_sub(1) } else { Some(i + 1) };
+    let Some(other) = j.and_then(|j| order.get(j)) else { return };
+    let (Some(a), Some(b)) = (card(ui, id), card(ui, other)) else { return };
+    if a.locked || b.locked {
+        ui.toast("warning", "A locked card can't change places. Unlock it first.");
+        return;
+    }
+    edit_card(ui, id, |m| {
+        m.insert("x".into(), js_num(b.x));
+        m.insert("y".into(), js_num(b.y));
+    });
+    edit_card(ui, other, |m| {
+        m.insert("x".into(), js_num(a.x));
+        m.insert("y".into(), js_num(a.y));
+    });
+    save(ui);
 }
 
 /// removeCardFromBoard: a locked card stays.
@@ -1006,11 +1092,11 @@ pub fn CardMenu(menu: Menu) -> Element {
     };
     rsx! {
         div {
-            id: "cardContextMenu",
-            class: "context-menu",
+            id: "cardContextMenu", aria_label: "Card actions",
+            class: "context-menu", role: "menu",
             style: "position: fixed; left: {menu.x}px; top: {menu.y}px; z-index: 999999;",
             div {
-                class: "context-menu-item",
+                class: "context-menu-item", role: "menuitem", tabindex: "-1",
                 onclick: move |_| {
                     ui.menu.set(None);
                     crate::menus::edit(ui, &path);
@@ -1020,14 +1106,17 @@ pub fn CardMenu(menu: Menu) -> Element {
             }
             if menu.promptkit {
                 div {
-                    class: "context-menu-item",
-                    onclick: move |_| ui.toast("info", "PromptKit is not in the Rust app yet"),
+                    class: "context-menu-item", role: "menuitem", tabindex: "-1",
+                    onclick: move |_| {
+                        ui.menu.set(None);
+                        crate::wildcards::open(ui);
+                    },
                     Icon { name: "layers" }
                     "Edit in Wildcard Studio"
                 }
             }
             div {
-                class: "context-menu-item",
+                class: "context-menu-item", role: "menuitem", tabindex: "-1",
                 onclick: move |_| {
                     ui.menu.set(None);
                     open_picker(ui, Some(&id_c), &color);
@@ -1036,7 +1125,7 @@ pub fn CardMenu(menu: Menu) -> Element {
                 "Change Color"
             }
             div {
-                class: "context-menu-item",
+                class: "context-menu-item", role: "menuitem", tabindex: "-1",
                 onclick: move |_| {
                     ui.menu.set(None);
                     toggle_lock(ui, &id_l);
@@ -1045,7 +1134,7 @@ pub fn CardMenu(menu: Menu) -> Element {
                 "{lock_text}"
             }
             div {
-                class: "context-menu-item",
+                class: "context-menu-item", role: "menuitem", tabindex: "-1",
                 onclick: move |_| {
                     ui.menu.set(None);
                     remove_card(ui, &id_x);

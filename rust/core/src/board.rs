@@ -296,6 +296,19 @@ impl Boards {
     /// 30 px same-row tolerance, then left to right; cards with no text are
     /// left out.
     pub fn compiled(&self, board: &Map<String, Value>) -> Vec<(String, String)> {
+        self.ordered(board)
+            .into_iter()
+            .map(|(c, text)| (text, c.color_or_default().to_string()))
+            .collect()
+    }
+
+    /// Ids of the cards that reach the compiled prompt, in prompt order: the
+    /// order badges on the board.
+    pub fn compile_order(&self, board: &Map<String, Value>) -> Vec<String> {
+        self.ordered(board).into_iter().map(|(c, _)| c.id).collect()
+    }
+
+    fn ordered(&self, board: &Map<String, Value>) -> Vec<(Card, String)> {
         let raw: Vec<&Value> = board
             .get("cards")
             .and_then(Value::as_array)
@@ -323,7 +336,7 @@ impl Boards {
                     .custom_text
                     .clone()
                     .or_else(|| s.text.clone().filter(|t| !t.is_empty()))?;
-                Some((text, c.color_or_default().to_string()))
+                Some((c, text))
             })
             .collect()
     }

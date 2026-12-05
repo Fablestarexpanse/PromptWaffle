@@ -252,7 +252,8 @@ fn SnippetItem(path: String, snippet: Snippet, depth: usize, is_last: bool) -> E
     let tip = (text.chars().count() > 80 || (character && !text.is_empty())).then_some(text);
     let (tip_enter, tip_move) = (tip.clone(), tip);
     let promptkit = snippet.extra.get("promptkit").is_some_and(|v| !v.is_null());
-    let (p_ctx, p_quick, p_drag, p_key) = (path.clone(), path.clone(), path.clone(), path.clone());
+    let (p_ctx, p_quick, p_drag, p_key, p_more) =
+        (path.clone(), path.clone(), path.clone(), path.clone(), path.clone());
     rsx! {
         div {
             class: if character { "snippet-item character-snippet" } else { "snippet-item" },
@@ -301,7 +302,7 @@ fn SnippetItem(path: String, snippet: Snippet, depth: usize, is_last: bool) -> E
             span {
                 class: if character { "snippet-indicator character-indicator" } else { "snippet-indicator" },
                 style: "flex-shrink: 0; width: 8px; height: 8px; margin-right: 8px; display: flex; align-items: center; justify-content: center; font-size: 12px; line-height: 1;",
-                if character { Icon { name: "user" } } else { "•" }
+                if character { Icon { name: "user" } } else { span { class: "snippet-dot" } }
             }
             div { class: "snippet-content", style: "flex: 1 1 0%; min-width: 0px; overflow: hidden;",
                 div {
@@ -317,6 +318,21 @@ fn SnippetItem(path: String, snippet: Snippet, depth: usize, is_last: bool) -> E
                         "{snippet.tags_display()}"
                     }
                 }
+            }
+            // Edit, duplicate and delete without a right click.
+            button {
+                class: "snippet-more",
+                id: "more-{css_id(&path)}",
+                aria_label: "More actions",
+                title: "More actions",
+                aria_haspopup: "menu",
+                onkeydown: move |e: KeyboardEvent| e.stop_propagation(),
+                onclick: move |e: MouseEvent| {
+                    e.stop_propagation();
+                    ui.tooltip.set(None);
+                    crate::menus::open_under(ui, format!("more-{}", css_id(&p_more)), MenuKind::Context, p_more.clone(), promptkit);
+                },
+                Icon { name: "more-horizontal" }
             }
         }
     }

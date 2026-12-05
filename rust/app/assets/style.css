@@ -7071,3 +7071,67 @@ textarea::placeholder,
 .promptkit-right {
   gap: 24px;
 }
+
+/* Critique 5: keyboard board and menus. */
+.board-card:focus-visible {
+  outline: 2px solid var(--accent-primary, #6366f1);
+  outline-offset: 2px;
+}
+/* Place in the compiled prompt, so the order is visible. */
+.board-card .card-header .card-order {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  margin-right: 6px;
+  border-radius: 9999px;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.context-menu-item:focus-visible,
+.context-menu-item:focus {
+  outline: none;
+  background-color: var(--bg-hover);
+  box-shadow: inset 0 0 0 1px var(--accent-primary, #6366f1);
+}
+.snippet-dot {
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: currentColor;
+}
+.snippet-item .snippet-more {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  margin-left: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  opacity: 0;
+}
+.snippet-item:hover .snippet-more,
+.snippet-item:focus-within .snippet-more,
+.snippet-item .snippet-more:focus-visible {
+  opacity: 1;
+}
+.snippet-item .snippet-more:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.snippet-item .snippet-more svg {
+  width: 16px;
+  height: 16px;
+}

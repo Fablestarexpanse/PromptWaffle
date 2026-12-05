@@ -19,8 +19,23 @@ static STEPS: LazyLock<Vec<(String, String, String)>> = LazyLock::new(|| {
 /// rebuilt after an import: the two shortcuts, and the tour's keys while
 /// it is open.
 const KEYS: &str = r#"
-if (window.__pwKeys) document.removeEventListener('keydown', window.__pwKeys);
+if (window.__pwKeys) document.removeEventListener('keydown', window.__pwKeys, true);
 window.__pwKeys = e => {
+  // An open menu owns the arrows, Home/End, Tab, Enter and Space.
+  const menu = document.querySelector('.context-menu');
+  if (menu && ['ArrowDown', 'ArrowUp', 'Home', 'End', 'Tab', 'Enter', ' '].includes(e.key)) {
+    const items = [...menu.querySelectorAll('[role=menuitem]')];
+    const i = items.indexOf(document.activeElement);
+    const n = items.length;
+    if (!n) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if ((e.key === 'Enter' || e.key === ' ') && i >= 0) { items[i].click(); return; }
+    const down = e.key === 'ArrowDown' || (e.key === 'Tab' && !e.shiftKey);
+    const to = e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : down ? (i + 1) % n : (i - 1 + n) % n;
+    items[to].focus();
+    return;
+  }
   if (e.ctrlKey && e.shiftKey && (e.key === 'T' || e.key === 'U')) {
     e.preventDefault();
     dioxus.send(e.key);
@@ -53,10 +68,21 @@ window.__pwKeys = e => {
     if (k) { e.preventDefault(); dioxus.send(k); }
   }
 };
-document.addEventListener('keydown', window.__pwKeys);
+document.addEventListener('keydown', window.__pwKeys, true);
 // A dialog that opens takes focus, unless something inside it already has it.
 if (window.__pwDialogs) window.__pwDialogs.disconnect();
 window.__pwDialogs = new MutationObserver(() => {
+  // A menu takes focus on its first item and gives it back when it closes.
+  const m = document.querySelector('.context-menu');
+  if (m && !m.__pwFocused) {
+    m.__pwFocused = true;
+    window.__pwMenuOpener = document.activeElement;
+    m.querySelector('[role=menuitem]')?.focus();
+  } else if (!m && window.__pwMenuOpener) {
+    const o = window.__pwMenuOpener;
+    window.__pwMenuOpener = null;
+    if (o.isConnected && (document.activeElement === document.body || !document.activeElement)) o.focus();
+  }
   const ds = document.querySelectorAll('[role=dialog]');
   const d = ds[ds.length - 1];
   if (!d || d.contains(document.activeElement) || d.__pwFocused) return;

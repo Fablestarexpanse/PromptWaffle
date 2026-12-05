@@ -58,6 +58,21 @@ pub fn Menus() -> Element {
     }
 }
 
+/// Open a menu under the element with this id: the row "…" buttons, where
+/// a keyboard click has no pointer position.
+pub fn open_under(mut ui: Ui, anchor: String, kind: MenuKind, path: String, promptkit: bool) {
+    spawn(async move {
+        let r = document::eval(&format!(
+            "const r = document.getElementById({anchor:?}).getBoundingClientRect(); return [r.left, r.bottom];"
+        ))
+        .await;
+        let Some((x, y)) = r.ok().and_then(|v| Some((v[0].as_f64()?, v[1].as_f64()?))) else {
+            return;
+        };
+        ui.menu.set(Some(Menu { kind, x, y, path, promptkit }));
+    });
+}
+
 pub fn edit(mut ui: Ui, path: &str) {
     if let Some(s) = ui.find_snippet(path) {
         ui.modal.set(Modal::EditSnippet {
@@ -76,22 +91,22 @@ fn ContextMenu(menu: Menu) -> Element {
         (path.clone(), path.clone(), path.clone(), path.clone(), path.clone());
     rsx! {
         div {
-            id: "snippetContextMenu",
-            class: "context-menu",
+            id: "snippetContextMenu", aria_label: "Snippet actions",
+            class: "context-menu", role: "menu",
             style: "position: fixed; left: {menu.x}px; top: {menu.y}px; z-index: 999999;",
-            div { class: "context-menu-item", onclick: move |_| {
+            div { class: "context-menu-item", role: "menuitem", tabindex: "-1", onclick: move |_| {
                     ui.menu.set(None);
                     crate::board::add_to_board(ui, &p_add);
                 },
                 Icon { name: "plus-square" }
                 "Add to Board"
             }
-            div { class: "context-menu-separator" }
+            div { class: "context-menu-separator", role: "separator" }
             if menu.promptkit {
                 // Electron then calls a loadFromSnippet that does not
                 // exist and toasts "Error opening PromptKit"
                 // (RUST_PORT_LOG.md); the studio opening is what works.
-                div { class: "context-menu-item", onclick: move |_| {
+                div { class: "context-menu-item", role: "menuitem", tabindex: "-1", onclick: move |_| {
                         ui.menu.set(None);
                         crate::wildcards::open(ui);
                     },
@@ -99,28 +114,28 @@ fn ContextMenu(menu: Menu) -> Element {
                     "Edit in Wildcard Studio"
                 }
             }
-            div { class: "context-menu-item", onclick: move |_| {
+            div { class: "context-menu-item", role: "menuitem", tabindex: "-1", onclick: move |_| {
                     ui.menu.set(None);
                     crate::wildcards::profile_from_snippet(ui, &p_profile);
                 },
                 Icon { name: "shuffle" }
                 "Create Wildcard Studio Profile"
             }
-            div { class: "context-menu-item", onclick: move |_| edit(ui, &p_edit),
+            div { class: "context-menu-item", role: "menuitem", tabindex: "-1", onclick: move |_| edit(ui, &p_edit),
                 Icon { name: "edit-3" }
                 "Edit Snippet"
             }
             div {
-                class: "context-menu-item",
+                class: "context-menu-item", role: "menuitem", tabindex: "-1",
                 onclick: move |_| {
                     ui.write("Snippet duplicated", |s| s.duplicate_snippet(&p_dup));
                 },
                 Icon { name: "copy" }
                 "Duplicate Snippet"
             }
-            div { class: "context-menu-separator" }
+            div { class: "context-menu-separator", role: "separator" }
             div {
-                class: "context-menu-item danger",
+                class: "context-menu-item danger", role: "menuitem", tabindex: "-1",
                 onclick: move |_| {
                     let text = ui.find_snippet(&p_del).and_then(|s| s.text);
                     let name = match text {
@@ -144,32 +159,32 @@ fn BoardMenu(menu: Menu) -> Element {
     let mut ui = use_context::<Ui>();
     rsx! {
         div {
-            id: "contextMenu",
-            class: "context-menu",
+            id: "contextMenu", aria_label: "Board actions",
+            class: "context-menu", role: "menu",
             style: "position: fixed; left: {menu.x}px; top: {menu.y}px; z-index: 999999;",
-            div { class: "context-menu-item", onclick: move |_| {
+            div { class: "context-menu-item", role: "menuitem", tabindex: "-1", onclick: move |_| {
                     ui.menu.set(None);
                     ui.modal.set(Modal::new_snippet(""));
                 },
                 Icon { name: "file-plus" }
                 "Create New Snippet"
             }
-            div { class: "context-menu-item", onclick: move |_| {
+            div { class: "context-menu-item", role: "menuitem", tabindex: "-1", onclick: move |_| {
                     ui.menu.set(None);
                     snippet_from_clipboard(ui);
                 },
                 Icon { name: "clipboard" }
                 "Create from Clipboard"
             }
-            div { class: "context-menu-separator" }
-            div { class: "context-menu-item", onclick: move |_| {
+            div { class: "context-menu-separator", role: "separator" }
+            div { class: "context-menu-item", role: "menuitem", tabindex: "-1", onclick: move |_| {
                     ui.menu.set(None);
                     ui.modal.set(Modal::NewBoard { folder: String::new() });
                 },
                 Icon { name: "layout" }
                 "Create New Board"
             }
-            div { class: "context-menu-item", onclick: move |_| {
+            div { class: "context-menu-item", role: "menuitem", tabindex: "-1", onclick: move |_| {
                     ui.menu.set(None);
                     crate::images::upload(ui);
                 },
@@ -188,10 +203,10 @@ fn AppMenu(menu: Menu) -> Element {
     let checking = ui.updater.read().checking;
     rsx! {
         div {
-            id: "appMenu",
-            class: "context-menu",
+            id: "appMenu", aria_label: "App menu",
+            class: "context-menu", role: "menu",
             style: "position: fixed; left: {menu.x}px; top: {menu.y}px; z-index: 999999;",
-            div { id: "checkForUpdatesBtn", class: "context-menu-item", title: "Check for updates",
+            div { id: "checkForUpdatesBtn", class: "context-menu-item", role: "menuitem", tabindex: "-1", title: "Check for updates",
                 onclick: move |_| {
                     ui.menu.set(None);
                     if !checking {
@@ -201,35 +216,35 @@ fn AppMenu(menu: Menu) -> Element {
                 Icon { name: "refresh-cw" }
                 if checking { "Checking for updates…" } else { "Check for Updates" }
             }
-            div { class: "context-menu-separator" }
-            div { id: "exportDataBtn", class: "context-menu-item", title: "Export all data to ZIP file",
+            div { class: "context-menu-separator", role: "separator" }
+            div { id: "exportDataBtn", class: "context-menu-item", role: "menuitem", tabindex: "-1", title: "Export all data to ZIP file",
                 onclick: move |_| { ui.menu.set(None); crate::backup::export(ui); },
                 Icon { name: "download" }
                 "Export Data"
             }
-            div { id: "importDataBtn", class: "context-menu-item", title: "Import data from ZIP file",
+            div { id: "importDataBtn", class: "context-menu-item", role: "menuitem", tabindex: "-1", title: "Import data from ZIP file",
                 onclick: move |_| { ui.menu.set(None); crate::backup::import(ui); },
                 Icon { name: "upload" }
                 "Import Data"
             }
-            div { id: "verifyBackupBtn", class: "context-menu-item", title: "Verify backup ZIP file",
+            div { id: "verifyBackupBtn", class: "context-menu-item", role: "menuitem", tabindex: "-1", title: "Verify backup ZIP file",
                 onclick: move |_| { ui.menu.set(None); crate::backup::verify(ui); },
                 Icon { name: "check-circle" }
                 "Verify Backup"
             }
-            div { class: "context-menu-separator" }
-            div { id: "shortcutsBtn", class: "context-menu-item",
+            div { class: "context-menu-separator", role: "separator" }
+            div { id: "shortcutsBtn", class: "context-menu-item", role: "menuitem", tabindex: "-1",
                 onclick: move |_| { ui.menu.set(None); ui.modal.set(Modal::Shortcuts); },
                 Icon { name: "command" }
                 "Keyboard Shortcuts"
             }
-            div { id: "restartTourBtn", class: "context-menu-item",
+            div { id: "restartTourBtn", class: "context-menu-item", role: "menuitem", tabindex: "-1",
                 onclick: move |_| { ui.menu.set(None); crate::tutorial::start(ui); },
                 Icon { name: "help-circle" }
                 "Restart Tour"
             }
-            div { class: "context-menu-separator" }
-            div { id: "kofiLink", class: "context-menu-item", title: "Support PromptWaffle development",
+            div { class: "context-menu-separator", role: "separator" }
+            div { id: "kofiLink", class: "context-menu-item", role: "menuitem", tabindex: "-1", title: "Support PromptWaffle development",
                 onclick: move |_| { ui.menu.set(None); crate::backup::open_kofi(); },
                 Icon { name: "heart" }
                 "Support on Ko-fi"
