@@ -371,7 +371,7 @@ fn BoardCard(props: BoardCardProps) -> Element {
             }
             div {
                 class: "card-content",
-                title: "Right-click to edit snippet or select text to split",
+                title: "Select text to split this card. Right-click for more.",
                 style: "user-select: text; cursor: text; pointer-events: auto; white-space: pre-wrap; overflow-wrap: break-word;",
                 "data-text": "{props.text}",
                 contenteditable: "false",

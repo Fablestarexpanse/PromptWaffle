@@ -241,3 +241,60 @@ pub fn import_once(data: &Path, user_data: &Path) -> std::io::Result<usize> {
     }
     Ok(saved.boards.len())
 }
+
+/// The `parameters` text an A1111-style PNG carries (a tEXt or uncompressed
+/// iTXt chunk), or None.
+pub fn png_parameters(bytes: &[u8]) -> Option<String> {
+    let mut rest = bytes.strip_prefix(b"\x89PNG\r\n\x1a\n")?;
+    while rest.len() >= 12 {
+        let len = u32::from_be_bytes(rest[..4].try_into().ok()?) as usize;
+        let kind = &rest[4..8];
+        let data = rest.get(8..8 + len)?;
+        let (key, body) = match kind {
+            b"tEXt" | b"iTXt" => {
+                let nul = data.iter().position(|b| *b == 0)?;
+                (&data[..nul], &data[nul + 1..])
+            }
+            b"IEND" => break,
+            _ => (&b""[..], &b""[..]),
+        };
+        if key == b"parameters" {
+            return match kind {
+                // Latin-1.
+                b"tEXt" => Some(body.iter().map(|b| *b as char).collect()),
+                _ => {
+                    // compression flag, method, language\0, translated\0, text
+                    if body.first() != Some(&0) {
+                        return None;
+                    }
+                    let mut parts = body.get(2..)?.splitn(3, |b| *b == 0);
+                    let (_, _, text) = (parts.next()?, parts.next()?, parts.next()?);
+                    String::from_utf8(text.to_vec()).ok()
+                }
+            };
+        }
+        rest = rest.get(12 + len..)?;
+    }
+    None
+}
+
+/// Panel fields from an A1111 `parameters` text: its settings line
+/// ("Steps: 20, Sampler: Euler a, ..., Model: x") split into one setting
+/// per line, Model read as Checkpoint, then parse_text.
+pub fn from_parameters(text: &str) -> Fields {
+    let mut lines = Vec::new();
+    for line in text.split('\n') {
+        if line.trim_start().starts_with("Steps:") {
+            for part in line.split(", ") {
+                let part = part.trim();
+                lines.push(match part.strip_prefix("Model:") {
+                    Some(m) => format!("Checkpoint:{m}"),
+                    None => part.replace("Schedule type:", "Scheduler:"),
+                });
+            }
+        } else {
+            lines.push(line.to_string());
+        }
+    }
+    parse_text(&lines.join("\n"))
+}

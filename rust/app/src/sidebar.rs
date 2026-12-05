@@ -189,19 +189,22 @@ fn Folder(
                     span { "{name}" }
                 }
                 div { class: "folder-actions",
-                    button { class: "action-button", title: "New subfolder",
+                    button { class: "action-button", title: "New subfolder", aria_label: "New subfolder in {name}",
                         onclick: move |e| { e.stop_propagation(); ui.inline_folder.set(Some(p_sub.clone())); },
                         Icon { name: "folder-plus" }
                     }
-                    button { class: "action-button", title: "New snippet in folder",
+                    button { class: "action-button", title: "New snippet in folder", aria_label: "New snippet in {name}",
                         onclick: move |e| { e.stop_propagation(); ui.modal.set(Modal::new_snippet(p_new.clone())); },
                         Icon { name: "file-plus" }
                     }
-                    button { class: "action-button", title: "New board in folder",
+                    button { class: "action-button", title: "New board in folder", aria_label: "New board in {name}",
                         onclick: move |e| { e.stop_propagation(); ui.modal.set(Modal::NewBoard { folder: p_board.clone() }); },
-                        Icon { name: "grid" }
+                        Icon { name: "layout" }
                     }
-                    button { class: "action-button", title: "Delete folder",
+                    // Set apart and red on hover, so it is not hit while reaching
+                    // for the create actions.
+                    span { class: "folder-actions-gap", aria_hidden: "true" }
+                    button { class: "action-button folder-delete", title: "Delete folder", aria_label: "Delete folder {name}",
                         onclick: move |e| {
                             e.stop_propagation();
                             ui.modal.set(delete_confirmation(&p_del, "folder", Pending::DeleteFolder(p_del.clone())));

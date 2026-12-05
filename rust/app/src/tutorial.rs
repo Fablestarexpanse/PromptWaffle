@@ -153,8 +153,10 @@ pub fn Tutorial(shown: bool) -> Element {
                 }
                 div { class: "tutorial-content",
                     div { id: "tutorialStep", class: "tutorial-step",
-                        div { class: "tutorial-image",
-                            img { id: "tutorialImage", src: "{image}", alt: "{title}" }
+                        if !image.is_empty() {
+                            div { class: "tutorial-image",
+                                img { id: "tutorialImage", src: "{image}", alt: "" }
+                            }
                         }
                         div { class: "tutorial-text",
                             p { id: "tutorialDescription", "{description}" }
@@ -245,13 +247,19 @@ pub fn start(ui: Ui) {
 }
 
 /// (keys, what they do) for the Keyboard Shortcuts dialog.
-pub const SHORTCUTS: [(&str, &str); 8] = [
+pub const SHORTCUTS: [(&str, &str); 14] = [
     ("Ctrl+Shift+C", "Copy the compiled prompt"),
     ("Ctrl+N", "New snippet"),
-    ("Ctrl+F or /", "Search snippets by tag"),
-    ("Ctrl+Z", "Put back the last card removed"),
+    ("Ctrl+F or /", "Search snippets and tags"),
+    ("Ctrl+Z", "Undo the last change to the board"),
     ("Escape", "Close the menu or dialog on top"),
-    ("Tab", "Move between controls (stays inside an open dialog)"),
+    ("Arrow keys", "Move the focused card (Shift: further)"),
+    ("Alt+Up or Alt+Down", "Swap the focused card with its neighbour in the prompt"),
+    ("Delete", "Remove the focused card"),
+    ("Enter", "Edit the focused card's snippet"),
+    ("Shift+F10", "Open the menu of the focused card or snippet"),
+    ("Ctrl+Enter", "Save from a snippet's text box"),
+    ("Select text in a card", "Split the card in two"),
     ("Ctrl+Shift+U", "Check for updates"),
     ("Ctrl+Shift+T", "Restart the tour"),
 ];

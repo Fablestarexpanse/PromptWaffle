@@ -397,17 +397,6 @@ pub fn WildcardStudio() -> Element {
                             }
                         }
                     }
-                    div { class: "promptkit-section",
-                        h3 { "Categories" }
-                        div { id: "promptKitWildcardCategories", class: "promptkit-wildcard-categories",
-                            for (ci, c) in s.categories.iter().enumerate() {
-                                CategoryView { key: "{c.id}", ci, category: c.clone(),
-                                    // Two folders can give one name ("Art Style"
-                                    // and "art_style"): then show the folder.
-                                    same_name: s.categories.iter().filter(|o| o.name == c.name).count() > 1 }
-                            }
-                        }
-                    }
                     div { class: "promptkit-section promptkit-profile-creator",
                         // Rare next to picking wildcards, so folded until asked for.
                         button {
@@ -434,11 +423,11 @@ pub fn WildcardStudio() -> Element {
                         if creating {
                         div { id: "profileCreatorForm", class: "profile-creator-form",
                             div { class: "form-group",
-                                label { r#for: "newProfileName", "Profile Name" }
+                                label { r#for: "newProfileName", "Profile name" }
                                 input {
                                     r#type: "text",
                                     id: "newProfileName",
-                                    placeholder: "Enter profile name...",
+                                    placeholder: "e.g., Noir portrait",
                                     value: "{s.profile_name}",
                                     oninput: move |e| ui.studio.write().profile_name = e.value(),
                                 }
@@ -448,16 +437,16 @@ pub fn WildcardStudio() -> Element {
                                 input {
                                     r#type: "text",
                                     id: "newProfileDescription",
-                                    placeholder: "Brief description...",
+                                    placeholder: "e.g., Moody black-and-white portraits",
                                     value: "{s.profile_description}",
                                     oninput: move |e| ui.studio.write().profile_description = e.value(),
                                 }
                             }
                             div { class: "form-group",
-                                label { r#for: "newProfilePositive", "Positive Prompts" }
+                                label { r#for: "newProfilePositive", "Profile terms" }
                                 textarea {
                                     id: "newProfilePositive",
-                                    placeholder: "Enter positive prompts (comma separated)...",
+                                    placeholder: "e.g., film noir, high contrast, rim light",
                                     value: "{s.profile_positive}",
                                     oninput: move |e| ui.studio.write().profile_positive = e.value(),
                                 }
@@ -484,10 +473,20 @@ pub fn WildcardStudio() -> Element {
                         }
                         }
                     }
+                    div { class: "promptkit-section",
+                        h3 { "Categories" }
+                        div { id: "promptKitWildcardCategories", class: "promptkit-wildcard-categories",
+                            for (ci, c) in s.categories.iter().enumerate() {
+                                CategoryView { key: "{c.id}", ci, category: c.clone(),
+                                    // Two folders can give one name ("Art Style"
+                                    // and "art_style"): then show the folder.
+                                    same_name: s.categories.iter().filter(|o| o.name == c.name).count() > 1 }
+                            }
+                        }
+                    }
                 }
                 div { class: "promptkit-right",
                     div { class: "promptkit-section promptkit-output",
-                        h3 { "Generated prompt" }
                         Output { id: "promptKitPositiveOutput", label: "Prompt",
                             placeholder: "Roll a wildcard or pick a profile to start a prompt.", value: prompt.positive }
                         // The three parts the prompt is built from: only for
@@ -533,7 +532,7 @@ pub fn WildcardStudio() -> Element {
                             input {
                                 r#type: "text",
                                 id: "promptKitSnippetTags",
-                                placeholder: "comma, separated, tags",
+                                placeholder: "e.g., portrait, neon",
                                 value: "{s.snippet_tags}",
                                 oninput: move |e| ui.studio.write().snippet_tags = e.value(),
                             }
@@ -568,7 +567,7 @@ pub fn WildcardStudio() -> Element {
                                 confirm_clear.set(false);
                                 clear_all(ui);
                             },
-                            if confirm_clear() { "Click again to clear" } else { "Clear All" }
+                            if confirm_clear() { "Click again to clear" } else { "Clear all" }
                         }
                         button {
                             id: "promptKitCancelBtn",

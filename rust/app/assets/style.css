@@ -7245,3 +7245,140 @@ textarea::placeholder {
 .snippet-item:focus-visible .snippet-add-cue {
   display: inline-flex;
 }
+
+/* Critique 5 F10: sidebar tools say what they do (icon + word). */
+.header-tools-row .header-tool .action-button {
+  width: auto;
+  height: 32px;
+  padding: 0 6px;
+  gap: 4px;
+  display: inline-flex;
+  align-items: center;
+  font: 500 12px/1 Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  color: var(--text-secondary);
+}
+.header-tools-row .header-tool .action-button:hover {
+  color: var(--text-primary);
+}
+.header-tools-row .header-tool-label,
+.header-tools-row .header-tool:hover .header-tool-label {
+  display: inline;
+  position: static;
+  transform: none;
+  background: none;
+  padding: 0;
+  box-shadow: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+}
+.header-tools-row .header-tool {
+  width: auto;
+}
+.header-tools-row .header-tool .action-button svg {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+}
+.header-tools-row {
+  justify-content: flex-start;
+  gap: 2px;
+  padding: 0 8px;
+  box-sizing: border-box;
+}
+/* Critique 5 F18: the Studio's title stays put and the prompt column
+   stays in view while the category list scrolls. */
+.promptkit-modal-content > .promptkit-header {
+  position: sticky;
+  top: -24px;
+  z-index: 3;
+  background: var(--bg-panel);
+  margin-top: -24px;
+  padding-top: 24px;
+}
+.promptkit-right {
+  position: sticky;
+  top: 72px;
+  align-self: start;
+}
+.promptkit-profiles .promptkit-profile-creator {
+  margin-top: 8px;
+}
+/* Critique 5 F20: Character Builder editor is two flat columns, fields on
+   the left, the prompt preview and images on the right; no box inside the
+   panel. */
+.character-builder-modal .character-editor {
+  background: transparent;
+  border: none;
+  padding: 4px 4px 4px 0;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.character-side {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.character-side .character-preview-section,
+.character-side .character-image-sections {
+  grid-column: auto;
+  margin: 0;
+}
+.character-side .character-preview-text {
+  min-height: 72px;
+  font-family: Monaco, Menlo, 'Ubuntu Mono', monospace;
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+.character-side .character-image-preview img {
+  height: 200px !important;
+}
+/* F21: the slot's icon and words have room, in Text Fog. */
+.character-image-section .image-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+}
+.character-image-section .image-placeholder svg {
+  width: 24px;
+  height: 24px;
+}
+/* Critique 5 F34: folder delete is set apart from the create actions. */
+.folder-actions .folder-actions-gap {
+  display: inline-block;
+  width: 1px;
+  height: 16px;
+  margin: 0 6px;
+  background: var(--border-medium);
+}
+.folder-actions .folder-delete:hover {
+  color: var(--accent-danger);
+  background: rgba(239, 68, 68, 0.12);
+}
+/* Hidden folder actions took the row's width, cutting short names like
+   "PromptKit". They now sit over the row's right end only when shown. */
+.folder-header {
+  position: relative;
+  min-height: 36px;
+  box-sizing: border-box;
+}
+.folder-header .folder-actions {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: var(--bg-hover);
+  border-radius: 6px;
+  padding: 0 2px;
+  pointer-events: none;
+}
+.folder-header:hover .folder-actions,
+.folder-header:focus-within .folder-actions {
+  pointer-events: auto;
+}

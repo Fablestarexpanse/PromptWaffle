@@ -75,9 +75,9 @@ impl Builder {
 /// Electron's form: label, id, placeholder, in page order (FIELDS index).
 const INPUTS: [(&str, &str, &str, usize); 10] = [
     (
-        "Character Name",
+        "Name",
         "characterName",
-        "Enter character name...",
+        "e.g., Remi",
         0,
     ),
     (
@@ -111,7 +111,7 @@ const INPUTS: [(&str, &str, &str, usize); 10] = [
         5,
     ),
     (
-        "Style/Theme",
+        "Style or theme",
         "characterStyle",
         "e.g., cyberpunk, medieval, modern...",
         6,
@@ -635,16 +635,22 @@ pub fn CharacterBuilder() -> Element {
                                         }
                                     }
                                 }
-                                div { class: "form-group",
-                                    label { "Reference Images" }
-                                    div { class: "character-image-sections",
-                                        ImageSlot { n: 1 }
-                                        ImageSlot { n: 2 }
+                                // Second column: the prompt being built stays in
+                                // view beside the fields, the images under it.
+                                div { class: "character-side",
+                                    div { class: "character-preview-section",
+                                        h4 { "Prompt preview" }
+                                        div { id: "characterPreview", class: "character-preview-text", aria_live: "polite",
+                                            if preview.trim().is_empty() { "Fill in the fields to build the character's prompt." } else { "{preview}" }
+                                        }
                                     }
-                                }
-                                div { class: "character-preview-section",
-                                    h4 { "Preview" }
-                                    div { id: "characterPreview", class: "character-preview-text", "{preview}" }
+                                    div { class: "form-group",
+                                        label { "Reference images" }
+                                        div { class: "character-image-sections",
+                                            ImageSlot { n: 1 }
+                                            ImageSlot { n: 2 }
+                                        }
+                                    }
                                 }
                             }
                             // One footer: Clear set apart, the outputs as quiet
@@ -824,7 +830,7 @@ fn ImageSlot(n: u8) -> Element {
                     onclick: move |_| {
                         document::eval(&format!("document.getElementById('characterImage{n}').click()"));
                     },
-                    if shown { "Change Image {n}" } else { "Choose Image {n}" }
+                    if shown { "Change image {n}" } else { "Choose image {n}" }
                 }
                 button {
                     r#type: "button",

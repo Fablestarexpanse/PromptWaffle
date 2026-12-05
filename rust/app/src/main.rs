@@ -211,9 +211,9 @@ fn Main(generation: u32) -> Element {
     let trashable = matches!(*ui.drag.read(), Some(ui::Drag::Snippet(_) | ui::Drag::Board { .. }));
     // Electron changes the title but its icon never flips (feather has
     // already replaced the <i> it looks for); the Rust app flips both.
-    let (toggle_title, toggle_icon) = match *ui.all_expanded.read() {
-        true => ("Collapse all folders", "chevrons-up"),
-        false => ("Expand all folders", "chevrons-down"),
+    let (toggle_title, toggle_icon, toggle_label) = match *ui.all_expanded.read() {
+        true => ("Collapse all folders", "chevrons-up", "Collapse"),
+        false => ("Expand all folders", "chevrons-down", "Expand"),
     };
     // #sidebarExpandBtn: widens the sidebar (`sidebar-expanded`).
     let mut wide = use_signal(|| false);
@@ -275,7 +275,7 @@ fn Main(generation: u32) -> Element {
                                 id: "collapseAllBtn",
                                 title: toggle_title,
                                 icon: toggle_icon,
-                                label: "Toggle",
+                                label: toggle_label,
                                 onclick: move |_| ui.toggle_all(),
                             }
                             if trashable {
@@ -372,8 +372,9 @@ fn HeaderTool(
                     }
                 },
                 Icon { name: icon }
+                // Visible word, so the tour and new users can name it.
+                span { class: "header-tool-label", "{label}" }
             }
-            span { class: "header-tool-label", "{label}" }
         }
     }
 }
@@ -401,7 +402,10 @@ fn SortTool() -> Element {
                 button {
                     class: "action-button",
                     id: "sortBtn",
-                    title: "Sort",
+                    title: "Sort the library",
+                    aria_label: "Sort the library",
+                    aria_haspopup: "menu",
+                    aria_expanded: "{open}",
                     onmounted: move |e| button.set(Some(e.data())),
                     onclick: move |_| {
                         if open {
@@ -417,7 +421,8 @@ fn SortTool() -> Element {
                             ui.sort_menu_open.set(true);
                         });
                     },
-                    Icon { name: "menu" }
+                    Icon { name: "list" }
+                    span { class: "header-tool-label", "Sort" }
                 }
                 div {
                     id: "sortMenu",
@@ -439,7 +444,6 @@ fn SortTool() -> Element {
                     }
                 }
             }
-            span { class: "header-tool-label", "Sort" }
         }
     }
 }
@@ -480,8 +484,8 @@ fn TrashTool() -> Element {
                 id: "deleteDropZone",
                 title: "Drag snippets here to delete",
                 Icon { name: "trash-2" }
+                span { class: "header-tool-label", "Delete" }
             }
-            span { class: "header-tool-label", "Trash" }
         }
     }
 }

@@ -458,7 +458,8 @@ fn ShortcutsModal() -> Element {
                         dt {
                             for (n, k) in keys.split(" or ").enumerate() {
                                 if n > 0 { " or " }
-                                kbd { "{k}" }
+                                // A gesture, not keys: plain text.
+                                if k.starts_with("Select") { span { "{k}" } } else { kbd { "{k}" } }
                             }
                         }
                         dd { "{what}" }

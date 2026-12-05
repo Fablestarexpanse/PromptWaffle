@@ -153,7 +153,40 @@ fn paste(mut ui: Ui) {
     let mut f = ui.meta.peek().fields(&id);
     f.extend(parsed);
     set_fields(ui, &f);
-    ui.toast("success", "Metadata pasted successfully!");
+    // The fields show the result.
+}
+
+/// The watched folder's newest picture, if one is shown.
+fn newest_image(ui: Ui) -> Option<String> {
+    match ui.live.read().as_ref().map(|l| &l.shown) {
+        Some(crate::live::Shown::Newest(img, _, _)) => Some(img.path.clone()),
+        _ => None,
+    }
+}
+
+/// Fill the panel from the newest watched picture's own parameters text,
+/// so nothing has to be copied by hand.
+fn fill_from_image(mut ui: Ui, path: &str) {
+    let id = ui.active_board_id.peek().clone();
+    if ui.meta.peek().locked(&id) {
+        ui.toast("warning", "Metadata is locked. Unlock it to fill it.");
+        return;
+    }
+    let text = match std::fs::read(path) {
+        Ok(bytes) => meta::png_parameters(&bytes),
+        Err(e) => {
+            ui.toast("error", format!("Could not read the image: {e}."));
+            return;
+        }
+    };
+    let parsed = text.as_deref().map(meta::from_parameters).unwrap_or_default();
+    if parsed.is_empty() {
+        ui.toast("warning", "This image has no A1111-style parameters text. ComfyUI saves its workflow instead; paste the settings by hand.");
+        return;
+    }
+    let mut f = ui.meta.peek().fields(&id);
+    f.extend(parsed);
+    set_fields(ui, &f);
 }
 
 fn clear(mut ui: Ui) {
@@ -202,6 +235,7 @@ pub fn MetadataPanel() -> Element {
         ("chevron-right", "Hide image metadata")
     };
     let lock_icon = if locked { "lock" } else { "unlock" };
+    let newest = newest_image(ui);
     rsx! {
         div { class: if collapsed { "metadata-panel collapsed" } else { "metadata-panel" },
             button {
@@ -356,6 +390,19 @@ pub fn MetadataPanel() -> Element {
                     }
                 }
                 div { class: "metadata-actions",
+                    if let Some(img) = newest.clone() {
+                        button {
+                            id: "fillMetadataFromImageBtn",
+                            class: "metadata-btn secondary",
+                            title: "Read the settings saved in the newest watched image",
+                            disabled: locked,
+                            opacity,
+                            cursor: btn_cursor,
+                            onclick: move |_| fill_from_image(ui, &img),
+                            Icon { name: "image" }
+                            "From image"
+                        }
+                    }
                     button {
                         id: "pasteMetadataBtn",
                         class: "metadata-btn primary",
