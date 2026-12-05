@@ -1467,3 +1467,16 @@ or is his call):
 - The image data-URL cache (app/src/images.rs CACHE) never evicts, and image
   files are read on the UI thread.
 - Branch fix/lint-errors is Electron-era and can be deleted.
+
+## Run from source with .bat files (2026-12-05)
+
+Ronan: no exe installer for now; a .bat to launch and one to update, until
+the program is ironed out. Added at the repo root:
+- `launch.bat`: builds the release exe if it is missing, then starts it.
+- `update.bat`: `git pull --ff-only`, then `cargo build --release`.
+Both need Rust and git installed. Run for real: update.bat built in 56 s and
+launch.bat opened the PromptWaffle window from rust	argetelease.
+The installer script (`npm run build`) is kept but not the way to run it
+for now. The in-app update check still reads GitHub Releases; no 2.0 release
+is published, so it stays silent.
+

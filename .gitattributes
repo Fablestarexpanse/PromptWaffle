@@ -8,3 +8,4 @@
 *.ico binary
 *.icns binary
 *.zip binary
+*.bat text eol=crlf
