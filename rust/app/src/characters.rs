@@ -683,7 +683,7 @@ pub fn CharacterBuilder() -> Element {
                                         disabled: blank,
                                         onclick: move |_| copy(ui),
                                         Icon { name: "copy" }
-                                        "Copy"
+                                        "Copy character"
                                     }
                                     button {
                                         id: "exportMarkdownBtn",

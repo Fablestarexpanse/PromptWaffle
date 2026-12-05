@@ -47,6 +47,7 @@ pub fn Menus() -> Element {
                 MenuKind::Board => rsx! { BoardMenu { menu } },
                 MenuKind::App => rsx! { AppMenu { menu } },
                 MenuKind::View => rsx! { ViewMenu { menu } },
+                MenuKind::Dock => rsx! { DockMenu { menu } },
             }
         }
         if let Some((x, y, text)) = tooltip {
@@ -231,6 +232,30 @@ fn ViewMenu(menu: Menu) -> Element {
                 onclick: move |_| { ui.menu.set(None); crate::board::click("backgroundColorBtn"); },
                 Icon { name: "grid" }
                 "Board background…"
+            }
+        }
+    }
+}
+
+/// The dock's More menu: saving the prompt as a snippet and exporting it
+/// are occasional, so they sit here, not beside Copy (critique 8 F37).
+#[component]
+fn DockMenu(menu: Menu) -> Element {
+    let mut ui = use_context::<Ui>();
+    rsx! {
+        div {
+            id: "dockMenu", aria_label: "More prompt actions",
+            class: "context-menu", role: "menu",
+            style: "position: fixed; left: {menu.x}px; top: {menu.y}px; z-index: 999999;",
+            div { id: "saveCompiledMenuItem", class: "context-menu-item", role: "menuitem", tabindex: "-1",
+                onclick: move |_| { ui.menu.set(None); crate::board::click("saveCompiledBtn"); },
+                Icon { name: "file-plus" }
+                "Save prompt as snippet…"
+            }
+            div { id: "exportMarkdownMenuItem", class: "context-menu-item", role: "menuitem", tabindex: "-1",
+                onclick: move |_| { ui.menu.set(None); crate::board::click("exportToObsidianBtn"); },
+                Icon { name: "file-text" }
+                "Export to Markdown (.md)…"
             }
         }
     }

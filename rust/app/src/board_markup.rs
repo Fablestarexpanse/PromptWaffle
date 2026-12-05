@@ -159,9 +159,8 @@ pub fn MainContent() -> Element {
                                     onclick: move |_| board::click("addImageBtn"),
                                     Icon { name: "image" }
                                     " "
-                                    span {
-                                        "Add image"
-                                    }
+                                    span { class: "label-long", "Add image" }
+                                    span { class: "label-short", "Image" }
                                 }
                             }
                             " "

@@ -182,7 +182,13 @@ fn compare(a: &Entry, b: &Entry, ascending: bool) -> std::cmp::Ordering {
         return Ordering::Greater;
     }
     a.rank().cmp(&b.rank()).then_with(|| {
-        let by_name = a.name().cmp(b.name());
+        // Case ignored, so "boards" sits with "Macro", not after every
+        // capital (critique 8 F10); exact case only breaks ties.
+        let by_name = a
+            .name()
+            .to_lowercase()
+            .cmp(&b.name().to_lowercase())
+            .then_with(|| a.name().cmp(b.name()));
         if ascending {
             by_name
         } else {

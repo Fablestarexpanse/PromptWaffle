@@ -88,6 +88,41 @@ if (!window.__pwTree) {
 "#;
 
 
+/// Snippets and boards in a (filtered) tree.
+fn count_items(entries: &[Entry]) -> usize {
+    entries
+        .iter()
+        .map(|e| match e {
+            Entry::Folder { children, .. } => count_items(children),
+            _ => 1,
+        })
+        .sum()
+}
+
+/// `text` cut into runs, each marked whether it matches `term` (case
+/// ignored). Left whole when lowercasing would change its length.
+fn split_hits(text: &str, term: &str) -> Vec<(String, bool)> {
+    let term = term.trim().to_lowercase();
+    let lower = text.to_lowercase();
+    if term.is_empty() || lower.len() != text.len() {
+        return vec![(text.to_string(), false)];
+    }
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(i) = lower[at..].find(&term) {
+        let (s, e) = (at + i, at + i + term.len());
+        if s > at {
+            out.push((text[at..s].to_string(), false));
+        }
+        out.push((text[s..e].to_string(), true));
+        at = e;
+    }
+    if at < text.len() {
+        out.push((text[at..].to_string(), false));
+    }
+    out
+}
+
 #[component]
 pub fn FoldersContainer() -> Element {
     use_hook(|| {
@@ -98,7 +133,13 @@ pub fn FoldersContainer() -> Element {
     sort_root(&mut entries, *ui.sort_ascending.read());
     let query = ui.search.read().trim().to_string();
     let mut search = ui.search;
+    let hits = count_items(&entries);
     rsx! {
+        if !query.is_empty() && hits > 0 {
+            div { class: "search-count", role: "status",
+                if hits == 1 { "1 match" } else { "{hits} matches" }
+            }
+        }
         div { id: "foldersContainer", role: "tree", aria_label: "Snippet library",
             if entries.is_empty() && !query.is_empty() {
                 div { class: "search-empty",
@@ -213,7 +254,10 @@ fn Folder(
     is_last: bool,
 ) -> Element {
     let mut ui = use_context::<Ui>();
-    let open = ui.expanded.read().contains(&full_path);
+    // While searching, every folder left in the tree holds a hit, so it is
+    // shown open: hits are seen, not guessed at (critique 8 F6).
+    let searching = !ui.search.read().trim().is_empty();
+    let open = searching || ui.expanded.read().contains(&full_path);
     let mut entries = entries;
     sort_children(&mut entries, *ui.sort_ascending.read());
     let p_key = full_path.clone();
@@ -422,7 +466,9 @@ fn SnippetItem(path: String, snippet: Snippet, depth: usize, is_last: bool) -> E
                 div {
                     class: "snippet-text",
                     style: "font-size: 13px; line-height: 1.3; margin-bottom: 4px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: break-word;",
-                    "{snippet_display_text(&snippet)}"
+                    for (part, hit) in split_hits(&snippet_display_text(&snippet), &ui.search.read()) {
+                        if hit { mark { class: "search-hit", "{part}" } } else { "{part}" }
+                    }
                 }
                 div {
                     class: "snippet-tags",

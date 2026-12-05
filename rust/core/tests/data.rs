@@ -82,9 +82,10 @@ fn bundled_tree_matches_electron_order() {
     let mut tree = build_tree(&repo_root().join("snippets"), &mut errors);
     assert!(errors.is_empty(), "{errors:?}");
     sort_root(&mut tree, true);
-    // Folders first ("Start Here", "characters" by code unit: uppercase first).
-    assert_eq!(names(&tree), ["Start Here", "characters"]);
-    let Entry::Folder { children, .. } = &mut tree[0] else {
+    // Folders first, by name with case ignored (Electron compared code
+    // units, so every capital came first).
+    assert_eq!(names(&tree), ["characters", "Start Here"]);
+    let Entry::Folder { children, .. } = &mut tree[1] else {
         panic!()
     };
     sort_children(children, true);

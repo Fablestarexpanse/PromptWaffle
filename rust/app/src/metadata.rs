@@ -476,7 +476,8 @@ pub fn MetadataPanel() -> Element {
                         cursor: "pointer",
                         onclick: move |_| copy(ui),
                         Icon { name: "copy" }
-                        "Copy"
+                        // Not a third bare "Copy" on screen (critique 8 F14).
+                        "Copy settings"
                     }
                 }
             }

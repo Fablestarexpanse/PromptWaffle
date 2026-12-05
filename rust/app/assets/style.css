@@ -7237,6 +7237,16 @@ textarea::placeholder {
   color: var(--text-primary);
   background: var(--bg-active);
 }
+/* Critique 8 F34: the cue sits over the row's right end instead of taking
+   room in it, so hovering never re-wraps the text. */
+.snippet-item .snippet-add-cue {
+  position: absolute;
+  right: 40px;
+  top: 50%;
+  transform: translateY(-50%);
+  margin: 0;
+  box-shadow: -8px 0 8px var(--bg-hover);
+}
 .snippet-item .snippet-add-cue svg {
   width: 12px;
   height: 12px;
@@ -7480,8 +7490,8 @@ body .notyf__icon--error {
   display: none;
 }
 @media (max-width: 1599px) {
-  #addImageBtn span,
-  #setFolderBtn span,
+  #addImageBtn .label-long,
+  #setFolderBtn .label-long,
   #openCharacterBuilderBtn .label-long,
   #openWildcardStudioBtn .label-long {
     position: absolute;
@@ -7492,7 +7502,9 @@ body .notyf__icon--error {
     white-space: nowrap;
   }
   #openCharacterBuilderBtn .label-short,
-  #openWildcardStudioBtn .label-short {
+  #openWildcardStudioBtn .label-short,
+  #addImageBtn .label-short,
+  #setFolderBtn .label-short {
     display: inline;
   }
 }
@@ -8086,4 +8098,22 @@ body .metadata-actions .metadata-btn.secondary:disabled {
 }
 #tutorialOverlay .tutorial-header h2 {
   font-size: 1.25rem;
+}
+
+/* Critique 8 F6: search shows how many hits and marks the words. */
+.search-count {
+  padding: 4px 16px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+mark.search-hit {
+  background: rgba(99, 102, 241, 0.35);
+  color: inherit;
+  border-radius: 2px;
+}
+
+/* Critique 8 F28: the tags display follows the last section, so
+   :last-child never matched and Appearance kept an orphan divider. */
+.board-header .board-section:has(~ .board-tags-display):not(:has(~ .board-section)) {
+  border-right: none;
 }

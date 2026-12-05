@@ -230,8 +230,10 @@ fn Main(generation: u32) -> Element {
     // Electron changes the title but its icon never flips (feather has
     // already replaced the <i> it looks for); the Rust app flips both.
     let (toggle_title, toggle_icon, toggle_label) = match *ui.all_expanded.read() {
-        true => ("Collapse all folders", "chevrons-up", "Collapse"),
-        false => ("Expand all folders", "chevrons-down", "Expand"),
+        // "Open all" / "Close all": the dock's Expand is another thing
+        // (critique 8 F36).
+        true => ("Close all folders", "chevrons-up", "Close all"),
+        false => ("Open all folders", "chevrons-down", "Open all"),
     };
     // #sidebarExpandBtn: widens the sidebar (`sidebar-expanded`).
     let mut wide = use_signal(|| false);
@@ -262,7 +264,9 @@ fn Main(generation: u32) -> Element {
                             aria_label: if wide() { "Narrow the sidebar" } else { "Widen the sidebar" },
                             aria_pressed: "{wide()}",
                             onclick: move |_| wide.toggle(),
-                            Icon { name: "chevron-right" }
+                            // A panel icon: a bare chevron read as "go" or
+                            // "collapse", not "widen" (critique 8 F40).
+                            Icon { name: "sidebar" }
                         }
                         button {
                             id: "appMenuBtn",
@@ -404,74 +408,24 @@ fn HeaderTool(
 #[component]
 fn SortTool() -> Element {
     let mut ui = use_context::<ui::Ui>();
-    let mut button: Signal<Option<std::rc::Rc<MountedData>>> = use_signal(|| None);
-    let mut at: Signal<(f64, f64)> = use_signal(|| (0.0, 0.0));
-    let open = *ui.sort_menu_open.read();
-    let (top, left) = at();
-    const CHOICES: [(&str, &str, &str); 2] = [
-        ("name", "asc", "Name, A to Z"),
-        ("name", "desc", "Name, Z to A"),
-    ];
+    // One click flips the order. A menu offering only A to Z and Z to A
+    // was a detour (critique 8 F11).
     let ascending = *ui.sort_ascending.read();
+    let (label, next) = if ascending { ("A–Z", "Z to A") } else { ("Z–A", "A to Z") };
     rsx! {
         div { class: "header-tool",
-            div { class: "dropdown", onclick: move |e| e.stop_propagation(),
-                button {
-                    class: "action-button",
-                    id: "sortBtn",
-                    title: "Sort the library",
-                    aria_label: "Sort the library",
-                    aria_haspopup: "menu",
-                    aria_expanded: "{open}",
-                    onmounted: move |e| button.set(Some(e.data())),
-                    onclick: move |_| {
-                        if open {
-                            ui.sort_menu_open.set(false);
-                            return;
-                        }
-                        ui.menu.set(None);
-                        spawn(async move {
-                            let Some(b) = button.peek().clone() else { return };
-                            if let Ok(r) = b.get_client_rect().await {
-                                at.set((r.max_y() + 5.0, r.min_x()));
-                            }
-                            ui.sort_menu_open.set(true);
-                        });
-                    },
-                    Icon { name: "list" }
-                    span { class: "header-tool-label", "Sort" }
-                }
-                if open {
-                div {
-                    id: "sortMenu",
-                    class: "context-menu",
-                    role: "menu",
-                    aria_label: "Sort the library",
-                    style: "position: fixed; top: {top}px; left: {left}px; z-index: 999999;",
-                    for (field, direction, label) in CHOICES {
-                        {
-                            let on = ascending == (direction == "asc");
-                            rsx! {
-                                div {
-                                    class: "context-menu-item",
-                                    role: "menuitemradio",
-                                    tabindex: "-1",
-                                    aria_checked: if on { "true" } else { "false" },
-                                    "data-sort": field,
-                                    "data-direction": direction,
-                                    onclick: move |_| {
-                                        ui.sort_field.set(field.to_string());
-                                        ui.sort_ascending.set(direction == "asc");
-                                        ui.sort_menu_open.set(false);
-                                    },
-                                    if on { Icon { name: "check" } } else { span { class: "menu-check-space" } }
-                                    "{label}"
-                                }
-                            }
-                        }
-                    }
-                }
-                }
+            button {
+                class: "action-button",
+                id: "sortBtn",
+                title: "Library sorted by name. Click for {next}",
+                aria_label: "Sort the library by name, {next}",
+                onclick: move |e| {
+                    e.stop_propagation();
+                    ui.sort_field.set("name".to_string());
+                    ui.sort_ascending.set(!ascending);
+                },
+                Icon { name: "list" }
+                span { class: "header-tool-label", "{label}" }
             }
         }
     }

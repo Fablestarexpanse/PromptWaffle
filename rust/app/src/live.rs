@@ -120,7 +120,8 @@ pub fn FolderButton() -> Element {
                 "{folder_name(&l.folder)}"
             } else {
                 " "
-                span { "Watch folder" }
+                span { class: "label-long", "Watch folder" }
+                span { class: "label-short", "Watch" }
             }
         }
     }

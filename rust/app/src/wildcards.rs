@@ -163,15 +163,13 @@ fn roll(mut ui: Ui, ci: usize, wi: usize) {
         return;
     }
     let item = pick(&w.items);
-    let previous = {
+    {
         let mut s = ui.studio.write();
         s.rolled.insert(format!("dice:{k}"));
-        select(&mut s, k.clone(), item.clone())
-    };
-    match previous {
-        Some(p) => ui.toast("success", format!("Replaced: {p} → {item}")),
-        None => ui.toast("success", format!("Added: {item}")),
+        select(&mut s, k.clone(), item);
     }
+    // No toast: the pick shows on the row and in the prompt, and a toast
+    // here covered the next rows (critique 8 F4).
     pulse(ui, format!("dice:{k}"));
 }
 
@@ -182,7 +180,6 @@ fn shuffle(mut ui: Ui, ci: usize) {
         ui.toast("info", "No wildcards to randomize in this category");
         return;
     }
-    let (mut added, mut replaced) = (0, 0);
     {
         let mut s = ui.studio.write();
         for w in &c.wildcards {
@@ -190,39 +187,19 @@ fn shuffle(mut ui: Ui, ci: usize) {
             if s.locks.contains(&k) {
                 continue;
             }
-            match select(&mut s, k, pick(&w.items)) {
-                Some(_) => replaced += 1,
-                None => added += 1,
-            }
+            select(&mut s, k, pick(&w.items));
         }
         s.shuffled.insert(c.id.clone());
     }
-    let msg = match (added, replaced) {
-        (a, r) if a > 0 && r > 0 => format!(
-            "Randomized {a} new wildcards and replaced {r} existing ones in {}",
-            c.name
-        ),
-        (_, r) if r > 0 => format!("Replaced {r} wildcards in {}", c.name),
-        (a, _) => format!("Randomized {a} wildcards in {}", c.name),
-    };
-    ui.toast("success", msg);
+    // The rows show their new picks; no toast (F4).
     pulse(ui, format!("category:{}", c.id));
 }
 
-fn toggle_lock(mut ui: Ui, k: String, name: String) {
-    let locked = {
-        let mut s = ui.studio.write();
-        if !s.locks.remove(&k) {
-            s.locks.insert(k);
-            true
-        } else {
-            false
-        }
-    };
-    if locked {
-        ui.toast("info", format!("{name} locked - won't be randomized"));
-    } else {
-        ui.toast("info", format!("{name} unlocked - can be randomized"));
+/// The lock button shows its state (icon, aria-pressed); no toast (F4).
+fn toggle_lock(mut ui: Ui, k: String) {
+    let mut s = ui.studio.write();
+    if !s.locks.remove(&k) {
+        s.locks.insert(k);
     }
 }
 
@@ -656,11 +633,10 @@ fn CategoryView(ci: usize, category: Category, same_name: bool) -> Element {
                         s.expanded.insert(id.clone());
                     }
                 },
+                // Two categories with one name are titled by their folder
+                // too (critique 8 F24).
                 div { class: "header-content", title: "{c.description()}",
-                    "{c.name}"
-                    if same_name {
-                        span { class: "category-source", "folder: {c.id}" }
-                    }
+                    "{label}"
                 }
                 button {
                     class: "category-randomize-btn",
@@ -705,8 +681,8 @@ fn WildcardView(ci: usize, wi: usize, category: Category, wildcard: wc::Wildcard
     let n = wildcard.items.len();
     // What this wildcard put in the prompt, shown on its row (F7).
     let current = s.selections.iter().find(|(x, _)| *x == k).map(|(_, v)| v.clone());
-    let name = wildcard.name.clone();
     let (k_lock, k_section) = (k.clone(), k.clone());
+    let picked = current.is_some();
     rsx! {
         div { class: "promptkit-wildcard-item",
             div { class: "wildcard-info",
@@ -717,12 +693,17 @@ fn WildcardView(ci: usize, wi: usize, category: Category, wildcard: wc::Wildcard
                 }
             }
             div { class: "wildcard-controls-row",
+                // Named, with its state, and only once there is a pick to
+                // keep (critique 8 F25, F26).
                 button {
                     class: if locked { "wildcard-lock-btn locked" } else { "wildcard-lock-btn" },
-                    title: if locked { "Unlock wildcard (currently locked)" } else { "Lock wildcard (currently unlocked)" },
+                    title: if !picked { "Roll first, then lock the pick to keep it" } else if locked { "Unlock: rolls may change it" } else { "Lock: keep this pick when rolling" },
+                    aria_label: "Lock {wildcard.name}",
+                    aria_pressed: "{locked}",
+                    disabled: !picked && !locked,
                     onclick: move |e| {
                         e.stop_propagation();
-                        toggle_lock(ui, k_lock.clone(), name.clone());
+                        toggle_lock(ui, k_lock.clone());
                     },
                     if locked {
                         i { "data-feather": "lock", Icon { name: "lock" } }

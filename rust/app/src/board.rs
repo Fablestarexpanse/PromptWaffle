@@ -1710,17 +1710,15 @@ pub fn CompiledPrompt() -> Element {
                         Icon { name: "droplet" }
                         span { "Card colors" }
                     }
-                    button { id: "saveCompiledBtn", class: "dock-btn", title: "Save the prompt as a new snippet",
+                    // Save as snippet and Export .md live in More (F37).
+                    button { id: "dockMoreBtn", class: "dock-btn",
+                        title: "Save the prompt as a snippet, or export it",
+                        aria_haspopup: "menu",
+                        aria_expanded: if ui.menu.read().as_ref().is_some_and(|m| m.kind == MenuKind::Dock) { "true" } else { "false" },
                         disabled: cards == 0,
-                        onclick: move |_| click("saveCompiledBtn"),
-                        Icon { name: "file-plus" }
-                        span { "Save as snippet" }
-                    }
-                    button { id: "exportToObsidianBtn", class: "dock-btn", title: "Export to a Markdown file (Obsidian)",
-                        disabled: cards == 0,
-                        onclick: move |_| click("exportToObsidianBtn"),
-                        Icon { name: "file-text" }
-                        span { "Export .md" }
+                        onclick: move |_| crate::menus::open_under(ui, "dockMoreBtn".into(), MenuKind::Dock, String::new(), false),
+                        Icon { name: "more-horizontal" }
+                        span { "More" }
                     }
                     button {
                         id: "expandCompiledBtn",
