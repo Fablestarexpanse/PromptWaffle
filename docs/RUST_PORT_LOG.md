@@ -1031,6 +1031,14 @@ show a run.
   F40, F43, Builder labels). Every critique 5 finding is addressed except
   F4 (Send to ComfyUI, out by ruling). "From image" metadata reads A1111
   PNG parameters only; ComfyUI PNGs carry a workflow JSON instead.
+- Critique 6 (4b93a44, 2026-12-05): 29/40, the best score so far. The
+  detector found 0 issues in 5 of 7 states; the other two have one minor
+  finding each. New P1: F1, the card colour picker reuses the near-white
+  background presets, which make white card text unreadable. P2s include
+  the toolbar wrapping at 1366, the cue arrow's axis, no fit-to-view, the
+  snippet draft lost on Escape, focus not returned after dialogs, 49 tab
+  stops before the first card, and Inter not bundled. Nothing has been
+  fixed yet.
 
 ## 2.0.0 (2026-12-04): decisions
 
