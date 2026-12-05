@@ -41,6 +41,18 @@ const DRAG_CSS: &str = "
 .drop-zone-hint { position: fixed; background: rgba(0,0,0,0.8); color: white; padding: 8px 12px; border-radius: 4px; font-size: 12px; pointer-events: none; z-index: 1000; transition: opacity 0.2s ease; }
 ";
 const NOTYF_CSS: &str = include_str!("../assets/notyf.min.css");
+/// Inter 4.1 variable (SIL OFL 1.1, assets/Inter.LICENSE.txt), compiled in
+/// so the UI font is Inter on every machine, not whatever is installed.
+const INTER_WOFF2: &[u8] = include_bytes!("../assets/InterVariable.woff2");
+
+/// The @font-face for the bundled Inter, as a data URL (the page has no
+/// file server for assets).
+fn inter_css() -> String {
+    let b64 = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, INTER_WOFF2);
+    format!(
+        "@font-face {{ font-family: 'Inter'; font-style: normal; font-weight: 100 900; font-display: block; src: url(data:font/woff2;base64,{b64}) format('woff2'); }}"
+    )
+}
 const LOGO_SVG: &[u8] = include_bytes!("../assets/logo.svg");
 
 /// Read at startup and again after a backup import; `Main` turns it into
@@ -171,7 +183,8 @@ fn main() {
                 // The charset first: without it WebView2 reads style.css's
                 // non-ASCII (the category arrow '▼') as Windows-1252.
                 .with_custom_head(format!(
-                    "<meta charset=\"UTF-8\" /><style>{STYLE}</style><style>{NOTYF_CSS}</style><style>{DRAG_CSS}</style>"
+                    "<meta charset=\"UTF-8\" /><style>{inter}</style><style>{STYLE}</style><style>{NOTYF_CSS}</style><style>{DRAG_CSS}</style>",
+                    inter = inter_css()
                 )),
         )
         .with_context(app)

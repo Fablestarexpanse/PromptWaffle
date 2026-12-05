@@ -1055,8 +1055,12 @@ show a run.
   - Notyf CSS loads after style.css, so toast overrides need body-level
     specificity. document::Title did not replace Dioxus's "Dioxus app"
     title; an eval sets document.title.
-  - Open: F15 (Inter is not bundled; needs a font download, Ronan's OK).
-    F17 (two "Art Style" categories from folders "Art Style" and
+  - F15: Ronan approved bundling Inter. Inter 4.1 InterVariable.woff2
+    (rsms/inter release, SIL OFL 1.1, licence in
+    rust/app/assets/Inter.LICENSE.txt) is compiled in and served as a
+    data-URL @font-face. Inter is wider than Segoe UI, so the toolbar
+    drops its long labels below 1600px instead of 1500px.
+  - Open: F17 (two "Art Style" categories from folders "Art Style" and
     "art_style") already shows each one's folder; merging is a data call.
 
 ## 2.0.0 (2026-12-04): decisions

@@ -7471,10 +7471,10 @@ body .notyf__icon--error {
   background: transparent;
   box-shadow: inset 0 0 0 2px currentColor;
 }
-/* F2: below 1500px the long toolbar buttons keep their icon and title and
-   drop the visible words, so the toolbar stays one row at 1366-1440. The
-   words stay in the accessibility tree. */
-@media (max-width: 1499px) {
+/* F2: below 1600px (Inter is wider than Segoe UI) the long toolbar
+   buttons keep their icon and title and drop the visible words, so the
+   toolbar stays one row. The words stay in the accessibility tree. */
+@media (max-width: 1599px) {
   #openCharacterBuilderBtn span,
   #openWildcardStudioBtn span,
   #addImageBtn span,
