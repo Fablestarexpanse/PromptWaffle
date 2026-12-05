@@ -1158,6 +1158,14 @@ show a run.
     explains rows. No row band is drawn while dragging.
   - F12, F13, F16-F20 were F1 symptoms; checked live after the fix.
   - Not re-scored.
+  - Pushed: main fast-forwarded 45812c5..22bc4cf (includes the
+    cleanup/code-review merge 92c6f23).
+  - GitHub cleanup done: PR #8 closed with a comment (Electron lint is
+    obsolete); remote and local fix/lint-errors, rust-port and
+    cleanup/code-review deleted; claude/card-snap-867190 deleted (never
+    pushed); both worktrees removed. Remote now has main and redesign
+    only. Tags and releases kept. The empty card-snap-867190 folder
+    under .claude/worktrees stayed locked (its idle session's cwd).
 - 2026-12-05: Ronan said push all changes to main. main fast-forwarded
   719410c..f9523bc: the Rust 2.0 port with the redesign and card snap on
   top. PR #9 shows merged by that push. No release published; the
