@@ -1653,3 +1653,30 @@ found on the way and fixed:
   (NoDefaultCurrentDirectoryInExePath=1: cmd does not look in the current
   folder). It now calls it by full path.
 - 2026-12-05: feed repeat and update.bat fix pushed to main on Ronan's word; main = redesign.
+
+## 2026-12-05 Sidebar redesign (Ronan approved the mockup, then the screenshots)
+
+Standing rule from today: anything he can see is shown (mockup, then a
+screenshot of the real thing) before it is committed.
+
+- Top row: search, "+" (new snippet, still #newSnippetBtn for the tour),
+  "⋯" (New folder, Sort, Open/Close all; it reuses `Ui::sort_menu_open`).
+  The Folder / Snippet / A–Z / Open all row is gone. Trash still shows
+  there only while something deletable is dragged.
+- Tag chips under the search: the six most-used tags, "+N" for the rest.
+  A chip puts the tag in the search (a second click clears it), so there
+  is no second filter state.
+- Boards have their own list above the tree (every board, whatever folder
+  its file is in). The tree is snippets only; a folder holding boards and
+  no snippet is not drawn, an empty folder still is. The folder action
+  "New board in folder" went with that.
+- Rows are one line. A snippet on the open board is dimmed with a check
+  and a dot in its card's colour. Full text and tags are in the tooltip.
+
+Not as the mockup, on purpose: hover does not expand the row (the list
+would shift under the pointer); only on-board snippets have a colour dot
+(a snippet has no colour until it is a card).
+
+Real run on the throwaway data: resting view, the menu, a chip filter,
+hover. Not tried: keyboard through the Boards list, drag and drop, a
+large library.

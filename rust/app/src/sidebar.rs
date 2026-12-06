@@ -162,18 +162,136 @@ pub fn FoldersContainer() -> Element {
                     }
                 }
             }
-            // Loose snippets and boards get a heading under the folders, so
-            // they read as a group, not as stray rows (critique 7 F35).
+            // Boards are where the work happens, snippets what goes on
+            // them: each gets its own list. (Boards kept in folders are
+            // listed here too; a folder holding only boards is not drawn.)
             {
-                let (folders, loose): (Vec<Entry>, Vec<Entry>) =
-                    entries.into_iter().partition(|e| matches!(e, Entry::Folder { .. }));
+                let boards = all_boards(&ui.tree.read());
+                let (folders, loose): (Vec<Entry>, Vec<Entry>) = snippets_only(entries)
+                    .into_iter()
+                    .partition(|e| matches!(e, Entry::Folder { .. }));
                 let heading = !folders.is_empty() && !loose.is_empty();
                 rsx! {
+                    if !boards.is_empty() && query.is_empty() {
+                        div { class: "tree-heading tree-heading-first", role: "presentation", "Boards" }
+                        for (path, board) in boards {
+                            BoardItem { key: "{path}", path, board }
+                        }
+                        div { class: "tree-heading", role: "presentation", "Snippets" }
+                    }
                     Items { entries: folders, depth: 0, parent_path: String::new() }
                     if heading {
                         div { class: "tree-heading", role: "presentation", "Not in a folder" }
                     }
                     Items { entries: loose, depth: 0, parent_path: String::new() }
+                }
+            }
+        }
+    }
+}
+
+/// Every board in the tree, whatever folder it is in, by name.
+fn all_boards(entries: &[Entry]) -> Vec<(String, Board)> {
+    fn walk(entries: &[Entry], out: &mut Vec<(String, Board)>) {
+        for e in entries {
+            match e {
+                Entry::Board { path, board, .. } => out.push((path.clone(), board.clone())),
+                Entry::Folder { children, .. } => walk(children, out),
+                Entry::Snippet { .. } => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(entries, &mut out);
+    out.sort_by_key(|(_, b)| b.name.to_lowercase());
+    out
+}
+
+/// (snippets, boards) under these entries, at any depth.
+fn count_kinds(entries: &[Entry]) -> (usize, usize) {
+    entries.iter().fold((0, 0), |(s, b), e| match e {
+        Entry::Snippet { .. } => (s + 1, b),
+        Entry::Board { .. } => (s, b + 1),
+        Entry::Folder { children, .. } => {
+            let (cs, cb) = count_kinds(children);
+            (s + cs, b + cb)
+        }
+    })
+}
+
+/// The tree without its boards. A folder that holds boards and no snippet
+/// goes with them; an empty folder stays (it is there to be filled).
+fn snippets_only(entries: Vec<Entry>) -> Vec<Entry> {
+    entries
+        .into_iter()
+        .filter_map(|e| match e {
+            Entry::Board { .. } => None,
+            Entry::Folder { children, .. } if matches!(count_kinds(&children), (0, b) if b > 0) => None,
+            Entry::Folder { name, path, children } => Some(Entry::Folder { name, path, children: snippets_only(children) }),
+            e => Some(e),
+        })
+        .collect()
+}
+
+/// The tags used most across the library, as chips: a click searches for
+/// the tag, a second click clears it.
+#[component]
+pub fn TagChips() -> Element {
+    const SHOWN: usize = 6;
+    let mut ui = use_context::<Ui>();
+    let mut all = use_signal(|| false);
+    fn walk(entries: &[Entry], counts: &mut std::collections::BTreeMap<String, usize>) {
+        for e in entries {
+            match e {
+                Entry::Snippet { snippet, .. } => {
+                    if let Some(pw_core::model::Tags::List(tags)) = &snippet.tags {
+                        for t in tags.iter().map(|t| t.trim()).filter(|t| !t.is_empty()) {
+                            *counts.entry(t.to_string()).or_default() += 1;
+                        }
+                    }
+                }
+                Entry::Folder { children, .. } => walk(children, counts),
+                Entry::Board { .. } => {}
+            }
+        }
+    }
+    let mut counts = std::collections::BTreeMap::new();
+    walk(&ui.tree.read(), &mut counts);
+    let mut tags: Vec<(String, usize)> = counts.into_iter().collect();
+    tags.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase())));
+    if tags.is_empty() {
+        return rsx! {};
+    }
+    let rest = tags.len().saturating_sub(SHOWN);
+    if !all() {
+        tags.truncate(SHOWN);
+    }
+    let current = ui.search.read().trim().to_lowercase();
+    rsx! {
+        div { class: "tag-chips", role: "group", aria_label: "Filter by tag",
+            for (tag, n) in tags {
+                button {
+                    key: "{tag}",
+                    class: if tag.to_lowercase() == current { "tag-chip active" } else { "tag-chip" },
+                    title: if n == 1 { "1 snippet".to_string() } else { format!("{n} snippets") },
+                    aria_pressed: "{tag.to_lowercase() == current}",
+                    onclick: {
+                        let tag = tag.clone();
+                        move |_| {
+                            let on = ui.search.peek().trim().to_lowercase() == tag.to_lowercase();
+                            ui.search.set(if on { String::new() } else { tag.clone() });
+                        }
+                    },
+                    "{tag}"
+                }
+            }
+            if rest > 0 {
+                button {
+                    class: "tag-chip tag-chip-more",
+                    title: if all() { "Show fewer tags" } else { "Show all tags" },
+                    aria_expanded: "{all()}",
+                    onclick: move |_| all.toggle(),
+                    if all() { "Fewer" } else { "+{rest}" }
                 }
             }
         }
@@ -199,9 +317,8 @@ fn Items(entries: Vec<Entry>, depth: usize, parent_path: String) -> Element {
                 Entry::Snippet { path, snippet, .. } => rsx! {
                     SnippetItem { key: "{path}", path, snippet, depth, is_last: i == last }
                 },
-                Entry::Board { path, board, .. } => rsx! {
-                    BoardItem { key: "{path}", path, board, depth, is_last: i == last }
-                },
+                // Boards have their own list (FoldersContainer).
+                Entry::Board { .. } => rsx! {},
             }
         }
     }
@@ -268,7 +385,7 @@ fn Folder(
         full_path.clone(),
     );
     let (p_drag, p_over, p_drop) = (full_path.clone(), full_path.clone(), full_path.clone());
-    let p_board = full_path.clone();
+    let holds = count_kinds(&entries).0;
     let over = ui.drag_over.read().as_deref() == Some(full_path.as_str());
     let class = if open { "folder" } else { "folder collapsed" };
     let chevron = if open {
@@ -339,6 +456,7 @@ fn Folder(
                     Icon { name: chevron, class: "collapse-icon" }
                     Icon { name: "folder", class: "folder-icon" }
                     span { "{name}" }
+                    span { class: "folder-count", aria_label: "{holds} snippets", "{holds}" }
                 }
                 div { class: "folder-actions",
                     button { tabindex: "-1", class: "action-button", title: "New subfolder", aria_label: "New subfolder in {name}",
@@ -348,10 +466,6 @@ fn Folder(
                     button { tabindex: "-1", class: "action-button", title: "New snippet in folder", aria_label: "New snippet in {name}",
                         onclick: move |e| { e.stop_propagation(); ui.modal.set(Modal::new_snippet(p_new.clone())); },
                         Icon { name: "file-plus" }
-                    }
-                    button { tabindex: "-1", class: "action-button", title: "New board in folder", aria_label: "New board in {name}",
-                        onclick: move |e| { e.stop_propagation(); ui.modal.set(Modal::NewBoard { folder: p_board.clone() }); },
-                        Icon { name: "layout" }
                     }
                     // Set apart and red on hover, so it is not hit while reaching
                     // for the create actions.
@@ -403,15 +517,37 @@ fn SnippetItem(path: String, snippet: Snippet, depth: usize, is_last: bool) -> E
     let pad = depth * DEPTH + 8;
     let text = snippet.text.clone().unwrap_or_default();
     let aria = format!("Add to board: {}", text.chars().take(60).collect::<String>());
-    // Snippet.js: tooltip for long text, or any character with text.
-    let tip = (text.chars().count() > 80 || (character && !text.is_empty())).then_some(text);
+    // The row is one line: the tooltip has the whole text and the tags.
+    let tags = if character || matches!(snippet.tags, Some(pw_core::model::Tags::List(_))) {
+        snippet.tags_display()
+    } else {
+        String::new()
+    };
+    let tip = (!text.is_empty()).then(|| if tags.is_empty() { text.clone() } else { format!("{text}\n{tags}") });
+    // On the open board already: its dot takes the card's colour.
+    let on_board = {
+        let boards = ui.boards.read();
+        boards.get(&ui.active_board_id.read()).and_then(|b| {
+            pw_core::board::cards(b)
+                .into_iter()
+                .find(|c| crate::ui::same_path(&c.snippet_path, &path))
+                .map(|c| c.color_or_default().to_string())
+        })
+    };
+    let class = match (character, on_board.is_some()) {
+        (true, true) => "snippet-item character-snippet on-board",
+        (true, false) => "snippet-item character-snippet",
+        (false, true) => "snippet-item on-board",
+        (false, false) => "snippet-item",
+    };
+    let dot = on_board.as_ref().map(|c| format!("background: {c};")).unwrap_or_default();
     let (tip_enter, tip_move) = (tip.clone(), tip);
     let promptkit = snippet.extra.get("promptkit").is_some_and(|v| !v.is_null());
     let (p_ctx, p_quick, p_drag, p_key, p_more) =
         (path.clone(), path.clone(), path.clone(), path.clone(), path.clone());
     rsx! {
         div {
-            class: if character { "snippet-item character-snippet" } else { "snippet-item" },
+            class,
             id: "snippet-{css_id(&path)}",
             "data-path": "{path}",
             draggable: "true",
@@ -455,28 +591,25 @@ fn SnippetItem(path: String, snippet: Snippet, depth: usize, is_last: bool) -> E
                     crate::board::add_to_board(ui, &p_key);
                 }
             },
-            style: "position: relative; display: flex; align-items: center; min-height: 44px; max-height: 64px; overflow: hidden; padding: 8px 8px 8px {pad}px; margin: 2px 0px;",
+            style: "position: relative; display: flex; align-items: center; min-height: 30px; overflow: hidden; padding: 4px 8px 4px {pad}px; margin: 1px 0px;",
             TreeIndicator { depth, is_last }
             span {
                 class: if character { "snippet-indicator character-indicator" } else { "snippet-indicator" },
                 style: "flex-shrink: 0; width: 8px; height: 8px; margin-right: 8px; display: flex; align-items: center; justify-content: center; font-size: 12px; line-height: 1;",
-                if character { Icon { name: "user" } } else { span { class: "snippet-dot" } }
+                if character { Icon { name: "user" } } else { span { class: "snippet-dot", style: "{dot}" } }
             }
             div { class: "snippet-content", style: "flex: 1 1 0%; min-width: 0px; overflow: hidden;",
                 div {
                     class: "snippet-text",
-                    style: "font-size: 13px; line-height: 1.3; margin-bottom: 4px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: break-word;",
+                    style: "font-size: 13px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;",
                     for (part, hit) in split_hits(&snippet_display_text(&snippet), &ui.search.read()) {
                         if hit { mark { class: "search-hit", "{part}" } } else { "{part}" }
                     }
                 }
-                div {
-                    class: "snippet-tags",
-                    style: "font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;",
-                    // Electron shows string tags for characters only.
-                    if snippet.is_character() || matches!(snippet.tags, Some(pw_core::model::Tags::List(_))) {
-                        "{snippet.tags_display()}"
-                    }
+            }
+            if on_board.is_some() {
+                span { class: "snippet-on-board", title: "On this board", aria_label: "On this board",
+                    Icon { name: "check" }
                 }
             }
             // What a click does, shown on hover (the row itself is the button).
@@ -523,7 +656,7 @@ fn board_info(b: &Board) -> String {
 }
 
 #[component]
-fn BoardItem(path: String, board: Board, depth: usize, is_last: bool) -> Element {
+fn BoardItem(path: String, board: Board) -> Element {
     let mut ui = use_context::<Ui>();
     // Electron draws the loaded board of that name (fullBoardData), so the
     // counts and tags follow unsaved changes.
@@ -569,17 +702,7 @@ fn BoardItem(path: String, board: Board, depth: usize, is_last: bool) -> Element
     } else {
         board.name.clone()
     };
-    let tags: Vec<String> = board
-        .tags
-        .iter()
-        .map(|t| {
-            t.as_str()
-                .map(String::from)
-                .unwrap_or_else(|| t.to_string())
-        })
-        .collect();
-    // Electron leaves every line full height for boards: its "cut the last
-    // line" query matches the connector, not the line. Kept for parity.
+    let cards = board.cards.len();
     rsx! {
         div {
             class: if active { "board-item current" } else { "board-item" },
@@ -620,64 +743,14 @@ fn BoardItem(path: String, board: Board, depth: usize, is_last: bool) -> Element
                     open_board(ui, &name, &id);
                 }
             },
-            style: "position: relative; display: flex; align-items: flex-start; min-height: 50px; padding: 8px 8px 8px {depth * DEPTH + 8}px; margin: 2px 0px; cursor: pointer; border-radius: 6px; border: 1px solid {border}; background: {bg};",
-            div {
-                class: "tree-indicator",
-                style: "position: absolute; left: 0px; top: 0px; width: {depth * DEPTH}px; height: 100%; pointer-events: none;",
-                for i in 0..depth {
-                    div {
-                        class: "tree-line",
-                        style: "position: absolute; left: {i * DEPTH + 10}px; top: 0px; width: 1px; height: 100%; background: {LINE_BG};",
-                    }
-                }
-                if depth > 0 {
-                    div {
-                        class: "tree-connector",
-                        style: "position: absolute; left: {(depth - 1) * DEPTH + 10}px; top: 25px; width: 10px; height: 1px; background: {CONNECTOR_BG};",
-                    }
-                }
+            title: "{board_info(&board)}",
+            style: "display: flex; align-items: center; min-height: 30px; padding: 4px 8px; margin: 1px 0px; cursor: pointer; border-radius: 6px; border: 1px solid {border}; background: {bg};",
+            span { class: "board-indicator", Icon { name: "layout" } }
+            span { class: "board-name", "{name}" }
+            if !images.is_empty() {
+                crate::images::BoardImageIndicator { count: images.len() }
             }
-            span {
-                class: "board-indicator",
-                style: "flex-shrink: 0; width: 20px; height: 20px; margin-right: 8px; display: flex; align-items: center; justify-content: center; font-size: 14px; line-height: 1;",
-                Icon { name: "layout" }
-            }
-            div { class: "board-content", style: "flex: 1 1 0%; min-width: 0px; overflow: hidden;",
-                div {
-                    class: "board-name",
-                    style: "font-size: 13px; font-weight: 500; line-height: 1.3; margin-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary);",
-                    "{name}"
-                }
-                div {
-                    class: "board-info",
-                    style: "font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;",
-                    "{board_info(&board)}"
-                }
-                if !tags.is_empty() {
-                    div { class: "board-tags",
-                        style: "display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; line-height: 1.2;",
-                        for tag in tags {
-                            span {
-                                class: "tag",
-                                // filterByTag: the tag goes in the search box.
-                                onclick: {
-                                    let tag = tag.clone();
-                                    move |e: MouseEvent| {
-                                        e.stop_propagation();
-                                        ui.search.set(tag.clone());
-                                    }
-                                },
-                                title: "Click to filter by tag: {tag}",
-                                style: "display: inline-block; background: rgba(255, 255, 255, 0.2); color: rgb(255, 255, 255); padding: 2px 6px; border-radius: 3px; font-size: 10px; font-weight: 500; cursor: pointer; user-select: none; transition: 0.2s;",
-                                "{tag}"
-                            }
-                        }
-                    }
-                }
-                if !images.is_empty() {
-                    crate::images::BoardImageIndicator { count: images.len() }
-                }
-            }
+            span { class: "board-count", aria_label: "{cards} cards", "{cards}" }
         }
     }
 }

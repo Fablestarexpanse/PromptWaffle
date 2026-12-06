@@ -230,12 +230,15 @@ fn Main(generation: u32) -> Element {
     let trashable = matches!(*ui.drag.read(), Some(ui::Drag::Snippet(_) | ui::Drag::Board { .. }));
     // Electron changes the title but its icon never flips (feather has
     // already replaced the <i> it looks for); the Rust app flips both.
-    let (toggle_title, toggle_icon, toggle_label) = match *ui.all_expanded.read() {
+    let (toggle_title, toggle_icon) = match *ui.all_expanded.read() {
         // "Open all" / "Close all": the dock's Expand is another thing
         // (critique 8 F36).
-        true => ("Close all folders", "chevrons-up", "Close all"),
-        false => ("Open all folders", "chevrons-down", "Open all"),
+        true => ("Close all folders", "chevrons-up"),
+        false => ("Open all folders", "chevrons-down"),
     };
+    // The library's "more" menu (the flag the old sort menu used).
+    let more_open = *ui.sort_menu_open.read();
+    let ascending = *ui.sort_ascending.read();
     // #sidebarExpandBtn: widens the sidebar (`sidebar-expanded`).
     let mut wide = use_signal(|| false);
     let mut menu_btn: Signal<Option<std::rc::Rc<MountedData>>> = use_signal(|| None);
@@ -287,44 +290,81 @@ fn Main(generation: u32) -> Element {
                             Icon { name: "more-horizontal" }
                         }
                     }
-                    div { class: "sidebar-header",
-                        div { class: "header-tools-row",
-                            HeaderTool { id: "newFolderBtn", title: "Create new folder", icon: "folder-plus", label: "Folder",
-                                onclick: move |_| ui.modal.set(ui::Modal::NewFolder) }
-                            HeaderTool { id: "newSnippetBtn", title: "Create new snippet (Ctrl+N)", icon: "file-plus", label: "Snippet",
-                                onclick: move |_| ui.modal.set(ui::Modal::new_snippet("")) }
-                            SortTool {}
-                            HeaderTool {
-                                id: "collapseAllBtn",
-                                title: toggle_title,
-                                icon: toggle_icon,
-                                label: toggle_label,
-                                onclick: move |_| ui.toggle_all(),
+                    // Search first; one button to make a snippet, one menu
+                    // for the rarer library actions.
+                    div { class: "library-bar",
+                        div { class: "search-container",
+                            input {
+                                r#type: "text",
+                                id: "tagSearchInput",
+                                aria_label: "Search snippets by tag",
+                                placeholder: "Search (Ctrl+F)",
+                                value: "{ui.search}",
+                                oninput: move |e| ui.search.set(e.value()),
                             }
-                            if trashable {
-                                div { class: "vr" }
-                                TrashTool {}
+                            button {
+                                id: "clearSearchBtn",
+                                class: "search-clear-btn",
+                                title: "Clear search",
+                                style: if searching { "display: block;" } else { "display: none;" },
+                                onclick: move |_| ui.search.set(String::new()),
+                                Icon { name: "x" }
                             }
-                        }
-                    }
-                    div { class: "search-container",
-                        input {
-                            r#type: "text",
-                            id: "tagSearchInput",
-                            aria_label: "Search snippets by tag",
-                            placeholder: "Search snippets and tags (Ctrl+F)",
-                            value: "{ui.search}",
-                            oninput: move |e| ui.search.set(e.value()),
                         }
                         button {
-                            id: "clearSearchBtn",
-                            class: "search-clear-btn",
-                            title: "Clear search",
-                            style: if searching { "display: block;" } else { "display: none;" },
-                            onclick: move |_| ui.search.set(String::new()),
-                            Icon { name: "x" }
+                            class: "action-button library-btn",
+                            id: "newSnippetBtn",
+                            title: "New snippet (Ctrl+N)",
+                            aria_label: "New snippet",
+                            onclick: move |e| {
+                                e.stop_propagation();
+                                ui.modal.set(ui::Modal::new_snippet(""));
+                            },
+                            Icon { name: "plus" }
+                        }
+                        div { class: "library-more",
+                            button {
+                                class: "action-button library-btn",
+                                id: "libraryMoreBtn",
+                                title: "New folder, sort, open or close all folders",
+                                aria_label: "Library actions",
+                                aria_haspopup: "menu",
+                                aria_expanded: "{more_open}",
+                                onclick: move |e| {
+                                    e.stop_propagation();
+                                    ui.menu.set(None);
+                                    ui.sort_menu_open.set(!more_open);
+                                },
+                                Icon { name: "more-horizontal" }
+                            }
+                            if more_open {
+                                div { class: "library-menu", role: "menu",
+                                    button { role: "menuitem", id: "newFolderBtn",
+                                        onclick: move |_| ui.modal.set(ui::Modal::NewFolder),
+                                        Icon { name: "folder-plus" }
+                                        "New folder"
+                                    }
+                                    button { role: "menuitem", id: "sortBtn",
+                                        onclick: move |_| {
+                                            ui.sort_field.set("name".to_string());
+                                            ui.sort_ascending.set(!ascending);
+                                        },
+                                        Icon { name: "list" }
+                                        if ascending { "Sort Z to A" } else { "Sort A to Z" }
+                                    }
+                                    button { role: "menuitem", id: "collapseAllBtn",
+                                        onclick: move |_| ui.toggle_all(),
+                                        Icon { name: toggle_icon }
+                                        "{toggle_title}"
+                                    }
+                                }
+                            }
+                        }
+                        if trashable {
+                            TrashTool {}
                         }
                     }
+                    sidebar::TagChips {}
                 }
                 if dragging {
                     div {
@@ -373,62 +413,6 @@ fn Main(generation: u32) -> Element {
         dialogs::Toasts {}
         update::UpdateModals {}
         character_panel::CharacterImageViewer {}
-    }
-}
-
-/// A sidebar header button; ones without `onclick` are not wired up yet.
-#[component]
-fn HeaderTool(
-    id: &'static str,
-    title: &'static str,
-    icon: &'static str,
-    label: &'static str,
-    onclick: Option<EventHandler<MouseEvent>>,
-) -> Element {
-    rsx! {
-        div { class: "header-tool",
-            button { class: "action-button", id, title, aria_label: title,
-                onclick: move |e: MouseEvent| {
-                    if let Some(h) = &onclick {
-                        e.stop_propagation();
-                        h.call(e);
-                    }
-                },
-                Icon { name: icon }
-                // Visible word, so the tour and new users can name it.
-                span { class: "header-tool-label", "{label}" }
-            }
-        }
-    }
-}
-
-/// Sort button and its menu (#sortMenu in index.html). Electron offered
-/// six choices, but every one sorted by name and the time ones only set
-/// the direction (critique 7 F20), so the menu offers the two that are
-/// true. It is a context menu like the others (arrows, Escape, focus back).
-#[component]
-fn SortTool() -> Element {
-    let mut ui = use_context::<ui::Ui>();
-    // One click flips the order. A menu offering only A to Z and Z to A
-    // was a detour (critique 8 F11).
-    let ascending = *ui.sort_ascending.read();
-    let (label, next) = if ascending { ("A–Z", "Z to A") } else { ("Z–A", "A to Z") };
-    rsx! {
-        div { class: "header-tool",
-            button {
-                class: "action-button",
-                id: "sortBtn",
-                title: "Library sorted by name. Click for {next}",
-                aria_label: "Sort the library by name, {next}",
-                onclick: move |e| {
-                    e.stop_propagation();
-                    ui.sort_field.set("name".to_string());
-                    ui.sort_ascending.set(!ascending);
-                },
-                Icon { name: "list" }
-                span { class: "header-tool-label", "{label}" }
-            }
-        }
     }
 }
 

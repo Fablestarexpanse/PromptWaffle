@@ -8420,3 +8420,183 @@ mark.search-hit {
   min-height: 0;
 }
 
+
+/* ---- Sidebar: search first, tag chips, boards apart from snippets ---- */
+.library-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px 8px 12px;
+}
+.library-bar .search-container {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border-bottom: 0;
+}
+.library-bar .search-container input {
+  padding: 7px 30px 7px 10px;
+  font-size: 0.8125rem;
+}
+.library-btn {
+  flex: 0 0 auto;
+}
+.library-btn svg {
+  width: 16px;
+  height: 16px;
+}
+.library-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.library-more {
+  position: relative;
+  flex: 0 0 auto;
+}
+.library-menu {
+  position: absolute;
+  top: 36px;
+  right: 0;
+  z-index: 50;
+  min-width: 190px;
+  padding: 4px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+}
+.library-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: left;
+  cursor: pointer;
+}
+.library-menu button:hover,
+.library-menu button:focus-visible {
+  background: var(--bg-hover);
+  outline: none;
+}
+.library-menu button svg {
+  width: 14px;
+  height: 14px;
+  color: var(--text-secondary);
+}
+.tag-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 12px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.tag-chip {
+  max-width: 100%;
+  padding: 2px 8px;
+  background: transparent;
+  border: 1px solid var(--border-medium);
+  border-radius: 9999px;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.6875rem;
+  line-height: 1.5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tag-chip:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+.tag-chip.active {
+  background: rgba(99, 102, 241, 0.18);
+  border-color: rgba(99, 102, 241, 0.6);
+  color: var(--text-primary);
+}
+.tag-chip:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+.tag-chip-more {
+  border-style: dashed;
+}
+.tree-heading-first {
+  margin-top: 4px;
+  padding-top: 0;
+  border-top: 0;
+}
+.board-item .board-indicator {
+  flex: 0 0 auto;
+  display: flex;
+  margin-right: 8px;
+  color: var(--text-secondary);
+}
+.board-item .board-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+.board-item .board-count,
+.folder-header-left .folder-count {
+  flex: 0 0 auto;
+  margin-left: 8px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+/* The folder's count gives way to its actions on hover. */
+.folder-header:hover .folder-count,
+.folder-header:focus-within .folder-count {
+  display: none;
+}
+.snippet-item.on-board .snippet-text {
+  color: var(--text-muted);
+}
+.snippet-item .snippet-on-board {
+  flex: 0 0 auto;
+  display: flex;
+  margin-left: 6px;
+  color: var(--text-muted);
+}
+.snippet-item .snippet-on-board svg {
+  width: 13px;
+  height: 13px;
+}
+.snippet-item:hover .snippet-on-board,
+.snippet-item:focus-within .snippet-on-board {
+  display: none;
+}
+.snippet-tooltip {
+  white-space: pre-wrap;
+}
+/* A snippet on the open board shows a dot in its card's colour. */
+.snippet-item.on-board .snippet-indicator:not(.character-indicator) {
+  display: flex !important;
+}
+.snippet-item.on-board .snippet-dot {
+  width: 8px;
+  height: 8px;
+}
+/* The "more" button sits over the row's end, like the Add cue, so the one
+   line of text keeps the row's width. */
+.snippet-item .snippet-more {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  margin: 0;
+  background: var(--bg-hover);
+}
