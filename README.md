@@ -8,7 +8,7 @@
 
 PromptWaffle is a Windows desktop app for building AI image prompts out of reusable pieces. Keep short pieces of prompt text as **snippets**, put them on a **board** as cards, and the cards make the **prompt** you copy or send to ComfyUI.
 
-![PromptWaffle main window](screenshots/main-interface.png)
+![PromptWaffle main window](screenshots/v2-main-window.png)
 
 ## Install
 
@@ -39,7 +39,7 @@ The app opens with a short tour that points at each part of the window.
 
 | Wildcard Studio | Character Builder |
 |---|---|
-| ![Wildcard Studio](screenshots/wildcard-studio.png) | ![Character Builder](screenshots/character-builder.png) |
+| ![Wildcard Studio](screenshots/v2-wildcard-studio.png) | ![Character Builder](screenshots/v2-character-builder.png) |
 
 ## ComfyUI
 

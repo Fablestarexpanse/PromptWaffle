@@ -1949,3 +1949,8 @@ since the GitHub wiki is not published). Release notes left the README;
 the 1.4.0 and 1.4.2 notes, which only the README had, were moved into
 CHANGELOG.md. The Roadmap section was dropped (several items were done or
 stale); it is in git history at ec2e48f if wanted back.
+
+Screenshots renamed to `screenshots/v2-*.png` (2026-12-05): Ronan still saw
+the 1.x pictures on GitHub after main had the new files (GitHub's raw URLs
+returned the new bytes; his browser held the old ones under the same
+names). New names cannot be served from an old cache.
