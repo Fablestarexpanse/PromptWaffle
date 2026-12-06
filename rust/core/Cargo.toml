@@ -13,7 +13,6 @@ serde.workspace = true
 serde_json.workspace = true
 dirs = "7"
 regex = "1"
-rusty-leveldb = "4.0.2"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 sha2 = "0.11.3"
 base64 = "0.22"

@@ -315,7 +315,6 @@
 }
 
 
-
 .sidebar-logo {
   background: transparent !important;
 }
@@ -4269,346 +4268,17 @@ select {
   margin: 0;
 }
 
-/* Metadata Panel Styles */
-.metadata-panel {
-  width: 320px;
-  height: 700px;
-  /* Increased height to 700px */
-  background: var(--bg-panel);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.3);
-  display: flex;
-  flex-direction: column;
-  overflow: visible;
-  transition: var(--transition-fast);
-  transition-property: var(--pw-tprops);
-  z-index: 10;
-  position: relative;
-}
 
 /* Collapsed: a small tab holding only the expand button, so it no longer
    runs the board's full height or sits over the docked prompt. */
-.metadata-panel.collapsed {
-  width: auto;
-  height: auto;
-  align-self: flex-start;
-  padding: 6px;
-  box-shadow: none;
-}
 
-.metadata-panel.collapsed .metadata-header {
-  display: none;
-}
-
-.metadata-panel.collapsed:hover {
-  background: var(--bg-sidebar);
-}
-
-.metadata-panel.collapsed .metadata-content {
-  display: none;
-}
-
-.metadata-panel.collapsed .metadata-header h3 {
-  display: none;
-}
-
-.metadata-panel.collapsed .metadata-header-controls {
-  justify-content: center;
-  width: 100%;
-  height: 100%;
-}
-
-.metadata-panel.collapsed .metadata-toggle-btn {
-  position: static;
-  transform: none;
-  margin: 0;
-  background: var(--bg-panel);
-  border-radius: 4px;
-  min-width: 32px;
-  height: 32px;
-}
-
-.metadata-panel.collapsed .metadata-toggle-btn i {
-  transform: rotate(180deg);
-  width: 16px;
-  height: 16px;
-  color: #ffffff;
-  stroke: currentColor;
-}
-
-.metadata-header {
-  background: var(--bg-panel);
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--border-subtle);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.metadata-header-controls {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-
-.metadata-header h3 {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: 1rem;
-  font-weight: 600;
-}
-
-.metadata-toggle-btn {
-  position: absolute;
-  left: 50%;
-  bottom: -16px;
-  transform: translateX(-50%);
-  background: var(--bg-panel);
-  border: 1px solid var(--border-subtle);
-  color: var(--text-secondary);
-  cursor: pointer;
-  padding: 6px;
-  border-radius: var(--radius-sm);
-  transition: var(--transition-fast);
-  transition-property: var(--pw-tprops);
-  min-width: 32px;
-  height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 100;
-  margin: 0;
-}
-
-.metadata-toggle-btn:hover {
-  background: var(--bg-hover);
-  border-color: var(--border-medium);
-  color: var(--text-primary);
-  transform: translateX(-50%) translateY(-1px);
-  box-shadow: var(--shadow-sm);
-}
-
-.metadata-toggle-btn i {
-  width: 16px;
-  height: 16px;
-  stroke: currentColor;
-  transition: transform 0.3s ease;
-}
-
-.metadata-lock-btn {
-  background: none;
-  border: none;
-  color: var(--text-secondary);
-  cursor: pointer;
-  padding: 4px;
-  border-radius: 4px;
-  transition: 0.2s ease;
-  transition-property: var(--pw-tprops);
-}
-
-.metadata-lock-btn:hover {
-  background: var(--bg-active);
-  color: var(--text-primary);
-}
-
-.metadata-lock-btn.locked {
-  color: var(--border-focus);
-}
-
-.metadata-lock-btn.locked:hover {
-  background: var(--bg-active);
-  color: var(--accent-hover);
-}
-
-.metadata-lock-btn i {
-  width: 16px;
-  height: 16px;
-  transition: transform 0.2s ease;
-}
-
-.metadata-content {
-  padding: 16px;
-  flex: 1;
-  overflow-y: auto;
-  max-height: calc(700px - 60px);
-  /* Updated to match new 700px panel height */
-}
-
-/* Custom scrollbar for metadata content */
-.metadata-content::-webkit-scrollbar {
-  width: 8px;
-}
-
-.metadata-content::-webkit-scrollbar-track {
-  background: #2f3136;
-  border-radius: 4px;
-}
-
-.metadata-content::-webkit-scrollbar-thumb {
-  background: var(--bg-active);
-  border-radius: 4px;
-}
-
-.metadata-content::-webkit-scrollbar-thumb:hover {
-  background: #4f545c;
-}
-
-.metadata-field {
-  margin-bottom: 16px;
-}
-
-.metadata-field label {
-  display: block;
-  margin-bottom: 6px;
-  color: var(--text-secondary);
-  font-size: 0.9rem;
-  font-weight: 500;
-}
-
-.metadata-field input,
-.metadata-field select,
-.metadata-field textarea {
-  width: 100%;
-  padding: 8px 12px;
-  background: var(--bg-input);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  color: var(--text-primary);
-  font-size: 0.9rem;
-  transition: border-color 0.2s ease;
-  box-sizing: border-box;
-}
-
-.metadata-field input:focus,
-.metadata-field select:focus,
-.metadata-field textarea:focus {
-  outline: none;
-  border-color: var(--border-focus);
-  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.2);
-}
-
-.metadata-field input:disabled,
-.metadata-field select:disabled,
-.metadata-field textarea:disabled {
-  background: #1e1e1e;
-  color: var(--text-secondary);
-  cursor: not-allowed;
-  opacity: 0.6;
-}
-
-.metadata-field input::placeholder,
-.metadata-field textarea::placeholder {
-  color: var(--text-secondary);
-}
-
-.metadata-field textarea {
-  resize: vertical;
-  min-height: 60px;
-  font-family: inherit;
-}
-
-.metadata-field .small-btn {
-  background: var(--bg-active);
-  border: none;
-  color: var(--text-secondary);
-  padding: 6px 8px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  margin-left: 8px;
-  transition: var(--transition-fast);
-  transition-property: var(--pw-tprops);
-}
-
-.metadata-field .small-btn:hover {
-  background: var(--accent-primary);
-  color: var(--text-on-accent);
-}
-
-.metadata-field .small-btn i {
-  width: 14px;
-  height: 14px;
-}
-
-.metadata-actions {
-  margin-top: 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.metadata-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 10px 16px;
-  border: none;
-  border-radius: 4px;
-  font-size: 0.9rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: 0.2s ease;
-  transition-property: var(--pw-tprops);
-}
-
-.metadata-btn.primary {
-  background: var(--accent-primary);
-  color: var(--text-on-accent);
-}
-
-.metadata-btn.primary:hover {
-  background: var(--accent-hover);
-}
-
-.metadata-btn.secondary {
-  background: var(--bg-active);
-  color: var(--text-secondary);
-}
-
-.metadata-btn.secondary:hover {
-  background: var(--bg-hover);
-}
-
-.metadata-btn:disabled {
-  background: #2f3136 !important;
-  color: var(--text-secondary) !important;
-  cursor: not-allowed !important;
-  opacity: 0.6;
-}
-
-.metadata-btn:disabled:hover {
-  background: #2f3136 !important;
-  color: var(--text-secondary) !important;
-}
-
-.metadata-btn i {
-  width: 16px;
-  height: 16px;
-}
-
-/* Responsive design for metadata panel */
-@media (max-width: 1200px) {
-  .metadata-panel {
-    width: 280px;
-  }
-}
 
 @media (max-width: 768px) {
   .board-layout {
     flex-direction: column;
   }
 
-  .metadata-panel {
-    width: 100%;
-    height: auto;
-    max-height: 400px;
-  }
 
-  .metadata-panel.collapsed {
-    width: 100%;
-    height: 50px;
-  }
 }
 
 /* PromptKit Modal Styles */
@@ -6061,13 +5731,7 @@ select {
 
 /* Open: the hide button sits in the header beside the lock (at the panel's
    foot it was under the docked prompt). */
-.metadata-panel:not(.collapsed) .metadata-toggle-btn {
-  top: 17px;
-  bottom: auto;
-  left: auto;
-  right: 56px;
-  transform: none;
-}
+
 
 /* Snippets are focusable (Enter adds to the board): show where focus is. */
 .snippet-item:focus-visible {
@@ -6275,19 +5939,6 @@ button, input, select, textarea {
   font-size: 12px;
 }
 
-/* The open metadata panel takes the board's height and scrolls inside,
-   instead of a fixed 700px that made the whole page scroll. */
-.metadata-panel:not(.collapsed) {
-  height: auto;
-  align-self: stretch;
-  contain: size;
-  min-height: 320px;
-}
-.metadata-panel:not(.collapsed) .metadata-content {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-}
 
 /* ---- Quieter: Wildcard Studio ---- */
 
@@ -6340,8 +5991,6 @@ button, input, select, textarea {
 input::placeholder,
 textarea::placeholder,
 .search-container input::placeholder,
-.metadata-field input::placeholder,
-.metadata-field textarea::placeholder,
 .form-group input::placeholder {
   color: var(--text-secondary);
 }
@@ -6431,7 +6080,6 @@ textarea::placeholder,
 .promptkit-btn-primary,
 .character-builder-btn-primary,
 .tutorial-btn.primary,
-.metadata-btn.primary,
 .color-picker-buttons .apply-btn {
   background: var(--accent-hover);
   border-color: var(--accent-hover);
@@ -7209,11 +6857,7 @@ textarea::placeholder {
   height: 14px;
   margin-left: 2px;
 }
-/* F31: a closed metadata panel takes no column; View > Image metadata
-   panel opens it. */
-.metadata-panel.collapsed {
-  display: none;
-}
+
 /* F5: the cue's arrow points where the hidden card is. */
 .off-board-cue svg {
   transition: transform 0.15s ease-out;
@@ -7394,69 +7038,16 @@ textarea::placeholder {
   pointer-events: auto;
 }
 
-/* Critique 6 F11: the open metadata panel scrolls as one; no 640px cap. */
-.metadata-panel:not(.collapsed) .metadata-content {
-  max-height: none;
-}
-/* F13: secondary metadata buttons are toolbar buttons: Graphite with a
-   seam and Chalk text (was Fog on Pewter, 3.9:1). */
-.metadata-btn.secondary {
-  background: var(--bg-panel);
-  border: 1px solid var(--border-subtle);
-  color: var(--text-primary);
-}
-.metadata-btn.secondary:hover {
-  background: #363b47;
-}
+
 /* F14: the empty-board hint is read, so Text Fog. */
 .board-placeholder {
   color: var(--text-secondary);
 }
 /* F37: the lock toggle names itself; indigo border while locked. */
-#lockMetadataBtn {
-  display: inline-flex;
-  align-items: center;
-  width: auto;
-  height: 28px;
-  margin: 0;
-  gap: 6px;
-  padding: 0 10px;
-  border: 1px solid var(--border-subtle);
-  font-size: 0.8125rem;
-  white-space: nowrap;
-}
-#lockMetadataBtn svg {
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
-}
-#lockMetadataBtn[aria-pressed="true"] {
-  border-color: var(--border-focus);
-}
+
+
 /* The fold chevron sits at the header's right end, after Lock fields. */
-.metadata-panel:not(.collapsed) {
-  position: relative;
-}
-.metadata-panel:not(.collapsed) .metadata-toggle-btn,
-.metadata-panel:not(.collapsed) .metadata-toggle-btn:hover {
-  position: absolute;
-  top: 14px;
-  right: 16px;
-  left: auto;
-  bottom: auto;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  margin: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transform: none;
-  z-index: 1;
-}
-.metadata-panel:not(.collapsed) .metadata-header-controls {
-  padding-right: 36px;
-}
+
 
 /* Critique 6 F4: "Fit cards to view" sits beside the out-of-view count. */
 .off-board-cue:not([hidden]) {
@@ -7963,42 +7554,10 @@ body .notyf.notyf--top {
   .promptkit-parts summary::before { transition: none; }
 }
 
-/* Critique 7 F13: the metadata heading says what the panel holds. */
-.metadata-heading {
-  min-width: 0;
-}
-.metadata-subtitle {
-  margin: 2px 0 0;
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.4;
-}
-.metadata-panel.collapsed .metadata-subtitle {
-  display: none;
-}
+
 /* Critique 7 F14: the footer actions are quiet text rows, not four
    bordered slabs. */
-.metadata-actions {
-  gap: 2px;
-}
-body .metadata-actions .metadata-btn.secondary {
-  justify-content: flex-start;
-  white-space: nowrap;
-  padding: 6px 10px;
-  background: transparent;
-  border: 1px solid transparent;
-  color: var(--text-secondary);
-}
-body .metadata-actions .metadata-btn.secondary:hover:not(:disabled) {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-body .metadata-actions .metadata-btn.secondary:focus-visible {
-  border-color: var(--border-focus);
-}
-body .metadata-actions .metadata-btn.secondary:disabled {
-  background: transparent !important;
-}
+
 
 /* Critique 7 F21: the dialog title has room above the first field. */
 .modal-content .dialog-header {
@@ -8030,10 +7589,7 @@ body .metadata-actions .metadata-btn.secondary:disabled {
 }
 /* Critique 7 F13: heading and lock button align at the top once the
    subtitle adds a line. */
-.metadata-panel:not(.collapsed) .metadata-header {
-  align-items: flex-start;
-  gap: 12px;
-}
+
 
 /* Critique 7 F33: the colour in use carries an indigo ring; Cancel is a
    real secondary button and Reset steps aside to the left. */

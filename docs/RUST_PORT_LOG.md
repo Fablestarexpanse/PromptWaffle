@@ -2044,3 +2044,22 @@ Tried with PW_TEST_SHOTS: field and mode show, the seed button sets 12345 +
 Hold, Remove drops the picture. Not tried: a real run, so the seed stepping
 after a run is covered only by the core test.
 Seen: with Hold and an unchanged prompt ComfyUI will skip the run as cached.
+
+Seed stepping tried on a real run (2026-12-05): test copy against the
+running ComfyUI with a 4-node workflow (EmptyImage 64x64 -> ImageAddNoise
+seed -> PreviewImage, plus a text primitive for the prompt), field set to
+100. Seeds ComfyUI's history recorded, in order: Forward 100, 101; Back 102,
+101; Hold 100; Random 100, after which the field showed a drawn seed. Each
+run returned its picture, the repeated Hold one included.
+
+## Image metadata panel removed (2026-12-05)
+
+Ronan: not sure we need it any more; on being asked, "Yes, remove it".
+It was nine hand-filled fields per board (sampler, steps, seed...) from the
+Electron app; the Generate panel now runs the real workflow and shows the
+real seed. Gone: app `metadata.rs`, core `metadata.rs` (fields, copy/paste
+text, PNG parameters, the one-time import from Electron's localStorage),
+their two test files, `Ui.meta` / `meta_collapsed`, `Pending::ClearMetadata`,
+the View menu item, about 450 lines of CSS, the `rusty-leveldb` dependency.
+`boards/metadata.json` is no longer read or written; an existing one is left
+in the data folder and still goes into backups as any file there does.

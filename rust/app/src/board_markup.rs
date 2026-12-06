@@ -214,7 +214,7 @@ pub fn MainContent() -> Element {
                                 button {
                                     id: "viewMenuBtn",
                                     class: "control-btn",
-                                    title: "Card colors, image metadata panel and board background",
+                                    title: "Card colors and board background",
                                     aria_haspopup: "menu",
                                     aria_expanded: if ui.menu.read().as_ref().is_some_and(|m| m.kind == crate::ui::MenuKind::View) { "true" } else { "false" },
                                     onclick: move |e: MouseEvent| {
@@ -244,8 +244,6 @@ pub fn MainContent() -> Element {
                     board::PromptBoard {}
                     " "
                     crate::generate::WorkflowFrame {}
-                    " "
-                    crate::metadata::MetadataPanel {}
                     " "
                     crate::generate::GeneratePanel {}
                 }

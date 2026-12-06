@@ -90,8 +90,6 @@ pub enum Pending {
     Nothing,
     /// Discard Character Builder's unsaved changes and start a new one.
     ClearCharacter,
-    /// Empty the active board's image metadata fields.
-    ClearMetadata,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -245,10 +243,6 @@ pub struct Ui {
     /// Monitoring was stopped this session (the button then reads "Set
     /// Folder", as Electron's stopLivePreview rewrites it).
     pub stopped_live: Signal<bool>,
-    /// Every board's metadata panel values (boards/metadata.json).
-    pub meta: Signal<pw_core::metadata::Saved>,
-    /// The metadata panel is folded away (not saved, as in Electron).
-    pub meta_collapsed: Signal<bool>,
     /// Card lists before each saved board change (board id, cards), newest
     /// last, for Ctrl+Z.
     pub history: Signal<Vec<(String, serde_json::Value)>>,
@@ -309,10 +303,8 @@ impl Ui {
             viewer: Signal::new(None),
             live: Signal::new(None),
             stopped_live: Signal::new(false),
-            meta: Signal::new(pw_core::metadata::Saved::load(&data)),
             gen: Signal::new(crate::generate::Gen::load(&data)),
             workflow_view: Signal::new(false),
-            meta_collapsed: Signal::new(false),
             history: Signal::new(Vec::new()),
             future: Signal::new(Vec::new()),
             baseline: Signal::new(None),

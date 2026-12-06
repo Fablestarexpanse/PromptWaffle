@@ -32,6 +32,7 @@ All notable changes to PromptWaffle will be documented in this file.
 ### Removed
 
 - **Send to ComfyUI** (the text-file method). Use the node or the Generate panel.
+- **Image metadata panel** (View menu). The Generate panel shows the real seed and ComfyUI holds the other settings. `boards/metadata.json` in the data folder is left as it is.
 
 ## [2.0.0] - 2026-12-04
 

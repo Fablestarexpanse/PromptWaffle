@@ -8,7 +8,6 @@ pub mod characters;
 pub mod color;
 pub mod comfy;
 pub mod images;
-pub mod metadata;
 pub mod model;
 pub mod paths;
 pub mod state;

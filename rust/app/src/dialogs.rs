@@ -527,7 +527,7 @@ fn ConfirmModal(title: String, message: String, confirm: String, action: Pending
     let mut ui = use_context::<Ui>();
     let label = confirm;
     let notice = action == Pending::Nothing;
-    let danger = matches!(action, Pending::DeleteSnippet(_) | Pending::DeleteFolder(_) | Pending::ClearBoard(_) | Pending::DeleteCharacter(_) | Pending::RemoveCharacterImage(_) | Pending::ClearCharacter | Pending::ClearMetadata);
+    let danger = matches!(action, Pending::DeleteSnippet(_) | Pending::DeleteFolder(_) | Pending::ClearBoard(_) | Pending::DeleteCharacter(_) | Pending::RemoveCharacterImage(_) | Pending::ClearCharacter);
     let confirm = move |_| {
         ui.modal.set(Modal::None);
         match &action {
@@ -547,7 +547,6 @@ fn ConfirmModal(title: String, message: String, confirm: String, action: Pending
             }
             Pending::Nothing => {}
             Pending::ClearCharacter => crate::characters::clear(ui),
-            Pending::ClearMetadata => crate::metadata::clear_now(ui),
         }
     };
     rsx! {

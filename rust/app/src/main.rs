@@ -15,7 +15,6 @@ mod icons;
 mod images;
 mod live;
 mod menus;
-mod metadata;
 mod sidebar;
 mod tutorial;
 mod ui;
@@ -160,12 +159,6 @@ fn main() {
         }
         Ok(_) => {}
         Err(e) => eprintln!("[pw] startup writes failed: {e}"),
-    }
-    // The metadata panel's values, from Electron's localStorage, once.
-    match pw_core::metadata::import_once(&data, &user_data) {
-        Ok(0) => {}
-        Ok(n) => eprintln!("[pw] metadata panel: imported {n} board(s) from Electron"),
-        Err(e) => eprintln!("[pw] metadata panel import failed: {e}"),
     }
     eprintln!("[pw] data folder {}", data.display());
     let app = AppData::load(data);
