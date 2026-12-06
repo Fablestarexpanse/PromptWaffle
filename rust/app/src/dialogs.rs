@@ -100,7 +100,7 @@ fn SnippetModal(folder: String, text: String, tags: String, compiled: bool) -> E
             }
             ui.modal.set(Modal::None);
             // Electron adds the card before its "Created snippet" toast.
-            crate::board::add_card(ui, &rel, 100.0, 100.0);
+            crate::board::add_to_board(ui, &rel);
             // Not the file's name ("snippet_1796..."): that means nothing here.
             ui.toast("success", "Snippet created and added to the board");
         }

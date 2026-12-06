@@ -22,6 +22,7 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ### Fixed
 
+- A new snippet's card and a character added from Character Builder landed on top of cards already on the board; they now take the first free spot, as a click in the library does.
 - Boards with the same name shared cards; duplicate board and folder names are now refused.
 - Deleted or renamed starter snippets came back on the next start.
 - The snippet menu stayed open under Edit, Duplicate and Delete and took the keys typed into the dialog.

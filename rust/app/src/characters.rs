@@ -276,8 +276,9 @@ fn add_to_board(mut ui: Ui) {
         ui.toast("error", "Save the character before adding it to the board");
         return;
     };
-    let (x, y) = (100.0 + random() * 200.0, 100.0 + random() * 200.0);
-    crate::board::add_card(ui, &rel, x, y);
+    // At the first free spot, as a click on a snippet does (it used to
+    // land at a random place, often on top of other cards).
+    crate::board::add_to_board(ui, &rel);
     close(ui);
 
 }
@@ -567,14 +568,6 @@ const DRAG_JS: &str = "if (!window.__pwCharacterDrag) {
     if (h) h.style.cursor = 'move';
   });
 }";
-
-/// A number in [0, 1).
-fn random() -> f64 {
-    use std::hash::{BuildHasher, Hasher};
-    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-    h.write_u8(0);
-    (h.finish() >> 11) as f64 / (1u64 << 53) as f64
-}
 
 #[component]
 pub fn CharacterBuilder() -> Element {

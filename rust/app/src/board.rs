@@ -1070,7 +1070,8 @@ fn export_markdown(ui: Ui) {
 pub fn add_to_board(ui: Ui, snippet_path: &str) {
     let path = snippet_path.replace(char::from(92), "/");
     let text = ui.find_snippet(&path).and_then(|s| s.text).unwrap_or_default();
-    spawn(async move {
+    // spawn_forever: also called from dialogs that close (and unmount) at once.
+    dioxus::core::spawn_forever(async move {
         let board_w = document::eval("return document.getElementById('promptBoard')?.clientWidth ?? 800")
             .join::<f64>()
             .await
