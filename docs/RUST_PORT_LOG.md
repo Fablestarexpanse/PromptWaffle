@@ -1640,3 +1640,4 @@ Nodes 2.0 on (his own left running): the node showed the test board's two
 coloured sections; adding a third card from the sidebar while in the
 Workflow view redrew it at once, and the node's text followed.
 (The pack sits in comfyui-node/, not comfyui/: .gitignore ignores any folder named comfyui, and the first commit went out without the pack.)
+- 2026-12-05: PromptWaffle Prompt node (ee51dca, c68abae) pushed to main on Ronan's word; main = redesign.
