@@ -28,7 +28,7 @@ The app opens with a short tour that points at each part of the window.
 ## What's in it
 
 - **Library**: snippets in folders, with tags, search, rename and move.
-- **Boards**: one board per prompt; cards can be coloured, locked, resized, snapped into phrases, and undone with Ctrl+Z.
+- **Boards**: one board per prompt, saved as you go, with **Save a copy** to try a variation; cards can be coloured, locked, resized, snapped into phrases, and undone with Ctrl+Z.
 - **Character Builder**: build a character from fields and reference pictures; its card on the board carries the picture.
 - **Wildcard Studio**: roll a prompt from a profile and lists of alternatives.
 - **Images**: reference images on the board, and a watched folder that shows the newest picture.

@@ -13,12 +13,10 @@ break anything").
   (interactive), init and shape (PRODUCT.md exists), and foundations (changes
   outside the UI).
 
-NEXT (2026-12-05, save a copy): UNCOMMITTED on `redesign`, waits on Ronan's word (visual). Ronan asked
-for a way to save a board; agreed on Save a copy + a Saved mark, no export. Core `copy_board_file`
-(cards copied, images not: their files belong to the source board) + test; app: copy button on a
-board row, board right-click menu item, New board dialog reused (`Modal::NewBoard.copy_of`),
-`.board-saved` beside the picker driven by `ui.saved`. Then: video scenes for new snippet, new
-folder, save a copy. Also uncommitted, at Ronan's word ("remove active character from top now that portrait shows on snippet"): the Active character panel is gone (`character_panel.rs` deleted, its CSS and `Ui.char_panel`).
+NEXT (2026-12-05, save a copy): committed on `redesign` only (4baa4f4). Ronan asked for a way to save
+a board; agreed on Save a copy + a Saved mark, no export (a board file is no use without its
+snippets). At his word the Active character panel is removed, since character cards carry the
+picture. Next: video scenes for new snippet, new folder, save a copy.
 
 NEXT (2026-12-05, later): character portraits, on `redesign` only (approved from a screenshot; not on `main`)
 (visual). Four starter portraits generated on his ComfyUI (Moss workflow) and kept as

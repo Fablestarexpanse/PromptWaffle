@@ -34,6 +34,7 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ### Removed
 
+- The Active character panel in the toolbar: a character's card now carries its picture.
 - **Send to ComfyUI** (the text-file method). Use the node or the Generate panel.
 - **Image metadata panel** (View menu). The Generate panel shows the real seed and ComfyUI holds the other settings. `boards/metadata.json` in the data folder is left as it is.
 
