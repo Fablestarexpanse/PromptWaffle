@@ -1,5 +1,5 @@
 //! Export Data, Import Data and Verify Backup (src/utils/export-import.js,
-//! src/events/eventListeners.js, electron/ipc/backup.js), and the Ko-fi link.
+//! src/events/eventListeners.js, electron/ipc/backup.js).
 
 use crate::ui::{Modal, Pending, Ui};
 use dioxus::prelude::*;
@@ -143,25 +143,6 @@ pub fn verify(ui: Ui) {
             );
         }
     });
-}
-
-/// The Ko-fi link: the page in the default browser.
-pub fn open_kofi() {
-    open_url("https://ko-fi.com/promptwaffle");
-}
-
-fn open_url(url: &str) {
-    #[cfg(windows)]
-    let r = std::process::Command::new("rundll32")
-        .args(["url.dll,FileProtocolHandler", url])
-        .spawn();
-    #[cfg(target_os = "macos")]
-    let r = std::process::Command::new("open").arg(url).spawn();
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let r = std::process::Command::new("xdg-open").arg(url).spawn();
-    if let Err(e) = r {
-        eprintln!("[pw] could not open {url}: {e}");
-    }
 }
 
 /// "Add example library": the bundled examples into this library. Files

@@ -459,38 +459,6 @@ body {
   animation: spin 1s linear infinite;
 }
 
-.kofi-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: linear-gradient(135deg, #ff5f5f, #ff7b7b);
-  color: white;
-  text-decoration: none;
-  padding: 6px 12px;
-  border-radius: 16px;
-  font-size: 0.75rem;
-  font-weight: 500;
-  margin: 0.5rem 0 1rem 0;
-  transition: 0.2s ease;
-  transition-property: var(--pw-tprops);
-  box-shadow: 0 2px 4px rgba(255, 95, 95, 0.2);
-}
-
-.kofi-link:hover {
-  background: linear-gradient(135deg, #ff4444, #ff6666);
-  transform: translateY(-1px);
-  box-shadow: 0 4px 8px rgba(255, 95, 95, 0.3);
-  text-decoration: none;
-  color: white;
-}
-
-.kofi-link svg {
-  width: 14px;
-  height: 14px;
-  stroke: currentColor;
-  fill: currentColor;
-}
-
 .sidebar-header .vr {
   width: 1px;
   height: 24px;

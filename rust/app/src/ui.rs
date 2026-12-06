@@ -102,7 +102,7 @@ pub enum MenuKind {
     Card(String),
     /// Right-click menu on the empty board (showContextMenu).
     Board,
-    /// The sidebar's app menu: updates, backup, Ko-fi.
+    /// The sidebar's app menu: updates, backup, help.
     App,
     /// The toolbar's View menu: card colors and the board background.
     View,

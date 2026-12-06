@@ -339,12 +339,6 @@ fn AppMenu(menu: Menu) -> Element {
                 Icon { name: "book-open" }
                 "Add example library"
             }
-            div { class: "context-menu-separator", role: "separator" }
-            div { id: "kofiLink", class: "context-menu-item", role: "menuitem", tabindex: "-1", title: "Support PromptWaffle development",
-                onclick: move |_| { ui.menu.set(None); crate::backup::open_kofi(); },
-                Icon { name: "heart" }
-                "Support on Ko-fi"
-            }
         }
     }
 }
