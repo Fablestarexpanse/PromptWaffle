@@ -2,6 +2,28 @@
 
 All notable changes to PromptWaffle will be documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- Quieter, prompt-first layout: one-row toolbar, prompt docked under the board.
+- Cards snap into chains; a chain is one phrase in the prompt and moves as one.
+- ComfyUI: the PromptWaffle Prompt node, the Generate panel and the Workflow view.
+- Rename for folders and boards; **Move to folder…** for snippets; card **Duplicate**.
+- User guide in the GitHub wiki (source in `docs/wiki/`).
+
+### Fixed
+
+- Boards with the same name shared cards; duplicate board and folder names are now refused.
+- Deleted or renamed starter snippets came back on the next start.
+- The snippet menu stayed open under Edit, Duplicate and Delete and took the keys typed into the dialog.
+- An edited snippet kept its old text on the board until restart.
+- A tag typed twice in different case was saved twice.
+
+### Removed
+
+- **Send to ComfyUI** (the text-file method). Use the node or the Generate panel.
+
 ## [2.0.0] - 2026-12-04
 
 ### Changed

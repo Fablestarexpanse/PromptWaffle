@@ -28,6 +28,8 @@ _The Wildcard Studio interface for dynamic prompt building. Create complex promp
 
 _The Character Builder interface for creating detailed character descriptions. Build comprehensive character profiles with reference images, customizable attributes, and automatic prompt generation._
 
+📖 **[User guide (wiki)](https://github.com/Fablestarexpanse/PromptWaffle/wiki)**: how each part works, step by step.
+
 ## 🚀 Quick Start
 
 ### **Windows Installer**
@@ -64,6 +66,8 @@ npm run build
 
 Tests: `npm test` (runs `cargo test`).
 
+Or, on Windows, double-click `launch.bat`: it builds the app the first time and starts it. `update.bat` pulls the latest source and rebuilds.
+
 #### **Step 4: First Launch Experience**
 
 1. **Welcome Tutorial**: Complete the interactive tutorial (takes 2-3 minutes)
@@ -86,64 +90,18 @@ By hand instead: copy the folder `comfyui-node\promptwaffle` into ComfyUI's `cus
 
 `update.bat` brings an installed node up to date; restart ComfyUI after it. If ComfyUI is not at `http://127.0.0.1:8188`, set its address in PromptWaffle's Generate panel.
 
-#### **Step 5: Connect to ComfyUI (Optional)**
+#### **Step 5: Generate with ComfyUI (Optional)**
 
-PromptWaffle can seamlessly integrate with ComfyUI workflows using a simple file-based approach.
+With ComfyUI running, PromptWaffle can send the board's prompt to it and show the picture that comes back.
 
-![ComfyUI Integration](screenshots/comfyui-integration.png)
+1. Run your workflow once in ComfyUI.
+2. In PromptWaffle click **Generate**, check the **ComfyUI address** (default `http://127.0.0.1:8188`) and click **Use ComfyUI's last run**. That loads the workflow you just ran.
+3. **Prompt goes to** picks the text input that receives the board's prompt. The PromptWaffle Prompt node is chosen when the workflow has one; otherwise the text the sampler's positive input leads to.
+4. Click **Generate**. **New seed each run** changes the seed every time.
 
-_Example ComfyUI workflow showing the "Text Load Line From File" node connected to CR Text Replace and Show Any nodes for prompt processing._
+The **Workflow** tab (next to **Prompts**) shows ComfyUI's own editor inside the PromptWaffle window, with the board picker and the prompt still on screen.
 
-**How It Works:**
-
-1. **In PromptWaffle**: Compile your prompt on a board and click "Send to ComfyUI"
-2. **File Saving**: The prompt is automatically saved to `%APPDATA%\promptwaffle\data\prompt-waffle\comfyui-node\promptwaffle_prompt.txt`
-3. **In ComfyUI**: Use a file-reading node to load the prompt into your workflow
-
-**Quick Setup:**
-
-1. **Save Prompt from PromptWaffle**:
-   - Compile your prompt on a board in PromptWaffle
-   - Click the **"Send to ComfyUI"** button in the Compiled Prompt section
-   - The prompt will be saved to: `%APPDATA%\promptwaffle\data\prompt-waffle\comfyui-node\promptwaffle_prompt.txt`
-   - This folder is created automatically on first use
-
-2. **Connect in ComfyUI**:
-   - Add a **"Text Load Line From File"** node to your ComfyUI workflow
-   - In the file path field, enter the full path to the prompt file:
-     - Example: `C:\Users\<you>\AppData\Roaming\promptwaffle\data\prompt-waffle\comfyui-node\promptwaffle_prompt.txt`
-     - **Important**: ComfyUI needs the expanded path; paste `%APPDATA%` into Explorer to see yours
-   - Set the `index` parameter to `0` to read the first (and only) line
-   - **Connect the output**:
-     - Connect the `line_text` output to your prompt processing nodes
-     - Common connections:
-       - **CR-Prompt list** node (from ComfyUI-Impact-Pack) - Connect to the `positive` input
-       - **CR Text Replace** node - For text processing/cleaning
-       - **CLIP Text Encode** node - Direct encoding for Stable Diffusion
-       - **Show Any** node - For debugging/displaying the prompt
-   - Click the refresh button (🔄) on the node to reload the file when you update the prompt in PromptWaffle
-
-**Workflow Example:**
-
-```
-PromptWaffle → [Save to File] → promptwaffle_prompt.txt
-                                    ↓
-ComfyUI → [Text Load Line From File] → [CR Text Replace] → [CR-Prompt list] → [Your Workflow]
-                                                              or
-                                                          [CLIP Text Encode] → [Your Workflow]
-```
-
-**Tips:**
-
-- **File Location**: The file is saved in `%APPDATA%\promptwaffle\data\prompt-waffle\comfyui\` folder (created automatically)
-- **Auto-Update**: Each time you click "Send to ComfyUI" in PromptWaffle, the file is overwritten with the latest prompt
-- **Refresh in ComfyUI**: Use the refresh button (🔄) on your file-reading node to reload the latest prompt after updating in PromptWaffle
-- **Full Path**: For best results, use the full absolute path in ComfyUI (e.g., `C:\Users\<you>\AppData\Roaming\promptwaffle\data\prompt-waffle\comfyui-node\promptwaffle_prompt.txt`)
-- **Finding Your Path**: The folder is the same for the installer and for a source checkout; it is not inside the install folder
-- **No Custom Node Required**: This approach uses standard ComfyUI nodes, no custom installation needed
-- **Workflow Persistence**: Once configured, your ComfyUI workflow will remember the file path, so you only need to set it up once
-
-For more detailed connection instructions, see the [ComfyUI Integration](#-comfyui-integration) section below.
+The old **Send to ComfyUI** button, which wrote the prompt to a text file, is not in 2.0; use the node above or the Generate panel. More in the [wiki](https://github.com/Fablestarexpanse/PromptWaffle/wiki/ComfyUI).
 
 ---
 
@@ -154,7 +112,8 @@ For more detailed connection instructions, see the [ComfyUI Integration](#-comfy
 - **Create & Edit Snippets**: Build a library of reusable prompt components with customizable text and tags
 - **Hierarchical Organization**: Organize snippets in nested folders with drag-and-drop support
 - **Tag System**: Categorize snippets with tags for easy discovery and filtering
-- **Search Functionality**: Find snippets quickly using tag-based search
+- **Search Functionality**: Search snippet text and tags (Ctrl+F), or click a tag chip to filter
+- **Rename & Move**: Rename folders and boards; move a snippet with **Move to folder…** or by dragging
 - **Duplicate & Split**: Clone existing snippets or split selected text into new snippets
 - **Import from Clipboard**: Create snippets directly from clipboard content
 
@@ -165,6 +124,8 @@ For more detailed connection instructions, see the [ComfyUI Integration](#-comfy
 - **Color Coding**: Assign colors to cards for visual organization and grouping
 - **Resizable Cards**: Adjust card sizes to fit your workspace layout
 - **Card Locking**: Lock cards in position to prevent accidental movement
+- **Snap Cards Together**: Cards snapped into a chain make one phrase in the prompt and move as one
+- **Undo & Redo**: Ctrl+Z and Ctrl+Y for changes to the board
 
 ### Advanced Composition Tools
 
@@ -211,7 +172,7 @@ For more detailed connection instructions, see the [ComfyUI Integration](#-comfy
 
 - **Hierarchical Folder Structure**: Organize content in nested folders
 - **Drag-and-Drop Organization**: Move snippets and boards between folders
-- **Sorting Options**: Sort by name, creation date, or modification date
+- **Sorting Options**: Sort A to Z or Z to A, by the text each row shows
 - **Bulk Operations**: Collapse all folders, clear boards, and batch management
 - **Context Menus**: Right-click access to edit, duplicate, and delete options
 - **Board Context Menu**: Right-click on the board area for quick snippet creation, board creation, and image upload
@@ -224,11 +185,18 @@ For more detailed connection instructions, see the [ComfyUI Integration](#-comfy
 - **Toast Notifications**: Real-time feedback for user actions
 - **Responsive Layout**: Adapts to different screen sizes
 
+### ComfyUI
+
+- **PromptWaffle Prompt node**: A ComfyUI node that always holds the open board's prompt
+- **Generate panel**: Send the prompt into your own workflow and see the picture in PromptWaffle
+- **Workflow view**: ComfyUI's editor inside the PromptWaffle window
+
 ### Data Management
 
 - **Local Storage**: All data stored locally for privacy and offline access
 - **JSON Format**: Human-readable file format for easy backup and portability
 - **Auto-save**: Changes are automatically saved to prevent data loss
+- **Backup**: Back up everything to a ZIP, restore it, or verify a backup, from the app menu
 - **Platform**: Windows. macOS and Linux builds of the Rust app have not been tried yet
 
 ## Release Notes
@@ -239,6 +207,7 @@ For more detailed connection instructions, see the [ComfyUI Integration](#-comfy
 - **Updates from 1.x in place**: 1.x installs get 2.0.0 through their usual update check; snippets, boards, characters, wildcards and settings carry over.
 - **Many 1.x bugs fixed along the way**, among them: Wildcard Studio now finds the `wildcards/` and `profiles/` folders; reference images, the image viewer and the floating viewer window work; Export to Markdown writes the file; folder delete, folder drag-and-drop and snippet Duplicate work; the board's Active Character panel shows; settings (card and compiled colours, background, sidebar state) are saved when changed.
 - **Windows only for now**: macOS and Linux builds have not been tried.
+- **New since the rewrite**: a quieter, prompt-first layout; cards that snap into chains; the PromptWaffle Prompt node, Generate panel and Workflow view for ComfyUI; rename for folders and boards; Move to folder. See `CHANGELOG.md`.
 
 ### Version 1.5.2
 
@@ -453,7 +422,8 @@ For more detailed connection instructions, see the [ComfyUI Integration](#-comfy
 
 - **Snippet Management**: Create and edit reusable prompt components
 - **Tag System**: Categorize snippets with tags for easy discovery
-- **Search Functionality**: Find snippets quickly using tag-based search
+- **Search Functionality**: Search snippet text and tags (Ctrl+F), or click a tag chip to filter
+- **Rename & Move**: Rename folders and boards; move a snippet with **Move to folder…** or by dragging
 - **Duplicate & Split**: Clone existing snippets or split selected text
 - **Import from Clipboard**: Create snippets directly from clipboard content
 - **Compiled Prompt Generation**: Automatically combine board elements
@@ -464,30 +434,7 @@ For more detailed connection instructions, see the [ComfyUI Integration](#-comfy
 
 ## 🔗 ComfyUI Integration
 
-For detailed ComfyUI integration instructions and advanced node connection guides, see the [Quick Start section](#step-5-connect-to-comfyui-optional) above.
-
-### Detailed Node Connection Guide
-
-**Connecting to CR-Prompt list (ComfyUI-Impact-Pack):**
-
-1. Add "Text Load Line From File" node and configure it as described in the Quick Start section
-2. Add a **"CR-Prompt list"** node (from ComfyUI-Impact-Pack)
-3. Connect the `line_text` output from "Text Load Line From File" to the `positive` input of "CR-Prompt list"
-4. The CR-Prompt list node will handle the prompt and connect to your image generation workflow
-
-**Connecting to CLIP Text Encode:**
-
-1. Add "Text Load Line From File" node and configure it
-2. Add a **"CLIP Text Encode"** node
-3. Connect the `line_text` output to the `text` input of CLIP Text Encode
-4. Connect CLIP Text Encode to your image generation nodes
-
-**Connecting to Show Any (for debugging):**
-
-1. Add "Text Load Line From File" node and configure it
-2. Add a **"Show Any"** node (from comfyui-easy-use or similar)
-3. Connect the `line_text` output to the `anything` input of Show Any
-4. This will display the prompt text in the node for verification
+See [Step 5](#step-5-generate-with-comfyui-optional) and the PromptWaffle Prompt node above, or the [ComfyUI page of the wiki](https://github.com/Fablestarexpanse/PromptWaffle/wiki/ComfyUI).
 
 ## Getting Started
 
@@ -496,7 +443,7 @@ For detailed ComfyUI integration instructions and advanced node connection guide
 3. **Try Wildcard Studio**: Click the "Wildcard Studio" button to create dynamic prompts with wildcards
 4. **Organize with Folders**: Create folders to organize snippets by category (characters, styles, etc.)
 5. **Build a Prompt**: Drag snippets onto the board to compose your prompt
-6. **Add Visual Context**: Use "Add Image" for reference images or "Set Folder" for live preview
+6. **Add Visual Context**: Use "Add image" for reference images or "Watch folder" for live preview
 7. **Customize Layout**: Resize, color-code, and arrange cards as needed
 8. **Export Results**: Copy the compiled prompt or save it as a new snippet
 

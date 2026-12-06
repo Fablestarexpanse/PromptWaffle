@@ -1896,3 +1896,13 @@ would run on the real ComfyUI).
 
 Seen, left alone: Esc does not close the Generate panel (a docked panel with
 its own ×, like the metadata panel).
+
+## README check and wiki (2026-12-05)
+
+Ronan: "always check readme for updates make a wiki as well". README was
+stale on ComfyUI: it still described the 1.x Send to ComfyUI text-file
+method, which 2.0 does not have. Replaced with the Generate panel and
+Workflow view; added launch.bat/update.bat, rename/move, snapping, backup.
+The screenshots in `screenshots/` are still the 1.x ones (not retaken).
+Wiki source is `docs/wiki/` (one file per page); the GitHub wiki is a copy
+of that folder. CHANGELOG got an [Unreleased] section.

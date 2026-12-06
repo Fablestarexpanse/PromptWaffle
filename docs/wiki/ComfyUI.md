@@ -1,0 +1,36 @@
+# ComfyUI
+
+Three ways to use a board's prompt in ComfyUI. All of them expect ComfyUI to be running; its address is set in the Generate panel (default `http://127.0.0.1:8188`).
+
+## The PromptWaffle Prompt node
+
+A ComfyUI node whose output is the prompt of the board you have open. It updates as you change the board and shows the prompt in the board's colours.
+
+**Install**
+
+1. Double-click `install-comfyui-node.bat` in the PromptWaffle folder.
+2. Paste your ComfyUI folder when asked: the one that contains `custom_nodes`.
+3. Restart ComfyUI.
+4. Add **PromptWaffle > PromptWaffle Prompt** and connect its `prompt` output to where your prompt text goes, for example the `text` input of a CLIP Text Encode node.
+
+By hand: copy `comfyui-node\promptwaffle` into ComfyUI's `custom_nodes` folder and restart ComfyUI. `update.bat` brings an installed node up to date.
+
+## The Generate panel
+
+**Generate** in the toolbar opens it.
+
+1. Run your workflow once in ComfyUI.
+2. Click **Use ComfyUI's last run**. PromptWaffle loads that workflow and says how many nodes it has.
+3. **Prompt goes to**: the text input that will receive the board's prompt. The PromptWaffle Prompt node is picked if the workflow has one; otherwise the text the sampler's positive input leads to. Pick another if that is wrong.
+4. **New seed each run**: on, every run gets a new seed; off, the workflow's seeds are kept.
+5. **Generate**. The panel shows the time while it runs and the pictures when it is done. Each picture has a button to copy the prompt that made it.
+
+If ComfyUI refuses the workflow or stops with an error, the panel shows ComfyUI's message.
+
+## The Workflow view
+
+The **Workflow** tab beside **Prompts** shows ComfyUI's own editor inside the PromptWaffle window. The library folds to a rail, and the board picker and the prompt stay on screen, so you can change boards and watch the PromptWaffle Prompt node follow. **Reload** reloads the editor.
+
+## The old text-file method
+
+1.x had a **Send to ComfyUI** button that wrote the prompt to `promptwaffle_prompt.txt` for a file-reading node. 2.0 does not have it; use the node or the Generate panel.
