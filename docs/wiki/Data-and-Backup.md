@@ -8,7 +8,7 @@ Everything is on your own computer, in
 %APPDATA%\promptwaffle\data\prompt-waffle
 ```
 
-Paste that into File Explorer's address bar to open it. It is the same folder whether you use the installer or run from source, and uninstalling does not remove it.
+Paste that into File Explorer's address bar to open it. It is outside the PromptWaffle folder, so deleting or re-cloning the app does not remove it.
 
 - `snippets\`: your snippets, folders and board files (JSON)
 - `boards\`: which cards are on each board, and settings
@@ -32,6 +32,6 @@ In the app menu (⋯ at the top of the library):
 
 ## Updates
 
-The installed app checks for a new release and offers it. **Check for updates** in the app menu (or Ctrl+Shift+U) checks now. From source, run `update.bat`.
+Run `update.bat`: it pulls the latest source and rebuilds.
 
-1.x (Electron) installs update into 2.0 in place and keep their data.
+2.0 reads the same data folder as 1.x (Electron), so an existing library carries over.

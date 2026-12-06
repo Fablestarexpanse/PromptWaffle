@@ -12,11 +12,9 @@ PromptWaffle is a Windows desktop app for building AI image prompts out of reusa
 
 ## Install
 
-**Installer.** Download `PromptWaffle-Setup-<version>.exe` from [Releases](https://github.com/Fablestarexpanse/PromptWaffle/releases) and run it. No admin rights needed; it updates itself.
+There is no installer for 2.0 yet; it runs from source. Install [Rust](https://rustup.rs), clone this repository, and double-click `launch.bat`. The first run builds the app. `update.bat` pulls the latest source and rebuilds.
 
-**From source.** Install [Rust](https://rustup.rs), clone this repository, and double-click `launch.bat`. The first run builds the app. `update.bat` pulls the latest source and rebuilds.
-
-Your data lives in `%APPDATA%\promptwaffle\data\prompt-waffle` either way, and 1.x installs update into 2.0 with their data intact.
+Your data lives in `%APPDATA%\promptwaffle\data\prompt-waffle`, the same folder 1.x used, so an existing library carries over.
 
 ## How it works
 
@@ -66,7 +64,7 @@ Details are in the [ComfyUI guide](docs/wiki/ComfyUI.md).
 ```bash
 cargo run --release --manifest-path rust/Cargo.toml -p promptwaffle   # run
 npm test                                                              # cargo test
-npm install && npm run build                                          # installer in dist-rust```
+```
 
 Windows only for now; macOS and Linux builds have not been tried. Release notes are in [CHANGELOG.md](CHANGELOG.md).
 

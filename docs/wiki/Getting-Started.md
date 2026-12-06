@@ -2,9 +2,7 @@
 
 ## Install
 
-**Installer.** Download `PromptWaffle-Setup-<version>.exe` from [Releases](https://github.com/Fablestarexpanse/PromptWaffle/releases) and run it. It installs for your user only (no admin rights) and updates itself when a new release is published.
-
-**From source.** Install Rust from https://rustup.rs, then:
+There is no installer for 2.0 yet; it runs from source. Install Rust from https://rustup.rs, then:
 
 ```
 git clone https://github.com/Fablestarexpanse/PromptWaffle.git
@@ -12,7 +10,7 @@ git clone https://github.com/Fablestarexpanse/PromptWaffle.git
 
 Double-click `launch.bat` in the PromptWaffle folder. The first run builds the app, which takes a few minutes. `update.bat` pulls the latest source and rebuilds.
 
-Either way your data is in the same place: see [Data and Backup](Data-and-Backup).
+Your data is kept outside that folder: see [Data and Backup](Data-and-Backup).
 
 ## The window
 
