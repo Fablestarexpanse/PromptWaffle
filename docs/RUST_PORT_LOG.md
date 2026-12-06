@@ -1798,3 +1798,39 @@ Worked as expected: drag a snippet onto the board, Ctrl+Z, Ctrl+Y, the
 board menu. Seen and left: New board still asks for a Folder though the
 sidebar lists boards flat. Not tried: folders (new, rename, delete),
 Edit snippet, Workflow view, Generate, a character with a picture.
+
+## Save, sort, organize audit (2026-12-05)
+
+Ronan: "Make sure how we save sort organize items is correct and
+logical". Read `tree.rs` and `store.rs`, then did each thing in the test
+copy.
+
+Fixed:
+- **"Sort A to Z" sorted snippets by file name**, and a snippet's file is
+  `snippet_<ms>`, so the list was really oldest to newest: "zebra stripes"
+  sat above "apple orchard". The order now goes by what the row shows, the
+  snippet's text (`Entry::label`). Folders and boards still go by name.
+- The Boards list ignored the sort direction; it now follows it.
+- **A moved snippet's card lost its snippet at the next board save.** The
+  store rewrote the card paths on disk, but the boards in memory kept the
+  old path and wrote it back. `drop_into` now retargets the cards in
+  memory too (snippet moves and folder moves). Seen: move, change the
+  board, the saved path is the new one.
+- **Rows jumped when a drag began.** The "move to root" drop zone opened
+  at the top of the list and pushed every row down 56 px, out from under
+  the pointer, so a drop on a folder landed on its neighbour. The zone is
+  now under the list and says "Drop here to take out of its folder".
+- New folder with a name already there said "Created folder" and made
+  nothing. `create_folder` refuses it.
+- Wildcard Studio's save kept a tag typed twice; it uses the same split
+  as New snippet.
+
+Checked and sound: files are written whole through `write_json`; a move
+refuses to overwrite a file or folder of the same name; a folder cannot
+go into itself; deletes ask first and say what goes with a folder.
+
+Gaps, not built (each is a feature, for Ronan to pick): no rename for a
+folder or a board; a snippet moves only by drag (no "Move to folder" in
+its menu); deletes are permanent (no bin); New board still asks for a
+Folder though boards are listed flat; only one sort (by name), no
+newest-first.

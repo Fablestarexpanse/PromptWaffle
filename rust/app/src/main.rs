@@ -386,6 +386,10 @@ fn Main(generation: u32) -> Element {
                     }
                     sidebar::TagChips {}
                 }
+                sidebar::InlineFolderCreation {}
+                sidebar::FoldersContainer {}
+                // Under the list, not over it: at the top it pushed every row
+                // down the moment a drag began, out from under the pointer.
                 if dragging {
                     div {
                         id: "rootDropZone",
@@ -405,15 +409,13 @@ fn Main(generation: u32) -> Element {
                             e.prevent_default();
                             e.stop_propagation();
                             ui.drop_into("");
-                        }, title: "Drop here to move to root level", style: "display: flex;",
+                        }, title: "Drop here to move to the top level, out of any folder", style: "display: flex;",
                         div { class: "root-drop-content",
                             Icon { name: "folder" }
-                            span { "Drop here to move to root" }
+                            span { "Drop here to take out of its folder" }
                         }
                     }
                 }
-                sidebar::InlineFolderCreation {}
-                sidebar::FoldersContainer {}
             }
             board_markup::MainContent {}
         }

@@ -300,11 +300,7 @@ impl Store {
         let dir = self.resolve(folder)?;
         let at = now_ms();
         let file = format!("{}_{at}.json", crate::wildcards::file_safe(name, false));
-        let tags: Vec<&str> = if tags.is_empty() {
-            Vec::new()
-        } else {
-            tags.split(',').map(str::trim).collect()
-        };
+        let tags = split_tags_create(tags);
         let snippet = json!({
             "id": format!("snippet_{at}"),
             "text": text,
@@ -374,8 +370,8 @@ impl Store {
         fs::remove_dir_all(path)
     }
 
-    /// New folder `name` inside `parent` ("" for the top level). An existing
-    /// folder is fine, as with Electron's recursive mkdir.
+    /// New folder `name` inside `parent` ("" for the top level). Refuses a
+    /// name that is taken.
     pub fn create_folder(&self, parent: &str, name: &str) -> Result<String> {
         let name = name.trim();
         if name.is_empty() {
@@ -385,7 +381,13 @@ impl Store {
             return Err(invalid("A folder name cannot contain / or \\"));
         }
         let rel = join_rel(parent, name);
-        fs::create_dir_all(self.resolve(&rel)?)?;
+        let path = self.resolve(&rel)?;
+        // Not Electron's silent mkdir: "Created folder" for one that was
+        // already there (in any case, on Windows) made nothing.
+        if path.exists() {
+            return Err(invalid(format!("A folder named \"{name}\" already exists here")));
+        }
+        fs::create_dir_all(path)?;
         Ok(rel)
     }
 }

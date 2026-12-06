@@ -469,6 +469,41 @@ impl Ui {
                 )
             }
         };
+        // The store pointed the saved boards' cards at the new path; the
+        // boards in memory get the same, or the next board save would write
+        // the old path back and the card would lose its snippet.
+        if let Some(Some(new)) = &moved {
+            let old = match &drag {
+                Drag::Snippet(p) | Drag::Folder(p) => Some(p.replace(char::from(92), "/")),
+                Drag::Board { .. } => None,
+            };
+            if let Some(old) = old {
+                let folder = matches!(drag, Drag::Folder(_));
+                let prefix = format!("{old}/");
+                let tree = self.tree.peek().clone();
+                let mut boards = self.boards.write();
+                for b in boards.boards.iter_mut() {
+                    let Some(cards) = b.get_mut("cards").and_then(|c| c.as_array_mut()) else {
+                        continue;
+                    };
+                    for c in cards {
+                        let Some(path) = c.get("snippetPath").and_then(|p| p.as_str()) else {
+                            continue;
+                        };
+                        let path = path.replace(char::from(92), "/");
+                        let to = if folder {
+                            path.strip_prefix(&prefix).map(|rest| format!("{new}/{rest}"))
+                        } else {
+                            (path == old).then(|| new.clone())
+                        };
+                        if let Some(to) = to {
+                            c["snippetPath"] = serde_json::Value::String(to);
+                        }
+                    }
+                }
+                boards.refresh_snippets(&tree);
+            }
+        }
         match moved {
             Some(Some(_)) => self.toast("success", ok),
             Some(None) => {}

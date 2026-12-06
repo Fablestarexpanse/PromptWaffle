@@ -255,6 +255,9 @@ fn folder_names_cannot_hide_a_path() {
     let (_d, s) = store();
     assert!(s.create_folder("", "a/b").is_err());
     assert!(s.create_folder("", "  ").is_err());
+    // A name already taken is refused, not reported as created.
+    s.create_folder("", "Taken").unwrap();
+    assert!(s.create_folder("", "Taken").is_err());
     assert_eq!(
         s.create_folder("snippets\\characters", "x").unwrap(),
         "snippets/characters/x"

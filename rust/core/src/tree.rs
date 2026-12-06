@@ -44,6 +44,21 @@ impl Entry {
         }
     }
 
+    /// What the sidebar row shows, which is what the order goes by: a
+    /// snippet's text (its file is `snippet_<ms>`, so by name "A to Z" was
+    /// really oldest to newest), else the name.
+    fn label(&self) -> &str {
+        match self {
+            Entry::Snippet { name, snippet, .. } => snippet
+                .text
+                .as_deref()
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .unwrap_or(name),
+            _ => self.name(),
+        }
+    }
+
     fn rank(&self) -> u8 {
         match self {
             Entry::Folder { .. } => 0,
@@ -185,9 +200,10 @@ fn compare(a: &Entry, b: &Entry, ascending: bool) -> std::cmp::Ordering {
         // Case ignored, so "boards" sits with "Macro", not after every
         // capital (critique 8 F10); exact case only breaks ties.
         let by_name = a
-            .name()
+            .label()
             .to_lowercase()
-            .cmp(&b.name().to_lowercase())
+            .cmp(&b.label().to_lowercase())
+            .then_with(|| a.label().cmp(b.label()))
             .then_with(|| a.name().cmp(b.name()));
         if ascending {
             by_name

@@ -166,7 +166,7 @@ pub fn FoldersContainer() -> Element {
             // them: each gets its own list. (Boards kept in folders are
             // listed here too; a folder holding only boards is not drawn.)
             {
-                let boards = all_boards(&ui.tree.read());
+                let boards = boards_in_order(&ui.tree.read(), *ui.sort_ascending.read());
                 let (folders, loose): (Vec<Entry>, Vec<Entry>) = snippets_only(entries)
                     .into_iter()
                     .partition(|e| matches!(e, Entry::Folder { .. }));
@@ -204,6 +204,15 @@ fn all_boards(entries: &[Entry]) -> Vec<(String, Board)> {
     let mut out = Vec::new();
     walk(entries, &mut out);
     out.sort_by_key(|(_, b)| b.name.to_lowercase());
+    out
+}
+
+/// The Boards list in the library's order: Z to A when that is picked.
+fn boards_in_order(entries: &[Entry], ascending: bool) -> Vec<(String, Board)> {
+    let mut out = all_boards(entries);
+    if !ascending {
+        out.reverse();
+    }
     out
 }
 

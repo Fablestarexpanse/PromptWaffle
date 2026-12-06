@@ -175,3 +175,20 @@ fn text_snippet_header_and_body() {
     assert_eq!(plain["text"], "just text");
     assert_eq!(plain["tags"], serde_json::json!([]));
 }
+
+#[test]
+fn snippets_sort_by_their_text_not_their_file_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    // The file made first holds the text that sorts last.
+    std::fs::write(d.join("snippet_1.json"), r#"{"text":"zebra stripes","tags":[]}"#).unwrap();
+    std::fs::write(d.join("snippet_2.json"), r#"{"text":"Apple orchard","tags":[]}"#).unwrap();
+    let mut errors = Vec::new();
+    let mut tree = build_tree(d, &mut errors);
+    sort_root(&mut tree, true);
+    let names: Vec<&str> = tree.iter().map(Entry::name).collect();
+    assert_eq!(names, ["snippet_2", "snippet_1"]);
+    sort_root(&mut tree, false);
+    let names: Vec<&str> = tree.iter().map(Entry::name).collect();
+    assert_eq!(names, ["snippet_1", "snippet_2"]);
+}
