@@ -21,7 +21,7 @@
     "rust"
   ],
   "author": "PromptWaffle Team",
-  "license": "AGPL-3.0",
+  "license": "MIT",
   "type": "commonjs",
   "bugs": {
     "url": "https://github.com/Fablestarexpanse/PromptWaffle/issues"

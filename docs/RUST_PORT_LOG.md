@@ -1931,3 +1931,11 @@ buttons, More/Expand/Fit to view, find and organize, boards, pictures,
 ComfyUI, View menu, saving and backup. Two old lines were wrong for the
 redesign ("Snippet in the sidebar" is a +; the … menu is not next to the
 logo text). Ran all 13 in the demo copy.
+
+## License: MIT (2026-12-05)
+
+Ronan: "The license should be mit". README, package.json and Cargo said
+AGPL-3.0 and pointed at a LICENSE file that was never in the repo. Now
+MIT everywhere, with a LICENSE file (copyright "Fablestarexpanse", the
+GitHub account; all commits are his). This supersedes the earlier note in
+this log that set Cargo's license to AGPL-3.0.

@@ -21,6 +21,10 @@ All notable changes to PromptWaffle will be documented in this file.
 - An edited snippet kept its old text on the board until restart.
 - A tag typed twice in different case was saved twice.
 
+### Changed
+
+- License is now MIT (was AGPL-3.0). A `LICENSE` file is in the repository.
+
 ### Removed
 
 - **Send to ComfyUI** (the text-file method). Use the node or the Generate panel.

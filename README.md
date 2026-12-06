@@ -1,7 +1,7 @@
 # PromptWaffle
 
 ![Version](https://img.shields.io/badge/version-2.0.0-blue.svg)
-![License](https://img.shields.io/badge/license-AGPL--3.0-green.svg)
+![License](https://img.shields.io/badge/license-MIT-green.svg)
 ![Platform](https://img.shields.io/badge/platform-Windows-lightgrey.svg)
 
 **Break it. Remix it. Generate better.**
@@ -476,25 +476,11 @@ See [Step 5](#step-5-generate-with-comfyui-optional) and the PromptWaffle Prompt
 
 ## License
 
-This project is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**.
+PromptWaffle is licensed under the **MIT License**. You can use, change and share it, including commercially, as long as the copyright and license notice stay with it. It comes with no warranty.
 
-### What this means:
+For the full text, see the [LICENSE](LICENSE) file.
 
-- **Open Source**: The source code is freely available and can be modified
-- **Copyleft**: Any derivative works must also be licensed under AGPL-3.0
-- **Network Use**: If you run a modified version on a server, you must provide the source code to users
-- **Commercial Use**: You can use this software commercially, but must comply with the license terms
-
-### Key Requirements:
-
-1. **Source Code**: Any modifications must be made available to users
-2. **License Notice**: Include the original license and copyright notices
-3. **Network Access**: If providing network access to the software, users must be able to download the source
-4. **Attribution**: Credit the original authors
-
-For the full license text, see the [LICENSE](LICENSE) file in this repository.
-
-**Note**: This is a strong copyleft license that ensures the software and its derivatives remain open source.
+Versions up to and including 1.5.2 were published under AGPL-3.0.
 
 ## Contributing
 
