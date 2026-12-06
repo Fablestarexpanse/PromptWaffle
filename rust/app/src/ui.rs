@@ -212,6 +212,8 @@ pub struct Ui {
     /// Electron's button reads "Toggle Colors" whatever the setting).
     pub compiled_colors_toggled: Signal<bool>,
     pub gesture: Signal<Option<Gesture>>,
+    /// The card two cards were just merged into, while its flash plays.
+    pub merged: Signal<Option<String>>,
     pub picker: Signal<Option<Picker>>,
     /// Mounted #promptBoard and cards, for their on-screen rects.
     pub board_el: Signal<Option<std::rc::Rc<MountedData>>>,
@@ -285,6 +287,7 @@ impl Ui {
             compiled_colors_toggled: Signal::new(false),
             boards: Signal::new(boards),
             gesture: Signal::new(None),
+            merged: Signal::new(None),
             picker: Signal::new(None),
             board_el: Signal::new(None),
             card_els: Signal::new(Default::default()),

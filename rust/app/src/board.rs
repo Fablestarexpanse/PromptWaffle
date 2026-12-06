@@ -156,12 +156,12 @@ pub fn PromptBoard() -> Element {
         let y = l.y + l.height.min(r.height) / 2.0 - 20.0;
         format!("left: {}px; top: {y}px; background-color: {};", l.x + l.width - 1.0, bg_of(l))
     };
-    // (key, style, right card id, joint locked)
-    let joint_els: Vec<(String, String, String, bool)> = joined
+    // (key, style, left card id, right card id, joint locked)
+    let joint_els: Vec<(String, String, String, String, bool)> = joined
         .iter()
         .filter_map(|(l, r)| {
             let (l, r) = (laid.iter().find(|c| c.id == *l)?, laid.iter().find(|c| c.id == *r)?);
-            Some((format!("{}-{}", l.id, r.id), joint_at(l, r), r.id.clone(), r.link_locked))
+            Some((format!("{}-{}", l.id, r.id), joint_at(l, r), l.id.clone(), r.id.clone(), r.link_locked))
         })
         .collect();
     let preview = ui
@@ -247,23 +247,41 @@ pub fn PromptBoard() -> Element {
                     joined_right: joined.iter().any(|(l, _)| *l == card.id),
                 }
             }
-            for (key, style, right, locked) in joint_els {
-                // The joint is the lock: locked, the two cards move as one
-                // whichever is dragged.
-                button {
-                    key: "{key}",
-                    r#type: "button",
-                    class: if locked { "card-joint locked" } else { "card-joint" },
-                    style,
-                    title: if locked { "Locked together: click to unlock" } else { "Lock these two together, so dragging either moves both" },
-                    aria_label: if locked { "Unlock these two cards from each other" } else { "Lock these two cards together" },
-                    aria_pressed: "{locked}",
-                    onmousedown: move |e| e.stop_propagation(),
-                    onclick: move |e| {
-                        e.stop_propagation();
-                        toggle_joint_lock(ui, &right);
-                    },
-                    Icon { name: ["unlock", "lock"][usize::from(locked)] }
+            for (key, style, left, right, locked) in joint_els {
+                Fragment { key: "{key}",
+                    // Under the lock: make one snippet and one card of the two.
+                    button {
+                        r#type: "button",
+                        class: "card-merge",
+                        style: "{style}",
+                        title: "Merge these two into one snippet and one card",
+                        aria_label: "Merge these two cards into one",
+                        onmousedown: move |e| e.stop_propagation(),
+                        onclick: {
+                            let right = right.clone();
+                            move |e: MouseEvent| {
+                                e.stop_propagation();
+                                merge(ui, &left, &right);
+                            }
+                        },
+                        Icon { name: "git-merge" }
+                    }
+                    // The joint is the lock: locked, the two cards move as one
+                    // whichever is dragged.
+                    button {
+                        r#type: "button",
+                        class: if locked { "card-joint locked" } else { "card-joint" },
+                        style,
+                        title: if locked { "Locked together: click to unlock" } else { "Lock these two together, so dragging either moves both" },
+                        aria_label: if locked { "Unlock these two cards from each other" } else { "Lock these two cards together" },
+                        aria_pressed: "{locked}",
+                        onmousedown: move |e| e.stop_propagation(),
+                        onclick: move |e| {
+                            e.stop_propagation();
+                            toggle_joint_lock(ui, &right);
+                        },
+                        Icon { name: ["unlock", "lock"][usize::from(locked)] }
+                    }
                 }
             }
             if let Some((ghost, joint)) = preview {
@@ -297,6 +315,9 @@ fn BoardCard(props: BoardCardProps) -> Element {
     let mut class = vec!["board-card"];
     if c.locked {
         class.push("locked");
+    }
+    if ui.merged.read().as_deref() == Some(c.id.as_str()) {
+        class.push("just-merged");
     }
     if c.width <= 220.0 {
         class.push("min-width");
@@ -693,6 +714,28 @@ fn toggle_joint_lock(ui: Ui, right: &str) {
     });
     if save(ui) {
         announce(if locked { "Cards unlocked from each other" } else { "Cards locked together" });
+    }
+}
+
+/// The merge button under a joint: the two cards become one snippet and
+/// one card, which flashes once.
+fn merge(mut ui: Ui, left: &str, right: &str) {
+    let data = ui.data.peek().clone();
+    let active = ui.active_board_id.peek().clone();
+    let result = ui.boards.write().merge_cards(&data, &active, left, right, pw_core::store::now_ms());
+    match result {
+        Ok(_) => {
+            ui.reload();
+            if save(ui) {
+                ui.merged.set(Some(left.to_string()));
+                announce("Cards merged into one snippet");
+                spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(900)).await;
+                    ui.merged.set(None);
+                });
+            }
+        }
+        Err(msg) => ui.toast("error", msg),
     }
 }
 

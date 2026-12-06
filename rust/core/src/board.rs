@@ -1051,6 +1051,86 @@ impl Boards {
         Ok(rel)
     }
 
+    /// Merge the card `right_id` into `left_id`, the card it is snapped
+    /// onto: their texts become one new snippet in "Merged Snippets" (a
+    /// space between, as a snapped pair reads in the prompt, with both
+    /// snippets' tags), the left card shows it at both cards' width, the
+    /// right card leaves the board and what was snapped onto it follows the
+    /// merged card. The two original snippets stay in the library.
+    pub fn merge_cards(
+        &mut self,
+        data: &Path,
+        board_id: &str,
+        left_id: &str,
+        right_id: &str,
+        ms: i64,
+    ) -> Result<String, &'static str> {
+        let cards = self
+            .boards
+            .iter()
+            .find(|b| b["id"] == board_id)
+            .and_then(|b| b["cards"].as_array())
+            .ok_or("No active board found")?;
+        let find = |id: &str| cards.iter().find(|c| c["id"] == id).ok_or("Card not found in board");
+        let (left, right) = (find(left_id)?, find(right_id)?);
+        let part = |c: &Value| {
+            let snippet = self.snippets.get(c["snippetPath"].as_str().unwrap_or(""));
+            let text = c["customText"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+                .or_else(|| snippet.and_then(|s| s.text.clone()))
+                .unwrap_or_default();
+            let tags = snippet
+                .and_then(|s| serde_json::to_value(s).ok())
+                .and_then(|v| v["tags"].as_array().cloned())
+                .unwrap_or_default();
+            (text.trim().to_string(), tags)
+        };
+        let ((a, mut tags), (b, more)) = (part(left), part(right));
+        if a.is_empty() || b.is_empty() {
+            return Err("Both cards need text to merge");
+        }
+        for t in more {
+            if !tags.contains(&t) {
+                tags.push(t);
+            }
+        }
+        let text = format!("{a} {b}");
+        let width = left["width"].as_f64().unwrap_or(0.0) + right["width"].as_f64().unwrap_or(0.0);
+        let rel = format!("Merged Snippets/snippet_{ms}.json");
+        let file = json!({
+            "id": format!("snippet_{ms}"), "text": text, "tags": tags,
+            "created": ms, "modified": ms,
+            "title": text.chars().take(50).collect::<String>(),
+            "description": "", "category": "Merged Snippets", "version": "1.0",
+        });
+        let store = crate::store::Store::new(data);
+        store
+            .resolve(&rel)
+            .and_then(|p| crate::store::Store::write_json(&p, &file))
+            .map_err(|_| "Error creating the merged snippet file")?;
+
+        let cards = self
+            .boards
+            .iter_mut()
+            .find(|b| b["id"] == board_id)
+            .and_then(|b| b.get_mut("cards"))
+            .and_then(|c| c.as_array_mut())
+            .expect("found above");
+        cards.retain(|c| c["id"] != right_id);
+        for c in cards.iter_mut().filter_map(|c| c.as_object_mut()) {
+            if c.get("id") == Some(&json!(left_id)) {
+                c.insert("snippetPath".into(), json!(rel));
+                c.insert("customText".into(), json!(text));
+                c.insert("width".into(), js_num(width));
+            } else if c.get("linkedTo") == Some(&json!(right_id)) {
+                c.insert("linkedTo".into(), json!(left_id));
+            }
+        }
+        Ok(rel)
+    }
+
     /// deleteBoardFileImmediate: the board leaves the list. None for the
     /// default board.
     pub fn remove_board(&mut self, id: &str) -> Option<Map<String, Value>> {

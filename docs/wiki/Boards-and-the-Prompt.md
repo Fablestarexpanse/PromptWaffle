@@ -22,6 +22,8 @@ A board is a workspace of cards. Each card shows one snippet. The cards, in numb
 
 Drag a card against another and they snap into a chain. A chain is **one phrase**: its cards are joined by a space instead of a comma, and the chain moves as one. Loose cards are each their own phrase, separated by commas.
 
+Each joint between two snapped cards has two small tabs: the lock keeps the pair together when you drag, and **Merge** under it turns the two cards into one card and one new snippet (saved in the **Merged Snippets** folder) holding both texts and both sets of tags. The original snippets stay in the library.
+
 ## Colours
 
 **View** in the toolbar and **Card colors** by the prompt switch card colours and the coloured prompt on and off, and set the board's background.

@@ -20,7 +20,7 @@ Your data lives in `%APPDATA%\promptwaffle\data\prompt-waffle`, the same folder 
 
 1. Click **+** in the library to write a snippet. It lands on the board as a card.
 2. Arrange the cards. Their numbers are the order of the prompt.
-3. Snap two cards together to make them one phrase.
+3. Snap two cards together to make them one phrase; **Merge** on the joint makes them one snippet.
 4. Click **Copy**, or **Generate** to send the prompt to ComfyUI.
 
 The app opens with a short tour that points at each part of the window.

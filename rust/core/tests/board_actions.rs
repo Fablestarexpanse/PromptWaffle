@@ -118,6 +118,40 @@ fn exports_follow_electron_text() {
 }
 
 #[test]
+fn merge_makes_one_snippet_and_one_card_of_a_snapped_pair() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    fs::create_dir_all(d.join("snippets/F")).unwrap();
+    fs::write(d.join("snippets/F/a.json"), r#"{"id":"a","text":"red fox","tags":["animal"]}"#).unwrap();
+    fs::write(d.join("snippets/F/b.json"), r#"{"id":"b","text":"in the snow","tags":["animal","winter"]}"#).unwrap();
+    fs::write(d.join("snippets/F/c.json"), r#"{"id":"c","text":"at dawn","tags":[]}"#).unwrap();
+    let tree = build_tree(&d.join("snippets"), &mut Vec::new());
+    let mut b = Boards::load(d, &tree);
+    let id = b.first_id();
+    b.boards[0]["cards"] = json!([
+        {"id": "l", "snippetPath": "F/a.json", "x": 10, "y": 5, "width": 300, "height": 120, "color": PALETTE[0]},
+        {"id": "r", "snippetPath": "F/b.json", "x": 310, "y": 5, "width": 200, "height": 120, "linkedTo": "l", "linkLocked": true},
+        {"id": "t", "snippetPath": "F/c.json", "x": 510, "y": 5, "width": 200, "height": 120, "linkedTo": "r"}
+    ]);
+    let rel = b.merge_cards(d, &id, "l", "r", 42).unwrap();
+    assert_eq!(rel, "Merged Snippets/snippet_42.json");
+    let file: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(d.join("snippets").join(&rel)).unwrap()).unwrap();
+    assert_eq!(file["text"], "red fox in the snow");
+    assert_eq!(file["tags"], json!(["animal", "winter"]));
+    let cards = b.boards[0]["cards"].as_array().unwrap();
+    assert_eq!(cards.len(), 2, "the right card is gone");
+    assert_eq!(cards[0]["snippetPath"], rel);
+    assert_eq!(cards[0]["width"], 500);
+    assert_eq!(cards[0]["color"], PALETTE[0]);
+    // What was snapped onto the right card now follows the merged one.
+    assert_eq!(cards[1]["linkedTo"], "l");
+    // The originals stay in the library.
+    assert!(d.join("snippets/F/a.json").is_file() && d.join("snippets/F/b.json").is_file());
+    assert_eq!(b.merge_cards(d, &id, "l", "gone", 43), Err("Card not found in board"));
+}
+
+#[test]
 fn split_moves_the_range_to_a_new_snippet_and_card() {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
