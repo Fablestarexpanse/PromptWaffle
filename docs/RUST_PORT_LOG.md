@@ -1954,3 +1954,18 @@ Screenshots renamed to `screenshots/v2-*.png` (2026-12-05): Ronan still saw
 the 1.x pictures on GitHub after main had the new files (GitHub's raw URLs
 returned the new bytes; his browser held the old ones under the same
 names). New names cannot be served from an old cache.
+
+## Generate: "Use the open workflow" (2026-12-05)
+
+Ronan: "is there a way i dont need to run the comyworkflow for it to be
+usable". The panel could only take a workflow from ComfyUI's /history.
+New button asks the Workflow view's editor (the child webview) for
+`app.graphToPrompt().output`, which is the API form its own Run button
+queues. WebView2's script call returns values, not promises, so the script
+leaves the answer in `window.__pwApi` and a second call reads it.
+If the editor has not been made yet the button opens the Workflow view and
+keeps asking for up to a minute; a page still loading throws
+("computeExecutionOrder" of undefined) or has no `app`, and both are
+retried for the first 20 tries. Tried against the running ComfyUI from the
+demo copy: one click, "10 nodes loaded", target picked. Generate itself not
+pressed. Not tried: a subgraph workflow, an older ComfyUI frontend.

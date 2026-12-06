@@ -45,7 +45,7 @@ The app opens with a short tour that points at each part of the window.
 
 1. Double-click `install-comfyui-node.bat`, paste your ComfyUI folder when asked, and restart ComfyUI.
 2. Add **PromptWaffle > PromptWaffle Prompt** to your workflow and connect its `prompt` output to your prompt text input.
-3. Or skip the node: run your workflow once in ComfyUI, then in PromptWaffle click **Generate** and **Use ComfyUI's last run**.
+3. Or skip the node: in PromptWaffle click **Generate**, then **Use the open workflow**. It takes the workflow open in the Workflow tab; you do not have to run it first.
 
 Details are in the [ComfyUI guide](docs/wiki/ComfyUI.md).
 

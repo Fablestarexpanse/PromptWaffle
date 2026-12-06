@@ -19,8 +19,10 @@ By hand: copy `comfyui-node\promptwaffle` into ComfyUI's `custom_nodes` folder a
 
 **Generate** in the toolbar opens it.
 
-1. Run your workflow once in ComfyUI.
-2. Click **Use ComfyUI's last run**. PromptWaffle loads that workflow and says how many nodes it has.
+1. Load a workflow, either way:
+   - **Use the open workflow** takes the workflow open in the Workflow view. It does not have to be run first. If the Workflow view has not been opened yet, PromptWaffle opens it and waits for ComfyUI's editor to load.
+   - **Use ComfyUI's last run** takes the workflow ComfyUI last ran.
+2. PromptWaffle says how many nodes it loaded. The workflow is kept until you load another, so do this again after changing it in ComfyUI.
 3. **Prompt goes to**: the text input that will receive the board's prompt. The PromptWaffle Prompt node is picked if the workflow has one; otherwise the text the sampler's positive input leads to. Pick another if that is wrong.
 4. **New seed each run**: on, every run gets a new seed; off, the workflow's seeds are kept.
 5. **Generate**. The panel shows the time while it runs and the pictures when it is done. Each picture has a button to copy the prompt that made it.

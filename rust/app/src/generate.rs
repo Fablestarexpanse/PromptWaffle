@@ -126,7 +126,7 @@ fn save_settings(mut ui: Ui) {
 }
 
 /// Take the workflow ComfyUI last ran as the one to generate with.
-fn use_last_run(mut ui: Ui) {
+fn use_last_run(ui: Ui) {
     let address = ui.gen.peek().settings.address.clone();
     say(ui, "Asking ComfyUI for its last run…", false);
     spawn(async move {
@@ -138,19 +138,98 @@ fn use_last_run(mut ui: Ui) {
             Ok(None) => return say(ui, "ComfyUI has no finished run yet. Run your workflow once in ComfyUI, then try again.", true),
             Err(e) => return say(ui, e, true),
         };
-        let data = ui.data.peek().clone();
-        if let Err(e) = comfy::save_workflow(&data, &workflow) {
-            return say(ui, format!("Could not save the workflow: {e}"), true);
+        adopt(ui, workflow);
+    });
+}
+
+/// Keep `workflow` as the one to generate with.
+fn adopt(mut ui: Ui, workflow: serde_json::Map<String, Value>) {
+    let data = ui.data.peek().clone();
+    if let Err(e) = comfy::save_workflow(&data, &workflow) {
+        return say(ui, format!("Could not save the workflow: {e}"), true);
+    }
+    let nodes = workflow.len();
+    {
+        let mut g = ui.gen.write();
+        g.workflow = Some(workflow);
+        // A new workflow has its own nodes: the old choice may not fit.
+        g.settings.target = None;
+    }
+    save_settings(ui);
+    say(ui, format!("Workflow loaded: {nodes} nodes."), false);
+}
+
+thread_local! {
+    /// The Workflow view's editor, for the Generate panel to ask it things.
+    static EDITOR: std::cell::RefCell<Option<std::rc::Rc<std::cell::RefCell<Option<Editor>>>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Asks ComfyUI's editor for the open workflow in the form /prompt takes
+/// (graphToPrompt is what its own Run button uses), leaving the answer in
+/// a global: the webview's script call returns a value, not a promise.
+const ASK_EDITOR: &str = r#"
+window.__pwApi = null;
+(async () => {
+  try {
+    const app = window.app || (window.comfyAPI && window.comfyAPI.app && window.comfyAPI.app.app);
+    if (!app || !app.graphToPrompt) { window.__pwApi = 'error: ComfyUI has not finished loading'; return; }
+    const p = await app.graphToPrompt();
+    window.__pwApi = JSON.stringify(p.output || {});
+  } catch (e) { window.__pwApi = 'error: ' + (e && e.message || e); }
+})();
+"#;
+
+/// Take the workflow open in the Workflow view's editor, without running
+/// it: nothing has to be in ComfyUI's history.
+fn use_open_workflow(mut ui: Ui) {
+    let editor = || EDITOR.with(|e| e.borrow().clone()).filter(|e| e.borrow().is_some());
+    if editor().is_none() {
+        // The editor is made the first time the Workflow view shows.
+        ui.workflow_view.set(true);
+        say(ui, "Opening the Workflow view to read its workflow…", false);
+    } else {
+        say(ui, "Reading the workflow from the editor…", false);
+    }
+    spawn(async move {
+        let (tx, rx) = std::sync::mpsc::channel::<String>();
+        // Up to a minute: a ComfyUI page that is still loading says so, or
+        // has an empty graph, and is asked again.
+        for attempt in 0..60 {
+            tokio::time::sleep(Duration::from_millis(if attempt == 0 { 100 } else { 1000 })).await;
+            let Some(editor) = editor() else { continue };
+            if let Some((view, _)) = editor.borrow().as_ref() {
+                let _ = view.evaluate_script(ASK_EDITOR);
+            }
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            if let Some((view, _)) = editor.borrow().as_ref() {
+                let tx = tx.clone();
+                let _ = view.evaluate_script_with_callback("window.__pwApi", move |v| {
+                    let _ = tx.send(v);
+                });
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            // The answer comes back as JSON: null until the editor is done,
+            // then a string holding the workflow (or "error: …").
+            let Some(text) = rx.try_iter().filter_map(|v| serde_json::from_str::<String>(&v).ok()).last() else {
+                continue;
+            };
+            if let Some(why) = text.strip_prefix("error: ") {
+                // A page still loading has no graph yet and throws; only an
+                // error that lasts is worth showing.
+                if why.contains("not finished loading") || attempt < 20 {
+                    continue;
+                }
+                return say(ui, format!("The workflow editor could not give its workflow: {why}"), true);
+            }
+            match serde_json::from_str::<serde_json::Map<String, Value>>(&text) {
+                Ok(w) if comfy::is_workflow(&w) => return adopt(ui, w),
+                // Empty while the page is still putting its graph back.
+                _ if attempt < 20 => continue,
+                _ => return say(ui, "The editor has no workflow open. Load one in the Workflow view, then try again.", true),
+            }
         }
-        let nodes = workflow.len();
-        {
-            let mut g = ui.gen.write();
-            g.workflow = Some(workflow);
-            // A new workflow has its own nodes: the old choice may not fit.
-            g.settings.target = None;
-        }
-        save_settings(ui);
-        say(ui, format!("Workflow loaded: {nodes} nodes."), false);
+        say(ui, "The workflow editor did not answer. Is ComfyUI running at this address?", true);
     });
 }
 
@@ -324,9 +403,9 @@ pub fn GeneratePanel() -> Element {
                 span { "Workflow" }
                 p { class: "generate-note",
                     if nodes == 0 {
-                        "None yet. Run your workflow once in ComfyUI, then load it here."
+                        "None yet. Load the one open in the Workflow view, or the one ComfyUI last ran."
                     } else {
-                        "{nodes} nodes, from ComfyUI's last run."
+                        "{nodes} nodes loaded."
                     }
                 }
                 button {
@@ -336,6 +415,15 @@ pub fn GeneratePanel() -> Element {
                     onclick: move |_| use_last_run(ui),
                     Icon { name: "download" }
                     " Use ComfyUI's last run"
+                }
+                button {
+                    id: "generateUseOpenBtn",
+                    class: "generate-btn",
+                    disabled: running,
+                    title: "Take the workflow open in the Workflow view. It does not have to be run first.",
+                    onclick: move |_| use_open_workflow(ui),
+                    Icon { name: "share-2" }
+                    " Use the open workflow"
                 }
             }
             if !targets.is_empty() {
@@ -541,7 +629,11 @@ pub fn WorkflowFrame() -> Element {
     use dioxus::desktop::wry::{dpi, Rect};
     let ui = use_context::<Ui>();
     let showing = *ui.workflow_view.read();
-    let editor = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<Editor>)));
+    let editor = use_hook(|| {
+        let made = std::rc::Rc::new(std::cell::RefCell::new(None::<Editor>));
+        EDITOR.with(|e| *e.borrow_mut() = Some(made.clone()));
+        made
+    });
     // The address the editor has loaded, and why it could not open.
     let mut loaded = use_signal(String::new);
     let mut problem = use_signal(String::new);

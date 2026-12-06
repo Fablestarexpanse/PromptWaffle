@@ -9,6 +9,7 @@ All notable changes to PromptWaffle will be documented in this file.
 - Quieter, prompt-first layout: one-row toolbar, prompt docked under the board.
 - Cards snap into chains; a chain is one phrase in the prompt and moves as one.
 - ComfyUI: the PromptWaffle Prompt node, the Generate panel and the Workflow view.
+- Generate panel: **Use the open workflow** loads the workflow open in the Workflow view, so it no longer has to be run once in ComfyUI first.
 - Rename for folders and boards; **Move to folder…** for snippets; card **Duplicate**.
 - User guide in the GitHub wiki (source in `docs/wiki/`).
 - The first-run tour covers the whole window in 13 steps (was 5), each pointing at the control it describes.
