@@ -1969,3 +1969,16 @@ keeps asking for up to a minute; a page still loading throws
 retried for the first 20 tries. Tried against the running ComfyUI from the
 demo copy: one click, "10 nodes loaded", target picked. Generate itself not
 pressed. Not tried: a subgraph workflow, an older ComfyUI frontend.
+
+## Workflow view hid the picture viewer and dialogs (2026-12-05)
+
+Ronan: clicking a generated picture to view it did nothing in the Workflow
+view, only in Prompts. The editor is a native child webview, which is
+always drawn above the page, so the viewer opened underneath it. Same for
+Character Builder, Wildcard Studio, the tour and menus. The script that
+reports the host's rectangle now reports zero size while
+`.image-viewer-overlay`, any `[role="dialog"]` or a `.context-menu` exists,
+so the editor hides and comes back with its state. Checked with Character
+Builder over the Workflow view in the demo copy; the picture viewer itself
+was not opened there (no generated picture in the demo copy), it matches
+the same selector.

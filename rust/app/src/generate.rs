@@ -663,7 +663,11 @@ pub fn WorkflowFrame() -> Element {
                 "let last = '';
                  const tell = () => {
                      const h = document.getElementById('workflowHost');
-                     const r = h ? h.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0 };
+                     // The editor is a native view: it sits above everything in
+                     // this page, so a picture viewer, dialog or menu opened
+                     // over it would be hidden. It steps aside while one is up.
+                     const over = document.querySelector('.image-viewer-overlay, [role=\"dialog\"], .context-menu');
+                     const r = h && !over ? h.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0 };
                      const now = [r.left, r.top, r.width, r.height];
                      if (String(now) !== last) { last = String(now); dioxus.send(now); }
                      requestAnimationFrame(tell);
