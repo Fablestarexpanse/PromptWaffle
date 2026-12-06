@@ -8788,3 +8788,30 @@ mark.search-hit {
   color: var(--accent-primary);
   font-weight: 500;
 }
+/* Narrow windows: footer labels stay on one line; the row wraps instead. */
+.character-builder-btn,
+.promptkit-btn,
+.character-image-btn {
+  white-space: nowrap;
+}
+.character-builder-actions .main-actions,
+.promptkit-action-buttons {
+  flex-wrap: wrap;
+}
+/* The new-profile fields are the size of the dialog's other fields. */
+.profile-creator-form input {
+  font-size: 14px;
+  padding: 6px 10px;
+  min-height: 32px;
+}
+/* Under 1150 px the Builder's footer keeps one row: Copy and Export are
+   icons (their titles say what they do), and the image slots stack. */
+@media (max-width: 1149px) {
+  .character-builder-actions .main-actions .character-builder-ghost {
+    font-size: 0;
+    gap: 0;
+  }
+  .character-side .character-image-sections {
+    grid-template-columns: 1fr;
+  }
+}

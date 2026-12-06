@@ -1716,3 +1716,26 @@ Ronan: "Go ahead and make changes and push" (to `redesign`).
 Seen: the empty Builder, and the Studio after rolling Art Style. Not
 tried: a saved character with images, the new-profile form open, narrow
 windows.
+
+### Follow-up, same day ("Continue")
+
+Checked what the pass above had not tried, and fixed what showed:
+
+- New-profile form opens under the dropdown; its two inputs were smaller
+  than every other field in the dialog, now the same size.
+- At 1000 x 800 the Builder's footer labels wrapped to two lines. Labels
+  no longer wrap; under 1150 px Copy and Export are icons and the two image
+  slots stack. The Studio was fine at that size.
+- Builder fields: `autocomplete: off` (WebView2 dropped a list of past
+  entries over the Gender field, and Esc closed that list, not the dialog).
+- Card menu: Duplicate (`#duplicateCardItem`) adds a second card of the
+  same snippet 24 px down and right. It takes the next palette color; the
+  original's color, size and custom text are not copied.
+- Bug found while trying Duplicate: a right-click on a card's header
+  started a drag, so the card followed the pointer to the menu and the
+  first click on a menu item only dropped it. The header's mousedown now
+  starts a gesture for the left button only. Seen: right-click, move the
+  pointer away, the card stays; Duplicate then works on the first click.
+
+Not tried: a saved character with images; the resize handle has the same
+unguarded mousedown (it sits away from the menu, left alone).

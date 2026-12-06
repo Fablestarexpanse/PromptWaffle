@@ -401,6 +401,11 @@ fn BoardCard(props: BoardCardProps) -> Element {
                 title: "Drag to move card",
                 draggable: "true",
                 onmousedown: move |e: MouseEvent| {
+                    // The right button opens the card menu; only the left
+                    // one drags (else the card follows the pointer to the menu).
+                    if e.trigger_button() != Some(dioxus::html::input_data::MouseButton::Primary) {
+                        return;
+                    }
                     e.prevent_default();
                     start_gesture(ui, &id_d, false, e.client_coordinates());
                 },
@@ -1380,6 +1385,7 @@ pub fn CardMenu(menu: Menu) -> Element {
         return rsx! {};
     };
     let path = menu.path.clone();
+    let (dup_path, dup_x, dup_y) = (c.snippet_path.clone(), c.x + 24.0, c.y + 24.0);
     let (id_c, id_l, id_x) = (id.clone(), id.clone(), id.clone());
     let color = c.color_or_default().to_string();
     let (lock_text, lock_icon) = if c.locked {
@@ -1429,6 +1435,17 @@ pub fn CardMenu(menu: Menu) -> Element {
                 },
                 Icon { name: lock_icon }
                 "{lock_text}"
+            }
+            // A second card of the same snippet, just off this one.
+            div {
+                id: "duplicateCardItem",
+                class: "context-menu-item", role: "menuitem", tabindex: "-1",
+                onclick: move |_| {
+                    ui.menu.set(None);
+                    add_card(ui, &dup_path, dup_x, dup_y);
+                },
+                Icon { name: "copy" }
+                "Duplicate"
             }
             div { class: "context-menu-separator", role: "separator" }
             div {

@@ -642,6 +642,8 @@ pub fn CharacterBuilder() -> Element {
                                             input {
                                                 r#type: "text",
                                                 id,
+                                                // No browser list of past entries over the fields.
+                                                autocomplete: "off",
                                                 placeholder,
                                                 value: "{form[f]}",
                                                 oninput: move |e| ui.builder.write().form[f] = e.value(),
