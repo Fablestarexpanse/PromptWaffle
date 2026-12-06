@@ -793,6 +793,29 @@ pub fn create_board_file(
     name: &str,
     tags_text: &str,
 ) -> std::io::Result<Map<String, Value>> {
+    create_board_with(data, folder, name, tags_text, Vec::new())
+}
+
+/// "Save a copy": a new board under `name` holding `source`'s cards as they
+/// are (places, colours, locks and snaps). Its reference images are not
+/// copied: their files belong to the source board.
+pub fn copy_board_file(
+    data: &Path,
+    source: &Map<String, Value>,
+    name: &str,
+    tags_text: &str,
+) -> std::io::Result<Map<String, Value>> {
+    let cards = source.get("cards").and_then(|c| c.as_array()).cloned().unwrap_or_default();
+    create_board_with(data, "", name, tags_text, cards)
+}
+
+fn create_board_with(
+    data: &Path,
+    folder: &str,
+    name: &str,
+    tags_text: &str,
+    cards: Vec<Value>,
+) -> std::io::Result<Map<String, Value>> {
     let bad = |m: &str| std::io::Error::new(std::io::ErrorKind::InvalidInput, m.to_string());
     let name = name.trim();
     if name.is_empty() {
@@ -824,7 +847,7 @@ pub fn create_board_file(
         .collect();
     let file = format!("{safe}_{ms}.json");
     let Value::Object(mut board) = json!({
-        "id": format!("board-{ms}"), "name": name, "tags": tags, "cards": [], "groups": [],
+        "id": format!("board-{ms}"), "name": name, "tags": tags, "cards": cards, "groups": [],
         "images": [], "createdAt": now, "modifiedAt": now,
     }) else {
         unreachable!()

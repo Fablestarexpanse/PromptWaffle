@@ -17,7 +17,7 @@ pub fn Dialogs() -> Element {
             tags,
             compiled,
         } => rsx! { SnippetModal { folder, text, tags, compiled } },
-        Modal::NewBoard { folder } => rsx! { BoardModal { folder } },
+        Modal::NewBoard { folder, copy_of } => rsx! { BoardModal { folder, copy_of } },
         Modal::EditSnippet { path, text, tags } => rsx! { EditSnippetModal { path, text, tags } },
         Modal::NewFolder => rsx! { FolderModal {} },
         Modal::Rename { folder, key, name } => rsx! { RenameModal { folder, target: key, name } },
@@ -228,10 +228,20 @@ fn SnippetModal(folder: String, text: String, tags: String, compiled: bool) -> E
 /// is saved; Electron leaves app-state for a later save. The folder button
 /// opens the sidebar's inline folder row, as Electron's does.
 #[component]
-fn BoardModal(folder: String) -> Element {
+fn BoardModal(folder: String, copy_of: Option<String>) -> Element {
     let mut ui = use_context::<Ui>();
-    let mut name = use_signal(String::new);
-    let mut tags = use_signal(String::new);
+    // A copy starts from the source's name and tags.
+    let source = use_signal(move || copy_of.as_ref().and_then(|id| ui.boards.peek().get(id).cloned()));
+    let copying = source.peek().is_some();
+    let (name0, tags0) = match &*source.peek() {
+        Some(b) => (
+            format!("{} copy", b["name"].as_str().unwrap_or("Board")),
+            pw_core::board::board_tags(b).join(", "),
+        ),
+        None => Default::default(),
+    };
+    let mut name = use_signal(move || name0);
+    let mut tags = use_signal(move || tags0);
     let folder = use_signal(move || folder);
     let mut error: Signal<Option<String>> = use_signal(|| None);
     let mut create = move || {
@@ -252,7 +262,11 @@ fn BoardModal(folder: String) -> Element {
             return;
         }
         let data = ui.data.peek().clone();
-        match pw_core::board::create_board_file(&data, &f, &n, &t) {
+        let made = match &*source.peek() {
+            Some(b) => pw_core::board::copy_board_file(&data, b, &n, &t),
+            None => pw_core::board::create_board_file(&data, &f, &n, &t),
+        };
+        match made {
             Ok(board) => {
                 ui.modal.set(Modal::None);
                 // The new board opens: it was made to be worked on.
@@ -262,7 +276,8 @@ fn BoardModal(folder: String) -> Element {
                 ui.boards.write().boards.push(board);
                 ui.reload();
                 crate::board::save(ui);
-                ui.toast("success", format!("Created new board: \"{}\"", n.trim()));
+                let what = if copying { "Saved a copy as" } else { "Created new board:" };
+                ui.toast("success", format!("{what} \"{}\"", n.trim()));
             }
             // Shown under the name, where it can be fixed.
             Err(e) => error.set(Some(crate::ui::plain_error(e.to_string()))),
@@ -271,7 +286,7 @@ fn BoardModal(folder: String) -> Element {
     rsx! {
         div { id: "boardModal", class: "modal", role: "dialog", aria_modal: "true", aria_labelledby: "boardModalTitle", style: "display: flex;",
             div { class: "modal-content",
-                DialogHeader { title: "New board", title_id: "boardModalTitle" }
+                DialogHeader { title: if copying { "Save a copy" } else { "New board" }, title_id: "boardModalTitle" }
                 label { r#for: "boardNameInput", "Board name" }
                 input {
                     id: "boardNameInput",
@@ -304,7 +319,7 @@ fn BoardModal(folder: String) -> Element {
                         disabled: name().trim().is_empty(),
                         title: if name().trim().is_empty() { "Name the board first" } else { "" },
                         onclick: move |_| create(),
-                        "Create board"
+                        if copying { "Save copy" } else { "Create board" }
                     }
                 }
             }

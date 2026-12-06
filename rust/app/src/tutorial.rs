@@ -281,8 +281,6 @@ fn close_top(mut ui: Ui) {
         ui.picker.set(None);
     } else if ui.viewer.peek().is_some() {
         ui.viewer.set(None);
-    } else if ui.char_panel.peek().view.is_some() {
-        ui.char_panel.write().view = None;
     } else if !matches!(*ui.modal.peek(), crate::ui::Modal::None) {
         ui.modal.set(crate::ui::Modal::None);
     } else if ui.builder.peek().open {

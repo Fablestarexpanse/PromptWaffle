@@ -23,6 +23,8 @@ pub enum Modal {
     /// Create Board, with the folder preselected.
     NewBoard {
         folder: String,
+        /// "Save a copy": the id of the board whose cards the new one gets.
+        copy_of: Option<String>,
     },
     /// Edit Snippet: path relative to snippets/, current text and tags.
     EditSnippet {
@@ -214,6 +216,8 @@ pub struct Ui {
     pub gesture: Signal<Option<Gesture>>,
     /// The card two cards were just merged into, while its flash plays.
     pub merged: Signal<Option<String>>,
+    /// Saves so far, and whether the last one worked: the toolbar's mark.
+    pub saved: Signal<(u64, bool)>,
     pub picker: Signal<Option<Picker>>,
     /// Mounted #promptBoard and cards, for their on-screen rects.
     pub board_el: Signal<Option<std::rc::Rc<MountedData>>>,
@@ -232,8 +236,6 @@ pub struct Ui {
     /// Wildcard Studio (#promptKitModal).
     pub studio: Signal<crate::wildcards::Studio>,
     pub builder: Signal<crate::characters::Builder>,
-    /// The board's Active Character panel.
-    pub char_panel: Signal<crate::character_panel::Panel>,
     /// Update check and self-update.
     pub updater: Signal<crate::update::Updater>,
     /// The sidebar board image hover preview.
@@ -288,6 +290,7 @@ impl Ui {
             boards: Signal::new(boards),
             gesture: Signal::new(None),
             merged: Signal::new(None),
+            saved: Signal::new((0, true)),
             picker: Signal::new(None),
             board_el: Signal::new(None),
             card_els: Signal::new(Default::default()),
@@ -300,7 +303,6 @@ impl Ui {
             warning: Signal::new(None),
             studio: Signal::new(Default::default()),
             builder: Signal::new(Default::default()),
-            char_panel: Signal::new(Default::default()),
             updater: Signal::new(Default::default()),
             image_preview: Signal::new(None),
             viewer: Signal::new(None),

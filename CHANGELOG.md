@@ -15,6 +15,7 @@ All notable changes to PromptWaffle will be documented in this file.
 - Generate panel: generated pictures are shown whole (they were cropped to a square), with **Reference**, **Character**, **Snippet** and **Copy** under each.
 - Generate panel: the seed is shown and can be typed, with **Random**, **Hold**, **Forward** and **Back** for what it does after each run (replaces the "New seed each run" checkbox). Each picture shows its seed, which one click reuses, and has **Remove**.
 - Generate panel: **Use the open workflow** loads the workflow open in the Workflow view, so it no longer has to be run once in ComfyUI first.
+- **Save a copy** of a board (its row in the library, or the board's right-click menu), and a **Saved** mark beside the board picker.
 - Rename for folders and boards; **Move to folder…** for snippets; card **Duplicate**.
 - User guide in the GitHub wiki (source in `docs/wiki/`).
 - The first-run tour covers the whole window in 13 steps (was 5), each pointing at the control it describes.

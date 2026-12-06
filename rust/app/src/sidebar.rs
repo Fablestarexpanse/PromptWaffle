@@ -779,6 +779,16 @@ fn BoardItem(path: String, board: Board) -> Element {
                 crate::images::BoardImageIndicator { count: images.len() }
             }
             // Shown on hover, in the count's place.
+            button { tabindex: "-1", class: "action-button board-rename", title: "Save a copy of this board", aria_label: "Save a copy of board {name}",
+                onclick: {
+                    let id = board.id.clone();
+                    move |e: MouseEvent| {
+                        e.stop_propagation();
+                        crate::board::save_copy(ui, &id);
+                    }
+                },
+                Icon { name: "copy" }
+            }
             button { tabindex: "-1", class: "action-button board-rename", title: "Rename board", aria_label: "Rename board {name}",
                 onclick: {
                     let (key, n) = (board.id.clone(), board.name.clone());

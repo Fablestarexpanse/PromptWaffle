@@ -1,7 +1,7 @@
 //! M2c board actions: card size and colour on add, board files, exports.
 
 use pw_core::board::{
-    create_board_file, export_file_name, export_markdown, optimal_card_size, plain_prompt, Boards,
+    copy_board_file, create_board_file, export_file_name, export_markdown, optimal_card_size, plain_prompt, Boards,
     PALETTE,
 };
 use pw_core::tree::build_tree;
@@ -319,4 +319,27 @@ fn two_boards_of_one_name_each_keep_their_cards() {
     let cards = |id: &str| b.get(id).unwrap()["cards"].as_array().unwrap().len();
     // By name alone, the second file's (empty) cards replaced the first's.
     assert_eq!((cards("board-1"), cards("board-2")), (1, 0));
+}
+
+#[test]
+fn a_copy_of_a_board_has_its_cards_under_a_new_name_and_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let source = serde_json::json!({
+        "id": "board-1", "name": "Night", "tags": ["a"],
+        "cards": [{"id": "c1", "snippetPath": "x.json", "x": 5, "color": "#fff"}, {"id": "c2", "linkedTo": "c1"}],
+        "images": [{"id": "i1"}]
+    });
+    let copy = copy_board_file(d, source.as_object().unwrap(), "Night 2", "a, b").unwrap();
+    assert_eq!(copy["name"], "Night 2");
+    assert_ne!(copy["id"], "board-1");
+    assert_eq!(copy["cards"], source["cards"]);
+    assert_eq!(copy["tags"], serde_json::json!(["a", "b"]));
+    // The pictures stay with the board that owns their files.
+    assert_eq!(copy["images"], serde_json::json!([]));
+    // The file holds the cards too.
+    let file = d.join("snippets").join(copy["filePath"].as_str().unwrap());
+    let saved: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    assert_eq!(saved["cards"], source["cards"]);
+    assert!(copy_board_file(d, source.as_object().unwrap(), " ", "").is_err());
 }

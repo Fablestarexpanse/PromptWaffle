@@ -24,6 +24,7 @@ pub fn click(id: &'static str) {
         "exportToObsidianBtn" => export_markdown(ui),
         "newBoardBtn" => ui.modal.set(Modal::NewBoard {
             folder: String::new(),
+            copy_of: None,
         }),
         "clearBoardBtn" => ask_clear_board(ui),
         "openWildcardStudioBtn" => crate::wildcards::open(ui),
@@ -66,6 +67,8 @@ pub fn BoardSelect() -> Element {
         })
         .collect();
     let active = ui.active_board_id.read().clone();
+    let (count, ok) = *ui.saved.read();
+    let (saved_icon, saved_text) = if ok { ("check", "Saved") } else { ("alert-triangle", "Not saved") };
     rsx! {
         select {
             id: "boardSelect",
@@ -83,7 +86,27 @@ pub fn BoardSelect() -> Element {
                 option { value: "{id}", selected: id == active, "{name}" }
             }
         }
+        // Boards save themselves on every change; this says so. Keyed by
+        // the save count, so each save plays its pulse again.
+        for n in [count] {
+            span {
+                key: "{n}",
+                class: if ok { "board-saved" } else { "board-saved failed" },
+                role: "status",
+                title: if ok { "Every change to a board is saved as you make it" } else { "The last change could not be saved" },
+                Icon { name: saved_icon }
+                "{saved_text}"
+            }
+        }
     }
+}
+
+/// "Save a copy": the New board dialog, named after the open board.
+pub fn save_copy(mut ui: Ui, id: &str) {
+    ui.modal.set(Modal::NewBoard {
+        folder: String::new(),
+        copy_of: Some(id.to_string()),
+    });
 }
 
 #[component]
@@ -537,6 +560,8 @@ pub fn save(mut ui: Ui) -> bool {
     // Links whose cards were moved apart or removed go with this save.
     ui.boards.write().prune_links();
     let result = ui.boards.peek().save(&data, &active, expanded);
+    let count = ui.saved.peek().0 + 1;
+    ui.saved.set((count, result.is_ok()));
     match result {
         Ok(()) => {
             record(ui);

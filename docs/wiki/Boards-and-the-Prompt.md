@@ -7,6 +7,8 @@ A board is a workspace of cards. Each card shows one snippet. The cards, in numb
 - **New board** in the toolbar. Two boards cannot have the same name.
 - Switch boards with the board picker in the toolbar or the Boards list in the library.
 - **Rename**: hover a board in the library and click the pencil.
+- **Save a copy**: hover a board in the library and click the copy icon, or right-click the board and choose **Save a copy of this board**. The copy gets the cards as they are and opens; reference images stay with the original. Use it to try a variation without losing the board you have.
+- Boards save themselves on every change. **Saved** beside the board picker confirms it; it reads **Not saved** if a save fails.
 - **Clear** removes all cards from the open board. Ctrl+Z puts them back.
 
 ## Cards

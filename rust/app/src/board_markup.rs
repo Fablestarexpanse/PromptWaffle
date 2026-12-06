@@ -192,9 +192,6 @@ pub fn MainContent() -> Element {
                         }
                         " "
                         crate::images::ReferenceImages {}
-                        " "
-                        " "
-                        crate::character_panel::CharacterPanel {}
                     }
                     " "
                     " "

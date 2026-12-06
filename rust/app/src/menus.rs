@@ -204,10 +204,18 @@ fn BoardMenu(menu: Menu) -> Element {
             div { class: "context-menu-separator", role: "separator" }
             div { class: "context-menu-item", role: "menuitem", tabindex: "-1", onclick: move |_| {
                     ui.menu.set(None);
-                    ui.modal.set(Modal::NewBoard { folder: String::new() });
+                    ui.modal.set(Modal::NewBoard { folder: String::new(), copy_of: None });
                 },
                 Icon { name: "layout" }
                 "New board"
+            }
+            div { class: "context-menu-item", role: "menuitem", tabindex: "-1", onclick: move |_| {
+                    ui.menu.set(None);
+                    let id = ui.active_board_id.peek().clone();
+                    crate::board::save_copy(ui, &id);
+                },
+                Icon { name: "copy" }
+                "Save a copy of this board"
             }
             div { class: "context-menu-item", role: "menuitem", tabindex: "-1", onclick: move |_| {
                     ui.menu.set(None);

@@ -7,7 +7,6 @@
 mod backup;
 mod board;
 mod board_markup;
-mod character_panel;
 mod characters;
 mod dialogs;
 mod generate;
@@ -427,7 +426,6 @@ fn Main(generation: u32) -> Element {
         tutorial::Tutorial { shown: app.startup.tutorial_shown }
         dialogs::Toasts {}
         update::UpdateModals {}
-        character_panel::CharacterImageViewer {}
     }
 }
 
