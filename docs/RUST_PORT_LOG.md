@@ -1774,3 +1774,27 @@ snippet" over the text; other text inputs (New snippet, Studio) still have
 the autofill list and so may need Escape twice. Not tried: the Active
 character panel with a real picture in the one-row toolbar, drag and drop
 from the library, Generate.
+
+### Bug hunt, second round ("Keep going")
+
+Drag from the library, undo and redo, the board's right-click menu and
+New board, on the test copy.
+
+- **Two boards of one name shared one set of cards.** `sync_tree` matched
+  a board file to a loaded board by name, so at start the second file's
+  cards replaced the first board's in memory (and the next save would have
+  written that). It matches by the file's id first, by name only when no
+  loaded board has that id. Test: `two_boards_of_one_name_each_keep_their_cards`.
+  The sidebar's rows and `open_board` had the same by-name lookup: both
+  rows lit, showed one count and opened one board. Now by id first.
+- New board refuses a name already taken (any case), under the name field.
+- A new board opens when it is made; it used to stay on the old one.
+- A card's tags keep to one line. Three tags wrapped to two rows and the
+  text under them was pushed out of a card of the usual height.
+- WebView2's list of past entries is off for every text box (one focusin
+  listener in `KEYS`); it covered the New board error and took Escape.
+
+Worked as expected: drag a snippet onto the board, Ctrl+Z, Ctrl+Y, the
+board menu. Seen and left: New board still asks for a Folder though the
+sidebar lists boards flat. Not tried: folders (new, rename, delete),
+Edit snippet, Workflow view, Generate, a character with a picture.

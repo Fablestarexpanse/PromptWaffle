@@ -8815,3 +8815,12 @@ mark.search-hit {
     grid-template-columns: 1fr;
   }
 }
+/* A card's tags keep to one line (the rest are cut off at the card's edge):
+   a second row of tags pushed the text out of a card of the usual height. */
+.board-card .card-header {
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+.board-card .card-header > * {
+  flex-shrink: 0;
+}

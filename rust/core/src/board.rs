@@ -207,11 +207,20 @@ impl Boards {
                 Entry::Board { path, board, .. } => {
                     let content = serde_json::to_value(board).unwrap_or(Value::Null);
                     let file_path = Value::String(path.clone());
-                    if let Some(existing) = self
+                    // The file's id first, its name only when no loaded board
+                    // has that id: two boards of one name each keep their
+                    // own cards (by name alone, the second file's cards
+                    // replaced the first board's).
+                    let at = self
                         .boards
-                        .iter_mut()
-                        .find(|b| b.get("name") == content.get("name"))
-                    {
+                        .iter()
+                        .position(|b| b.get("id").is_some() && b.get("id") == content.get("id"))
+                        .or_else(|| {
+                            self.boards
+                                .iter()
+                                .position(|b| b.get("name") == content.get("name"))
+                        });
+                    if let Some(existing) = at.map(|i| &mut self.boards[i]) {
                         for k in ["cards", "groups", "tags", "images"] {
                             existing.insert(k.into(), array_or_empty(content.get(k)));
                         }

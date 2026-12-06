@@ -262,3 +262,27 @@ fn take_and_restore_card_round_trips() {
     assert_eq!(ids, ["c1", "c2", "c3"]);
     assert!(boards.take_card("b1", "nope").is_none());
 }
+
+#[test]
+fn two_boards_of_one_name_each_keep_their_cards() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    fs::create_dir_all(d.join("snippets")).unwrap();
+    fs::create_dir_all(d.join("boards")).unwrap();
+    let full = json!({"id": "board-1", "name": "Same", "tags": [], "groups": [], "images": [],
+        "cards": [{"id": "c", "snippetPath": "a.json", "x": 1, "y": 1}]});
+    let empty = json!({"id": "board-2", "name": "Same", "tags": [], "groups": [], "images": [], "cards": []});
+    fs::write(d.join("snippets/one.json"), full.to_string()).unwrap();
+    fs::write(d.join("snippets/two.json"), empty.to_string()).unwrap();
+    fs::write(
+        d.join("boards/app-state.json"),
+        json!({"boards": [full, empty]}).to_string(),
+    )
+    .unwrap();
+    let mut errors = Vec::new();
+    let tree = build_tree(&d.join("snippets"), &mut errors);
+    let b = Boards::load(d, &tree);
+    let cards = |id: &str| b.get(id).unwrap()["cards"].as_array().unwrap().len();
+    // By name alone, the second file's (empty) cards replaced the first's.
+    assert_eq!((cards("board-1"), cards("board-2")), (1, 0));
+}

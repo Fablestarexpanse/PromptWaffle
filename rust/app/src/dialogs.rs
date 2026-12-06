@@ -241,10 +241,22 @@ fn BoardModal(folder: String) -> Element {
             tags.peek().clone(),
             folder.peek().clone(),
         );
+        // Two boards of one name cannot be told apart in the list or picker.
+        let taken = ui.boards.peek().boards.iter().any(|b| {
+            b["name"].as_str().is_some_and(|x| x.trim().to_lowercase() == n.trim().to_lowercase())
+        });
+        if taken {
+            error.set(Some(format!("A board named \"{}\" already exists. Pick another name.", n.trim())));
+            return;
+        }
         let data = ui.data.peek().clone();
         match pw_core::board::create_board_file(&data, &f, &n, &t) {
             Ok(board) => {
                 ui.modal.set(Modal::None);
+                // The new board opens: it was made to be worked on.
+                if let Some(id) = board["id"].as_str() {
+                    ui.active_board_id.set(id.to_string());
+                }
                 ui.boards.write().boards.push(board);
                 ui.reload();
                 crate::board::save(ui);

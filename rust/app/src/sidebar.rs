@@ -640,11 +640,15 @@ fn SnippetItem(path: String, snippet: Snippet, depth: usize, is_last: bool) -> E
 }
 
 /// setCurrentBoard with the id of the loaded board of that name (Electron's
-/// fullBoardData), else the file's own id.
+/// fullBoardData), else the file's own id. A loaded board with the file's
+/// id wins, so two boards of one name each open their own.
 fn open_board(mut ui: Ui, name: &str, id: &str) {
-    let found = ui.boards.peek().boards.iter()
-        .find(|b| b["name"] == name)
+    let boards = ui.boards.peek();
+    let found = boards.boards.iter()
+        .find(|b| b["id"] == id)
+        .or_else(|| boards.boards.iter().find(|b| b["name"] == name))
         .and_then(|b| b["id"].as_str().map(String::from));
+    drop(boards);
     ui.active_board_id.set(found.unwrap_or_else(|| id.to_string()));
 }
 
@@ -663,14 +667,17 @@ fn BoardItem(path: String, board: Board) -> Element {
     // Electron draws the loaded board of that name (fullBoardData), so the
     // counts and tags follow unsaved changes.
     let mut board = board;
-    if let Some(live) = ui
-        .boards
-        .read()
+    // By id first: two boards of one name are not each other.
+    let boards = ui.boards.read();
+    let live = boards
         .boards
         .iter()
-        .find(|b| b["name"] == board.name.as_str())
-    {
-        if let Ok(b) = serde_json::from_value::<Board>(serde_json::Value::Object(live.clone())) {
+        .find(|b| b["id"] == board.id.as_str())
+        .or_else(|| boards.boards.iter().find(|b| b["name"] == board.name.as_str()))
+        .cloned();
+    drop(boards);
+    if let Some(live) = live {
+        if let Ok(b) = serde_json::from_value::<Board>(serde_json::Value::Object(live)) {
             board = b;
         }
     }

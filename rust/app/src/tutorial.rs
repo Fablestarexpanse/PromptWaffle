@@ -19,6 +19,14 @@ static STEPS: LazyLock<Vec<(String, String, String)>> = LazyLock::new(|| {
 /// rebuilt after an import: the two shortcuts, and the tour's keys while
 /// it is open.
 const KEYS: &str = r#"
+// No text box shows WebView2's list of past entries: it covers the field
+// under it (and its error text) and takes the first Escape.
+if (!window.__pwNoAutofill) {
+  window.__pwNoAutofill = true;
+  document.addEventListener('focusin', e => {
+    if (e.target.matches && e.target.matches('input, textarea')) e.target.setAttribute('autocomplete', 'off');
+  }, true);
+}
 if (window.__pwKeys) document.removeEventListener('keydown', window.__pwKeys, true);
 window.__pwKeys = e => {
   // An open menu owns the arrows, Home/End, Tab, Enter and Space.
