@@ -14,19 +14,19 @@ PromptWaffle is a desktop application for managing, organizing, and composing AI
 
 ![PromptWaffle Main Interface](screenshots/main-interface.png)
 
-_The main interface showing snippet cards, image thumbnails, and compiled prompt output with color-coded organization. Features drag-and-drop composition, live image preview, and real-time prompt compilation._
+_The main window: the library on the left, the open board's cards in the middle, and the prompt they make at the bottom. Cards 1 and 2, and 6 and 7, are snapped together, so each pair is one phrase._
 
 ### Wildcard Studio
 
 ![Wildcard Studio Interface](screenshots/wildcard-studio.png)
 
-_The Wildcard Studio interface for dynamic prompt building. Create complex prompts using profiles and wildcard categories with dice-based randomization and real-time prompt assembly._
+_Wildcard Studio: pick a profile for the fixed terms, roll the wildcard categories for the rest, and save the result as a snippet._
 
 ### Character Builder
 
 ![Character Builder Interface](screenshots/character-builder.png)
 
-_The Character Builder interface for creating detailed character descriptions. Build comprehensive character profiles with reference images, customizable attributes, and automatic prompt generation._
+_Character Builder: fill in the fields and the character's prompt is built as you type. Saved characters are kept in the library on the left._
 
 📖 **[User guide (wiki)](https://github.com/Fablestarexpanse/PromptWaffle/wiki)**: how each part works, step by step.
 

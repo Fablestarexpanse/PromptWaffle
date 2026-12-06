@@ -1911,3 +1911,12 @@ Wiki publish (2026-12-05): wiki enabled on the repo (has_wiki=true), but
 `git push` to PromptWaffle.wiki.git is refused ("Repository not found")
 until a first page is saved on github.com. Not published yet. Pushed to
 main: b7db6df..df5b8b1.
+
+## README screenshots retaken (2026-12-05)
+
+Ronan: "Go ahead update images". `screenshots/main-interface.png`,
+`wildcard-studio.png` and `character-builder.png` are now of the 2.0 app
+(debug build, 1500×960 window) on a made-up demo library, not anyone's real
+data. `comfyui-integration.png` showed the removed text-file method and is
+deleted. No ComfyUI screenshot: the Workflow view would show Ronan's own
+workflow.
