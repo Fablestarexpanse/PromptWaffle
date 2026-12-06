@@ -1526,3 +1526,21 @@ width change during the resize and on release. Checked in the app on a
 throwaway data folder: two snapped cards, the left one widened, the joint
 stayed and boards.json kept `linkedTo` with the right card flush.
 
+## Joint lock: snapped cards that move as one (2026-12-05)
+
+Ronan asked for a lock button where two cards join, so the locked cards
+stick together and can be dragged around as a group, however many are
+locked to each other.
+- The joint tab is now a button (lock / unlock icon). It sets `linkLocked`
+  on the right-hand card, beside `linkedTo`.
+- Drag or arrow-nudge a card: `pw_core::board::drag_group` walks back
+  across locked joints to the first card of the run, then takes everything
+  snapped on after it. An unlocked joint behaves as before (pulling the
+  right card away detaches it; the left card carries the chain).
+- A card held by a locked joint does not snap elsewhere on drop.
+- The group stops at the board's left and top edges together.
+- A position-locked card is never dragged along. `linkLocked` goes when
+  the link is pruned.
+Checked in the app on a throwaway folder: lock clicked, right card dragged,
+both moved; boards.json has linkLocked and the pair flush.
+

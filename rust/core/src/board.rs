@@ -26,8 +26,10 @@ pub struct Card {
     pub color: Option<String>,
     pub custom_text: Option<String>,
     /// `linkedTo`: the card this one is snapped onto the right end of.
-    /// Visual only; the compiled prompt ignores it.
     pub linked_to: Option<String>,
+    /// `linkLocked`: the joint to `linked_to` is locked, so dragging either
+    /// card moves both.
+    pub link_locked: bool,
 }
 
 fn num_or(v: &Value, default: f64) -> f64 {
@@ -54,6 +56,7 @@ impl Card {
             color: nonempty(&v["color"]),
             custom_text: nonempty(&v["customText"]),
             linked_to: nonempty(&v["linkedTo"]),
+            link_locked: v["linkLocked"].as_bool().unwrap_or(false),
         }
     }
 
@@ -1071,6 +1074,32 @@ pub fn chain_after(cards: &[Card], id: &str) -> Vec<String> {
     out
 }
 
+/// The other cards a drag or nudge of `id` moves: back along locked joints
+/// to the first card of its locked run, then everything snapped on after
+/// that card. An unlocked joint to the left is left behind (pulling a card
+/// off the end of a chain detaches it); a position-locked card stops the
+/// walk in either direction.
+pub fn drag_group(cards: &[Card], id: &str) -> Vec<String> {
+    let links = joints(cards);
+    let get = |id: &str| cards.iter().find(|c| c.id == id);
+    let mut head = id.to_string();
+    let mut seen = vec![head.clone()];
+    while let Some(left) = get(&head)
+        .filter(|c| c.link_locked)
+        .and_then(|c| links.iter().find(|(_, r)| *r == c.id))
+        .and_then(|(l, _)| get(l))
+        .filter(|l| !l.locked && !seen.contains(&l.id))
+    {
+        head = left.id.clone();
+        seen.push(head.clone());
+    }
+    let after: Vec<String> = chain_after(cards, &head)
+        .into_iter()
+        .take_while(|r| get(r).is_some_and(|c| !c.locked))
+        .collect();
+    std::iter::once(head).chain(after).filter(|c| c != id).collect()
+}
+
 /// Where `moving` would snap while dragged: the nearest card whose right end
 /// its left edge is within SNAP_DISTANCE of, with half the shorter card's
 /// height overlapping, and that has nothing snapped to it yet. Returns the
@@ -1108,6 +1137,7 @@ impl Boards {
                 let id = c.get("id").and_then(Value::as_str).unwrap_or_default();
                 if c.contains_key("linkedTo") && !keep.iter().any(|k| k == id) {
                     c.remove("linkedTo");
+                    c.remove("linkLocked");
                     changed = true;
                 }
             }

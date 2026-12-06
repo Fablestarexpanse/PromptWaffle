@@ -8,7 +8,7 @@ use crate::ui::{
     Drag, Gesture, Menu, MenuKind, Modal, Pending, Picker, Selection, Ui, BOARD_TARGET,
 };
 use dioxus::prelude::*;
-use pw_core::board::{board_tags, card_tags, chain_after, joints, js_num, snap_target, Card};
+use pw_core::board::{board_tags, card_tags, chain_after, drag_group, joints, js_num, snap_target, Card};
 use pw_core::color::{is_hex6, lightness, pointer_for, wheel_pick, with_lightness};
 use serde_json::json;
 
@@ -156,11 +156,12 @@ pub fn PromptBoard() -> Element {
         let y = l.y + l.height.min(r.height) / 2.0 - 20.0;
         format!("left: {}px; top: {y}px; background-color: {};", l.x + l.width - 1.0, bg_of(l))
     };
-    let joint_els: Vec<(String, String)> = joined
+    // (key, style, right card id, joint locked)
+    let joint_els: Vec<(String, String, String, bool)> = joined
         .iter()
         .filter_map(|(l, r)| {
             let (l, r) = (laid.iter().find(|c| c.id == *l)?, laid.iter().find(|c| c.id == *r)?);
-            Some((format!("{}-{}", l.id, r.id), joint_at(l, r)))
+            Some((format!("{}-{}", l.id, r.id), joint_at(l, r), r.id.clone(), r.link_locked))
         })
         .collect();
     let preview = ui
@@ -246,8 +247,24 @@ pub fn PromptBoard() -> Element {
                     joined_right: joined.iter().any(|(l, _)| *l == card.id),
                 }
             }
-            for (key, style) in joint_els {
-                div { key: "{key}", class: "card-joint", style, aria_hidden: "true" }
+            for (key, style, right, locked) in joint_els {
+                // The joint is the lock: locked, the two cards move as one
+                // whichever is dragged.
+                button {
+                    key: "{key}",
+                    r#type: "button",
+                    class: if locked { "card-joint locked" } else { "card-joint" },
+                    style,
+                    title: if locked { "Locked together: click to unlock" } else { "Lock these two together, so dragging either moves both" },
+                    aria_label: if locked { "Unlock these two cards from each other" } else { "Lock these two cards together" },
+                    aria_pressed: "{locked}",
+                    onmousedown: move |e| e.stop_propagation(),
+                    onclick: move |e| {
+                        e.stop_propagation();
+                        toggle_joint_lock(ui, &right);
+                    },
+                    Icon { name: ["unlock", "lock"][usize::from(locked)] }
+                }
             }
             if let Some((ghost, joint)) = preview {
                 div { class: "snap-ghost", style: ghost, aria_hidden: "true" }
@@ -607,8 +624,9 @@ fn nudge(mut ui: Ui, id: &str, dx: f64, dy: f64) {
         return;
     }
     let before = prompt_place(ui, id);
-    let chain = chain_with_starts(ui, id);
-    let (x, y) = ((c.x + dx).max(0.0), (c.y + dy).max(0.0));
+    let chain = group_with_starts(ui, id);
+    let floor = group_floor((c.x, c.y), &chain);
+    let (x, y) = (c.x + dx.max(floor.0), c.y + dy.max(floor.1));
     edit_card(ui, id, |m| {
         m.insert("x".into(), js_num(x));
         m.insert("y".into(), js_num(y));
@@ -639,6 +657,44 @@ fn chain_with_starts(ui: Ui, id: &str) -> Vec<(String, f64, f64)> {
         .take_while(|c| !c.locked)
         .map(|c| (c.id, c.x, c.y))
         .collect()
+}
+
+/// What a drag or nudge of `id` moves with it, with where each is now:
+/// the snapped chain after it, and across locked joints the cards before it.
+fn group_with_starts(ui: Ui, id: &str) -> Vec<(String, f64, f64)> {
+    let all = ui
+        .boards
+        .peek()
+        .get(&ui.active_board_id.peek())
+        .map(pw_core::board::cards)
+        .unwrap_or_default();
+    drag_group(&all, id)
+        .into_iter()
+        .filter_map(|r| all.iter().find(|c| c.id == r))
+        .map(|c| (c.id.clone(), c.x, c.y))
+        .collect()
+}
+
+/// The joint's lock button: lock or unlock the card `right` to the card it
+/// is snapped onto.
+fn toggle_joint_lock(ui: Ui, right: &str) {
+    let locked = card(ui, right).is_some_and(|c| c.link_locked);
+    edit_card(ui, right, |m| {
+        if locked {
+            m.remove("linkLocked");
+        } else {
+            m.insert("linkLocked".into(), json!(true));
+        }
+    });
+    if save(ui) {
+        announce(if locked { "Cards unlocked from each other" } else { "Cards locked together" });
+    }
+}
+
+/// The furthest a group may move left and up (as negative numbers): no
+/// card of it goes past the board's left or top edge.
+fn group_floor(start: (f64, f64), chain: &[(String, f64, f64)]) -> (f64, f64) {
+    chain.iter().fold((-start.0, -start.1), |(fx, fy), (_, x, y)| (fx.max(-x), fy.max(-y)))
 }
 
 /// Put each chained card at its start plus (dx, dy).
@@ -1192,7 +1248,8 @@ fn start_gesture(mut ui: Ui, id: &str, resize: bool, at: dioxus::html::geometry:
     }
     let el = ui.card_els.peek().get(id).cloned();
     let board = ui.board_el.peek().clone();
-    let chain = chain_with_starts(ui, id);
+    // A resize shifts only what is snapped on after the card.
+    let chain = if resize { chain_with_starts(ui, id) } else { group_with_starts(ui, id) };
     let id = id.to_string();
     spawn(async move {
         let (Some(el), Some(board)) = (el, board) else {
@@ -1243,9 +1300,9 @@ pub fn GestureLayer() -> Element {
                     // No clamp at the right or bottom: the board scrolls, and
                     // a clamp to the visible width made a card that already
                     // ran past the edge jump on grab (critique 8 F7).
-                    let x = (g.start.0 + p.x - g.mouse.0).max(0.0);
-                    let y = (g.start.1 + p.y - g.mouse.1).max(0.0);
-                    let (dx, dy) = (x - g.start.0, y - g.start.1);
+                    let floor = group_floor((g.start.0, g.start.1), &g.chain);
+                    let (dx, dy) = ((p.x - g.mouse.0).max(floor.0), (p.y - g.mouse.1).max(floor.1));
+                    let (x, y) = (g.start.0 + dx, g.start.1 + dy);
                     edit_card(ui, &g.card_id, |c| {
                         c.insert("x".into(), js_num(x));
                         c.insert("y".into(), js_num(y));
@@ -1257,7 +1314,11 @@ pub fn GestureLayer() -> Element {
                 let Some(g) = ui.gesture.peek().clone() else { return };
                 ui.gesture.set(None);
                 let Some(c) = card(ui, &g.card_id) else { return };
-                let snap = if g.resize {
+                // Locked to the card on its left, which came along: the
+                // joint stays, and the card does not snap elsewhere.
+                let held = c.link_locked
+                    && g.chain.iter().any(|(id, ..)| Some(id) == c.linked_to.as_ref());
+                let snap = if g.resize || held {
                     None
                 } else {
                     let all = ui
@@ -1294,7 +1355,10 @@ pub fn GestureLayer() -> Element {
                             None => {
                                 m.insert("x".into(), js_num((c.x + 0.5).floor()));
                                 m.insert("y".into(), js_num((c.y + 0.5).floor()));
-                                m.remove("linkedTo");
+                                if !held {
+                                    m.remove("linkedTo");
+                                    m.remove("linkLocked");
+                                }
                             }
                         }
                     }

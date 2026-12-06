@@ -8143,3 +8143,30 @@ mark.search-hit {
   outline: 2px solid var(--accent-primary);
   outline-offset: 4px;
 }
+/* The joint between two snapped cards is a lock button: locked, the cards
+   move as one whichever is dragged. */
+.card-joint:not(.preview) {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 2px 0 0;
+  cursor: pointer;
+  color: rgba(255, 255, 255, 0.7);
+}
+.card-joint svg {
+  width: 12px;
+  height: 12px;
+}
+.card-joint:not(.preview):hover,
+.card-joint.locked {
+  color: #fff;
+}
+.card-joint.locked {
+  border-color: var(--accent-primary);
+  box-shadow: 3px 0 6px rgba(0, 0, 0, 0.45), 0 0 0 1px var(--accent-primary);
+}
+.card-joint:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}

@@ -1,7 +1,7 @@
 //! Snapping cards together: a link (`linkedTo`) that makes the cards one
 //! phrase of the prompt, and goes when the cards part or one is removed.
 
-use pw_core::board::{cards, chain_after, compiled_text, joints, snap_target, Boards, Card};
+use pw_core::board::{cards, chain_after, drag_group, compiled_text, joints, snap_target, Boards, Card};
 use serde_json::{json, Value};
 
 fn card(v: Value) -> Card {
@@ -153,4 +153,27 @@ fn rows_do_not_depend_on_which_cards_are_compared() {
         ]),
     );
     assert_eq!(b.compile_order(b.get("b").unwrap()), ["mid", "top", "low"]);
+}
+
+#[test]
+fn a_locked_joint_makes_the_cards_move_together() {
+    let all = |b_locked: bool, a_pinned: bool| -> Vec<Card> {
+        [
+            json!({"id": "a", "x": 10, "y": 10, "width": 100, "height": 100, "locked": a_pinned}),
+            json!({"id": "b", "x": 110, "y": 10, "width": 100, "height": 100, "linkedTo": "a", "linkLocked": b_locked}),
+            json!({"id": "c", "x": 210, "y": 10, "width": 100, "height": 100, "linkedTo": "b"}),
+        ]
+        .into_iter()
+        .map(card)
+        .collect()
+    };
+    // Unlocked: b leaves a behind and carries c, as before.
+    assert_eq!(drag_group(&all(false, false), "b"), ["c"]);
+    // Locked: dragging b takes a and c; dragging a takes b and c.
+    assert_eq!(drag_group(&all(true, false), "b"), ["a", "c"]);
+    assert_eq!(drag_group(&all(true, false), "a"), ["b", "c"]);
+    // c's own joint is not locked: it comes away alone.
+    assert!(drag_group(&all(true, false), "c").is_empty());
+    // A position-locked card is never dragged along.
+    assert_eq!(drag_group(&all(true, true), "b"), ["c"]);
 }

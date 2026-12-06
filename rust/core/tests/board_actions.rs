@@ -219,6 +219,7 @@ fn card_at(x: f64, y: f64, w: f64, h: f64) -> pw_core::board::Card {
         color: None,
         custom_text: None,
         linked_to: None,
+        link_locked: false,
     }
 }
 
