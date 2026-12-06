@@ -28,4 +28,6 @@ Either way your data is in the same place: see [Data and Backup](Data-and-Backup
 3. Arrange the cards. The prompt at the bottom follows the cards' numbers.
 4. Click **Copy** (Ctrl+Shift+C).
 
+A new library starts with examples to take apart: about thirty snippets in six folders (Subjects, Places, Lighting, Camera, Style, Finishing), four boards built from them (Night portrait, Forest landscape, Storybook fox, Food photo), four characters in the Character Builder and filled-in wildcard lists. They are ordinary files: edit, rename or delete any of them.
+
 The first start offers a short tour. **Restart tour** in the app menu (⋯ at the top of the library) runs it again.

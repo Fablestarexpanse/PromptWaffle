@@ -1,6 +1,10 @@
 casual
 formal
-fantasy
-sci-fi
+streetwear
+workwear
+vintage 1950s
+bohemian
 military
-vintage
+fantasy adventurer
+sci-fi
+sportswear

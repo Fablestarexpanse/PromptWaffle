@@ -1,6 +1,10 @@
-dress
-suit
-shirt
-pants
-skirt
-jacket
+linen shirt
+wool coat
+leather jacket
+summer dress
+tailored suit
+knitted jumper
+hooded cloak
+denim jacket
+raincoat
+kimono

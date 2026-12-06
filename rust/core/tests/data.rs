@@ -84,23 +84,35 @@ fn bundled_tree_matches_electron_order() {
     sort_root(&mut tree, true);
     // Folders first, by name with case ignored (Electron compared code
     // units, so every capital came first).
-    assert_eq!(names(&tree), ["characters", "Start Here"]);
-    let Entry::Folder { children, .. } = &mut tree[1] else {
+    assert_eq!(
+        names(&tree),
+        [
+            "Camera",
+            "characters",
+            "Finishing",
+            "Lighting",
+            "Places",
+            "Style",
+            "Subjects",
+            "Food photo",
+            "Forest landscape",
+            "Night portrait",
+            "Storybook fox"
+        ],
+        "the starter folders, then the example boards"
+    );
+    let Entry::Folder { children, .. } = &mut tree[0] else {
         panic!()
     };
     sort_children(children, true);
-    let kinds: Vec<_> = children
-        .iter()
-        .map(|e| matches!(e, Entry::Board { .. }))
-        .collect();
-    assert_eq!(kinds, [true, false, false, false], "board before snippets");
     assert_eq!(
         names(children),
         [
-            "Default Board",
-            "default_cyberpunk",
-            "default_photorealistic",
-            "default_space"
+            "close_up_portrait",
+            "low_angle",
+            "macro",
+            "top_down",
+            "wide_shot"
         ]
     );
 }
@@ -149,12 +161,10 @@ fn seeding_copies_defaults_once_and_never_overwrites() {
     let data = data_dir(&user_data_dir(Some(dir.path())).unwrap());
     let seeded = seed_data_dir(&data, &repo_root()).unwrap();
     assert_eq!(seeded, ["snippets", "boards", "profiles", "wildcards"]);
-    assert!(data
-        .join("snippets/Start Here/default_space.json")
-        .is_file());
+    assert!(data.join("snippets/Places/harbour_town.json").is_file());
     assert!(data.join("snippets/characters").is_dir());
 
-    let mine = data.join("snippets/Start Here/default_space.json");
+    let mine = data.join("snippets/Places/harbour_town.json");
     fs::write(&mine, r#"{"text":"edited by the user"}"#).unwrap();
     let seeded = seed_data_dir(&data, &repo_root()).unwrap();
     assert!(seeded.is_empty());
@@ -181,8 +191,16 @@ fn snippets_sort_by_their_text_not_their_file_name() {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     // The file made first holds the text that sorts last.
-    std::fs::write(d.join("snippet_1.json"), r#"{"text":"zebra stripes","tags":[]}"#).unwrap();
-    std::fs::write(d.join("snippet_2.json"), r#"{"text":"Apple orchard","tags":[]}"#).unwrap();
+    std::fs::write(
+        d.join("snippet_1.json"),
+        r#"{"text":"zebra stripes","tags":[]}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        d.join("snippet_2.json"),
+        r#"{"text":"Apple orchard","tags":[]}"#,
+    )
+    .unwrap();
     let mut errors = Vec::new();
     let mut tree = build_tree(d, &mut errors);
     sort_root(&mut tree, true);

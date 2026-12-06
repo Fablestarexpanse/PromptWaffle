@@ -1,6 +1,11 @@
-urban
-nature
-indoor
-fantasy world
-space
-underwater
+city street
+ancient forest
+mountain lake
+desert canyon
+harbour town
+old library
+rooftop garden
+night market
+snowy village
+space station
+underwater reef

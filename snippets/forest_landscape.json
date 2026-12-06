@@ -1,0 +1,61 @@
+{
+  "id": "board-starter-forest",
+  "name": "Forest landscape",
+  "tags": [],
+  "cards": [
+    {
+      "id": "card-starter-2-1",
+      "snippetPath": "Places/ancient_forest.json",
+      "x": 40,
+      "y": 40,
+      "width": 300,
+      "height": 150,
+      "locked": false,
+      "color": "#3498DB"
+    },
+    {
+      "id": "card-starter-2-2",
+      "snippetPath": "Lighting/golden_hour.json",
+      "x": 400,
+      "y": 40,
+      "width": 300,
+      "height": 150,
+      "locked": false,
+      "color": "#F39C12"
+    },
+    {
+      "id": "card-starter-2-3",
+      "snippetPath": "Camera/wide_shot.json",
+      "x": 40,
+      "y": 242,
+      "width": 300,
+      "height": 150,
+      "locked": false,
+      "color": "#2ECC71"
+    },
+    {
+      "id": "card-starter-2-4",
+      "snippetPath": "Style/oil_painting.json",
+      "x": 400,
+      "y": 242,
+      "width": 300,
+      "height": 150,
+      "locked": false,
+      "color": "#9B59B6"
+    },
+    {
+      "id": "card-starter-2-5",
+      "snippetPath": "Finishing/cinematic.json",
+      "x": 40,
+      "y": 444,
+      "width": 300,
+      "height": 150,
+      "locked": false,
+      "color": "#1ABC9C"
+    }
+  ],
+  "groups": [],
+  "images": [],
+  "createdAt": "2026-12-05T00:00:00.000Z",
+  "modifiedAt": "2026-12-05T00:00:00.000Z"
+}

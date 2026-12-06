@@ -1,0 +1,29 @@
+{
+  "name": "Juno",
+  "text": "android, adult, smooth white shell, no hair, glowing teal eyes, orange courier jacket, messenger bag, clean sci-fi concept art, curious, cheerful, courier, sci-fi",
+  "tags": [
+    "character",
+    "Juno",
+    "courier",
+    "sci-fi"
+  ],
+  "type": "character",
+  "created": 1796500001003,
+  "modified": 1796500001003,
+  "characterData": {
+    "id": "char_1796500001003_starter4",
+    "name": "Juno",
+    "gender": "android",
+    "age": "adult",
+    "hair": "smooth white shell, no hair",
+    "eyes": "glowing teal eyes",
+    "clothing": "orange courier jacket, messenger bag",
+    "style": "clean sci-fi concept art",
+    "personality": "curious, cheerful",
+    "tags": "courier, sci-fi",
+    "created": 1796500001003,
+    "modified": 1796500001003,
+    "genitals": "",
+    "filePath": "snippets/characters/Juno_char_1796500001003_starter4.json"
+  }
+}

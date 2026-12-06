@@ -1,0 +1,53 @@
+{
+  "id": "board-starter-fox",
+  "name": "Storybook fox",
+  "tags": [],
+  "cards": [
+    {
+      "id": "card-starter-3-1",
+      "snippetPath": "Subjects/sleeping_fox.json",
+      "x": 40,
+      "y": 40,
+      "width": 300,
+      "height": 150,
+      "locked": false,
+      "color": "#E74C3C"
+    },
+    {
+      "id": "card-starter-3-2",
+      "snippetPath": "Places/ancient_forest.json",
+      "x": 340,
+      "y": 40,
+      "width": 300,
+      "height": 150,
+      "locked": false,
+      "color": "#3498DB",
+      "linkedTo": "card-starter-3-1",
+      "linkLocked": true
+    },
+    {
+      "id": "card-starter-3-3",
+      "snippetPath": "Lighting/overcast.json",
+      "x": 40,
+      "y": 242,
+      "width": 300,
+      "height": 150,
+      "locked": false,
+      "color": "#F39C12"
+    },
+    {
+      "id": "card-starter-3-4",
+      "snippetPath": "Style/storybook.json",
+      "x": 400,
+      "y": 242,
+      "width": 300,
+      "height": 150,
+      "locked": false,
+      "color": "#9B59B6"
+    }
+  ],
+  "groups": [],
+  "images": [],
+  "createdAt": "2026-12-05T00:00:00.000Z",
+  "modifiedAt": "2026-12-05T00:00:00.000Z"
+}

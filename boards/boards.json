@@ -1,24 +1,246 @@
 [
   {
     "id": "board-default",
-    "name": "Default Board",
+    "name": "Night portrait",
     "tags": [],
-    "cards": [],
+    "cards": [
+      {
+        "id": "card-starter-1-1",
+        "snippetPath": "Subjects/lighthouse_keeper.json",
+        "x": 40,
+        "y": 40,
+        "width": 300,
+        "height": 150,
+        "locked": false,
+        "color": "#E74C3C"
+      },
+      {
+        "id": "card-starter-1-2",
+        "snippetPath": "Places/rainy_city_street.json",
+        "x": 340,
+        "y": 40,
+        "width": 300,
+        "height": 150,
+        "locked": false,
+        "color": "#3498DB",
+        "linkedTo": "card-starter-1-1",
+        "linkLocked": true
+      },
+      {
+        "id": "card-starter-1-3",
+        "snippetPath": "Lighting/neon_glow.json",
+        "x": 40,
+        "y": 242,
+        "width": 300,
+        "height": 150,
+        "locked": false,
+        "color": "#F39C12"
+      },
+      {
+        "id": "card-starter-1-4",
+        "snippetPath": "Camera/close_up_portrait.json",
+        "x": 400,
+        "y": 242,
+        "width": 300,
+        "height": 150,
+        "locked": false,
+        "color": "#2ECC71"
+      },
+      {
+        "id": "card-starter-1-5",
+        "snippetPath": "Style/35mm_film.json",
+        "x": 40,
+        "y": 444,
+        "width": 300,
+        "height": 150,
+        "locked": false,
+        "color": "#9B59B6"
+      },
+      {
+        "id": "card-starter-1-6",
+        "snippetPath": "Finishing/teal_and_amber.json",
+        "x": 340,
+        "y": 444,
+        "width": 300,
+        "height": 150,
+        "locked": false,
+        "color": "#1ABC9C",
+        "linkedTo": "card-starter-1-5",
+        "linkLocked": true
+      }
+    ],
     "groups": [],
     "images": [],
-    "createdAt": "2025-12-24T02:15:05.248Z",
-    "modifiedAt": "2025-12-24T02:15:05.248Z",
-    "filePath": "Start Here\\default_board.json"
+    "createdAt": "2026-12-05T00:00:00.000Z",
+    "modifiedAt": "2026-12-05T00:00:00.000Z",
+    "filePath": "night_portrait.json"
   },
   {
-    "id": "board-1767059575198",
-    "name": "Test me",
+    "id": "board-starter-forest",
+    "name": "Forest landscape",
     "tags": [],
-    "cards": [],
+    "cards": [
+      {
+        "id": "card-starter-2-1",
+        "snippetPath": "Places/ancient_forest.json",
+        "x": 40,
+        "y": 40,
+        "width": 300,
+        "height": 150,
+        "locked": false,
+        "color": "#3498DB"
+      },
+      {
+        "id": "card-starter-2-2",
+        "snippetPath": "Lighting/golden_hour.json",
+        "x": 400,
+        "y": 40,
+        "width": 300,
+        "height": 150,
+        "locked": false,
+        "color": "#F39C12"
+      },
+      {
+        "id": "card-starter-2-3",
+        "snippetPath": "Camera/wide_shot.json",
+        "x": 40,
+        "y": 242,
+        "width": 300,
+        "height": 150,
+        "locked": false,
+        "color": "#2ECC71"
+      },
+      {
+        "id": "card-starter-2-4",
+        "snippetPath": "Style/oil_painting.json",
+        "x": 400,
+        "y": 242,
+        "width": 300,
+        "height": 150,
+        "locked": false,
+        "color": "#9B59B6"
+      },
+      {
+        "id": "card-starter-2-5",
+        "snippetPath": "Finishing/cinematic.json",
+        "x": 40,
+        "y": 444,
+        "width": 300,
+        "height": 150,
+        "locked": false,
+        "color": "#1ABC9C"
+      }
+    ],
     "groups": [],
     "images": [],
-    "createdAt": "2025-12-30T01:52:55.198Z",
-    "modifiedAt": "2025-12-30T01:52:55.198Z",
-    "filePath": "boards\\test_me_1767059575198.json"
+    "createdAt": "2026-12-05T00:00:00.000Z",
+    "modifiedAt": "2026-12-05T00:00:00.000Z",
+    "filePath": "forest_landscape.json"
+  },
+  {
+    "id": "board-starter-fox",
+    "name": "Storybook fox",
+    "tags": [],
+    "cards": [
+      {
+        "id": "card-starter-3-1",
+        "snippetPath": "Subjects/sleeping_fox.json",
+        "x": 40,
+        "y": 40,
+        "width": 300,
+        "height": 150,
+        "locked": false,
+        "color": "#E74C3C"
+      },
+      {
+        "id": "card-starter-3-2",
+        "snippetPath": "Places/ancient_forest.json",
+        "x": 340,
+        "y": 40,
+        "width": 300,
+        "height": 150,
+        "locked": false,
+        "color": "#3498DB",
+        "linkedTo": "card-starter-3-1",
+        "linkLocked": true
+      },
+      {
+        "id": "card-starter-3-3",
+        "snippetPath": "Lighting/overcast.json",
+        "x": 40,
+        "y": 242,
+        "width": 300,
+        "height": 150,
+        "locked": false,
+        "color": "#F39C12"
+      },
+      {
+        "id": "card-starter-3-4",
+        "snippetPath": "Style/storybook.json",
+        "x": 400,
+        "y": 242,
+        "width": 300,
+        "height": 150,
+        "locked": false,
+        "color": "#9B59B6"
+      }
+    ],
+    "groups": [],
+    "images": [],
+    "createdAt": "2026-12-05T00:00:00.000Z",
+    "modifiedAt": "2026-12-05T00:00:00.000Z",
+    "filePath": "storybook_fox.json"
+  },
+  {
+    "id": "board-starter-ramen",
+    "name": "Food photo",
+    "tags": [],
+    "cards": [
+      {
+        "id": "card-starter-4-1",
+        "snippetPath": "Subjects/bowl_of_ramen.json",
+        "x": 40,
+        "y": 40,
+        "width": 300,
+        "height": 150,
+        "locked": false,
+        "color": "#E74C3C"
+      },
+      {
+        "id": "card-starter-4-2",
+        "snippetPath": "Camera/top_down.json",
+        "x": 400,
+        "y": 40,
+        "width": 300,
+        "height": 150,
+        "locked": false,
+        "color": "#2ECC71"
+      },
+      {
+        "id": "card-starter-4-3",
+        "snippetPath": "Lighting/window_light.json",
+        "x": 40,
+        "y": 242,
+        "width": 300,
+        "height": 150,
+        "locked": false,
+        "color": "#F39C12"
+      },
+      {
+        "id": "card-starter-4-4",
+        "snippetPath": "Finishing/sharp_and_detailed.json",
+        "x": 400,
+        "y": 242,
+        "width": 300,
+        "height": 150,
+        "locked": false,
+        "color": "#1ABC9C"
+      }
+    ],
+    "groups": [],
+    "images": [],
+    "createdAt": "2026-12-05T00:00:00.000Z",
+    "modifiedAt": "2026-12-05T00:00:00.000Z",
+    "filePath": "food_photo.json"
   }
 ]

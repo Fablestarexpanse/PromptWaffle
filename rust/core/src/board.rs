@@ -136,41 +136,8 @@ impl Boards {
             .as_array()
             .map(|a| a.iter().filter_map(|b| b.as_object().cloned()).collect())
             .unwrap_or_default();
-        if boards.is_empty() {
-            boards.push(new_board(
-                "board-default",
-                "Default Board",
-                vec![
-                    default_card(
-                        "card-default-photorealistic",
-                        "default_photorealistic.json",
-                        100,
-                        100,
-                        457,
-                        152,
-                        "#E74C3C",
-                    ),
-                    default_card(
-                        "card-default-cyberpunk",
-                        "default_cyberpunk.json",
-                        572,
-                        101,
-                        352,
-                        129,
-                        "#3498DB",
-                    ),
-                    default_card(
-                        "card-default-space",
-                        "default_space.json",
-                        936,
-                        96,
-                        372,
-                        79,
-                        "#2ECC71",
-                    ),
-                ],
-            ));
-        }
+        // No saved board list (a first run): the board files decide.
+        let fresh = boards.is_empty();
 
         let mut out = Boards {
             boards,
@@ -180,6 +147,52 @@ impl Boards {
             orphans: Vec::new(),
         };
         out.sync_tree(tree);
+        if fresh {
+            // The default board leads, under the name its file gives it
+            // (the starter library calls it "Night portrait"); with no
+            // such file it is the three Start Here cards.
+            let at = out
+                .boards
+                .iter()
+                .position(|b| b["id"] == "board-default" || b["name"] == "Default Board");
+            let first = match at {
+                Some(i) => out.boards.remove(i),
+                None => new_board(
+                    "board-default",
+                    "Default Board",
+                    vec![
+                        default_card(
+                            "card-default-photorealistic",
+                            "default_photorealistic.json",
+                            100,
+                            100,
+                            457,
+                            152,
+                            "#E74C3C",
+                        ),
+                        default_card(
+                            "card-default-cyberpunk",
+                            "default_cyberpunk.json",
+                            572,
+                            101,
+                            352,
+                            129,
+                            "#3498DB",
+                        ),
+                        default_card(
+                            "card-default-space",
+                            "default_space.json",
+                            936,
+                            96,
+                            372,
+                            79,
+                            "#2ECC71",
+                        ),
+                    ],
+                ),
+            };
+            out.boards.insert(0, first);
+        }
         if !out
             .boards
             .iter()
@@ -322,7 +335,10 @@ impl Boards {
     /// Ids of the cards that reach the compiled prompt, in prompt order: the
     /// order badges on the board.
     pub fn compile_order(&self, board: &Map<String, Value>) -> Vec<String> {
-        self.ordered(board).into_iter().map(|(c, _, _)| c.id).collect()
+        self.ordered(board)
+            .into_iter()
+            .map(|(c, _, _)| c.id)
+            .collect()
     }
 
     /// Prompt order. Snapped cards make one phrase (Ronan, 2026-12-05): a
@@ -352,8 +368,12 @@ impl Boards {
             for head in row {
                 let mut first = true;
                 for id in std::iter::once(head.id.clone()).chain(chain_after(&all, &head.id)) {
-                    let Some(c) = all.iter().find(|c| c.id == id) else { continue };
-                    let Some(text) = self.text_of(c) else { continue };
+                    let Some(c) = all.iter().find(|c| c.id == id) else {
+                        continue;
+                    };
+                    let Some(text) = self.text_of(c) else {
+                        continue;
+                    };
                     out.push((c.clone(), text, !first));
                     first = false;
                 }
@@ -1106,7 +1126,10 @@ pub fn drag_group(cards: &[Card], id: &str) -> Vec<String> {
         .into_iter()
         .take_while(|r| get(r).is_some_and(|c| !c.locked))
         .collect();
-    std::iter::once(head).chain(after).filter(|c| c != id).collect()
+    std::iter::once(head)
+        .chain(after)
+        .filter(|c| c != id)
+        .collect()
 }
 
 /// Where `moving` would snap while dragged: the nearest card whose right end
@@ -1141,7 +1164,9 @@ impl Boards {
         for b in &mut self.boards {
             let all = cards(b);
             let keep: Vec<String> = joints(&all).into_iter().map(|(_, r)| r).collect();
-            let Some(Value::Array(list)) = b.get_mut("cards") else { continue };
+            let Some(Value::Array(list)) = b.get_mut("cards") else {
+                continue;
+            };
             for c in list.iter_mut().filter_map(Value::as_object_mut) {
                 let id = c.get("id").and_then(Value::as_str).unwrap_or_default();
                 if c.contains_key("linkedTo") && !keep.iter().any(|k| k == id) {

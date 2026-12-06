@@ -274,9 +274,18 @@ fn folder_names_cannot_hide_a_path() {
 #[test]
 fn tag_parsing() {
     assert_eq!(split_tags_create(""), Vec::<String>::new());
-    assert_eq!(split_tags_create("Lighting, lighting , warm"), ["Lighting", "warm"]);
+    assert_eq!(
+        split_tags_create("Lighting, lighting , warm"),
+        ["Lighting", "warm"]
+    );
     assert_eq!(merge_tags_edit("", "TAG: one,two\nmore"), ["one", "two"]);
     assert_eq!(merge_tags_edit("a,,b", "no tags here"), ["a", "b"]);
-    assert_eq!(merge_tags_edit("animal, Animal", "x
-Tags: ANIMAL, fur"), ["animal", "fur"]);
+    assert_eq!(
+        merge_tags_edit(
+            "animal, Animal",
+            "x
+Tags: ANIMAL, fur"
+        ),
+        ["animal", "fur"]
+    );
 }

@@ -2000,3 +2000,29 @@ picture: the one run attempted failed inside ComfyUI (the unsaved 10-node
 test workflow pairs a Fibo model with the wrong text encoder).
 Seen, left alone: adding a reference image makes the toolbar two rows tall
 at 1500 px with the Generate panel open.
+
+## Starter library (2026-12-05)
+
+Ronan: the default prompts and characters are meh; give a new user a good
+selection of examples for each thing.
+What a first run really gets is the repo's bundled `snippets/`, `boards/`,
+`profiles/`, `wildcards/` (`seed_data_dir`); `Store::startup`'s three Start
+Here snippets only appear when no bundled `boards/Default Board.json` exists,
+which does not happen from source or packaged. So the library is files, made
+by `scripts/make-starter-library.py` (edit its lists, rerun): 31 snippets in
+Subjects, Places, Lighting, Camera, Style, Finishing; boards Night portrait
+(id board-default), Forest landscape, Storybook fox, Food photo, with snapped
+pairs; characters Mara, Tobias, Kaelen, Juno; nine wildcard lists filled out.
+`snippets/Start Here` removed. `.gitignore` no longer ignores `snippets/*`
+(the Rust app never writes into the repo).
+`Boards::load`: with no saved board list the default board used to be made
+in memory as "Default Board" and only took the file's cards, so the example
+board showed under that name; now the file's board is used whole and put
+first. Test `the_starter_library_opens_on_its_example_board`.
+Cards are 300x150 so two lines of text show.
+Tried: fresh data folder copied as a clean clone would seed it; board, folders,
+Character Builder (Kaelen loads). Not tried: Wildcard Studio with the new lists.
+Seen, left alone: an untracked `boards/app-state.json` in this checkout
+(Default Board + "Test me") is copied by seeding too, so a first run from
+this checkout shows those two boards' names instead; a clean clone has no
+such file. Existing users' libraries get none of this (first run only).

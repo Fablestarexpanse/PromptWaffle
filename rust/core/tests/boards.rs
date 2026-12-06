@@ -205,3 +205,25 @@ fn save_writes_what_electron_writes() {
     assert!(b.remove_card("b1", "c1"));
     assert!(!b.remove_card("b1", "c1"));
 }
+
+/// The starter library a new user gets (the repo's bundled folders): the
+/// example board opens first under its own name, and every card on every
+/// example board finds its snippet.
+#[test]
+fn the_starter_library_opens_on_its_example_board() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
+    pw_core::paths::seed_data_dir(dir.path(), &repo).unwrap();
+    // A checkout that has run the Electron app has its saved list here.
+    let _ = fs::remove_file(dir.path().join("boards/app-state.json"));
+    let b = load(dir.path());
+    assert!(b.orphans.is_empty(), "{:?}", b.orphans);
+    let names: Vec<_> = b.boards.iter().map(|b| b["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["Night portrait", "Food photo", "Forest landscape", "Storybook fox"]);
+    assert_eq!(b.first_id(), "board-default");
+    let text = pw_core::board::compiled_text(&b.compiled(&b.boards[0]));
+    assert!(
+        text.starts_with("weathered lighthouse keeper, grey beard, yellow oilskin coat rain-soaked city street"),
+        "{text}"
+    );
+}

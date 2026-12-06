@@ -9,6 +9,7 @@ All notable changes to PromptWaffle will be documented in this file.
 - Quieter, prompt-first layout: one-row toolbar, prompt docked under the board.
 - Cards snap into chains; a chain is one phrase in the prompt and moves as one.
 - ComfyUI: the PromptWaffle Prompt node, the Generate panel and the Workflow view.
+- Starter library for a new install: 31 example snippets in six folders, four example boards, four characters and fuller wildcard lists (replaces the three Start Here snippets). Existing libraries are not touched.
 - Generate panel: generated pictures are shown whole (they were cropped to a square), with **Reference**, **Character**, **Snippet** and **Copy** under each.
 - Generate panel: **Use the open workflow** loads the workflow open in the Workflow view, so it no longer has to be run once in ComfyUI first.
 - Rename for folders and boards; **Move to folder…** for snippets; card **Duplicate**.

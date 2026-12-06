@@ -1,3 +1,7 @@
-young
-adult
+child
+teenager
+young adult
+in their thirties
+middle-aged
+in their sixties
 elderly

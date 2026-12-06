@@ -33,11 +33,6 @@ Thumbs.db
 desktop.ini
 
 # User data the app writes at runtime (bundled defaults stay tracked)
-snippets/*
-!snippets/Start Here/
-!snippets/characters/
-snippets/characters/*
-!snippets/characters/.gitkeep
 boards/*
 !boards/Default Board.json
 !boards/boards.json

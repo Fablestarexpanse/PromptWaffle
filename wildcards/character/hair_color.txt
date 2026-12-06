@@ -1,5 +1,11 @@
 blonde
-brown
+light brown
+dark brown
 black
-red
-gray
+auburn
+copper red
+grey
+white
+silver
+pastel pink
+deep blue

@@ -1,0 +1,29 @@
+{
+  "name": "Tobias",
+  "text": "man, late sixties, grey beard, white hair under a knit cap, pale blue eyes, yellow oilskin coat, heavy boots, 35mm film photo, quiet, patient, lighthouse keeper, sea",
+  "tags": [
+    "character",
+    "Tobias",
+    "lighthouse keeper",
+    "sea"
+  ],
+  "type": "character",
+  "created": 1796500001001,
+  "modified": 1796500001001,
+  "characterData": {
+    "id": "char_1796500001001_starter2",
+    "name": "Tobias",
+    "gender": "man",
+    "age": "late sixties",
+    "hair": "grey beard, white hair under a knit cap",
+    "eyes": "pale blue eyes",
+    "clothing": "yellow oilskin coat, heavy boots",
+    "style": "35mm film photo",
+    "personality": "quiet, patient",
+    "tags": "lighthouse keeper, sea",
+    "created": 1796500001001,
+    "modified": 1796500001001,
+    "genitals": "",
+    "filePath": "snippets/characters/Tobias_char_1796500001001_starter2.json"
+  }
+}

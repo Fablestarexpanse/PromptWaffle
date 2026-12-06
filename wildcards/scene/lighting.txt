@@ -1,6 +1,10 @@
-natural light
-dramatic light
-soft light
 golden hour
-night
-artificial light
+soft window light
+overcast daylight
+dramatic rim light
+candlelight
+neon glow
+moonlight
+harsh midday sun
+foggy dawn
+studio softbox

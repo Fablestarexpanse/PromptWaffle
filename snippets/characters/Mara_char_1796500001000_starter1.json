@@ -1,0 +1,29 @@
+{
+  "name": "Mara",
+  "text": "woman, early thirties, short copper hair, grey eyes, red wool coat, scarf, film noir, watchful, dry humour, detective, portrait",
+  "tags": [
+    "character",
+    "Mara",
+    "detective",
+    "portrait"
+  ],
+  "type": "character",
+  "created": 1796500001000,
+  "modified": 1796500001000,
+  "characterData": {
+    "id": "char_1796500001000_starter1",
+    "name": "Mara",
+    "gender": "woman",
+    "age": "early thirties",
+    "hair": "short copper hair",
+    "eyes": "grey eyes",
+    "clothing": "red wool coat, scarf",
+    "style": "film noir",
+    "personality": "watchful, dry humour",
+    "tags": "detective, portrait",
+    "created": 1796500001000,
+    "modified": 1796500001000,
+    "genitals": "",
+    "filePath": "snippets/characters/Mara_char_1796500001000_starter1.json"
+  }
+}
