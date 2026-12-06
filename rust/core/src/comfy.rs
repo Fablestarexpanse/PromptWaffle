@@ -1,0 +1,358 @@
+//! Generating through ComfyUI's HTTP API: the workflow (API format, the
+//! node map ComfyUI itself queues), where the board's prompt goes in it,
+//! and what a finished run produced. No network here; the app does that.
+
+use crate::store::Store;
+use serde_json::{json, Map, Value};
+use std::path::{Path, PathBuf};
+
+/// Where ComfyUI listens unless the user says otherwise.
+pub const DEFAULT_ADDRESS: &str = "http://127.0.0.1:8188";
+
+/// Input names that hold prompt text on the usual text nodes.
+const TEXT_INPUTS: [&str; 8] = [
+    "text",
+    "value",
+    "string",
+    "prompt",
+    "wildcard_text",
+    "text_g",
+    "text_l",
+    "positive",
+];
+
+/// Seeds sent stay below this: some nodes take no more than 32 bits, and
+/// ComfyUI drops every output that depends on a node it finds out of range.
+const SEED_LIMIT: u64 = 1 << 32;
+
+/// A text input of a workflow node the prompt can be written to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Target {
+    pub node: String,
+    pub input: String,
+    /// "Positive prompt (CLIPTextEncode, node 6)".
+    pub label: String,
+}
+
+/// The Generate panel's saved choices (comfyui/generate.json).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Settings {
+    pub address: String,
+    /// The chosen target as (node, input); None follows `default_target`.
+    pub target: Option<(String, String)>,
+    pub new_seed: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            address: DEFAULT_ADDRESS.into(),
+            target: None,
+            new_seed: true,
+        }
+    }
+}
+
+fn dir(data: &Path) -> PathBuf {
+    data.join("comfyui")
+}
+
+impl Settings {
+    pub fn load(data: &Path) -> Settings {
+        let Ok(m) = Store::read_object(&dir(data).join("generate.json")) else {
+            return Settings::default();
+        };
+        let text = |k: &str| m.get(k).and_then(Value::as_str).filter(|s| !s.is_empty());
+        Settings {
+            address: text("address").unwrap_or(DEFAULT_ADDRESS).to_string(),
+            target: text("targetNode")
+                .zip(text("targetInput"))
+                .map(|(n, i)| (n.to_string(), i.to_string())),
+            new_seed: m.get("newSeed").and_then(Value::as_bool).unwrap_or(true),
+        }
+    }
+
+    pub fn save(&self, data: &Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(dir(data))?;
+        let (node, input) = self.target.clone().unwrap_or_default();
+        Store::write_json(
+            &dir(data).join("generate.json"),
+            &json!({
+                "address": self.address,
+                "targetNode": node,
+                "targetInput": input,
+                "newSeed": self.new_seed,
+            }),
+        )
+    }
+}
+
+/// The workflow kept for generating (comfyui/workflow.json), if any.
+pub fn load_workflow(data: &Path) -> Option<Map<String, Value>> {
+    Store::read_object(&dir(data).join("workflow.json"))
+        .ok()
+        .filter(is_workflow)
+}
+
+pub fn save_workflow(data: &Path, workflow: &Map<String, Value>) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir(data))?;
+    Store::write_json(
+        &dir(data).join("workflow.json"),
+        &Value::Object(workflow.clone()),
+    )
+}
+
+/// API format: a non-empty map of node id to `{class_type, inputs}`. (The
+/// editor's own save format has `nodes` and `links` arrays instead.)
+pub fn is_workflow(workflow: &Map<String, Value>) -> bool {
+    !workflow.is_empty()
+        && workflow
+            .values()
+            .all(|n| n["class_type"].is_string() && n["inputs"].is_object())
+}
+
+/// The workflow of the newest run in ComfyUI's `/history?max_items=1`
+/// answer: what the user last queued from the editor.
+pub fn workflow_from_history(history: &Value) -> Option<Map<String, Value>> {
+    history
+        .as_object()?
+        .values()
+        .next_back()?
+        .get("prompt")?
+        .get(2)?
+        .as_object()
+        .filter(|w| is_workflow(w))
+        .cloned()
+}
+
+fn title(node: &Value) -> &str {
+    node["_meta"]["title"]
+        .as_str()
+        .filter(|t| !t.is_empty())
+        .or(node["class_type"].as_str())
+        .unwrap_or("Node")
+}
+
+/// Node ids in number order where they are numbers, as the editor shows them.
+fn ordered(workflow: &Map<String, Value>) -> Vec<&String> {
+    let mut ids: Vec<&String> = workflow.keys().collect();
+    ids.sort_by_key(|id| (id.parse::<u64>().unwrap_or(u64::MAX), id.to_string()));
+    ids
+}
+
+/// Every text input the prompt could go to: a string-valued input with one
+/// of the usual prompt names. (An input fed by a link is not text.)
+pub fn targets(workflow: &Map<String, Value>) -> Vec<Target> {
+    ordered(workflow)
+        .into_iter()
+        .flat_map(|id| {
+            let node = &workflow[id];
+            let class = node["class_type"].as_str().unwrap_or_default();
+            let inputs = node["inputs"].as_object();
+            TEXT_INPUTS
+                .iter()
+                .filter(move |name| inputs.is_some_and(|i| i.get(**name).is_some_and(Value::is_string)))
+                .map(move |name| Target {
+                    node: id.clone(),
+                    input: name.to_string(),
+                    label: if title(node) == class {
+                        format!("{class}, node {id}")
+                    } else {
+                        format!("{} ({class}, node {id})", title(node))
+                    },
+                })
+        })
+        .collect()
+}
+
+/// The target to use when none is chosen: the first text input found
+/// walking back from a sampler's `positive` input (the positive prompt,
+/// however many nodes it passes through), else the first target.
+pub fn default_target(workflow: &Map<String, Value>) -> Option<Target> {
+    let all = targets(workflow);
+    let linked = |v: &Value| v.get(0).and_then(Value::as_str).map(String::from);
+    let mut queue: Vec<String> = ordered(workflow)
+        .into_iter()
+        .filter_map(|id| linked(&workflow[id]["inputs"]["positive"]))
+        .collect();
+    let mut seen: Vec<String> = Vec::new();
+    while !queue.is_empty() {
+        let id = queue.remove(0);
+        if seen.contains(&id) {
+            continue;
+        }
+        if let Some(t) = all.iter().find(|t| t.node == id) {
+            return Some(t.clone());
+        }
+        if let Some(inputs) = workflow.get(&id).and_then(|n| n["inputs"].as_object()) {
+            queue.extend(inputs.values().filter_map(linked));
+        }
+        seen.push(id);
+    }
+    all.into_iter().next()
+}
+
+/// A link to another node's output: `[node id, output index]`.
+fn is_link(v: &Value, workflow: &Map<String, Value>) -> bool {
+    v.as_array().is_some_and(|a| {
+        a.len() == 2 && a[0].as_str().is_some_and(|id| workflow.contains_key(id)) && a[1].is_u64()
+    })
+}
+
+/// The workflow to queue: `prompt` written to `target`, and with `seed`
+/// every number input named `seed` or `noise_seed` set to it (ComfyUI
+/// skips a run whose inputs are unchanged, so the same seed makes nothing
+/// new). None if the target is not in the workflow.
+pub fn prepare(
+    workflow: &Map<String, Value>,
+    target: &Target,
+    prompt: &str,
+    seed: Option<u64>,
+) -> Option<Map<String, Value>> {
+    let mut out = workflow.clone();
+    let slot = out
+        .get_mut(&target.node)?
+        .get_mut("inputs")?
+        .get_mut(&target.input)
+        .filter(|v| v.is_string())?;
+    *slot = json!(prompt);
+    // A wildcard node (Impact) runs on its `populated_text`, which the
+    // editor fills from `wildcard_text`; with no editor, both get the prompt.
+    if target.input == "wildcard_text" {
+        if let Some(populated) = out[&target.node]["inputs"].get_mut("populated_text").filter(|v| v.is_string()) {
+            *populated = json!(prompt);
+        }
+    }
+    for node in out.values_mut() {
+        let Some(inputs) = node["inputs"].as_object_mut() else {
+            continue;
+        };
+        // A list that is a widget's value, not a link, is sent wrapped, as
+        // ComfyUI's editor sends it: bare, the server reads it as a broken
+        // link. (The history hands it back unwrapped.)
+        for v in inputs.values_mut() {
+            if v.is_array() && !is_link(v, workflow) {
+                *v = json!({ "__value__": v.take() });
+            }
+        }
+        if let Some(seed) = seed {
+            for name in ["seed", "noise_seed"] {
+                if inputs.get(name).is_some_and(Value::is_number) {
+                    inputs.insert(name.into(), json!(seed % SEED_LIMIT));
+                }
+            }
+        }
+    }
+    Some(out)
+}
+
+/// A picture ComfyUI made, as `/view` wants it named.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Image {
+    pub filename: String,
+    pub subfolder: String,
+    /// "output" (saved) or "temp" (a preview node).
+    pub kind: String,
+}
+
+/// How a queued run stands in ComfyUI's `/history/<id>` answer.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Run {
+    /// Not in the history yet: waiting or running.
+    Pending,
+    Done(Vec<Image>),
+    Failed(String),
+}
+
+/// Read `/history/<id>`. A finished run gives its saved pictures; previews
+/// only when it saved none (they repeat the saved ones, or show working
+/// steps).
+pub fn run_state(history: &Value, id: &str) -> Run {
+    let Some(entry) = history.get(id) else {
+        return Run::Pending;
+    };
+    let status = &entry["status"];
+    if status["status_str"] == "error" {
+        let why = status["messages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|m| m[0] == "execution_error")
+            .and_then(|m| m[1]["exception_message"].as_str())
+            .unwrap_or("ComfyUI reported an error")
+            .trim()
+            .to_string();
+        return Run::Failed(why);
+    }
+    if status["completed"] != true {
+        return Run::Pending;
+    }
+    let mut images: Vec<Image> = entry["outputs"]
+        .as_object()
+        .into_iter()
+        .flat_map(|o| o.values())
+        .filter_map(|o| o["images"].as_array())
+        .flatten()
+        .filter_map(|i| {
+            Some(Image {
+                filename: i["filename"].as_str()?.to_string(),
+                subfolder: i["subfolder"].as_str().unwrap_or_default().to_string(),
+                kind: i["type"].as_str().unwrap_or("output").to_string(),
+            })
+        })
+        .collect();
+    if images.iter().any(|i| i.kind == "output") {
+        images.retain(|i| i.kind == "output");
+    }
+    Run::Done(images)
+}
+
+/// Why ComfyUI refused a workflow, from `POST /prompt`'s error answer.
+pub fn refusal(answer: &Value) -> String {
+    let mut why = answer["error"]["message"]
+        .as_str()
+        .unwrap_or("ComfyUI refused the workflow")
+        .to_string();
+    let first = answer["node_errors"]
+        .as_object()
+        .and_then(|n| n.values().next())
+        .and_then(|n| {
+            let e = &n["errors"][0];
+            Some((n["class_type"].as_str()?, e["message"].as_str()?, e["details"].as_str().unwrap_or_default()))
+        });
+    if let Some((class, message, details)) = first {
+        why = format!("{why}: {class}: {message} ({details})");
+    }
+    why
+}
+
+fn encode(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+/// The address with no trailing slash and a scheme ("127.0.0.1:8188" works).
+pub fn base(address: &str) -> String {
+    let a = address.trim().trim_end_matches('/');
+    if a.contains("://") {
+        a.to_string()
+    } else {
+        format!("http://{a}")
+    }
+}
+
+pub fn view_url(address: &str, image: &Image) -> String {
+    format!(
+        "{}/view?filename={}&subfolder={}&type={}",
+        base(address),
+        encode(&image.filename),
+        encode(&image.subfolder),
+        encode(&image.kind)
+    )
+}

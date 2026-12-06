@@ -1544,3 +1544,36 @@ locked to each other.
 Checked in the app on a throwaway folder: lock clicked, right card dragged,
 both moved; boards.json has linkLocked and the pair flush.
 
+## Generate panel: queue the board's prompt in ComfyUI (2026-12-05)
+
+Ronan wants PromptWaffle to work on top of ComfyUI: an image generation
+area, later a Workflow tab showing ComfyUI's editor. He chose to build the
+Generate panel first. Step 1, done:
+
+- Toolbar button "Generate" opens a panel beside the board
+  (app/src/generate.rs; rules in core/src/comfy.rs, tests core/tests/comfy.rs).
+- Workflow: "Use ComfyUI's last run" reads `/history?max_items=1`, which
+  holds the last queued workflow in API format, so nothing is exported by
+  hand. Kept in comfyui/workflow.json; settings in comfyui/generate.json.
+- "Prompt goes to": every string input named like a prompt; the default is
+  found by walking back from a sampler's `positive` input.
+- Generate: POST /prompt, poll /history/<id> each second, fetch pictures
+  from /view into the panel. Cancel deletes from the queue and interrupts.
+  Click a picture for the viewer; the copy button gives back its prompt.
+
+Found on Ronan's own 59-node workflow, each now handled:
+- The history hands list-valued widget inputs back bare; the server then
+  reads them as broken links. They are sent as {"__value__": [...]}, as
+  the editor sends them.
+- A seed over 32 bits put one node (PW_Grain, max 4294967295) out of range.
+  ComfyUI answered 200 and silently ran without the outputs that depend on
+  it. Seeds are now below 2^32, and a 200 with node_errors is taken off
+  the queue and reported.
+- Impact's wildcard node runs on `populated_text`, which the editor fills
+  from `wildcard_text`. Both get the prompt.
+
+Real run: test board prompt -> his workflow -> a picture back in 11 s.
+Not done: step progress (needs the websocket), a Workflow tab, picking a
+workflow file, wildcard expansion inside the sent prompt. Ronan raised
+making our own ComfyUI prompt node; not needed so far.
+

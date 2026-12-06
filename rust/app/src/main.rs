@@ -10,6 +10,7 @@ mod board_markup;
 mod character_panel;
 mod characters;
 mod dialogs;
+mod generate;
 mod icons;
 mod images;
 mod live;

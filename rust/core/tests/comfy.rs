@@ -1,0 +1,168 @@
+//! The Generate panel's workflow handling: where the prompt goes, what is
+//! queued, and what a run's history entry means.
+
+use pw_core::comfy::{
+    base, default_target, is_workflow, prepare, refusal, run_state, targets, view_url,
+    workflow_from_history, Image, Run, Settings,
+};
+use serde_json::{json, Map, Value};
+
+fn workflow() -> Map<String, Value> {
+    json!({
+        "3": {"class_type": "KSampler", "inputs": {"seed": 5, "steps": 20, "positive": ["11", 0], "negative": ["7", 0]}},
+        "4": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "model.safetensors"}},
+        "6": {"class_type": "PrimitiveStringMultiline", "_meta": {"title": "My prompt"}, "inputs": {"value": "a cat"}},
+        "7": {"class_type": "CLIPTextEncode", "inputs": {"text": "blurry", "clip": ["4", 1]}},
+        "11": {"class_type": "CLIPTextEncode", "inputs": {"text": ["6", 0], "clip": ["4", 1]}},
+        "20": {"class_type": "RandomNoise", "inputs": {"noise_seed": 9}}
+    })
+    .as_object()
+    .unwrap()
+    .clone()
+}
+
+#[test]
+fn text_inputs_are_listed_and_the_positive_one_is_the_default() {
+    let w = workflow();
+    let all = targets(&w);
+    let ids: Vec<(&str, &str)> = all.iter().map(|t| (t.node.as_str(), t.input.as_str())).collect();
+    // Node 11's text is a link, not text; the checkpoint name is not a prompt.
+    assert_eq!(ids, [("6", "value"), ("7", "text")]);
+    assert_eq!(all[0].label, "My prompt (PrimitiveStringMultiline, node 6)");
+    assert_eq!(all[1].label, "CLIPTextEncode, node 7");
+    // The sampler's positive input leads through node 11 to node 6.
+    assert_eq!(default_target(&w).unwrap().node, "6");
+}
+
+#[test]
+fn prepare_writes_the_prompt_and_a_new_seed() {
+    let w = workflow();
+    let t = default_target(&w).unwrap();
+    let out = prepare(&w, &t, "a dog, studio light", Some(42)).unwrap();
+    assert_eq!(out["6"]["inputs"]["value"], "a dog, studio light");
+    assert_eq!(out["3"]["inputs"]["seed"], 42);
+    assert_eq!(out["20"]["inputs"]["noise_seed"], 42);
+    assert_eq!(out["7"]["inputs"]["text"], "blurry");
+    // Seeds stay as they are when a new one is not wanted.
+    let kept = prepare(&w, &t, "x", None).unwrap();
+    assert_eq!(kept["3"]["inputs"]["seed"], 5);
+    // A seed past what a JSON number holds exactly is folded into range.
+    let big = prepare(&w, &t, "x", Some(u64::MAX)).unwrap();
+    assert!(big["3"]["inputs"]["seed"].as_u64().unwrap() < 1 << 32);
+    // A wildcard node runs on populated_text: it gets the prompt too.
+    let mut w = workflow();
+    w.insert("4".into(), json!({"class_type": "ImpactWildcardProcessor", "inputs": {"wildcard_text": "old", "populated_text": "old"}}));
+    let t = targets(&w).into_iter().find(|t| t.input == "wildcard_text").unwrap();
+    let out = prepare(&w, &t, "new", None).unwrap();
+    assert_eq!(out["4"]["inputs"]["wildcard_text"], "new");
+    assert_eq!(out["4"]["inputs"]["populated_text"], "new");
+}
+
+#[test]
+fn prepare_refuses_a_target_the_workflow_does_not_have() {
+    let w = workflow();
+    let mut t = default_target(&w).unwrap();
+    t.node = "99".into();
+    assert_eq!(prepare(&w, &t, "x", None), None);
+    // A linked input is not a place for text either.
+    t.node = "11".into();
+    t.input = "text".into();
+    assert_eq!(prepare(&w, &t, "x", None), None);
+}
+
+#[test]
+fn only_api_format_counts_as_a_workflow() {
+    assert!(is_workflow(&workflow()));
+    let editor = json!({"nodes": [], "links": [], "version": 0.4});
+    assert!(!is_workflow(editor.as_object().unwrap()));
+    assert!(!is_workflow(&Map::new()));
+    let history = json!({"abc": {"prompt": [1, "abc", workflow(), {}, []]}});
+    assert_eq!(workflow_from_history(&history), Some(workflow()));
+    assert_eq!(workflow_from_history(&json!({})), None);
+}
+
+#[test]
+fn history_says_pending_done_or_failed() {
+    assert_eq!(run_state(&json!({}), "id"), Run::Pending);
+    let done = json!({"id": {
+        "status": {"status_str": "success", "completed": true},
+        "outputs": {
+            "49": {"images": [{"filename": "tmp.png", "subfolder": "", "type": "temp"}]},
+            "9": {"images": [{"filename": "out 1.png", "subfolder": "a/b", "type": "output"}]},
+            "35": {"text": ["hello"]}
+        }
+    }});
+    let Run::Done(images) = run_state(&done, "id") else { panic!("not done") };
+    // A saved picture: the previews are left out.
+    assert_eq!(images.len(), 1);
+    assert_eq!(images[0].filename, "out 1.png");
+    // No saved picture: the previews are what there is.
+    let preview = json!({"id": {
+        "status": {"status_str": "success", "completed": true},
+        "outputs": {"49": {"images": [{"filename": "tmp.png", "subfolder": "", "type": "temp"}]}}
+    }});
+    let Run::Done(images) = run_state(&preview, "id") else { panic!("not done") };
+    assert_eq!(images[0].kind, "temp");
+    let failed = json!({"id": {"status": {"status_str": "error", "completed": false, "messages": [
+        ["execution_start", {}],
+        ["execution_error", {"exception_message": "CUDA out of memory\n"}]
+    ]}}});
+    assert_eq!(run_state(&failed, "id"), Run::Failed("CUDA out of memory".into()));
+}
+
+#[test]
+fn refusals_and_addresses_read_plainly() {
+    let answer = json!({
+        "error": {"message": "Prompt outputs failed validation"},
+        "node_errors": {"4": {"class_type": "CheckpointLoaderSimple", "errors": [{"message": "Value not in list", "details": "ckpt_name: 'x' not in list"}]}}
+    });
+    assert_eq!(
+        refusal(&answer),
+        "Prompt outputs failed validation: CheckpointLoaderSimple: Value not in list (ckpt_name: 'x' not in list)"
+    );
+    assert_eq!(refusal(&json!({})), "ComfyUI refused the workflow");
+    assert_eq!(base("127.0.0.1:8188/"), "http://127.0.0.1:8188");
+    assert_eq!(base(" https://box:1/ "), "https://box:1");
+    let image = Image { filename: "out 1.png".into(), subfolder: "a/b".into(), kind: "output".into() };
+    assert_eq!(
+        view_url("127.0.0.1:8188", &image),
+        "http://127.0.0.1:8188/view?filename=out%201.png&subfolder=a%2Fb&type=output"
+    );
+}
+
+#[test]
+fn settings_round_trip_and_default_when_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(Settings::load(dir.path()), Settings::default());
+    let s = Settings {
+        address: "http://box:9000".into(),
+        target: Some(("6".into(), "value".into())),
+        new_seed: false,
+    };
+    s.save(dir.path()).unwrap();
+    assert_eq!(Settings::load(dir.path()), s);
+}
+
+#[test]
+fn list_widget_values_are_wrapped_and_links_are_not() {
+    let mut w = workflow();
+    w.insert(
+        "46".into(),
+        json!({"class_type": "CreateBoundingBoxes", "inputs": {
+            "width": ["3", 0],
+            "editor_state": [{"x": 1}],
+            "pair": ["not a node", 0],
+            "empty": []
+        }}),
+    );
+    let t = default_target(&w).unwrap();
+    let out = prepare(&w, &t, "x", None).unwrap();
+    let i = &out["46"]["inputs"];
+    assert_eq!(i["width"], json!(["3", 0]));
+    assert_eq!(i["editor_state"], json!({"__value__": [{"x": 1}]}));
+    assert_eq!(i["pair"], json!({"__value__": ["not a node", 0]}));
+    assert_eq!(i["empty"], json!({"__value__": []}));
+    // Links elsewhere are untouched.
+    assert_eq!(out["11"]["inputs"]["text"], json!(["6", 0]));
+}
+

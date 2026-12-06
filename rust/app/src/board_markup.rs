@@ -168,6 +168,11 @@ pub fn MainContent() -> Element {
                                 class: "control-group",
                                 crate::live::FolderButton {}
                             }
+                            " "
+                            div {
+                                class: "control-group",
+                                crate::generate::GenerateButton {}
+                            }
                         }
                         " "
                         " "
@@ -235,6 +240,8 @@ pub fn MainContent() -> Element {
                     board::PromptBoard {}
                     " "
                     crate::metadata::MetadataPanel {}
+                    " "
+                    crate::generate::GeneratePanel {}
                 }
             }
             " "

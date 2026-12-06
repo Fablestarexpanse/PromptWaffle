@@ -246,6 +246,8 @@ pub struct Ui {
     /// The active board's cards as last saved: the next save is diffed
     /// against this to decide whether it was a change worth undoing.
     pub baseline: Signal<Option<(String, serde_json::Value)>>,
+    /// The Generate panel: ComfyUI settings, workflow, run and results.
+    pub gen: Signal<crate::generate::Gen>,
     /// The first-run tour's open step.
     pub tour: Signal<Option<usize>>,
     next_toast: Signal<u64>,
@@ -295,6 +297,7 @@ impl Ui {
             live: Signal::new(None),
             stopped_live: Signal::new(false),
             meta: Signal::new(pw_core::metadata::Saved::load(&data)),
+            gen: Signal::new(crate::generate::Gen::load(&data)),
             meta_collapsed: Signal::new(false),
             history: Signal::new(Vec::new()),
             future: Signal::new(Vec::new()),

@@ -1,0 +1,430 @@
+//! The Generate panel: queue the board's prompt in ComfyUI through its HTTP
+//! API and show the pictures that come back (pw_core::comfy has the rules).
+//! The workflow is the one ComfyUI last ran, taken from its history, so a
+//! workflow built in ComfyUI's editor needs no export.
+
+use crate::icons::Icon;
+use crate::ui::Ui;
+use base64::Engine;
+use dioxus::prelude::*;
+use pw_core::comfy::{self, Run, Settings, Target};
+use serde_json::{json, Map, Value};
+use std::hash::{BuildHasher, Hasher};
+use std::time::Duration;
+
+/// Results kept in the panel, newest first.
+const KEEP: usize = 12;
+
+/// A generated picture and the prompt that made it.
+#[derive(Clone, PartialEq)]
+pub struct Shot {
+    pub name: String,
+    /// The picture as a data: URL.
+    pub src: String,
+    pub prompt: String,
+}
+
+#[derive(Clone, PartialEq, Default)]
+pub struct Gen {
+    pub open: bool,
+    pub settings: Settings,
+    pub workflow: Option<Map<String, Value>>,
+    /// The id of the run being waited for.
+    pub running: Option<String>,
+    /// The status line and whether it is an error.
+    pub status: String,
+    pub failed: bool,
+    pub shots: Vec<Shot>,
+}
+
+impl Gen {
+    pub fn load(data: &std::path::Path) -> Gen {
+        Gen {
+            settings: Settings::load(data),
+            workflow: comfy::load_workflow(data),
+            ..Default::default()
+        }
+    }
+
+    /// Where the prompt goes: the saved choice if the workflow still has
+    /// it, else the workflow's positive prompt.
+    fn target(&self) -> Option<Target> {
+        let w = self.workflow.as_ref()?;
+        self.settings
+            .target
+            .as_ref()
+            .and_then(|(n, i)| comfy::targets(w).into_iter().find(|t| t.node == *n && t.input == *i))
+            .or_else(|| comfy::default_target(w))
+    }
+}
+
+/// ComfyUI answers refusals with a JSON body and a 4xx status, so statuses
+/// are read, not turned into errors.
+fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(30)))
+        .http_status_as_error(false)
+        .build()
+        .into()
+}
+
+/// "Could not reach ComfyUI at <address>" for a connection that failed.
+fn unreachable(address: &str, e: impl std::fmt::Display) -> String {
+    format!("Could not reach ComfyUI at {}: {e}", comfy::base(address))
+}
+
+fn get_json(address: &str, path: &str) -> Result<Value, String> {
+    let text = agent()
+        .get(&format!("{}{path}", comfy::base(address)))
+        .call()
+        .and_then(|mut r| r.body_mut().read_to_string())
+        .map_err(|e| unreachable(address, e))?;
+    serde_json::from_str(&text).map_err(|_| format!("{} did not answer as ComfyUI does", comfy::base(address)))
+}
+
+/// POST JSON; the status and the answer (Null when it is not JSON).
+fn post_json(address: &str, path: &str, body: &Value) -> Result<(u16, Value), String> {
+    let mut r = agent()
+        .post(&format!("{}{path}", comfy::base(address)))
+        .header("Content-Type", "application/json")
+        .send(body.to_string())
+        .map_err(|e| unreachable(address, e))?;
+    let status = r.status().as_u16();
+    let text = r.body_mut().read_to_string().unwrap_or_default();
+    Ok((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
+}
+
+fn fetch_shot(address: &str, image: &comfy::Image, prompt: &str) -> Option<Shot> {
+    let mut r = agent().get(&comfy::view_url(address, image)).call().ok()?;
+    if r.status() != 200 {
+        return None;
+    }
+    let bytes = r.body_mut().with_config().limit(64 * 1024 * 1024).read_to_vec().ok()?;
+    Some(Shot {
+        name: image.filename.clone(),
+        src: format!(
+            "data:{};base64,{}",
+            pw_core::images::mime_for(&image.filename),
+            base64::engine::general_purpose::STANDARD.encode(bytes)
+        ),
+        prompt: prompt.to_string(),
+    })
+}
+
+fn say(mut ui: Ui, status: impl Into<String>, failed: bool) {
+    let mut g = ui.gen.write();
+    g.status = crate::ui::plain_error(status.into());
+    g.failed = failed;
+}
+
+fn save_settings(mut ui: Ui) {
+    let data = ui.data.peek().clone();
+    let saved = ui.gen.peek().settings.save(&data);
+    if let Err(e) = saved {
+        ui.toast("error", format!("Could not save the Generate settings: {e}"));
+    }
+}
+
+/// Take the workflow ComfyUI last ran as the one to generate with.
+fn use_last_run(mut ui: Ui) {
+    let address = ui.gen.peek().settings.address.clone();
+    say(ui, "Asking ComfyUI for its last run…", false);
+    spawn(async move {
+        let got = tokio::task::spawn_blocking(move || get_json(&address, "/history?max_items=1"))
+            .await
+            .unwrap_or_else(|e| Err(e.to_string()));
+        let workflow = match got.map(|h| comfy::workflow_from_history(&h)) {
+            Ok(Some(w)) => w,
+            Ok(None) => return say(ui, "ComfyUI has no finished run yet. Run your workflow once in ComfyUI, then try again.", true),
+            Err(e) => return say(ui, e, true),
+        };
+        let data = ui.data.peek().clone();
+        if let Err(e) = comfy::save_workflow(&data, &workflow) {
+            return say(ui, format!("Could not save the workflow: {e}"), true);
+        }
+        let nodes = workflow.len();
+        {
+            let mut g = ui.gen.write();
+            g.workflow = Some(workflow);
+            // A new workflow has its own nodes: the old choice may not fit.
+            g.settings.target = None;
+        }
+        save_settings(ui);
+        say(ui, format!("Workflow loaded: {nodes} nodes."), false);
+    });
+}
+
+/// Queue the board's prompt and wait for its pictures.
+fn generate(mut ui: Ui) {
+    let g = ui.gen.peek().clone();
+    if g.running.is_some() {
+        return;
+    }
+    let (Some(workflow), Some(target)) = (g.workflow.clone(), g.target()) else {
+        return say(ui, "Load a workflow first: run it once in ComfyUI, then choose Use ComfyUI's last run.", true);
+    };
+    let prompt = crate::board::compiled_text(ui);
+    if prompt.trim().is_empty() {
+        return say(ui, "The board has no prompt yet. Add a snippet to it first.", true);
+    }
+    let seed = g
+        .settings
+        .new_seed
+        .then(|| std::collections::hash_map::RandomState::new().build_hasher().finish());
+    let Some(prepared) = comfy::prepare(&workflow, &target, &prompt, seed) else {
+        return say(ui, "The workflow no longer has the node the prompt goes to. Pick another.", true);
+    };
+    let address = g.settings.address.clone();
+    say(ui, "Sending to ComfyUI…", false);
+    // Not tied to the panel: closing it must not lose a run under way.
+    dioxus::core::spawn_forever(async move {
+        let body = json!({"prompt": prepared, "client_id": "promptwaffle"});
+        let a = address.clone();
+        let sent = tokio::task::spawn_blocking(move || post_json(&a, "/prompt", &body))
+            .await
+            .unwrap_or_else(|e| Err(e.to_string()));
+        let id = match sent {
+            Ok((200, answer)) => match answer["prompt_id"].as_str() {
+                // Queued, but with nodes ComfyUI found wrong: it would run
+                // without the outputs that depend on them. Taken back.
+                Some(id) if answer["node_errors"].as_object().is_some_and(|n| !n.is_empty()) => {
+                    let (a, body) = (address.clone(), json!({"delete": [id]}));
+                    let _ = tokio::task::spawn_blocking(move || post_json(&a, "/queue", &body)).await;
+                    return say(ui, comfy::refusal(&answer), true);
+                }
+                Some(id) => id.to_string(),
+                None => return say(ui, "ComfyUI took the workflow but gave no run id.", true),
+            },
+            Ok((_, answer)) => return say(ui, comfy::refusal(&answer), true),
+            Err(e) => return say(ui, e, true),
+        };
+        ui.gen.write().running = Some(id.clone());
+        let started = std::time::Instant::now();
+        let outcome = loop {
+            say(ui, format!("Generating… {} s", started.elapsed().as_secs()), false);
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            // Cancel clears `running`.
+            if ui.gen.peek().running.as_deref() != Some(&id) {
+                return;
+            }
+            let (a, path) = (address.clone(), format!("/history/{id}"));
+            match tokio::task::spawn_blocking(move || get_json(&a, &path)).await {
+                Ok(Ok(history)) => match comfy::run_state(&history, &id) {
+                    Run::Pending => {}
+                    done => break Ok(done),
+                },
+                Ok(Err(e)) => break Err(e),
+                Err(e) => break Err(e.to_string()),
+            }
+        };
+        ui.gen.write().running = None;
+        let images = match outcome {
+            Ok(Run::Done(images)) => images,
+            Ok(Run::Failed(why)) => return say(ui, format!("ComfyUI stopped: {why}"), true),
+            Ok(Run::Pending) => return,
+            Err(e) => return say(ui, e, true),
+        };
+        if images.is_empty() {
+            return say(ui, "The run finished but made no picture. The workflow needs a Save Image or Preview Image node.", true);
+        }
+        let shots = tokio::task::spawn_blocking(move || {
+            images.iter().filter_map(|i| fetch_shot(&address, i, &prompt)).collect::<Vec<_>>()
+        })
+        .await
+        .unwrap_or_default();
+        if shots.is_empty() {
+            return say(ui, "The run finished but its picture could not be read from ComfyUI.", true);
+        }
+        let n = shots.len();
+        {
+            let mut g = ui.gen.write();
+            g.shots.splice(0..0, shots);
+            g.shots.truncate(KEEP);
+        }
+        say(ui, format!("Done in {} s: {n} {}.", started.elapsed().as_secs(), if n == 1 { "picture" } else { "pictures" }), false);
+    });
+}
+
+/// Stop waiting, and tell ComfyUI to drop the run (queued or running).
+fn cancel(mut ui: Ui) {
+    let Some(id) = ui.gen.write().running.take() else {
+        return;
+    };
+    let address = ui.gen.peek().settings.address.clone();
+    say(ui, "Cancelled.", false);
+    spawn(async move {
+        let _ = tokio::task::spawn_blocking(move || {
+            // Still queued: taken off the queue. Running: interrupted (the
+            // id keeps another client's run from being stopped).
+            let _ = post_json(&address, "/queue", &json!({"delete": [id]}));
+            let _ = post_json(&address, "/interrupt", &json!({"prompt_id": id}));
+        })
+        .await;
+    });
+}
+
+/// The toolbar button that shows or hides the panel.
+#[component]
+pub fn GenerateButton() -> Element {
+    let mut ui = use_context::<Ui>();
+    let open = ui.gen.read().open;
+    rsx! {
+        button {
+            id: "generateToggleBtn",
+            class: if open { "control-btn active" } else { "control-btn" },
+            title: "Generate images from this board's prompt with ComfyUI",
+            aria_pressed: "{open}",
+            onclick: move |_| ui.gen.write().open = !open,
+            Icon { name: "zap" }
+            " "
+            span { "Generate" }
+        }
+    }
+}
+
+#[component]
+pub fn GeneratePanel() -> Element {
+    let mut ui = use_context::<Ui>();
+    let g = ui.gen.read().clone();
+    if !g.open {
+        return rsx! {};
+    }
+    let targets = g.workflow.as_ref().map(comfy::targets).unwrap_or_default();
+    let chosen = g.target();
+    let running = g.running.is_some();
+    let nodes = g.workflow.as_ref().map_or(0, Map::len);
+    rsx! {
+        aside { id: "generatePanel", class: "generate-panel", aria_label: "Generate with ComfyUI",
+            div { class: "generate-head",
+                h3 { "Generate" }
+                button {
+                    class: "generate-close",
+                    title: "Hide the Generate panel",
+                    aria_label: "Hide the Generate panel",
+                    onclick: move |_| ui.gen.write().open = false,
+                    Icon { name: "x" }
+                }
+            }
+            label { class: "generate-field",
+                span { "ComfyUI address" }
+                input {
+                    id: "generateAddress",
+                    r#type: "text",
+                    value: "{g.settings.address}",
+                    placeholder: comfy::DEFAULT_ADDRESS,
+                    spellcheck: "false",
+                    onchange: move |e| {
+                        let v = e.value();
+                        ui.gen.write().settings.address = if v.trim().is_empty() { comfy::DEFAULT_ADDRESS.into() } else { v.trim().to_string() };
+                        save_settings(ui);
+                    },
+                }
+            }
+            div { class: "generate-field",
+                span { "Workflow" }
+                p { class: "generate-note",
+                    if nodes == 0 {
+                        "None yet. Run your workflow once in ComfyUI, then load it here."
+                    } else {
+                        "{nodes} nodes, from ComfyUI's last run."
+                    }
+                }
+                button {
+                    id: "generateUseLastBtn",
+                    class: "generate-btn",
+                    disabled: running,
+                    onclick: move |_| use_last_run(ui),
+                    Icon { name: "download" }
+                    " Use ComfyUI's last run"
+                }
+            }
+            if !targets.is_empty() {
+                label { class: "generate-field",
+                    span { "Prompt goes to" }
+                    select {
+                        id: "generateTarget",
+                        disabled: running,
+                        onchange: move |e| {
+                            let v = e.value();
+                            if let Some((node, input)) = v.split_once('|') {
+                                ui.gen.write().settings.target = Some((node.to_string(), input.to_string()));
+                                save_settings(ui);
+                            }
+                        },
+                        for t in targets {
+                            option {
+                                value: "{t.node}|{t.input}",
+                                selected: chosen.as_ref() == Some(&t),
+                                "{t.label}"
+                            }
+                        }
+                    }
+                }
+                label { class: "generate-check",
+                    input {
+                        id: "generateNewSeed",
+                        r#type: "checkbox",
+                        checked: g.settings.new_seed,
+                        onchange: move |e| {
+                            ui.gen.write().settings.new_seed = e.checked();
+                            save_settings(ui);
+                        },
+                    }
+                    span { "New seed each run" }
+                }
+            }
+            if running {
+                button { id: "generateCancelBtn", class: "generate-btn", onclick: move |_| cancel(ui),
+                    Icon { name: "square" }
+                    " Cancel"
+                }
+            } else {
+                button {
+                    id: "generateBtn",
+                    class: "generate-btn primary",
+                    disabled: nodes == 0,
+                    onclick: move |_| generate(ui),
+                    Icon { name: "play" }
+                    " Generate"
+                }
+            }
+            p {
+                id: "generateStatus",
+                class: if g.failed { "generate-status failed" } else { "generate-status" },
+                role: "status",
+                "{g.status}"
+            }
+            div { class: "generate-shots",
+                for (i, shot) in g.shots.into_iter().enumerate() {
+                    div { key: "{i}-{shot.name}", class: "generate-shot",
+                        button {
+                            class: "generate-shot-view",
+                            title: "{shot.prompt}",
+                            aria_label: "View {shot.name} full size",
+                            onclick: {
+                                let shot = shot.clone();
+                                move |_| ui.viewer.set(Some(crate::images::Viewer {
+                                    title: shot.name.clone(),
+                                    alt: shot.prompt.clone(),
+                                    path: String::new(),
+                                    src: Some(shot.src.clone()),
+                                }))
+                            },
+                            img { src: "{shot.src}", alt: "{shot.prompt}" }
+                        }
+                        button {
+                            class: "generate-shot-copy",
+                            title: "Copy the prompt that made this picture",
+                            aria_label: "Copy the prompt that made this picture",
+                            onclick: move |_| {
+                                crate::board::write_clipboard(&shot.prompt);
+                                ui.toast("success", "Prompt copied");
+                            },
+                            Icon { name: "copy" }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

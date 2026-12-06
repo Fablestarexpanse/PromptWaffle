@@ -836,7 +836,7 @@ fn toggle_card_colors(mut ui: Ui) {
 }
 
 /// The active board's compiled prompt, as #compiledPrompt's textContent.
-fn compiled_text(ui: Ui) -> String {
+pub(crate) fn compiled_text(ui: Ui) -> String {
     let boards = ui.boards.peek();
     let parts = boards
         .get(&ui.active_board_id.peek())

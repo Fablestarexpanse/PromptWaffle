@@ -8170,3 +8170,168 @@ mark.search-hit {
   outline: 2px solid var(--accent-primary);
   outline-offset: 2px;
 }
+/* The Generate panel: queue the board's prompt in ComfyUI and show what
+   comes back. A fixed column beside the board. */
+.generate-panel {
+  flex: 0 0 264px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  overflow-y: auto;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  font-size: 0.8125rem;
+}
+.generate-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.generate-head h3 {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.generate-close {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.generate-close:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.generate-close svg,
+.generate-btn svg,
+.generate-shot-copy svg {
+  width: 14px;
+  height: 14px;
+}
+.generate-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.generate-field > span {
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+}
+.generate-field input,
+.generate-field select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 9px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font: inherit;
+}
+.generate-note {
+  margin: 0;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+.generate-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.generate-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 10px;
+  background: transparent;
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+.generate-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+.generate-btn.primary {
+  background: var(--accent-primary);
+  border-color: var(--accent-primary);
+  color: var(--text-on-accent);
+  font-weight: 600;
+}
+.generate-btn.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+.generate-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.generate-status {
+  margin: 0;
+  min-height: 1.4em;
+  color: var(--text-secondary);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.generate-status.failed {
+  color: #fca5a5;
+}
+.generate-shots {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.generate-shot {
+  position: relative;
+}
+.generate-shot-view {
+  display: block;
+  width: 100%;
+  padding: 0;
+  background: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  cursor: pointer;
+}
+.generate-shot-view img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+}
+.generate-shot-copy {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.generate-panel button:focus-visible,
+.generate-panel input:focus-visible,
+.generate-panel select:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
