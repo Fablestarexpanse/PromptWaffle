@@ -36,6 +36,25 @@ pub fn data_url(ui: Ui, image: &Map<String, Value>) -> Option<String> {
     Some(url)
 }
 
+/// A character's picture (`imagePathN`, relative to the data folder) as a
+/// data: URL. The file can be replaced under the same name, so the cache
+/// also goes by its modified time.
+pub fn portrait_url(data: &std::path::Path, rel: &str) -> Option<String> {
+    static PORTRAITS: LazyLock<Mutex<HashMap<PathBuf, (std::time::SystemTime, String)>>> =
+        LazyLock::new(Default::default);
+    let file = pw_core::characters::image_file(data, rel).filter(|_| !rel.is_empty())?;
+    let modified = std::fs::metadata(&file).and_then(|m| m.modified()).ok()?;
+    let mut cache = PORTRAITS.lock().ok()?;
+    if let Some((at, url)) = cache.get(&file) {
+        if *at == modified {
+            return Some(url.clone());
+        }
+    }
+    let url = file_data_url(&file, rel)?;
+    cache.insert(file, (modified, url.clone()));
+    Some(url)
+}
+
 /// A file as a data: URL, typed by `name`'s extension; None if unreadable.
 pub fn file_data_url(file: &std::path::Path, name: &str) -> Option<String> {
     let bytes = std::fs::read(file).ok()?;

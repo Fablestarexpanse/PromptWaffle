@@ -13,6 +13,13 @@ break anything").
   (interactive), init and shape (PRODUCT.md exists), and foundations (changes
   outside the UI).
 
+NEXT (2026-12-05, later): character portraits, on `redesign` only (approved from a screenshot; not on `main`)
+(visual). Four starter portraits generated on his ComfyUI (Moss workflow) and kept as
+`snippets/characters/images/<id>_1.jpg` (512x768); `make-starter-library.py` writes `imagePath1` when
+the file exists. A character's board card shows `imagePath1` at its left (`images::portrait_url`,
+`.card-portrait`). Still asked for, not started: a way to save a board (meaning not yet clear), and
+video scenes for new snippet and folders.
+
 NEXT (2026-12-05): merge button committed on `redesign` (dab6751), not on `main` (waits on Ronan's
 word). Demo video rig lives in the session scratchpad (`vid/build.sh`, `vid/cards.py` for the logo
 intro/outro); output `promptwaffle-demo.mp4` (untracked). The Workflow scene's ComfyUI graph with the

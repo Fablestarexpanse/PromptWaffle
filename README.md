@@ -29,7 +29,7 @@ The app opens with a short tour that points at each part of the window.
 
 - **Library**: snippets in folders, with tags, search, rename and move.
 - **Boards**: one board per prompt; cards can be coloured, locked, resized, snapped into phrases, and undone with Ctrl+Z.
-- **Character Builder**: build a character from fields and reference pictures.
+- **Character Builder**: build a character from fields and reference pictures; its card on the board carries the picture.
 - **Wildcard Studio**: roll a prompt from a profile and lists of alternatives.
 - **Images**: reference images on the board, and a watched folder that shows the newest picture.
 - **ComfyUI**: a node that always holds the open board's prompt, a Generate panel that runs your own workflow, and ComfyUI's editor inside the PromptWaffle window.

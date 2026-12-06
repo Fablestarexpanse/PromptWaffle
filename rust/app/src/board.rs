@@ -143,7 +143,14 @@ pub fn PromptBoard() -> Element {
                 .extra
                 .get("promptkit")
                 .is_some_and(|v| !v.is_null() && v != false);
-            (c, card_tags(s).to_vec(), s.text.clone(), promptkit)
+            // A character's card carries its first picture at the front.
+            let portrait = s
+                .extra
+                .get("characterData")
+                .and_then(|c| c.get("imagePath1"))
+                .and_then(|p| p.as_str())
+                .and_then(|p| crate::images::portrait_url(&ui.data.peek(), p));
+            (c, card_tags(s).to_vec(), s.text.clone(), promptkit, portrait)
         })
         .collect();
     let order = board.map(|b| boards.compile_order(b)).unwrap_or_default();
@@ -233,13 +240,14 @@ pub fn PromptBoard() -> Element {
             div { class: "board-placeholder", style: placeholder,
                 "Click or drag a snippet to add it to the board"
             }
-            for (card, tags, text, promptkit) in cards {
+            for (card, tags, text, promptkit, portrait) in cards {
                 BoardCard {
                     key: "{card.id}",
                     card: card.clone(),
                     tags,
                     text: card.custom_text.clone().or(text.filter(|t| !t.is_empty())).unwrap_or_else(|| "No text available".into()),
                     promptkit,
+                    portrait,
                     order: order.iter().position(|id| *id == card.id).map(|i| i + 1),
                     total,
                     bg: bg_of(&card),
@@ -299,6 +307,8 @@ struct BoardCardProps {
     text: String,
     bg: String,
     promptkit: bool,
+    /// A character's picture, as a data URL.
+    portrait: Option<String>,
     /// Place in the compiled prompt; None when the card adds no text.
     order: Option<usize>,
     total: usize,
@@ -318,6 +328,9 @@ fn BoardCard(props: BoardCardProps) -> Element {
     }
     if ui.merged.read().as_deref() == Some(c.id.as_str()) {
         class.push("just-merged");
+    }
+    if props.portrait.is_some() {
+        class.push("has-portrait");
     }
     if c.width <= 220.0 {
         class.push("min-width");
@@ -415,6 +428,9 @@ fn BoardCard(props: BoardCardProps) -> Element {
                     promptkit,
                 }));
             },
+            if let Some(src) = props.portrait.clone() {
+                img { class: "card-portrait", src, alt: "", draggable: "false" }
+            }
             div {
                 // No tags: the header is just the badge, with no divider
                 // under an empty row (critique 8 F33).

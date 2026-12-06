@@ -8519,3 +8519,20 @@ mark.search-hit {
 @media (prefers-reduced-motion: reduce) {
   .board-card.just-merged { animation: none; }
 }
+
+/* A character's card: its picture at the front, the text beside it. */
+.board-card.has-portrait {
+  padding-left: 104px;
+}
+
+.board-card .card-portrait {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 92px;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  pointer-events: none;
+  border-right: 1px solid rgba(0, 0, 0, 0.25);
+}

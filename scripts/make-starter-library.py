@@ -127,6 +127,9 @@ for i, (name, gender, age, hair, eyes, clothing, style, personality, tags) in en
     cid = f"char_{at}_starter{i + 1}"
     file = f"snippets/characters/{name}_{cid}.json"
     tag_list = [t.strip() for t in tags.split(",")]
+    # The portrait, if one has been made (generated once, kept in the repo).
+    image = f"snippets/characters/images/{cid}_1.jpg"
+    portrait = {"imagePath1": image} if os.path.exists(image) else {}
     write(file, {
         "name": name,
         "text": ", ".join([gender, age, hair, eyes, clothing, style, personality, tags]),
@@ -136,7 +139,7 @@ for i, (name, gender, age, hair, eyes, clothing, style, personality, tags) in en
             "id": cid, "name": name, "gender": gender, "age": age, "hair": hair,
             "eyes": eyes, "clothing": clothing, "style": style,
             "personality": personality, "tags": tags, "created": at,
-            "modified": at, "genitals": "", "filePath": file,
+            "modified": at, "genitals": "", "filePath": file, **portrait,
         },
     })
 

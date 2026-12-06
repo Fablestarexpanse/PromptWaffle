@@ -10,7 +10,8 @@ All notable changes to PromptWaffle will be documented in this file.
 - Cards snap into chains; a chain is one phrase in the prompt and moves as one.
 - **Merge** on the joint between two snapped cards makes them one card and one new snippet in **Merged Snippets**.
 - ComfyUI: the PromptWaffle Prompt node, the Generate panel and the Workflow view.
-- Starter library for a new install: 31 example snippets in six folders, four example boards, four characters and fuller wildcard lists (replaces the three Start Here snippets). Existing libraries are not touched.
+- Starter library for a new install: 31 example snippets in six folders, four example boards, four characters with portraits and fuller wildcard lists (replaces the three Start Here snippets). Existing libraries are not touched.
+- A character's card on the board shows the character's first picture at its left edge.
 - Generate panel: generated pictures are shown whole (they were cropped to a square), with **Reference**, **Character**, **Snippet** and **Copy** under each.
 - Generate panel: the seed is shown and can be typed, with **Random**, **Hold**, **Forward** and **Back** for what it does after each run (replaces the "New seed each run" checkbox). Each picture shows its seed, which one click reuses, and has **Remove**.
 - Generate panel: **Use the open workflow** loads the workflow open in the Workflow view, so it no longer has to be run once in ComfyUI first.
