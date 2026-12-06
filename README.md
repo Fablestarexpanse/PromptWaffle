@@ -74,9 +74,7 @@ Pull requests are not being accepted yet while the app is still changing quickly
 
 ## Support
 
-If PromptWaffle is useful to you, you can support it on Ko-fi, star the repository, or tell other creators about it.
-
-[![ko-fi](https://storage.ko-fi.com/cdn/kofi2.png?v=3)](https://ko-fi.com/promptwaffle)
+If PromptWaffle is useful to you, star the repository or tell other creators about it.
 
 ## License
 
