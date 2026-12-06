@@ -194,6 +194,14 @@ pub fn upload(ui: Ui) {
         let Some(files) = pick_images().await else {
             return;
         };
+        add_files(ui, files);
+    });
+}
+
+/// Add these image files to the open board as reference images (the
+/// board's limit and a missing board are refused with a message).
+pub fn add_files(ui: Ui, files: Vec<std::path::PathBuf>) {
+    {
         if files.is_empty() {
             return;
         }
@@ -241,7 +249,7 @@ pub fn upload(ui: Ui) {
             }
         }
         crate::board::save(ui);
-    });
+    }
 }
 
 /// The image file dialog's answer (None: cancelled). With

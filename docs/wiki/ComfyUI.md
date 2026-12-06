@@ -25,7 +25,14 @@ By hand: copy `comfyui-node\promptwaffle` into ComfyUI's `custom_nodes` folder a
 2. PromptWaffle says how many nodes it loaded. The workflow is kept until you load another, so do this again after changing it in ComfyUI.
 3. **Prompt goes to**: the text input that will receive the board's prompt. The PromptWaffle Prompt node is picked if the workflow has one; otherwise the text the sampler's positive input leads to. Pick another if that is wrong.
 4. **New seed each run**: on, every run gets a new seed; off, the workflow's seeds are kept.
-5. **Generate**. The panel shows the time while it runs and the pictures when it is done. Each picture has a button to copy the prompt that made it.
+5. **Generate**. The panel shows the time while it runs and the pictures when it is done. Each picture is shown whole, whatever its shape; click it to see it full size.
+
+Under each picture:
+
+- **Reference** adds it to the open board as a reference image.
+- **Character** opens Character Builder with it as a reference picture, in the first free image slot.
+- **Snippet** saves the prompt that made it as one snippet.
+- **Copy** copies that prompt.
 
 If ComfyUI refuses the workflow or stops with an error, the panel shows ComfyUI's message.
 

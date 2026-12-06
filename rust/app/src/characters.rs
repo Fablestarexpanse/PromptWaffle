@@ -397,6 +397,29 @@ fn picked(ui: Ui, n: usize, files: Vec<dioxus::html::FileData>) {
     });
 }
 
+/// Open the builder with `bytes` as a reference picture: in the first free
+/// image slot of the draft that is there, or of a new character. Returns
+/// false (and says why) when both slots are taken.
+pub fn open_with_image(mut ui: Ui, name: String, bytes: Vec<u8>) -> bool {
+    open(ui);
+    let free = {
+        let b = ui.builder.peek();
+        (0..2).find(|&i| {
+            b.pending[i].is_none() && (b.cleared[i] || b.current.get(&format!("imagePath{}", i + 1)).is_empty())
+        })
+    };
+    let Some(i) = free else {
+        ui.toast("warning", "This character already has two pictures. Remove one, or start a new character.");
+        return false;
+    };
+    let mut b = ui.builder.write();
+    b.pending[i] = Some(Picked { bytes, name });
+    b.cleared[i] = false;
+    let data = ui.data.peek().clone();
+    b.refresh_urls(&data);
+    true
+}
+
 /// handleImageUpload's checks: an image type, 5 MB at most.
 fn accept(name: &str, size: u64) -> bool {
     let ext = name.rsplit('.').next().unwrap_or("").to_lowercase();

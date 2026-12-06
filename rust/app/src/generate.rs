@@ -364,6 +364,19 @@ pub fn GenerateButton() -> Element {
 #[component]
 pub fn GeneratePanel() -> Element {
     let mut ui = use_context::<Ui>();
+    // With `PW_TEST_SHOTS` set (image paths, `;` between them) the panel
+    // starts with those as generated pictures, so what is done with a
+    // picture can be tried without a ComfyUI run. As PW_TEST_DIALOG_FILE.
+    use_hook(move || {
+        let Some(list) = std::env::var_os("PW_TEST_SHOTS") else { return };
+        for path in list.to_string_lossy().split(';').filter(|p| !p.is_empty()) {
+            let file = std::path::Path::new(path);
+            let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            if let Some(src) = crate::images::file_data_url(file, &name) {
+                ui.gen.write().shots.push(Shot { name, src, prompt: "a test prompt, for a test picture".into() });
+            }
+        }
+    });
     let g = ui.gen.read().clone();
     if !g.open {
         return rsx! {};
@@ -500,20 +513,86 @@ pub fn GeneratePanel() -> Element {
                             },
                             img { src: "{shot.src}", alt: "{shot.prompt}" }
                         }
-                        button {
-                            class: "generate-shot-copy",
-                            title: "Copy the prompt that made this picture",
-                            aria_label: "Copy the prompt that made this picture",
-                            onclick: move |_| {
-                                crate::board::write_clipboard(&shot.prompt);
-                                ui.toast("success", "Prompt copied");
-                            },
-                            Icon { name: "copy" }
+                        div { class: "generate-shot-actions",
+                            button {
+                                class: "generate-shot-act",
+                                title: "Add this picture to the board as a reference image",
+                                onclick: { let shot = shot.clone(); move |_| as_reference(ui, &shot) },
+                                Icon { name: "image" }
+                                "Reference"
+                            }
+                            button {
+                                class: "generate-shot-act",
+                                title: "Start a character with this picture as its reference image",
+                                onclick: { let shot = shot.clone(); move |_| as_character(ui, &shot) },
+                                Icon { name: "user-plus" }
+                                "Character"
+                            }
+                            button {
+                                class: "generate-shot-act",
+                                title: "Save the prompt that made this picture as one snippet",
+                                onclick: { let shot = shot.clone(); move |_| {
+                                    ui.modal.set(crate::ui::Modal::NewSnippet {
+                                        folder: String::new(),
+                                        text: shot.prompt.clone(),
+                                        tags: String::new(),
+                                        compiled: true,
+                                    });
+                                } },
+                                Icon { name: "file-plus" }
+                                "Snippet"
+                            }
+                            button {
+                                class: "generate-shot-act",
+                                title: "Copy the prompt that made this picture",
+                                aria_label: "Copy the prompt that made this picture",
+                                onclick: move |_| {
+                                    crate::board::write_clipboard(&shot.prompt);
+                                    ui.toast("success", "Prompt copied");
+                                },
+                                Icon { name: "copy" }
+                                "Copy"
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/// The picture's bytes, out of its data: URL.
+fn shot_bytes(shot: &Shot) -> Option<Vec<u8>> {
+    let b64 = shot.src.split_once(";base64,")?.1;
+    base64::Engine::decode(&base64::engine::general_purpose::STANDARD, b64).ok()
+}
+
+/// Put a generated picture on the open board as a reference image.
+fn as_reference(mut ui: Ui, shot: &Shot) {
+    // add_image copies from a file: the picture goes through a temp one.
+    let dir = std::env::temp_dir().join("promptwaffle-shots");
+    let file = dir.join(std::path::Path::new(&shot.name).file_name().unwrap_or("picture.png".as_ref()));
+    let wrote = shot_bytes(shot)
+        .ok_or_else(|| "the picture could not be read".to_string())
+        .and_then(|b| {
+            std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&file, b)).map_err(|e| e.to_string())
+        });
+    match wrote {
+        Ok(()) => {
+            crate::images::add_files(ui, vec![file.clone()]);
+            let _ = std::fs::remove_file(&file);
+        }
+        Err(e) => ui.toast("error", format!("Could not add the picture: {e}")),
+    }
+}
+
+/// Open Character Builder with a generated picture as a reference image.
+fn as_character(mut ui: Ui, shot: &Shot) {
+    match shot_bytes(shot) {
+        Some(bytes) => {
+            crate::characters::open_with_image(ui, shot.name.clone(), bytes);
+        }
+        None => ui.toast("error", "The picture could not be read."),
     }
 }
 

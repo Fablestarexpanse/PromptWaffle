@@ -1982,3 +1982,21 @@ so the editor hides and comes back with its state. Checked with Character
 Builder over the Workflow view in the demo copy; the picture viewer itself
 was not opened there (no generated picture in the demo copy), it matches
 the same selector.
+
+## Generated pictures: whole picture, and what to do with one (2026-12-05)
+
+Ronan: "i wish i could see full image no matter shape ... a way to put it as
+a refrence image or save it as a character or save the prompt as a full
+snippet". Shots were a 2-column grid of square crops with one copy button.
+Now one per row, uncropped (max 60vh), and four buttons under each:
+Reference (`images::add_files`, split out of `upload`), Character
+(`characters::open_with_image`: first free slot of the draft or a new
+character; refuses when both are taken), Snippet (the "Save prompt as
+snippet" dialog with that picture's prompt), Copy.
+`PW_TEST_SHOTS` (image paths, `;` between) preloads the panel with
+pictures so this can be tried without a run, like PW_TEST_DIALOG_FILE.
+Tried all four with it in the demo copy. Not tried with a real generated
+picture: the one run attempted failed inside ComfyUI (the unsaved 10-node
+test workflow pairs a Fibo model with the wrong text encoder).
+Seen, left alone: adding a reference image makes the toolbar two rows tall
+at 1500 px with the Generate panel open.

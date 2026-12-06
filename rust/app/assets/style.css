@@ -8871,3 +8871,44 @@ mark.search-hit {
 .folder-header:focus-within .folder-header-left {
   padding-right: 116px;
 }
+
+/* Generated pictures: the whole picture whatever its shape (they were
+   cropped to a square), one per row, with what can be done with it under. */
+.generate-shots {
+  grid-template-columns: 1fr;
+}
+.generate-shot-view img {
+  aspect-ratio: auto;
+  height: auto;
+  max-height: 60vh;
+  object-fit: contain;
+}
+.generate-shot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+.generate-shot-act {
+  flex: 1 1 calc(50% - 4px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 6px;
+  background: transparent;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.generate-shot-act:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.generate-shot-act svg {
+  width: 13px;
+  height: 13px;
+}
