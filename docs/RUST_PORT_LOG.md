@@ -1617,7 +1617,7 @@ Ronan: "our own prompt node that shows the color sections of the prompts
 in the prompt node as we change it in our program"; for Nodes 2.0; named
 like the tool; clear install steps in the repo.
 
-- The pack is `comfyui/promptwaffle` (node class `PromptWafflePrompt`,
+- The pack is `comfyui-node/promptwaffle` (node class `PromptWafflePrompt`,
   shown as "PromptWaffle Prompt", category PromptWaffle). One hidden
   `text` widget (what runs and what a saved workflow keeps), one STRING
   output, and a DOM widget that draws the sections in the cards' colours.
@@ -1630,7 +1630,7 @@ like the tool; clear install steps in the repo.
   the last one. So it works in the Workflow view and in a browser alike.
 - Generate's default target is this node when the workflow has one.
 - Install: `install-comfyui-node.bat` (asks for the ComfyUI folder, copies
-  the pack, remembers the folder in the ignored comfyui/installed-to.txt);
+  the pack, remembers the folder in the ignored comfyui-node/installed-to.txt);
   update.bat repeats the copy. README has the steps. Installed on Ronan's
   ComfyUI at F:\Stability Matrix\Packages\ComfyUI on his word; it loads at
   his next ComfyUI restart.
@@ -1639,3 +1639,4 @@ Real run, on a second ComfyUI started on port 8199 with only this pack and
 Nodes 2.0 on (his own left running): the node showed the test board's two
 coloured sections; adding a third card from the sidebar while in the
 Workflow view redrew it at once, and the node's text followed.
+(The pack sits in comfyui-node/, not comfyui/: .gitignore ignores any folder named comfyui, and the first commit went out without the pack.)

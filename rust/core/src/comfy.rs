@@ -25,7 +25,7 @@ const TEXT_INPUTS: [&str; 8] = [
 /// ComfyUI drops every output that depends on a node it finds out of range.
 const SEED_LIMIT: u64 = 1 << 32;
 
-/// The class of PromptWaffle's own ComfyUI node (comfyui/promptwaffle).
+/// The class of PromptWaffle's own ComfyUI node (comfyui-node/promptwaffle).
 pub const PROMPT_NODE: &str = "PromptWafflePrompt";
 
 /// What that node's pack is sent (`POST /promptwaffle/prompt`) when the
