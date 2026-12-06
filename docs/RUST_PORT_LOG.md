@@ -13,12 +13,10 @@ break anything").
   (interactive), init and shape (PRODUCT.md exists), and foundations (changes
   outside the UI).
 
-NEXT (2026-12-05): merge button built, UNCOMMITTED on `redesign` (core `Boards::merge_cards` + test,
-app `.card-merge` tab under the joint lock, `just-merged` flash). Shown in the demo video; waits on
-Ronan's word, then README/CHANGELOG/wiki in the same commit. Demo video rig lives in the session
-scratchpad (`vid/build.sh`, `vid/cards.py` for the logo intro/outro); output `promptwaffle-demo.mp4`
-(untracked). The Workflow scene's ComfyUI graph with the PromptWaffle node exists only in the test
-copy's webview, not in Ronan's own ComfyUI.
+NEXT (2026-12-05): merge button committed on `redesign` (dab6751), not on `main` (waits on Ronan's
+word). Demo video rig lives in the session scratchpad (`vid/build.sh`, `vid/cards.py` for the logo
+intro/outro); output `promptwaffle-demo.mp4` (untracked). The Workflow scene's ComfyUI graph with the
+PromptWaffle node exists only in the test copy's webview, not in Ronan's own ComfyUI.
 
 NEXT: 2.0.0 prepared on `rust-port` (Electron removed, tag
 `v1-electron-final` = last commit with it, version 2.0.0, installer built
