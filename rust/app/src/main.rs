@@ -53,6 +53,19 @@ fn inter_css() -> String {
 }
 const LOGO_SVG: &[u8] = include_bytes!("../assets/logo.svg");
 
+/// The logo build.rs put in the exe (resource 1), for the title bar and the
+/// taskbar. None where there is no such resource: the window keeps the
+/// system's plain icon.
+pub(crate) fn app_icon() -> Option<dioxus::desktop::tao::window::Icon> {
+    #[cfg(windows)]
+    {
+        use dioxus::desktop::tao::platform::windows::IconExtWindows;
+        dioxus::desktop::tao::window::Icon::from_resource(1, None).ok()
+    }
+    #[cfg(not(windows))]
+    None
+}
+
 /// Read at startup and again after a backup import; `Main` turns it into
 /// the `Ui` signals.
 #[derive(Clone)]
@@ -164,6 +177,7 @@ fn main() {
 
     let window = WindowBuilder::new()
         .with_title("PromptWaffle")
+        .with_window_icon(app_icon())
         .with_inner_size(LogicalSize::new(1400.0, 900.0));
     dioxus::LaunchBuilder::desktop()
         .with_cfg(

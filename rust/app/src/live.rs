@@ -370,6 +370,7 @@ fn open_window(img: LiveImage) {
         .map_or("", |(css, _)| css);
     let window = WindowBuilder::new()
         .with_title("Image Viewer - PromptWaffle")
+        .with_window_icon(crate::app_icon())
         .with_inner_size(LogicalSize::new(600.0, 500.0))
         .with_min_inner_size(LogicalSize::new(300.0, 200.0))
         .with_decorations(false)
