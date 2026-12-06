@@ -364,39 +364,43 @@ pub fn WildcardStudio() -> Element {
                 div { class: "promptkit-left",
                     div { class: "promptkit-section promptkit-profiles",
                         h3 { "Profile" }
-                        select {
-                            id: "promptKitProfileSelect",
-                            value: "{s.profile}",
-                            onchange: move |e| ui.studio.write().profile = e.value(),
-                            option { value: "", selected: s.profile.is_empty(), "Select a profile…" }
-                            for p in s.profiles.iter() {
-                                option { value: "{p.id}", selected: p.id == s.profile, "{p.label()}" }
+                        // The dropdown and, beside it, the way to make a
+                        // new one (rare, so its form stays folded).
+                        div { class: "profile-row",
+                            select {
+                                id: "promptKitProfileSelect",
+                                value: "{s.profile}",
+                                onchange: move |e| ui.studio.write().profile = e.value(),
+                                option { value: "", selected: s.profile.is_empty(), "Select a profile…" }
+                                for p in s.profiles.iter() {
+                                    option { value: "{p.id}", selected: p.id == s.profile, "{p.label()}" }
+                                }
+                            }
+                            button {
+                                id: "profileCreatorToggle",
+                                class: "promptkit-btn promptkit-btn-secondary profile-new-btn",
+                                title: if creating { "Close the new profile form" } else { "Create a new profile" },
+                                aria_expanded: "{creating}",
+                                aria_controls: "profileCreatorForm",
+                                onclick: move |_| {
+                                    let mut s = ui.studio.write();
+                                    s.profile_form_open = !creating;
+                                    if creating {
+                                        s.profile_name.clear();
+                                        s.profile_description.clear();
+                                        s.profile_positive.clear();
+                                    }
+                                },
+                                if creating {
+                                    Icon { name: "x" }
+                                } else {
+                                    Icon { name: "plus" }
+                                }
+                                "New"
                             }
                         }
                     }
                     div { class: "promptkit-section promptkit-profile-creator",
-                        // Rare next to picking wildcards, so folded until asked for.
-                        button {
-                            id: "profileCreatorToggle",
-                            class: "promptkit-disclosure",
-                            aria_expanded: "{creating}",
-                            aria_controls: "profileCreatorForm",
-                            onclick: move |_| {
-                                let mut s = ui.studio.write();
-                                s.profile_form_open = !creating;
-                                if creating {
-                                    s.profile_name.clear();
-                                    s.profile_description.clear();
-                                    s.profile_positive.clear();
-                                }
-                            },
-                            if creating {
-                                Icon { name: "chevron-down" }
-                            } else {
-                                Icon { name: "plus" }
-                            }
-                            "Create new profile"
-                        }
                         if creating {
                         div { id: "profileCreatorForm", class: "profile-creator-form",
                             div { class: "form-group",

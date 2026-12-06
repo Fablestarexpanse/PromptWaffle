@@ -1696,3 +1696,23 @@ large library.
 
 Seen at 1400 px only. Not tried: wide windows, under about 1300 px, the
 Generate panel open at the same time.
+
+## Sub-tools pass: Character Builder and Wildcard Studio (2026-12-05)
+
+Ronan: "Go ahead and make changes and push" (to `redesign`).
+
+- Character Builder: the ten fields are two columns (Name across both), so
+  the editor does not scroll at 1400 x 1150. An image slot with no image is
+  one small row holding its Choose button (`.character-image-section.empty`).
+  A Cancel button (`#cancelCharacterBtn`) sits before the saving buttons;
+  Copy and Export are on the footer's left.
+- Both dialogs: a disabled button goes grey, not a faded purple.
+- Wildcard Studio: "New" (`#profileCreatorToggle`) sits beside the profile
+  dropdown; its form opens under it as before. The prompt box is 240 px
+  tall at least. A rolled pick shows in the accent color on its row.
+- Footers match: quiet actions left, then Cancel, Save and add to board,
+  the primary.
+
+Seen: the empty Builder, and the Studio after rolling Art Style. Not
+tried: a saved character with images, the new-profile form open, narrow
+windows.

@@ -695,6 +695,13 @@ pub fn CharacterBuilder() -> Element {
                                         "Export"
                                     }
                                     button {
+                                        id: "cancelCharacterBtn",
+                                        class: "character-builder-btn character-builder-btn-secondary",
+                                        title: "Close without saving (Esc)",
+                                        onclick: move |_| close(ui),
+                                        "Cancel"
+                                    }
+                                    button {
                                         id: "addToBoardBtn",
                                         class: "character-builder-btn character-builder-btn-secondary",
                                         // A new character is saved first, then added.
@@ -819,7 +826,8 @@ fn ImageSlot(n: u8) -> Element {
     };
     let shown = url.is_some();
     rsx! {
-        div { class: "character-image-section",
+        // No image yet: only the Choose button, in a small row.
+        div { class: if shown { "character-image-section" } else { "character-image-section empty" },
             div { class: "character-image-preview", id: "characterImagePreview{n}",
                 if let Some(src) = url {
                     img {
