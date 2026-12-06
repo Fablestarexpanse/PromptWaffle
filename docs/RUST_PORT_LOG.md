@@ -1510,8 +1510,19 @@ the program is ironed out. Added at the repo root:
 - `launch.bat`: builds the release exe if it is missing, then starts it.
 - `update.bat`: `git pull --ff-only`, then `cargo build --release`.
 Both need Rust and git installed. Run for real: update.bat built in 56 s and
-launch.bat opened the PromptWaffle window from rust	argetelease.
+launch.bat opened the PromptWaffle window from rust	arget
+elease.
 The installer script (`npm run build`) is kept but not the way to run it
 for now. The in-app update check still reads GitHub Releases; no 2.0 release
 is published, so it stays silent.
+
+## Resize kept a snapped pair apart (2026-12-05)
+
+Ronan: resizing a card that has another snapped to its right end
+disconnected them. Cause: the resize moved the card's right edge and left
+the snapped card where it was, so the pair was no longer flush and the link
+was pruned. Fix (app/src/board.rs GestureLayer): the snapped chain rides the
+width change during the resize and on release. Checked in the app on a
+throwaway data folder: two snapped cards, the left one widened, the joint
+stayed and boards.json kept `linkedTo` with the right card flush.
 

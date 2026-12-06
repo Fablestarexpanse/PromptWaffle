@@ -1235,6 +1235,9 @@ pub fn GestureLayer() -> Element {
                         c.insert("width".into(), js_num(w));
                         c.insert("height".into(), js_num(h));
                     });
+                    // Cards snapped on its right end ride along as it widens
+                    // or narrows, or the joint would break.
+                    move_chain(ui, &g.chain, w - g.start.2, 0.0);
                 } else {
                     // The card follows the pointer from where it started.
                     // No clamp at the right or bottom: the board scrolls, and
@@ -1267,7 +1270,10 @@ pub fn GestureLayer() -> Element {
                 };
                 // The chain shifts with the lead's snap or rounding.
                 let end = snap.as_ref().map_or(((c.x + 0.5).floor(), (c.y + 0.5).floor()), |s| (s.1, s.2));
-                if !g.resize {
+                if g.resize {
+                    // Flush against the width the resize ends on.
+                    move_chain(ui, &g.chain, c.width.trunc().max(220.0) - g.start.2, 0.0);
+                } else {
                     move_chain(ui, &g.chain, end.0 - g.start.0, end.1 - g.start.1);
                 }
                 edit_card(ui, &g.card_id, |m| {
