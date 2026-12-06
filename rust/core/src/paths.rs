@@ -62,3 +62,73 @@ pub(crate) fn copy_dir(src: &Path, dest: &Path) -> io::Result<()> {
     }
     Ok(())
 }
+
+/// "Add example library": the bundled snippets, characters, example boards,
+/// wildcards and profiles copied into a library that already exists. A file
+/// already there is left as it is, so a second run adds nothing. An example
+/// board whose id or name the library already uses gets a new id, and
+/// " (example)" after its name. Returns (files added, boards among them).
+pub fn add_examples(
+    data: &Path,
+    bundled: &Path,
+    taken_ids: &[String],
+    taken_names: &[String],
+    ms: i64,
+) -> io::Result<(usize, usize)> {
+    let lower = |s: &str| s.trim().to_lowercase();
+    let mut names: Vec<String> = taken_names.iter().map(|n| lower(n)).collect();
+    let mut ids: Vec<String> = taken_ids.to_vec();
+    let (mut files, mut boards) = (0, 0);
+    for folder in ["snippets", "wildcards", "profiles"] {
+        let mut dirs = vec![bundled.join(folder)];
+        while let Some(dir) = dirs.pop() {
+            let Ok(entries) = fs::read_dir(&dir) else { continue };
+            for entry in entries {
+                let entry = entry?;
+                let from = entry.path();
+                if entry.file_type()?.is_dir() {
+                    dirs.push(from);
+                    continue;
+                }
+                let Ok(rel) = from.strip_prefix(bundled) else { continue };
+                let to = data.join(rel);
+                if to.exists() || entry.file_name() == ".gitkeep" {
+                    continue;
+                }
+                if let Some(parent) = to.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                let board = (folder == "snippets" && from.extension().is_some_and(|e| e == "json"))
+                    .then(|| fs::read_to_string(&from).ok())
+                    .flatten()
+                    .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+                    .filter(|v| v.get("cards").is_some_and(|c| c.is_array()));
+                match board {
+                    Some(mut b) => {
+                        let id = b["id"].as_str().unwrap_or("").to_string();
+                        if id.is_empty() || ids.contains(&id) {
+                            b["id"] = serde_json::json!(format!("board-example-{ms}-{boards}"));
+                        }
+                        let mut name = b["name"].as_str().unwrap_or("Example").to_string();
+                        if names.contains(&lower(&name)) {
+                            name += " (example)";
+                        }
+                        while names.contains(&lower(&name)) {
+                            name += " 2";
+                        }
+                        b["name"] = serde_json::json!(name);
+                        ids.push(b["id"].as_str().unwrap_or("").to_string());
+                        names.push(lower(&name));
+                        fs::write(&to, serde_json::to_string_pretty(&b)?)?;
+                        boards += 1;
+                    }
+                    None => {
+                        fs::copy(&from, &to)?;
+                    }
+                }
+                files += 1;
+            }
+        }
+    }
+    Ok((files, boards))
+}

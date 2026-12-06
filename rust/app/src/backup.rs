@@ -163,3 +163,36 @@ fn open_url(url: &str) {
         eprintln!("[pw] could not open {url}: {e}");
     }
 }
+
+/// "Add example library": the bundled examples into this library. Files
+/// already there stay as they are.
+pub fn add_examples(mut ui: Ui) {
+    let data = ui.data.peek().clone();
+    // What is on screen goes to disk first: the boards are read back below.
+    if !crate::board::save(ui) {
+        return;
+    }
+    let (ids, names): (Vec<String>, Vec<String>) = ui
+        .boards
+        .peek()
+        .boards
+        .iter()
+        .map(|b| {
+            let text = |k: &str| b.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+            (text("id"), text("name"))
+        })
+        .unzip();
+    let added = pw_core::paths::add_examples(&data, &crate::bundled_dir(), &ids, &names, pw_core::store::now_ms());
+    match added {
+        Ok((0, _)) => ui.toast("info", "The examples are already in your library"),
+        Ok((files, boards)) => {
+            ui.reload();
+            let loaded = pw_core::board::Boards::load(&data, &ui.tree.peek());
+            ui.boards.set(loaded);
+            crate::board::save(ui);
+            let plural = |n: usize, w: &str| format!("{n} {w}{}", if n == 1 { "" } else { "s" });
+            ui.toast("success", format!("Added {} and {}", plural(files - boards, "example file"), plural(boards, "example board")));
+        }
+        Err(e) => ui.toast("error", format!("Could not add the examples: {e}")),
+    }
+}

@@ -4,7 +4,7 @@
 //! temp folder.
 
 use pw_core::model::{Board, Snippet};
-use pw_core::paths::{data_dir, seed_data_dir, user_data_dir};
+use pw_core::paths::{add_examples, data_dir, seed_data_dir, user_data_dir};
 use pw_core::tree::{build_tree, sort_children, sort_root, Entry};
 use pw_core::txt::parse_snippet_text_file;
 use serde_json::Value;
@@ -209,4 +209,41 @@ fn snippets_sort_by_their_text_not_their_file_name() {
     sort_root(&mut tree, false);
     let names: Vec<&str> = tree.iter().map(Entry::name).collect();
     assert_eq!(names, ["snippet_1", "snippet_2"]);
+}
+
+#[test]
+fn examples_are_added_to_a_library_without_touching_what_is_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    // A library with its own snippet at a path the examples also use, and a
+    // board that holds the first example board's id and name.
+    let mine = data.join("snippets/Places/desert_canyon.json");
+    fs::create_dir_all(mine.parent().unwrap()).unwrap();
+    let bundled_same = repo_root().join("snippets/Places");
+    let same = fs::read_dir(&bundled_same).unwrap().next().unwrap().unwrap().file_name();
+    let kept = data.join("snippets/Places").join(&same);
+    fs::write(&kept, "mine").unwrap();
+    let (files, boards) = add_examples(
+        &data,
+        &repo_root(),
+        &["board-default".to_string()],
+        &["night portrait".to_string()],
+        7,
+    )
+    .unwrap();
+    assert_eq!(boards, 4);
+    assert!(files > 40);
+    assert_eq!(fs::read_to_string(&kept).unwrap(), "mine");
+    let night: Value = serde_json::from_str(&fs::read_to_string(data.join("snippets/night_portrait.json")).unwrap()).unwrap();
+    assert_eq!(night["name"], "Night portrait (example)");
+    assert_ne!(night["id"], "board-default");
+    assert_eq!(night["cards"].as_array().unwrap().len(), 6);
+    let fox: Value = serde_json::from_str(&fs::read_to_string(data.join("snippets/storybook_fox.json")).unwrap()).unwrap();
+    assert_eq!(fox["name"], "Storybook fox");
+    assert!(data.join("snippets/characters/images").read_dir().unwrap().count() == 4);
+    assert!(data.join("wildcards").is_dir());
+    // The first-run marker folder is not part of it.
+    assert!(!data.join("boards").exists());
+    // Again: nothing left to add.
+    assert_eq!(add_examples(&data, &repo_root(), &[], &[], 8).unwrap(), (0, 0));
 }

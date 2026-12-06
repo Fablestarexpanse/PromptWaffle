@@ -333,6 +333,12 @@ fn AppMenu(menu: Menu) -> Element {
                 Icon { name: "help-circle" }
                 "Restart tour"
             }
+            div { id: "addExamplesBtn", class: "context-menu-item", role: "menuitem", tabindex: "-1",
+                title: "Add the example snippets, boards, characters and wildcards. Nothing of yours is changed.",
+                onclick: move |_| { ui.menu.set(None); crate::backup::add_examples(ui); },
+                Icon { name: "book-open" }
+                "Add example library"
+            }
             div { class: "context-menu-separator", role: "separator" }
             div { id: "kofiLink", class: "context-menu-item", role: "menuitem", tabindex: "-1", title: "Support PromptWaffle development",
                 onclick: move |_| { ui.menu.set(None); crate::backup::open_kofi(); },

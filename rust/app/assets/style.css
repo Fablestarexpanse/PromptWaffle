@@ -8463,3 +8463,11 @@ mark.search-hit {
   flex-direction: row;
   gap: 6px;
 }
+/* Narrow window: the mark is its tick alone, so the toolbar stays one row
+   (the word pushed View onto a second row). The title still says it. */
+@media (max-width: 1549px) {
+  .board-saved {
+    font-size: 0;
+    gap: 0;
+  }
+}

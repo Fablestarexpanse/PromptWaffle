@@ -127,7 +127,7 @@ fn user_data_arg() -> Option<PathBuf> {
 
 /// Bundled defaults: `resources/` beside the executable once packaged (M6),
 /// else the repository root this was built from.
-fn bundled_dir() -> PathBuf {
+pub(crate) fn bundled_dir() -> PathBuf {
     let packaged = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(|d| d.join("resources")));
