@@ -478,6 +478,16 @@ fn Folder(
                         onclick: move |e| { e.stop_propagation(); ui.modal.set(Modal::new_snippet(p_new.clone())); },
                         Icon { name: "file-plus" }
                     }
+                    button { tabindex: "-1", class: "action-button", title: "Rename folder", aria_label: "Rename folder {name}",
+                        onclick: {
+                            let (key, n) = (full_path.to_string(), name.to_string());
+                            move |e: MouseEvent| {
+                                e.stop_propagation();
+                                ui.modal.set(Modal::Rename { folder: true, key: key.clone(), name: n.clone() });
+                            }
+                        },
+                        Icon { name: "edit-3" }
+                    }
                     // Set apart and red on hover, so it is not hit while reaching
                     // for the create actions.
                     span { class: "folder-actions-gap", aria_hidden: "true" }
@@ -767,6 +777,17 @@ fn BoardItem(path: String, board: Board) -> Element {
             span { class: "board-name", "{name}" }
             if !images.is_empty() {
                 crate::images::BoardImageIndicator { count: images.len() }
+            }
+            // Shown on hover, in the count's place.
+            button { tabindex: "-1", class: "action-button board-rename", title: "Rename board", aria_label: "Rename board {name}",
+                onclick: {
+                    let (key, n) = (board.id.clone(), board.name.clone());
+                    move |e: MouseEvent| {
+                        e.stop_propagation();
+                        ui.modal.set(Modal::Rename { folder: false, key: key.clone(), name: n.clone() });
+                    }
+                },
+                Icon { name: "edit-3" }
             }
             span { class: "board-count", aria_label: "{cards} cards", "{cards}" }
         }

@@ -97,15 +97,15 @@ fn startup_creates_defaults_once() {
 }
 
 #[test]
-fn startup_recreates_a_deleted_default_snippet() {
-    // Electron behaviour: the three Start Here snippets come back on restart.
+fn a_deleted_or_renamed_starter_does_not_come_back() {
+    // Electron made them again on every start; here only the first start does.
     let (_d, s) = store();
     s.startup().unwrap();
     s.delete_file("Start Here/default_cyberpunk.json").unwrap();
-    assert_eq!(
-        s.startup().unwrap().created,
-        ["snippets/Start Here/default_cyberpunk.json"]
-    );
+    assert_eq!(s.startup().unwrap().created, Vec::<String>::new());
+    s.rename_folder("Start Here", "Basics").unwrap();
+    assert_eq!(s.startup().unwrap().created, Vec::<String>::new());
+    assert!(!s.snippets_dir().join("Start Here").exists());
 }
 
 #[test]
@@ -255,6 +255,13 @@ fn folder_names_cannot_hide_a_path() {
     let (_d, s) = store();
     assert!(s.create_folder("", "a/b").is_err());
     assert!(s.create_folder("", "  ").is_err());
+    // Rename: in place, refused onto a name that is taken.
+    s.create_folder("", "Was").unwrap();
+    assert_eq!(s.rename_folder("Was", " Now ").unwrap(), "Now");
+    assert!(s.snippets_dir().join("Now").is_dir() && !s.snippets_dir().join("Was").exists());
+    s.create_folder("", "Other").unwrap();
+    assert!(s.rename_folder("Now", "Other").is_err());
+    assert!(s.rename_folder("Now", "a/b").is_err());
     // A name already taken is refused, not reported as created.
     s.create_folder("", "Taken").unwrap();
     assert!(s.create_folder("", "Taken").is_err());

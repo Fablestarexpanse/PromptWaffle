@@ -1834,3 +1834,43 @@ folder or a board; a snippet moves only by drag (no "Move to folder" in
 its menu); deletes are permanent (no bin); New board still asks for a
 Folder though boards are listed flat; only one sort (by name), no
 newest-first.
+
+## Organize: rename, Move to folder (2026-12-05)
+
+Shown to Ronan first; committed on "Make fixes then push".
+
+Ronan: "Make recommended changes" (the gaps from the audit above).
+
+Built:
+- Rename folder: a pencil in the folder's hover actions opens a small
+  dialog. `Store::rename_folder` renames in place, refuses a taken name,
+  and the cards under it follow, on disk and in memory. An open folder
+  stays open.
+- Rename board: a pencil on the board row on hover (in the count's
+  place). The board keeps its file and id. A taken name is refused.
+- Snippet menu: "Move to folder…" with the folder list. It makes the
+  same move a drag does (`drop_into`).
+- New board no longer asks for a Folder: boards are listed in one place.
+
+Bugs this turned up, fixed:
+- A board inside a renamed or moved folder was saved back to its old
+  path, which made the old folder again with a second copy of the board
+  (two "Default Board" rows). `retarget_cards` now also sets each board's
+  `filePath` from the tree.
+- **Starter snippets came back on every start.** `startup` made Start
+  Here and any missing default snippet each time (Electron's behaviour,
+  with a test that said so), so deleting, moving or renaming them was
+  undone at the next launch. They are now made on the first start only
+  (no `boards/Default Board.json` yet). Test:
+  `a_deleted_or_renamed_starter_does_not_come_back`.
+
+The two things seen and then fixed before the commit:
+- A folder's four hover buttons were 32 px each (`.action-button`'s
+  min-width) and the name gave up 148 px: "Start Here" read "Start H…".
+  They are 24 px on a folder row and the name gives up 116 px.
+- A folder that holds boards and no snippet is hidden in the sidebar but
+  was offered in the folder pickers. `all_folders` leaves it out.
+
+Not built: a bin for deletes, newest-first sort. Seen and left: the
+folder pickers list folders in file order ("Starter" before
+"characters"), not A to Z.

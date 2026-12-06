@@ -8824,3 +8824,50 @@ mark.search-hit {
 .board-card .card-header > * {
   flex-shrink: 0;
 }
+/* A board row's Rename button: on hover, where the count is. */
+.board-item .board-rename {
+  display: none;
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  padding: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.board-item .board-rename svg {
+  width: 14px;
+  height: 14px;
+}
+.board-item:hover .board-rename {
+  display: inline-flex;
+}
+.board-item .board-rename:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+.board-item:hover .board-count {
+  display: none;
+}
+#moveFolderSelect {
+  width: 100%;
+}
+/* Four hover buttons on a folder row: 24 px each, not the 32 px every
+   .action-button asks for, so the name keeps its room ("Start Here" was
+   cut to "Start H…"). */
+.folder-header .folder-actions .action-button {
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+}
+.folder-actions .folder-actions-gap {
+  margin: 0 3px;
+}
+.folder-header:hover .folder-header-left,
+.folder-header:focus-within .folder-header-left {
+  padding-right: 116px;
+}

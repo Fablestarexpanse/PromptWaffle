@@ -20,6 +20,8 @@ pub fn Dialogs() -> Element {
         Modal::NewBoard { folder } => rsx! { BoardModal { folder } },
         Modal::EditSnippet { path, text, tags } => rsx! { EditSnippetModal { path, text, tags } },
         Modal::NewFolder => rsx! { FolderModal {} },
+        Modal::Rename { folder, key, name } => rsx! { RenameModal { folder, target: key, name } },
+        Modal::MoveSnippet { path } => rsx! { MoveSnippetModal { path } },
         Modal::Shortcuts => rsx! { ShortcutsModal {} },
         Modal::Confirm {
             title,
@@ -230,7 +232,7 @@ fn BoardModal(folder: String) -> Element {
     let mut ui = use_context::<Ui>();
     let mut name = use_signal(String::new);
     let mut tags = use_signal(String::new);
-    let mut folder = use_signal(move || folder);
+    let folder = use_signal(move || folder);
     let mut error: Signal<Option<String>> = use_signal(|| None);
     let mut create = move || {
         if name.peek().trim().is_empty() {
@@ -292,22 +294,7 @@ fn BoardModal(folder: String) -> Element {
                     oninput: move |e| tags.set(e.value()),
                     onkeydown: move |e| if e.key() == Key::Enter { create() },
                 }
-                label { r#for: "boardFolderSelect", "Folder" }
-                div { class: "folder-selector-container",
-                    select {
-                        id: "boardFolderSelect",
-                        onchange: move |e| folder.set(e.value()),
-                        FolderOptions { selected: folder() }
-                    }
-                    button {
-                        r#type: "button",
-                        id: "newFolderFromBoardBtn",
-                        class: "small-button",
-                        title: "Create new folder",
-                        onclick: move |_| ui.inline_folder.set(Some(String::new())),
-                        Icon { name: "folder-plus" }
-                    }
-                }
+                // No Folder: the sidebar lists every board in one place.
                 div { class: "modal-buttons",
                     if name().trim().is_empty() {
                         span { class: "modal-hint", "Name the board first" }
@@ -407,6 +394,128 @@ fn FolderModal() -> Element {
                 div { class: "modal-buttons",
                     button { id: "cancelFolderBtn", class: "character-builder-btn character-builder-btn-secondary", onclick: move |_| ui.modal.set(Modal::None), "Cancel" }
                     button { id: "createFolderConfirmBtn", class: "character-builder-btn character-builder-btn-primary", disabled: name().trim().is_empty(), onclick: move |_| create(), "Create folder" }
+                }
+            }
+        }
+    }
+}
+
+/// Rename a folder or a board. A folder is renamed on disk and the cards
+/// under it follow; a board keeps its file and id and takes the new name.
+#[component]
+fn RenameModal(folder: bool, target: String, name: String) -> Element {
+    let mut ui = use_context::<Ui>();
+    let old = use_signal({
+        let name = name.clone();
+        move || name
+    });
+    let target = use_signal(move || target);
+    let mut name = use_signal(move || name);
+    let mut rename = move || {
+        let n = name.peek().trim().to_string();
+        if n.is_empty() {
+            return;
+        }
+        if n == *old.peek() {
+            ui.modal.set(Modal::None);
+            return;
+        }
+        let key = target.peek().clone();
+        if folder {
+            let Some(new) = ui.try_write(|s| s.rename_folder(&key, &n)) else {
+                return;
+            };
+            ui.retarget_cards(&key, &new, true);
+            // An open folder stays open under its new name.
+            let from = key.replace(char::from(92), "/");
+            let mut open = ui.expanded.write();
+            let moved: Vec<String> = open
+                .iter()
+                .filter(|p| {
+                    let p = p.replace(char::from(92), "/");
+                    p == from || p.starts_with(&format!("{from}/"))
+                })
+                .cloned()
+                .collect();
+            for p in moved {
+                open.remove(&p);
+                open.insert(format!("{new}{}", &p.replace(char::from(92), "/")[from.len()..]));
+            }
+            drop(open);
+            crate::board::save(ui);
+            ui.toast("success", format!("Folder renamed to \"{n}\""));
+        } else {
+            let taken = ui.boards.peek().boards.iter().any(|b| {
+                b["id"] != key.as_str()
+                    && b["name"].as_str().is_some_and(|x| x.trim().to_lowercase() == n.to_lowercase())
+            });
+            if taken {
+                ui.toast("error", format!("A board named \"{n}\" already exists. Pick another name."));
+                return;
+            }
+            if let Some(b) = ui.boards.write().boards.iter_mut().find(|b| b["id"] == key.as_str()) {
+                b.insert("name".into(), serde_json::Value::String(n.clone()));
+            }
+            crate::board::save(ui);
+            ui.reload();
+            ui.toast("success", format!("Board renamed to \"{n}\""));
+        }
+        ui.modal.set(Modal::None);
+    };
+    let title = if folder { "Rename folder" } else { "Rename board" };
+    rsx! {
+        div { id: "renameModal", class: "modal", role: "dialog", aria_modal: "true", aria_labelledby: "renameModalTitle", style: "display: flex;",
+            div { class: "modal-content",
+                DialogHeader { title, title_id: "renameModalTitle" }
+                label { r#for: "renameInput", "Name" }
+                input {
+                    id: "renameInput",
+                    value: "{name}",
+                    oninput: move |e| name.set(e.value()),
+                    onkeydown: move |e| if e.key() == Key::Enter { rename() },
+                    onmounted: focus,
+                }
+                div { class: "modal-buttons",
+                    button { id: "cancelRenameBtn", class: "character-builder-btn character-builder-btn-secondary", onclick: move |_| ui.modal.set(Modal::None), "Cancel" }
+                    button { id: "renameConfirmBtn", class: "character-builder-btn character-builder-btn-primary", disabled: name().trim().is_empty(), onclick: move |_| rename(), "Rename" }
+                }
+            }
+        }
+    }
+}
+
+/// Move a snippet to a folder picked from the list: the same move a drag
+/// onto that folder makes.
+#[component]
+fn MoveSnippetModal(path: String) -> Element {
+    let mut ui = use_context::<Ui>();
+    let current = path
+        .replace(char::from(92), "/")
+        .rsplit_once('/')
+        .map_or(String::new(), |(f, _)| f.to_string());
+    let path = use_signal(move || path);
+    let mut folder = use_signal(move || current);
+    let mut go = move || {
+        ui.modal.set(Modal::None);
+        ui.drag.set(Some(crate::ui::Drag::Snippet(path.peek().clone())));
+        let to = folder.peek().clone();
+        ui.drop_into(&to);
+    };
+    rsx! {
+        div { id: "moveSnippetModal", class: "modal", role: "dialog", aria_modal: "true", aria_labelledby: "moveSnippetTitle", style: "display: flex;",
+            div { class: "modal-content",
+                DialogHeader { title: "Move to folder", title_id: "moveSnippetTitle" }
+                label { r#for: "moveFolderSelect", "Folder" }
+                select {
+                    id: "moveFolderSelect",
+                    onchange: move |e| folder.set(e.value()),
+                    onkeydown: move |e| if e.key() == Key::Enter { go() },
+                    onmounted: focus,
+                    FolderOptions { selected: folder() }
+                }
+                div { class: "modal-buttons",
+                    button { id: "cancelMoveBtn", class: "character-builder-btn character-builder-btn-secondary", onclick: move |_| ui.modal.set(Modal::None), "Cancel" }
+                    button { id: "moveConfirmBtn", class: "character-builder-btn character-builder-btn-primary", onclick: move |_| go(), "Move" }
                 }
             }
         }

@@ -32,6 +32,17 @@ pub enum Modal {
     },
     /// Create Folder (always at the top level, as in Electron).
     NewFolder,
+    /// Rename a folder (`key` is its tree path) or a board (`key` is its id).
+    Rename {
+        folder: bool,
+        key: String,
+        name: String,
+    },
+    /// Move a snippet (path relative to snippets/) to a folder picked from
+    /// a list: what a drag does, without the drag.
+    MoveSnippet {
+        path: String,
+    },
     /// The keyboard shortcuts list (app menu).
     Shortcuts,
     /// Delete confirmation.
@@ -470,38 +481,13 @@ impl Ui {
             }
         };
         // The store pointed the saved boards' cards at the new path; the
-        // boards in memory get the same, or the next board save would write
-        // the old path back and the card would lose its snippet.
+        // boards in memory get the same.
         if let Some(Some(new)) = &moved {
-            let old = match &drag {
-                Drag::Snippet(p) | Drag::Folder(p) => Some(p.replace(char::from(92), "/")),
-                Drag::Board { .. } => None,
-            };
-            if let Some(old) = old {
-                let folder = matches!(drag, Drag::Folder(_));
-                let prefix = format!("{old}/");
-                let tree = self.tree.peek().clone();
-                let mut boards = self.boards.write();
-                for b in boards.boards.iter_mut() {
-                    let Some(cards) = b.get_mut("cards").and_then(|c| c.as_array_mut()) else {
-                        continue;
-                    };
-                    for c in cards {
-                        let Some(path) = c.get("snippetPath").and_then(|p| p.as_str()) else {
-                            continue;
-                        };
-                        let path = path.replace(char::from(92), "/");
-                        let to = if folder {
-                            path.strip_prefix(&prefix).map(|rest| format!("{new}/{rest}"))
-                        } else {
-                            (path == old).then(|| new.clone())
-                        };
-                        if let Some(to) = to {
-                            c["snippetPath"] = serde_json::Value::String(to);
-                        }
-                    }
-                }
-                boards.refresh_snippets(&tree);
+            match &drag {
+                Drag::Snippet(p) => self.retarget_cards(p, new, false),
+                Drag::Folder(p) => self.retarget_cards(p, new, true),
+                // A moved board: no card changes, its file path does.
+                Drag::Board { .. } => self.retarget_cards("", "", false),
             }
         }
         match moved {
@@ -510,6 +496,56 @@ impl Ui {
             // try_write has already shown the reason; Electron showed this.
             None => self.toast("error", failed),
         }
+    }
+
+    /// Point the cards of the boards in memory from `old` to `new`: one
+    /// snippet's path, or every path under a folder. Without it the next
+    /// board save would write the old path back and the card would lose its
+    /// snippet.
+    pub fn retarget_cards(&mut self, old: &str, new: &str, folder: bool) {
+        let old = old.replace(char::from(92), "/");
+        let prefix = format!("{old}/");
+        let tree = self.tree.peek().clone();
+        let mut boards = self.boards.write();
+        for b in boards.boards.iter_mut() {
+            let Some(cards) = b.get_mut("cards").and_then(|c| c.as_array_mut()) else {
+                continue;
+            };
+            for c in cards {
+                let Some(path) = c.get("snippetPath").and_then(|p| p.as_str()) else {
+                    continue;
+                };
+                let path = path.replace(char::from(92), "/");
+                let to = if folder {
+                    path.strip_prefix(&prefix).map(|rest| format!("{new}/{rest}"))
+                } else {
+                    (path == old).then(|| new.to_string())
+                };
+                if let Some(to) = to {
+                    c["snippetPath"] = serde_json::Value::String(to);
+                }
+            }
+        }
+        // Each board's file, where the tree now has it: a board inside a
+        // moved or renamed folder was saved back to its old path, which
+        // made the old folder again with a second copy of the board in it.
+        fn files(entries: &[Entry], out: &mut Vec<(String, String)>) {
+            for e in entries {
+                match e {
+                    Entry::Board { path, board, .. } => out.push((board.id.clone(), path.clone())),
+                    Entry::Folder { children, .. } => files(children, out),
+                    Entry::Snippet { .. } => {}
+                }
+            }
+        }
+        let mut at = Vec::new();
+        files(&tree, &mut at);
+        for b in boards.boards.iter_mut() {
+            if let Some((_, path)) = at.iter().find(|(id, _)| b["id"] == id.as_str()) {
+                b.insert("filePath".into(), serde_json::Value::String(path.clone()));
+            }
+        }
+        boards.refresh_snippets(&tree);
     }
 
     /// Drop on the Trash header tool: a snippet is deleted at once, with no
@@ -556,6 +592,21 @@ impl Ui {
                     children,
                 } = e
                 {
+                    // As the sidebar: a folder that holds boards and no
+                    // snippet is not shown there, so it is not offered here.
+                    fn kinds(entries: &[Entry]) -> (usize, usize) {
+                        entries.iter().fold((0, 0), |(s, b), e| match e {
+                            Entry::Snippet { .. } => (s + 1, b),
+                            Entry::Board { .. } => (s, b + 1),
+                            Entry::Folder { children, .. } => {
+                                let (cs, cb) = kinds(children);
+                                (s + cs, b + cb)
+                            }
+                        })
+                    }
+                    if matches!(kinds(children), (0, b) if b > 0) {
+                        continue;
+                    }
                     out.push((name.clone(), path.clone(), depth));
                     walk(children, depth + 1, out);
                 }

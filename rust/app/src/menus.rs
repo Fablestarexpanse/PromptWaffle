@@ -101,6 +101,7 @@ fn ContextMenu(menu: Menu) -> Element {
     let path = menu.path.clone();
     let (p_edit, p_dup, p_del, p_profile, p_add) =
         (path.clone(), path.clone(), path.clone(), path.clone(), path.clone());
+    let p_move = path.clone();
     rsx! {
         div {
             id: "snippetContextMenu", aria_label: "Snippet actions",
@@ -144,6 +145,16 @@ fn ContextMenu(menu: Menu) -> Element {
                 },
                 Icon { name: "copy" }
                 "Duplicate snippet"
+            }
+            div {
+                id: "moveSnippetItem",
+                class: "context-menu-item", role: "menuitem", tabindex: "-1",
+                onclick: move |_| {
+                    ui.menu.set(None);
+                    ui.modal.set(crate::ui::Modal::MoveSnippet { path: p_move.clone() });
+                },
+                Icon { name: "folder" }
+                "Move to folder…"
             }
             div { class: "context-menu-separator", role: "separator" }
             div {

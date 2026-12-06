@@ -170,16 +170,23 @@ impl Store {
         }
     }
 
-    /// The writes the Electron app makes on every start: the Start Here
-    /// folder, `boards/Default Board.json`, any missing default snippet, and
-    /// `.txt` snippets at the top of `snippets/` converted to JSON.
+    /// The writes made at start. On the first start (no
+    /// `boards/Default Board.json` yet): that file, the Start Here folder and
+    /// its three snippets. On every start: `.txt` snippets at the top of
+    /// `snippets/` converted to JSON.
+    ///
+    /// Electron made Start Here and any missing default snippet on every
+    /// start, so a starter snippet that was deleted, moved or in a renamed
+    /// folder came back each time. They are the user's to organize.
     pub fn startup(&self) -> Result<StartupReport> {
         let mut report = StartupReport::default();
         let start_here = self.snippets_dir().join("Start Here");
-        fs::create_dir_all(&start_here)?;
+        fs::create_dir_all(self.snippets_dir())?;
 
         let default_board = self.data.join("boards").join("Default Board.json");
-        if !default_board.exists() {
+        let first_run = !default_board.exists();
+        if first_run {
+            fs::create_dir_all(&start_here)?;
             let now = iso_time(now_ms());
             let card = |id: &str, file: &str, x: i64, y: i64, w: i64, h: i64, color: &str| {
                 json!({
@@ -212,7 +219,10 @@ impl Store {
                     .is_some_and(|v| !v.is_null() && v != "" && v != false)
             })
         };
-        let missing: Vec<_> = DEFAULT_SNIPPETS.iter().filter(|s| !present(s.0)).collect();
+        let missing: Vec<_> = DEFAULT_SNIPPETS
+            .iter()
+            .filter(|s| first_run && !present(s.0))
+            .collect();
         let base = now_ms();
         for (i, (id, text, tags, title, description)) in missing.into_iter().enumerate() {
             let at = base + i as i64;
@@ -393,6 +403,40 @@ impl Store {
 }
 
 impl Store {
+    /// Rename folder `rel` where it is, and point board cards inside it at
+    /// the new paths. Refuses an empty name, a slash, and a name another
+    /// folder beside it has (a change of case alone is fine).
+    pub fn rename_folder(&self, rel: &str, name: &str) -> Result<String> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(invalid("Please enter a folder name"));
+        }
+        if name.contains(['/', '\\']) {
+            return Err(invalid("A folder name cannot contain / or \\"));
+        }
+        let src = norm(rel);
+        let parent = src.rsplit_once('/').map_or("", |(p, _)| p);
+        let new_rel = join_rel(parent, name);
+        if new_rel == src {
+            return Ok(src);
+        }
+        let from = self.resolve(&src)?;
+        if from == self.snippets_dir() || !from.is_dir() {
+            return Err(invalid(format!("no such folder: {src}")));
+        }
+        let to = self.resolve(&new_rel)?;
+        if to.exists() && new_rel.to_lowercase() != src.to_lowercase() {
+            return Err(invalid(format!("A folder named \"{name}\" already exists here")));
+        }
+        fs::rename(from, to)?;
+        let prefix = format!("{src}/");
+        self.rewrite_card_paths(|p| {
+            p.strip_prefix(&prefix)
+                .map(|rest| format!("{new_rel}/{rest}"))
+        })?;
+        Ok(new_rel)
+    }
+
     /// Move a snippet file into `target` ("" = top level), as a sidebar drop
     /// does (`handleSnippetDrop`), and point board cards at its new path.
     /// `Ok(None)` when it is already there. Refuses to overwrite a file of
