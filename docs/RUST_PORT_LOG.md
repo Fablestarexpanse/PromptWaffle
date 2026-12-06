@@ -2026,3 +2026,21 @@ Seen, left alone: an untracked `boards/app-state.json` in this checkout
 (Default Board + "Test me") is copied by seeding too, so a first run from
 this checkout shows those two boards' names instead; a clean clone has no
 such file. Existing users' libraries get none of this (first run only).
+
+## Generate: seed control and Remove (2026-12-05)
+
+Ronan: a way to delete a generated picture, and to see the seed and set it
+to hold, forward, back or random.
+`Settings.new_seed` became `seed` + `seed_mode` (`SeedMode`: Random, Hold,
+Forward, Back; generate.json "seed", "seedMode"; an old "newSeed": false
+loads as Hold). As ComfyUI's control-after-generate: the field is the seed
+the next run is sent with, and it moves on when the run is sent. Hold now
+writes our seed into the workflow; the old unticked box left the workflow's
+own seeds alone. Seeds stay under 2^32 and Forward/Back wrap there.
+Each picture keeps its seed; its "# seed" button puts it in the field and
+sets Hold. Remove takes the picture out of the panel only: ComfyUI has no
+call to delete an output file, so the saved file stays.
+Tried with PW_TEST_SHOTS: field and mode show, the seed button sets 12345 +
+Hold, Remove drops the picture. Not tried: a real run, so the seed stepping
+after a run is covered only by the core test.
+Seen: with Hold and an unchanged prompt ComfyUI will skip the run as cached.

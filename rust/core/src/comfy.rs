@@ -56,7 +56,50 @@ pub struct Settings {
     pub address: String,
     /// The chosen target as (node, input); None follows `default_target`.
     pub target: Option<(String, String)>,
-    pub new_seed: bool,
+    /// The seed the next run is sent with.
+    pub seed: u64,
+    /// What happens to `seed` once a run is sent.
+    pub seed_mode: SeedMode,
+}
+
+/// What the seed does after each run, as ComfyUI's "control after generate".
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum SeedMode {
+    #[default]
+    Random,
+    Hold,
+    Forward,
+    Back,
+}
+
+impl SeedMode {
+    pub const ALL: [SeedMode; 4] = [SeedMode::Random, SeedMode::Hold, SeedMode::Forward, SeedMode::Back];
+
+    /// The name saved in generate.json and shown in the panel.
+    pub fn name(self) -> &'static str {
+        match self {
+            SeedMode::Random => "Random",
+            SeedMode::Hold => "Hold",
+            SeedMode::Forward => "Forward",
+            SeedMode::Back => "Back",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<SeedMode> {
+        SeedMode::ALL.into_iter().find(|m| m.name() == name)
+    }
+
+    /// The seed after a run that used `seed`; `random` is used by Random.
+    /// Forward and Back wrap inside the range ComfyUI is sent.
+    pub fn next(self, seed: u64, random: u64) -> u64 {
+        let seed = seed % SEED_LIMIT;
+        match self {
+            SeedMode::Random => random % SEED_LIMIT,
+            SeedMode::Hold => seed,
+            SeedMode::Forward => (seed + 1) % SEED_LIMIT,
+            SeedMode::Back => (seed + SEED_LIMIT - 1) % SEED_LIMIT,
+        }
+    }
 }
 
 impl Default for Settings {
@@ -64,7 +107,8 @@ impl Default for Settings {
         Settings {
             address: DEFAULT_ADDRESS.into(),
             target: None,
-            new_seed: true,
+            seed: 0,
+            seed_mode: SeedMode::Random,
         }
     }
 }
@@ -84,7 +128,11 @@ impl Settings {
             target: text("targetNode")
                 .zip(text("targetInput"))
                 .map(|(n, i)| (n.to_string(), i.to_string())),
-            new_seed: m.get("newSeed").and_then(Value::as_bool).unwrap_or(true),
+            seed: m.get("seed").and_then(Value::as_u64).unwrap_or(0) % SEED_LIMIT,
+            // "newSeed": false is the older file's way of saying Hold.
+            seed_mode: text("seedMode").and_then(SeedMode::from_name).unwrap_or(
+                if m.get("newSeed") == Some(&json!(false)) { SeedMode::Hold } else { SeedMode::Random },
+            ),
         }
     }
 
@@ -97,7 +145,8 @@ impl Settings {
                 "address": self.address,
                 "targetNode": node,
                 "targetInput": input,
-                "newSeed": self.new_seed,
+                "seed": self.seed,
+                "seedMode": self.seed_mode.name(),
             }),
         )
     }

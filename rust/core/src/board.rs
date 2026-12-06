@@ -132,7 +132,7 @@ impl Boards {
             .or_else(|| read("boards.json"))
             .unwrap_or(Value::Null);
 
-        let mut boards: Vec<Map<String, Value>> = state["boards"]
+        let boards: Vec<Map<String, Value>> = state["boards"]
             .as_array()
             .map(|a| a.iter().filter_map(|b| b.as_object().cloned()).collect())
             .unwrap_or_default();

@@ -3,7 +3,7 @@
 
 use pw_core::comfy::{
     base, default_target, feed, is_workflow, prepare, refusal, run_state, targets, view_url,
-    workflow_from_history, Image, Run, Settings,
+    workflow_from_history, Image, Run, SeedMode, Settings,
 };
 use serde_json::{json, Map, Value};
 
@@ -137,10 +137,28 @@ fn settings_round_trip_and_default_when_missing() {
     let s = Settings {
         address: "http://box:9000".into(),
         target: Some(("6".into(), "value".into())),
-        new_seed: false,
+        seed: 77,
+        seed_mode: SeedMode::Back,
     };
     s.save(dir.path()).unwrap();
     assert_eq!(Settings::load(dir.path()), s);
+    // The older file had only "newSeed": off meant the seed stays.
+    std::fs::write(dir.path().join("comfyui/generate.json"), r#"{"newSeed": false}"#).unwrap();
+    assert_eq!(Settings::load(dir.path()).seed_mode, SeedMode::Hold);
+}
+
+#[test]
+fn the_seed_holds_steps_or_is_drawn_again_after_a_run() {
+    assert_eq!(SeedMode::Hold.next(5, 99), 5);
+    assert_eq!(SeedMode::Random.next(5, 99), 99);
+    assert_eq!(SeedMode::Forward.next(5, 99), 6);
+    assert_eq!(SeedMode::Back.next(5, 99), 4);
+    // Both ends wrap, inside what ComfyUI is sent.
+    let top = (1u64 << 32) - 1;
+    assert_eq!(SeedMode::Back.next(0, 99), top);
+    assert_eq!(SeedMode::Forward.next(top, 99), 0);
+    assert_eq!(SeedMode::from_name("Forward"), Some(SeedMode::Forward));
+    assert_eq!(SeedMode::from_name("x"), None);
 }
 
 #[test]

@@ -7,7 +7,7 @@ use crate::icons::Icon;
 use crate::ui::Ui;
 use base64::Engine;
 use dioxus::prelude::*;
-use pw_core::comfy::{self, Run, Settings, Target};
+use pw_core::comfy::{self, Run, SeedMode, Settings, Target};
 use serde_json::{json, Map, Value};
 use std::hash::{BuildHasher, Hasher};
 use std::time::Duration;
@@ -22,6 +22,12 @@ pub struct Shot {
     /// The picture as a data: URL.
     pub src: String,
     pub prompt: String,
+    /// The seed it was made with.
+    pub seed: Option<u64>,
+}
+
+fn random_seed() -> u64 {
+    std::collections::hash_map::RandomState::new().build_hasher().finish()
 }
 
 #[derive(Clone, PartialEq, Default)]
@@ -39,8 +45,13 @@ pub struct Gen {
 
 impl Gen {
     pub fn load(data: &std::path::Path) -> Gen {
+        let mut settings = Settings::load(data);
+        // Nothing saved yet: start on a drawn seed, not 0.
+        if settings.seed == 0 && settings.seed_mode == SeedMode::Random {
+            settings.seed = SeedMode::Random.next(0, random_seed());
+        }
         Gen {
-            settings: Settings::load(data),
+            settings,
             workflow: comfy::load_workflow(data),
             ..Default::default()
         }
@@ -94,7 +105,7 @@ fn post_json(address: &str, path: &str, body: &Value) -> Result<(u16, Value), St
     Ok((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
 }
 
-fn fetch_shot(address: &str, image: &comfy::Image, prompt: &str) -> Option<Shot> {
+fn fetch_shot(address: &str, image: &comfy::Image, prompt: &str, seed: u64) -> Option<Shot> {
     let mut r = agent().get(&comfy::view_url(address, image)).call().ok()?;
     if r.status() != 200 {
         return None;
@@ -108,6 +119,7 @@ fn fetch_shot(address: &str, image: &comfy::Image, prompt: &str) -> Option<Shot>
             base64::engine::general_purpose::STANDARD.encode(bytes)
         ),
         prompt: prompt.to_string(),
+        seed: Some(seed),
     })
 }
 
@@ -246,13 +258,13 @@ fn generate(mut ui: Ui) {
     if prompt.trim().is_empty() {
         return say(ui, "The board has no prompt yet. Add a snippet to it first.", true);
     }
-    let seed = g
-        .settings
-        .new_seed
-        .then(|| std::collections::hash_map::RandomState::new().build_hasher().finish());
-    let Some(prepared) = comfy::prepare(&workflow, &target, &prompt, seed) else {
+    let seed = g.settings.seed;
+    let Some(prepared) = comfy::prepare(&workflow, &target, &prompt, Some(seed)) else {
         return say(ui, "The workflow no longer has the node the prompt goes to. Pick another.", true);
     };
+    // This run has its seed; the field moves on to the next run's.
+    ui.gen.write().settings.seed = g.settings.seed_mode.next(seed, random_seed());
+    save_settings(ui);
     let address = g.settings.address.clone();
     say(ui, "Sending to ComfyUI…", false);
     // Not tied to the panel: closing it must not lose a run under way.
@@ -307,7 +319,7 @@ fn generate(mut ui: Ui) {
             return say(ui, "The run finished but made no picture. The workflow needs a Save Image or Preview Image node.", true);
         }
         let shots = tokio::task::spawn_blocking(move || {
-            images.iter().filter_map(|i| fetch_shot(&address, i, &prompt)).collect::<Vec<_>>()
+            images.iter().filter_map(|i| fetch_shot(&address, i, &prompt, seed)).collect::<Vec<_>>()
         })
         .await
         .unwrap_or_default();
@@ -373,7 +385,7 @@ pub fn GeneratePanel() -> Element {
             let file = std::path::Path::new(path);
             let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             if let Some(src) = crate::images::file_data_url(file, &name) {
-                ui.gen.write().shots.push(Shot { name, src, prompt: "a test prompt, for a test picture".into() });
+                ui.gen.write().shots.push(Shot { name, src, prompt: "a test prompt, for a test picture".into(), seed: Some(12345) });
             }
         }
     });
@@ -461,17 +473,42 @@ pub fn GeneratePanel() -> Element {
                         }
                     }
                 }
-                label { class: "generate-check",
-                    input {
-                        id: "generateNewSeed",
-                        r#type: "checkbox",
-                        checked: g.settings.new_seed,
-                        onchange: move |e| {
-                            ui.gen.write().settings.new_seed = e.checked();
-                            save_settings(ui);
-                        },
+                div { class: "generate-seed",
+                    label { class: "generate-field",
+                        span { "Seed for the next run" }
+                        input {
+                            id: "generateSeed",
+                            r#type: "number",
+                            min: "0",
+                            max: "4294967295",
+                            value: "{g.settings.seed}",
+                            onchange: move |e| {
+                                // Not a number: the field goes back to the seed it had.
+                                if let Ok(seed) = e.value().trim().parse::<u64>() {
+                                    ui.gen.write().settings.seed = SeedMode::Hold.next(seed, 0);
+                                    save_settings(ui);
+                                } else {
+                                    ui.gen.write();
+                                }
+                            },
+                        }
                     }
-                    span { "New seed each run" }
+                    label { class: "generate-field",
+                        span { "After each run" }
+                        select {
+                            id: "generateSeedMode",
+                            title: "Random draws a new seed, Hold keeps it, Forward adds 1, Back takes 1 away",
+                            onchange: move |e| {
+                                if let Some(mode) = SeedMode::from_name(&e.value()) {
+                                    ui.gen.write().settings.seed_mode = mode;
+                                    save_settings(ui);
+                                }
+                            },
+                            for mode in SeedMode::ALL {
+                                option { value: mode.name(), selected: g.settings.seed_mode == mode, "{mode.name()}" }
+                            }
+                        }
+                    }
                 }
             }
             if running {
@@ -552,6 +589,34 @@ pub fn GeneratePanel() -> Element {
                                 },
                                 Icon { name: "copy" }
                                 "Copy"
+                            }
+                            if let Some(seed) = shot.seed {
+                                button {
+                                    class: "generate-shot-act",
+                                    title: "Seed {seed}: use it for the next run and hold it",
+                                    onclick: move |_| {
+                                        {
+                                            let mut g = ui.gen.write();
+                                            g.settings.seed = seed;
+                                            g.settings.seed_mode = SeedMode::Hold;
+                                        }
+                                        save_settings(ui);
+                                    },
+                                    Icon { name: "hash" }
+                                    "{seed}"
+                                }
+                            }
+                            button {
+                                class: "generate-shot-act",
+                                title: "Remove this picture from the panel (the file ComfyUI saved stays)",
+                                onclick: move |_| {
+                                    let mut g = ui.gen.write();
+                                    if i < g.shots.len() {
+                                        g.shots.remove(i);
+                                    }
+                                },
+                                Icon { name: "trash-2" }
+                                "Remove"
                             }
                         }
                     }
