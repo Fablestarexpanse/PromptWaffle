@@ -11,6 +11,7 @@ All notable changes to PromptWaffle will be documented in this file.
 - ComfyUI: the PromptWaffle Prompt node, the Generate panel and the Workflow view.
 - Rename for folders and boards; **Move to folder…** for snippets; card **Duplicate**.
 - User guide in the GitHub wiki (source in `docs/wiki/`).
+- The first-run tour covers the whole window in 13 steps (was 5), each pointing at the control it describes.
 
 ### Fixed
 

@@ -308,14 +308,22 @@ pub fn start(ui: Ui) {
 }
 
 /// What each tour step points at, in order.
-const TARGETS: [&str; 5] = [
+const TARGETS: [&str; 13] = [
+    // Step 2 is the first card, not the board: the step card sits beside
+    // it, so it never hides the number badge it explains (critique 8 F21).
     "#foldersContainer",
-    // The first card, not the board: the step card sits beside it, so it
-    // never hides the number badge it explains (critique 8 F21).
     "#promptBoard .board-card",
+    "#promptBoard .board-card .card-actions",
     ".compiled-prompt",
+    "#dockMoreBtn",
     "#newSnippetBtn",
-    ".board-header",
+    "#tagSearchInput",
+    "#boardSelect",
+    "#openCharacterBuilderBtn",
+    "#addImageBtn",
+    "#generateToggleBtn",
+    "#viewMenuBtn",
+    "#appMenuBtn",
 ];
 
 /// Places the tour beside its target: the ring over the target, the card

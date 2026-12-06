@@ -1,27 +1,67 @@
 [
  [
   "Build a prompt from cards",
-  "Click a snippet in the library on the left to put it on the board as a card. Drag cards by their top bar to arrange them, or focus one and use the arrow keys.",
+  "Your snippets are in the library on the left. Click one to put it on the board as a card. Drag cards by their top bar to arrange them, or focus one and use the arrow keys.",
   ""
  ],
  [
   "The order is the prompt",
-  "The number on each card is its place in the prompt: rows top to bottom, each read left to right. Drop a card on another card's right end and they snap into one phrase that moves as one. Focus a card and press Alt+Up or Alt+Down to swap it with the card before or after it.",
+  "The number on each card is its place in the prompt: rows top to bottom, each read left to right. Drop a card on another card's right end and they snap into one phrase that moves as one. Alt+Up or Alt+Down swaps the focused card with its neighbour.",
+  ""
+ ],
+ [
+  "What a card can do",
+  "The three buttons set the card's colour, lock it in place, and take it off the board (the snippet stays in your library). Drag the bottom-right corner to resize. Right-click a card for more, including Duplicate.",
   ""
  ],
  [
   "Copy it out",
-  "The Prompt bar at the bottom joins the cards' text. Copy (Ctrl+Shift+C) puts it on the clipboard, ready to paste into ComfyUI.",
+  "The Prompt bar at the bottom joins the cards' text: a comma between loose cards, a space inside a snapped phrase. Copy (Ctrl+Shift+C) puts it on the clipboard.",
+  ""
+ ],
+ [
+  "More with the prompt",
+  "More saves the finished prompt as a new snippet or exports it. Expand shows a long prompt in full. If cards end up off screen, Fit to view brings them back.",
   ""
  ],
  [
   "Make your own snippets",
-  "Snippet in the sidebar makes a new snippet (Ctrl+N). Select text inside a card to split it into two cards.",
+  "This + makes a new snippet (Ctrl+N). Right-click a snippet to edit, duplicate, move or delete it. Select text inside a card to split it into two cards.",
+  ""
+ ],
+ [
+  "Find and organize",
+  "Search (Ctrl+F) looks in snippet text and tags, and the chips under it filter by tag. Keep snippets in folders: drag them in, or right-click and choose Move to folder. Hover a folder or board for its rename pencil.",
+  ""
+ ],
+ [
+  "One board per prompt",
+  "Each board is its own prompt. The + before this picker starts a new board, the picker switches between them, and the bin after it clears the open board. Ctrl+Z undoes a change to the board; Ctrl+Y redoes it.",
   ""
  ],
  [
   "Build bigger snippets",
-  "Characters and Wildcards in the toolbar open Character Builder and Wildcard Studio, which build bigger snippets from parts. Keyboard shortcuts and this tour live in the … menu next to the logo.",
+  "Characters builds a character from fields and a reference picture. Wildcards, next to it, rolls a prompt from lists of alternatives. Both save their result as a snippet you can put on a board.",
+  ""
+ ],
+ [
+  "Keep pictures in view",
+  "This adds reference images to the board. The folder button next to it watches a folder, such as ComfyUI's output, and shows the newest picture in it as it arrives.",
+  ""
+ ],
+ [
+  "Send it to ComfyUI",
+  "Generate sends this board's prompt into your own ComfyUI workflow and shows the picture here. The Workflow tab on the left of the toolbar opens ComfyUI's editor inside this window.",
+  ""
+ ],
+ [
+  "Change how it looks",
+  "View turns card colours and the coloured prompt on or off, shows the image metadata panel, and sets the board's background colour.",
+  ""
+ ],
+ [
+  "Your work is saved as you go",
+  "Everything is kept on this computer; there is no Save button. This menu has Back up and Restore, the keyboard shortcuts, and Restart tour if you want to see this again.",
   ""
  ]
 ]

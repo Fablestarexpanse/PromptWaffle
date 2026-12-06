@@ -1920,3 +1920,14 @@ Ronan: "Go ahead update images". `screenshots/main-interface.png`,
 data. `comfyui-integration.png` showed the removed text-file method and is
 deleted. No ComfyUI screenshot: the Workflow view would show Ronan's own
 workflow.
+
+## Tour rewritten: 13 steps (2026-12-05)
+
+Ronan: "update the in app tutorial guide as well to make it better", then
+"The tour may need more now", then "Commit" after seeing screenshots.
+`assets/tutorial-steps.json` and `TARGETS` in `tutorial.rs` went from 5 to
+13 steps; they must stay the same length and order. New steps: card
+buttons, More/Expand/Fit to view, find and organize, boards, pictures,
+ComfyUI, View menu, saving and backup. Two old lines were wrong for the
+redesign ("Snippet in the sidebar" is a +; the … menu is not next to the
+logo text). Ran all 13 in the demo copy.
