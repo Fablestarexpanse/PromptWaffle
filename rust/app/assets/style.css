@@ -8334,4 +8334,89 @@ mark.search-hit {
   outline: 2px solid var(--border-focus);
   outline-offset: 2px;
 }
+/* Prompts / Workflow: the Workflow view puts ComfyUI's editor where the
+   board is. The board stays mounted, hidden, and the Generate panel stays. */
+.view-switch {
+  display: inline-flex;
+  align-self: center;
+  flex: 0 0 auto;
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.view-switch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  background: transparent;
+  border: 0;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+.view-switch-btn svg,
+.workflow-reload svg {
+  width: 14px;
+  height: 14px;
+}
+.view-switch-btn:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+.view-switch-btn.active {
+  background: var(--accent-primary);
+  color: var(--text-on-accent);
+}
+.view-switch-btn:focus-visible,
+.workflow-reload:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+}
+.board-layout.workflow-view > *:not(.workflow-frame):not(.generate-panel) {
+  display: none !important;
+}
+.workflow-frame {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.workflow-frame[hidden] {
+  display: none;
+}
+.workflow-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+}
+.workflow-reload {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  background: transparent;
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+.workflow-reload:hover {
+  background: var(--bg-hover);
+}
+.workflow-host {
+  flex: 1 1 auto;
+  min-height: 0;
+}
 

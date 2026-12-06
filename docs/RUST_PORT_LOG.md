@@ -1577,3 +1577,35 @@ Not done: step progress (needs the websocket), a Workflow tab, picking a
 workflow file, wildcard expansion inside the sent prompt. Ronan raised
 making our own ComfyUI prompt node; not needed so far.
 
+
+## 2026-12-05 Workflow view: ComfyUI's editor inside the window
+
+Ronan: "now build the workflow tab".
+
+- A Prompts / Workflow switch at the start of the toolbar (`ViewSwitch`,
+  `Ui::workflow_view`). In Workflow, everything in `.board-layout` but the
+  editor and the Generate panel is hidden, so Generate works in both views.
+- The editor is a second native webview (`WorkflowFrame`, wry
+  `build_as_child`) laid over the `#workflowHost` element; the page reports
+  that element's rectangle each frame it changes and the webview follows.
+  Opened on first showing, hidden (not closed) on Prompts, so the editor
+  keeps its state. Reload loads the address again; a changed address in
+  the Generate panel is loaded on the next showing.
+- Why not an iframe (tried first, came up black): ComfyUI's
+  `origin_only_middleware` (server.py) answers 403 to any request with
+  `Sec-Fetch-Site: cross-site`, and a frame inside `http://dioxus.index.html`
+  is one. Read over the WebView2 debugging port: `RESP 403
+  http://127.0.0.1:8188/`. A test page on another port loaded in the same
+  frame. Only `--enable-cors-header` on ComfyUI would lift it, which also
+  drops its protection, so that was not asked of the user.
+- The webview uses the profile folder Dioxus gives its own
+  (%LOCALAPPDATA%\<exe name>), one browser process for both. It is a
+  different browser profile from Chrome: the editor opens on its default
+  graph the first time, and a workflow is opened there once.
+
+Real run: Workflow shows ComfyUI's editor with its graph; opening Generate
+narrows it; Prompts hides it; Workflow again shows it as it was left.
+
+Known, not done: the switch makes the toolbar wrap to two rows below about
+1700 px; a dropdown that opens over the editor area would sit behind it
+(none does today).

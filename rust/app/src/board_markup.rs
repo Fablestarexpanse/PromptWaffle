@@ -61,6 +61,8 @@ pub fn MainContent() -> Element {
                 class: "board-header",
                 div {
                     class: "header-container",
+                    crate::generate::ViewSwitch {}
+                    " "
                     div {
                         class: "board-section",
                         div {
@@ -236,8 +238,10 @@ pub fn MainContent() -> Element {
             div {
                 class: "board-container",
                 div {
-                    class: "board-layout",
+                    class: if *ui.workflow_view.read() { "board-layout workflow-view" } else { "board-layout" },
                     board::PromptBoard {}
+                    " "
+                    crate::generate::WorkflowFrame {}
                     " "
                     crate::metadata::MetadataPanel {}
                     " "

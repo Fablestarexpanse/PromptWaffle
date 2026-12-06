@@ -428,3 +428,147 @@ pub fn GeneratePanel() -> Element {
         }
     }
 }
+
+/// The Prompts / Workflow switch at the start of the toolbar.
+#[component]
+pub fn ViewSwitch() -> Element {
+    let mut ui = use_context::<Ui>();
+    let workflow = *ui.workflow_view.read();
+    rsx! {
+        div { class: "view-switch", role: "group", aria_label: "View",
+            button {
+                id: "viewPromptsBtn",
+                class: if workflow { "view-switch-btn" } else { "view-switch-btn active" },
+                title: "The prompt board",
+                aria_pressed: "{!workflow}",
+                onclick: move |_| ui.workflow_view.set(false),
+                Icon { name: "layout" }
+                " "
+                span { "Prompts" }
+            }
+            button {
+                id: "viewWorkflowBtn",
+                class: if workflow { "view-switch-btn active" } else { "view-switch-btn" },
+                title: "ComfyUI's workflow editor, inside this window",
+                aria_pressed: "{workflow}",
+                onclick: move |_| ui.workflow_view.set(true),
+                Icon { name: "share-2" }
+                " "
+                span { "Workflow" }
+            }
+        }
+    }
+}
+
+/// The native webview that shows ComfyUI, with the context it was built
+/// from (which has to live as long as it does).
+type Editor = (dioxus::desktop::wry::WebView, dioxus::desktop::wry::WebContext);
+
+/// A second webview on ComfyUI's address, laid over the host element.
+/// Not a frame: ComfyUI answers 403 to any page load that comes from
+/// another site, and a frame inside this page is one. A webview of its
+/// own loads it as a top-level page.
+fn open_editor(address: &str) -> Result<Editor, String> {
+    use dioxus::desktop::wry::{WebContext, WebViewBuilder};
+    // The same profile folder Dioxus gives its own webview, so both run in
+    // one browser process.
+    let profile = std::env::current_exe().ok().and_then(|exe| {
+        let name = exe.file_stem()?.to_str()?.to_string();
+        Some(std::path::PathBuf::from(std::env::var("LOCALAPPDATA").ok()?).join(name))
+    });
+    let mut context = WebContext::new(profile);
+    let window = dioxus::desktop::window();
+    let view = WebViewBuilder::new_with_web_context(&mut context)
+        .with_url(address)
+        .with_visible(false)
+        .build_as_child(&*window.window)
+        .map_err(|e| format!("Could not open the workflow editor: {e}"))?;
+    Ok((view, context))
+}
+
+/// ComfyUI's own editor, in the board's place. It is opened the first time
+/// the Workflow view shows and then kept, hidden, while the board shows,
+/// so the editor keeps its state across switches.
+#[component]
+pub fn WorkflowFrame() -> Element {
+    use dioxus::desktop::wry::{dpi, Rect};
+    let ui = use_context::<Ui>();
+    let showing = *ui.workflow_view.read();
+    let editor = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<Editor>)));
+    // The address the editor has loaded, and why it could not open.
+    let mut loaded = use_signal(String::new);
+    let mut problem = use_signal(String::new);
+    let address = comfy::base(&ui.gen.read().settings.address);
+
+    // Open on first showing; load again when the address changes.
+    let (e, a) = (editor.clone(), address.clone());
+    use_effect(use_reactive!(|showing, a| {
+        if !showing || *loaded.peek() == a {
+            return;
+        }
+        let mut slot = e.borrow_mut();
+        let result = match slot.as_ref() {
+            Some((view, _)) => view.load_url(&a).map_err(|e| e.to_string()),
+            None => open_editor(&a).map(|made| *slot = Some(made)),
+        };
+        problem.set(result.err().unwrap_or_default());
+        loaded.set(a);
+    }));
+
+    // The page reports where the host element is whenever that changes
+    // (zero size while the board shows); the editor follows it.
+    let e = editor.clone();
+    use_hook(move || {
+        spawn(async move {
+            let mut ev = document::eval(
+                "let last = '';
+                 const tell = () => {
+                     const h = document.getElementById('workflowHost');
+                     const r = h ? h.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0 };
+                     const now = [r.left, r.top, r.width, r.height];
+                     if (String(now) !== last) { last = String(now); dioxus.send(now); }
+                     requestAnimationFrame(tell);
+                 };
+                 tell();",
+            );
+            while let Ok(v) = ev.recv::<Vec<f64>>().await {
+                let [x, y, w, h] = v[..] else { continue };
+                if let Some((view, _)) = e.borrow().as_ref() {
+                    let _ = view.set_bounds(Rect {
+                        position: dpi::LogicalPosition::new(x, y).into(),
+                        size: dpi::LogicalSize::new(w, h).into(),
+                    });
+                    let _ = view.set_visible(w > 0.0 && h > 0.0);
+                }
+            }
+        });
+    });
+
+    let e = editor.clone();
+    rsx! {
+        div { id: "workflowFrame", class: "workflow-frame", hidden: !showing,
+            div { class: "workflow-bar",
+                if problem().is_empty() {
+                    span { "ComfyUI at {address}" }
+                } else {
+                    span { role: "alert", "{problem}" }
+                }
+                button {
+                    id: "workflowReloadBtn",
+                    class: "workflow-reload",
+                    title: "Load ComfyUI's editor again (after starting ComfyUI or changing its address)",
+                    onclick: move |_| {
+                        if let Some((view, _)) = e.borrow().as_ref() {
+                            let _ = view.load_url(&loaded.peek());
+                        } else {
+                            loaded.set(String::new());
+                        }
+                    },
+                    Icon { name: "refresh-cw" }
+                    " Reload"
+                }
+            }
+            div { id: "workflowHost", class: "workflow-host" }
+        }
+    }
+}

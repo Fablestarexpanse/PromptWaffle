@@ -248,6 +248,8 @@ pub struct Ui {
     pub baseline: Signal<Option<(String, serde_json::Value)>>,
     /// The Generate panel: ComfyUI settings, workflow, run and results.
     pub gen: Signal<crate::generate::Gen>,
+    /// The Workflow view is showing (ComfyUI's editor in place of the board).
+    pub workflow_view: Signal<bool>,
     /// The first-run tour's open step.
     pub tour: Signal<Option<usize>>,
     next_toast: Signal<u64>,
@@ -298,6 +300,7 @@ impl Ui {
             stopped_live: Signal::new(false),
             meta: Signal::new(pw_core::metadata::Saved::load(&data)),
             gen: Signal::new(crate::generate::Gen::load(&data)),
+            workflow_view: Signal::new(false),
             meta_collapsed: Signal::new(false),
             history: Signal::new(Vec::new()),
             future: Signal::new(Vec::new()),
