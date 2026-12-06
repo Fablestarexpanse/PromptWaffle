@@ -281,6 +281,9 @@ fn close_top(mut ui: Ui) {
         crate::characters::close(ui);
     } else if ui.studio.peek().open {
         ui.studio.write().open = false;
+    } else if !ui.search.peek().is_empty() {
+        // Nothing open: Escape empties the library search, as its x does.
+        ui.search.set(String::new());
     }
 }
 

@@ -93,19 +93,14 @@ fn SnippetModal(folder: String, text: String, tags: String, compiled: bool) -> E
         let f = folder.peek().clone();
         let (t, g) = (text.peek().clone(), tags.peek().clone());
         if let Some(rel) = ui.try_write(|s| s.create_snippet(&f, &t, &g)) {
-            let name = rel
-                .rsplit('/')
-                .next()
-                .unwrap_or(&rel)
-                .trim_end_matches(".json")
-                .to_string();
             if !compiled {
                 keep_draft("", "");
             }
             ui.modal.set(Modal::None);
             // Electron adds the card before its "Created snippet" toast.
             crate::board::add_card(ui, &rel, 100.0, 100.0);
-            ui.toast("success", format!("Created snippet: {name}"));
+            // Not the file's name ("snippet_1796..."): that means nothing here.
+            ui.toast("success", "Snippet created and added to the board");
         }
     };
     let mut add_folder = move || {

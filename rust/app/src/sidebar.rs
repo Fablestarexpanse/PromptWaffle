@@ -246,7 +246,9 @@ pub fn TagChips() -> Element {
                 Entry::Snippet { snippet, .. } => {
                     if let Some(pw_core::model::Tags::List(tags)) = &snippet.tags {
                         for t in tags.iter().map(|t| t.trim()).filter(|t| !t.is_empty()) {
-                            *counts.entry(t.to_string()).or_default() += 1;
+                            // One chip per tag whatever its case: the search it
+                            // sets does not tell "Lighting" from "lighting".
+                            *counts.entry(t.to_lowercase()).or_default() += 1;
                         }
                     }
                 }

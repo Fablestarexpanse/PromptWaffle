@@ -73,7 +73,10 @@ pub fn CharacterPanel() -> Element {
     let current = shown
         .read()
         .clone()
-        .filter(|s| ui.char_panel.read().closed.as_ref() != Some(&s.key));
+        .filter(|s| ui.char_panel.read().closed.as_ref() != Some(&s.key))
+        // A character with no pictures has nothing to show here; the panel
+        // sits in the toolbar and an empty one pushed it several rows tall.
+        .filter(|s| !s.thumbs.is_empty());
     let style = if current.is_some() {
         "display: block;"
     } else {

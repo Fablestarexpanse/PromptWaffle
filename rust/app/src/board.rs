@@ -1008,6 +1008,16 @@ pub fn add_to_board(ui: Ui, snippet_path: &str) {
 pub fn add_card(mut ui: Ui, snippet_path: &str, x: f64, y: f64) {
     let active = ui.active_board_id.peek().clone();
     let id = format!("card-{}", pw_core::store::now_ms());
+    // Not exactly on top of a card already there (new snippets all arrive at
+    // one spot): step down and right until the corner is free.
+    let (mut x, mut y) = (x, y);
+    if let Some(b) = ui.boards.peek().get(&active) {
+        let cards = pw_core::board::cards(b);
+        while cards.iter().any(|c| (c.x - x).abs() < 12.0 && (c.y - y).abs() < 12.0) {
+            x += 24.0;
+            y += 24.0;
+        }
+    }
     let added = {
         let tree = ui.tree.peek().clone();
         let mut boards = ui.boards.write();

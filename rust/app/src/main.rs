@@ -314,6 +314,9 @@ fn Main(generation: u32) -> Element {
                             input {
                                 r#type: "text",
                                 id: "tagSearchInput",
+                                // The browser's list of past searches took the
+                                // first Escape; without it Escape clears the box.
+                                autocomplete: "off",
                                 aria_label: "Search snippets by tag",
                                 placeholder: "Search (Ctrl+F)",
                                 value: "{ui.search}",

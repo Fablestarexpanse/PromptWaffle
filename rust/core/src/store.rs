@@ -57,13 +57,20 @@ fn prefix(s: &str, n: usize) -> String {
 }
 
 /// Tags typed into the create dialog: split on commas and trimmed. Empty
-/// entries are kept, as Electron keeps them on create.
+/// entries are kept, as Electron keeps them on create. A tag typed twice,
+/// in any case ("Lighting, lighting"), is kept once, as first typed.
 pub fn split_tags_create(input: &str) -> Vec<String> {
     let input = input.trim();
     if input.is_empty() {
         return Vec::new();
     }
-    input.split(',').map(|t| t.trim().to_string()).collect()
+    let mut tags: Vec<String> = Vec::new();
+    for t in input.split(',').map(str::trim) {
+        if t.is_empty() || !tags.iter().any(|k| k.to_lowercase() == t.to_lowercase()) {
+            tags.push(t.to_string());
+        }
+    }
+    tags
 }
 
 /// Tags on save from the edit dialog: the tags field plus any `Tags: a, b`

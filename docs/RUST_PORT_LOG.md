@@ -1739,3 +1739,38 @@ Checked what the pass above had not tried, and fixed what showed:
 
 Not tried: a saved character with images; the resize handle has the same
 unguarded mousedown (it sits away from the menu, left alone).
+
+Pushed to `main` on Ronan's word (2026-12-05): 989f8c7..b7db6df (sidebar,
+one-row toolbar, sub-tools pass, Duplicate and the right-click drag fix).
+
+## Bug hunt, used as a person would (2026-12-05)
+
+Ronan: "keep looking for bugs ... as if you're a human user". Walked the
+test copy: new snippet, tags, search, tag chips, Character Builder save
+and add to board. Found and fixed:
+
+- **Toolbar blown several rows tall** when the board held a character
+  with no reference pictures: the Active character panel sits in the
+  toolbar since the one-row pass, and its "No reference images" note was
+  squeezed into a tall thin column. The panel now shows only when there is
+  a picture to show.
+- A tag typed twice in two cases ("Lighting, lighting") was saved twice
+  and gave two chips that lit together. `split_tags_create` keeps the
+  first; the chips count tags by lower case.
+- The toast after New snippet named the file ("snippet_1796524179243").
+  Now "Snippet created and added to the board".
+- Every new snippet's card landed at 100,100, exactly over the last one.
+  `add_card` steps 24 px down and right until the corner is free.
+- Escape did not clear the library search. Two causes: nothing handled
+  it (now `close_top`'s last case, when nothing else is open), and
+  WebView2's list of past entries swallowed the first Escape
+  (`autocomplete: off` on the search box).
+
+Seen and left: the search term is kept across restarts (by design,
+`search_term` in the saved state), so the app can open with the library
+filtered; a card with two rows of tags shows one faded line of text;
+double-clicking card text selects a word and offers "Split into new
+snippet" over the text; other text inputs (New snippet, Studio) still have
+the autofill list and so may need Escape twice. Not tried: the Active
+character panel with a real picture in the one-row toolbar, drag and drop
+from the library, Generate.
