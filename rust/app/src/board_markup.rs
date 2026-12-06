@@ -55,7 +55,9 @@ pub fn MainContent() -> Element {
     let ui = use_context::<crate::ui::Ui>();
     rsx! {
         main {
-            class: "main-content",
+            // In the Workflow view the tools that act on the board's cards
+            // (.board-only) are hidden; the board picker stays.
+            class: if *ui.workflow_view.read() { "main-content in-workflow" } else { "main-content" },
             " "
             div {
                 class: "board-header",
@@ -73,7 +75,7 @@ pub fn MainContent() -> Element {
                         div {
                             class: "section-controls",
                             div {
-                                class: "control-group",
+                                class: "control-group board-only",
                                 button {
                                     id: "newBoardBtn",
                                     class: "control-btn",
@@ -93,7 +95,7 @@ pub fn MainContent() -> Element {
                             }
                             " "
                             div {
-                                class: "control-group",
+                                class: "control-group board-only",
                                 button {
                                     id: "clearBoardBtn",
                                     class: "control-btn",
@@ -153,7 +155,7 @@ pub fn MainContent() -> Element {
                         div {
                             class: "section-controls",
                             div {
-                                class: "control-group",
+                                class: "control-group board-only",
                                 button {
                                     id: "addImageBtn",
                                     class: "control-btn",
@@ -167,7 +169,7 @@ pub fn MainContent() -> Element {
                             }
                             " "
                             div {
-                                class: "control-group",
+                                class: "control-group board-only",
                                 crate::live::FolderButton {}
                             }
                             " "
@@ -183,7 +185,7 @@ pub fn MainContent() -> Element {
                     " "
                     " "
                     div {
-                        class: "board-section reference-images-section",
+                        class: "board-section reference-images-section board-only",
                         div {
                             class: "section-label",
                             "Reference images"
@@ -197,7 +199,7 @@ pub fn MainContent() -> Element {
                     " "
                     " "
                     div {
-                        class: "board-section",
+                        class: "board-section board-only",
                         div {
                             class: "section-label",
                             "Appearance"

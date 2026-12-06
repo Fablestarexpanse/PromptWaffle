@@ -1680,3 +1680,19 @@ would shift under the pointer); only on-board snippets have a colour dot
 Real run on the throwaway data: resting view, the menu, a chip filter,
 hover. Not tried: keyboard through the Boards list, drag and drop, a
 large library.
+
+## 2026-12-05 Four obvious improvements (Ronan approved the screenshots)
+
+- Toolbar fits one row at 1400 px: below 1900 the long labels shorten;
+  below 1550 New board, Clear, Image, Watch and View are icon only, the
+  sidebar is 280 px and the gaps tighten. In the Workflow view the tools
+  that act on the board's cards (`.board-only`) are hidden; the board
+  picker, Characters, Wildcards and Generate stay.
+- In the Workflow view the library folds to a 44 px rail (`.sidebar.rail`,
+  `#libraryRailBtn`); folded again at each start.
+- Folder names are the size of the rows they hold.
+- A card with more text than fits fades at its foot (mask on
+  `.card-content`) instead of slicing a line.
+
+Seen at 1400 px only. Not tried: wide windows, under about 1300 px, the
+Generate panel open at the same time.

@@ -239,6 +239,9 @@ fn Main(generation: u32) -> Element {
     // The library's "more" menu (the flag the old sort menu used).
     let more_open = *ui.sort_menu_open.read();
     let ascending = *ui.sort_ascending.read();
+    let workflow = *ui.workflow_view.read();
+    let mut library_open = use_signal(|| false);
+    let rail = workflow && !library_open();
     // #sidebarExpandBtn: widens the sidebar (`sidebar-expanded`).
     let mut wide = use_signal(|| false);
     let mut menu_btn: Signal<Option<std::rc::Rc<MountedData>>> = use_signal(|| None);
@@ -251,7 +254,21 @@ fn Main(generation: u32) -> Element {
                 ui.menu.set(None);
                 ui.sort_menu_open.set(false);
             },
-            aside { class: if wide() { "sidebar sidebar-expanded" } else { "sidebar" },
+            aside { class: match (rail, wide()) { (true, _) => "sidebar rail", (false, true) => "sidebar sidebar-expanded", (false, false) => "sidebar" },
+                // In the Workflow view the library folds to a rail, so the
+                // editor gets the width; one button brings it back.
+                if workflow {
+                    button {
+                        id: "libraryRailBtn",
+                        class: "sidebar-rail-btn",
+                        title: if rail { "Show the library" } else { "Hide the library" },
+                        aria_label: if rail { "Show the library" } else { "Hide the library" },
+                        aria_expanded: "{!rail}",
+                        onclick: move |_| library_open.toggle(),
+                        Icon { name: ["chevrons-left", "sidebar"][usize::from(rail)] }
+                        if !rail { span { "Hide library" } }
+                    }
+                }
                 div { class: "sidebar-top",
                     // One compact row: the library below gets the height
                     // the logo, tagline and backup buttons used to take.

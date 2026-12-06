@@ -8600,3 +8600,117 @@ mark.search-hit {
   margin: 0;
   background: var(--bg-hover);
 }
+
+/* ---- Toolbar fits one row; Workflow view sheds the board's tools ---- */
+.main-content.in-workflow .board-only,
+.main-content.in-workflow .board-tags-display {
+  display: none !important;
+}
+@media (max-width: 1899px) {
+  #addImageBtn .label-long,
+  #setFolderBtn .label-long,
+  #openCharacterBuilderBtn .label-long,
+  #openWildcardStudioBtn .label-long {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  #openCharacterBuilderBtn .label-short,
+  #openWildcardStudioBtn .label-short,
+  #addImageBtn .label-short,
+  #setFolderBtn .label-short {
+    display: inline;
+  }
+}
+/* Narrower still: Clear, Image and Watch keep their icon and title. */
+@media (max-width: 1549px) {
+  .sidebar:not(.rail):not(.sidebar-expanded) {
+    width: 280px;
+  }
+  .board-header {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+  .board-header .header-container {
+    column-gap: 0.5rem;
+  }
+  .board-header .board-section {
+    padding-right: 6px;
+  }
+  #newBoardBtn > span,
+  #clearBoardBtn > span,
+  #viewMenuBtn > span,
+  #addImageBtn .label-short,
+  #setFolderBtn .label-short {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* ---- Workflow view: the library folds to a rail ---- */
+.sidebar.rail {
+  width: 44px;
+  min-width: 44px;
+}
+.sidebar.rail > *:not(.sidebar-rail-btn) {
+  display: none !important;
+}
+.sidebar-rail-btn {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 8px 0;
+  padding: 6px;
+  background: transparent;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.sidebar.rail .sidebar-rail-btn {
+  justify-content: center;
+  margin: 10px 6px 0;
+}
+.sidebar-rail-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.sidebar-rail-btn:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+.sidebar-rail-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* ---- Folder names are no louder than the rows they hold ---- */
+.folder-header-left > span:not(.folder-count) {
+  font-size: 13px;
+  font-weight: 500;
+}
+.folder-header .folder-icon,
+.folder-header-left .collapse-icon {
+  width: 15px;
+  height: 15px;
+}
+.folder-header {
+  min-height: 30px;
+}
+
+/* ---- A card with more text than fits fades out instead of slicing a line ---- */
+.board-card .card-content {
+  padding-bottom: 14px;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
+}
