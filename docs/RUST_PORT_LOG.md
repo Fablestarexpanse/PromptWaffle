@@ -1906,3 +1906,8 @@ Workflow view; added launch.bat/update.bat, rename/move, snapping, backup.
 The screenshots in `screenshots/` are still the 1.x ones (not retaken).
 Wiki source is `docs/wiki/` (one file per page); the GitHub wiki is a copy
 of that folder. CHANGELOG got an [Unreleased] section.
+
+Wiki publish (2026-12-05): wiki enabled on the repo (has_wiki=true), but
+`git push` to PromptWaffle.wiki.git is refused ("Repository not found")
+until a first page is saved on github.com. Not published yet. Pushed to
+main: b7db6df..df5b8b1.
