@@ -460,6 +460,43 @@ pub fn ViewSwitch() -> Element {
     }
 }
 
+/// Keep the PromptWaffle Prompt node in ComfyUI current: whenever the
+/// board's prompt changes (and each time the Workflow view opens), its
+/// sections are posted to the node pack, which redraws the node. Nothing
+/// is said when that fails: ComfyUI may be off or the pack not installed.
+fn use_prompt_feed(ui: Ui) {
+    // One sender thread, so posts arrive in order; it sends only the newest.
+    let tx = use_hook(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<(String, Value)>();
+        std::thread::spawn(move || {
+            while let Ok(mut next) = rx.recv() {
+                while let Ok(newer) = rx.try_recv() {
+                    next = newer;
+                }
+                let _ = post_json(&next.0, "/promptwaffle/prompt", &next.1);
+            }
+        });
+        tx
+    });
+    let mut sent = use_signal(|| None::<(String, Value, bool)>);
+    use_effect(move || {
+        let boards = ui.boards.read();
+        let parts = boards
+            .get(&ui.active_board_id.read())
+            .map(|b| boards.compiled(b))
+            .unwrap_or_default();
+        let now = (
+            ui.gen.read().settings.address.clone(),
+            comfy::feed(&parts),
+            *ui.workflow_view.read(),
+        );
+        if sent.peek().as_ref() != Some(&now) {
+            let _ = tx.send((now.0.clone(), now.1.clone()));
+            sent.set(Some(now));
+        }
+    });
+}
+
 /// The native webview that shows ComfyUI, with the context it was built
 /// from (which has to live as long as it does).
 type Editor = (dioxus::desktop::wry::WebView, dioxus::desktop::wry::WebContext);
@@ -544,6 +581,7 @@ pub fn WorkflowFrame() -> Element {
         });
     });
 
+    use_prompt_feed(ui);
     let e = editor.clone();
     rsx! {
         div { id: "workflowFrame", class: "workflow-frame", hidden: !showing,

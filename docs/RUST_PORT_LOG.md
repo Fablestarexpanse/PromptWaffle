@@ -1610,3 +1610,32 @@ Known, not done: the switch makes the toolbar wrap to two rows below about
 1700 px; a dropdown that opens over the editor area would sit behind it
 (none does today).
 - 2026-12-05: Workflow view (21ffbea) pushed to main on Ronan's word; main = redesign.
+
+## 2026-12-05 PromptWaffle Prompt: our own ComfyUI node, live
+
+Ronan: "our own prompt node that shows the color sections of the prompts
+in the prompt node as we change it in our program"; for Nodes 2.0; named
+like the tool; clear install steps in the repo.
+
+- The pack is `comfyui/promptwaffle` (node class `PromptWafflePrompt`,
+  shown as "PromptWaffle Prompt", category PromptWaffle). One hidden
+  `text` widget (what runs and what a saved workflow keeps), one STRING
+  output, and a DOM widget that draws the sections in the cards' colours.
+- Live: the app posts `comfy::feed` ({text, sections:[{text,color,joined}]})
+  to the pack's `POST /promptwaffle/prompt` whenever the compiled prompt
+  changes and each time the Workflow view opens (`use_prompt_feed`, one
+  sender thread, newest only, silent on failure). The pack passes it on
+  with ComfyUI's `send_sync`; the page script redraws every such node and
+  sets its text. `GET /promptwaffle/prompt` gives a newly opened editor
+  the last one. So it works in the Workflow view and in a browser alike.
+- Generate's default target is this node when the workflow has one.
+- Install: `install-comfyui-node.bat` (asks for the ComfyUI folder, copies
+  the pack, remembers the folder in the ignored comfyui/installed-to.txt);
+  update.bat repeats the copy. README has the steps. Installed on Ronan's
+  ComfyUI at F:\Stability Matrix\Packages\ComfyUI on his word; it loads at
+  his next ComfyUI restart.
+
+Real run, on a second ComfyUI started on port 8199 with only this pack and
+Nodes 2.0 on (his own left running): the node showed the test board's two
+coloured sections; adding a third card from the sidebar while in the
+Workflow view redrew it at once, and the node's text followed.

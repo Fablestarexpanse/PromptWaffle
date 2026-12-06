@@ -25,6 +25,22 @@ const TEXT_INPUTS: [&str; 8] = [
 /// ComfyUI drops every output that depends on a node it finds out of range.
 const SEED_LIMIT: u64 = 1 << 32;
 
+/// The class of PromptWaffle's own ComfyUI node (comfyui/promptwaffle).
+pub const PROMPT_NODE: &str = "PromptWafflePrompt";
+
+/// What that node's pack is sent (`POST /promptwaffle/prompt`) when the
+/// board changes: the prompt and its parts with their card colours, from
+/// `Boards::compiled`.
+pub fn feed(parts: &[(String, String, bool)]) -> Value {
+    json!({
+        "text": crate::board::compiled_text(parts),
+        "sections": parts
+            .iter()
+            .map(|(text, color, joined)| json!({"text": text, "color": color, "joined": joined}))
+            .collect::<Vec<_>>(),
+    })
+}
+
 /// A text input of a workflow node the prompt can be written to.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Target {
@@ -170,6 +186,10 @@ pub fn targets(workflow: &Map<String, Value>) -> Vec<Target> {
 /// however many nodes it passes through), else the first target.
 pub fn default_target(workflow: &Map<String, Value>) -> Option<Target> {
     let all = targets(workflow);
+    // PromptWaffle's own node is there to take the prompt.
+    if let Some(own) = all.iter().find(|t| workflow[&t.node]["class_type"] == PROMPT_NODE) {
+        return Some(own.clone());
+    }
     let linked = |v: &Value| v.get(0).and_then(Value::as_str).map(String::from);
     let mut queue: Vec<String> = ordered(workflow)
         .into_iter()

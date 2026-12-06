@@ -71,6 +71,21 @@ Tests: `npm test` (runs `cargo test`).
 3. **Organize**: Create folders to organize your snippets by category
 4. **Build Prompts**: Drag snippets onto boards to compose complex prompts
 
+#### **ComfyUI: the PromptWaffle Prompt node (live prompt)**
+
+A ComfyUI node that outputs the prompt of the board you have open, and shows it in the node as the board's colored sections. It updates as you change the board, in PromptWaffle's Workflow view and in ComfyUI in a browser alike.
+
+**Install**
+
+1. Double-click `install-comfyui-node.bat` in the PromptWaffle folder.
+2. When asked, paste your ComfyUI folder: the one that contains `custom_nodes` (for example `C:\ComfyUI`, or `...\StabilityMatrix\Packages\ComfyUI`).
+3. Restart ComfyUI.
+4. In ComfyUI, add the node **PromptWaffle > PromptWaffle Prompt** and connect its `prompt` output to where your prompt text goes (for example the `text` input of a CLIP Text Encode node).
+
+By hand instead: copy the folder `comfyui\promptwaffle` into ComfyUI's `custom_nodes` folder and restart ComfyUI.
+
+`update.bat` brings an installed node up to date; restart ComfyUI after it. If ComfyUI is not at `http://127.0.0.1:8188`, set its address in PromptWaffle's Generate panel.
+
 #### **Step 5: Connect to ComfyUI (Optional)**
 
 PromptWaffle can seamlessly integrate with ComfyUI workflows using a simple file-based approach.

@@ -2,7 +2,7 @@
 //! queued, and what a run's history entry means.
 
 use pw_core::comfy::{
-    base, default_target, is_workflow, prepare, refusal, run_state, targets, view_url,
+    base, default_target, feed, is_workflow, prepare, refusal, run_state, targets, view_url,
     workflow_from_history, Image, Run, Settings,
 };
 use serde_json::{json, Map, Value};
@@ -166,3 +166,24 @@ fn list_widget_values_are_wrapped_and_links_are_not() {
     assert_eq!(out["11"]["inputs"]["text"], json!(["6", 0]));
 }
 
+#[test]
+fn the_prompt_node_is_fed_sections_and_is_the_default_target() {
+    let parts = [
+        ("blue sky".to_string(), "#112233".to_string(), false),
+        ("at night".to_string(), "#445566".to_string(), true),
+        ("red dress".to_string(), "#778899".to_string(), false),
+    ];
+    assert_eq!(
+        feed(&parts),
+        json!({"text": "blue sky at night,red dress", "sections": [
+            {"text": "blue sky", "color": "#112233", "joined": false},
+            {"text": "at night", "color": "#445566", "joined": true},
+            {"text": "red dress", "color": "#778899", "joined": false}
+        ]})
+    );
+    // Our own node wins over the one the sampler's positive input leads to.
+    let mut w = workflow();
+    w.insert("40".into(), json!({"class_type": "PromptWafflePrompt", "inputs": {"text": ""}}));
+    let t = default_target(&w).unwrap();
+    assert_eq!((t.node.as_str(), t.input.as_str()), ("40", "text"));
+}
