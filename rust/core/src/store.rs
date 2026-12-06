@@ -74,20 +74,20 @@ pub fn split_tags_create(input: &str) -> Vec<String> {
 }
 
 /// Tags on save from the edit dialog: the tags field plus any `Tags: a, b`
-/// line inside the text, empties dropped, first occurrence wins.
+/// line inside the text, empties dropped, first occurrence wins whatever
+/// its case ("animal, Animal" is one tag, as in the create dialog).
 pub fn merge_tags_edit(tags_input: &str, text: &str) -> Vec<String> {
-    let mut tags: Vec<String> = tags_input
-        .trim()
-        .split(',')
-        .map(str::trim)
-        .filter(|t| !t.is_empty())
-        .map(String::from)
-        .collect();
+    let mut tags: Vec<String> = Vec::new();
+    for t in tags_input.split(',').map(str::trim).filter(|t| !t.is_empty()) {
+        if !tags.iter().any(|x| x.to_lowercase() == t.to_lowercase()) {
+            tags.push(t.to_string());
+        }
+    }
     static EMBEDDED: std::sync::LazyLock<regex::Regex> =
         std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)Tags?:\s*([^\n]+)").unwrap());
     if let Some(m) = EMBEDDED.captures(text) {
         for t in m[1].split(',').map(str::trim).filter(|t| !t.is_empty()) {
-            if !tags.iter().any(|x| x == t) {
+            if !tags.iter().any(|x| x.to_lowercase() == t.to_lowercase()) {
                 tags.push(t.to_string());
             }
         }

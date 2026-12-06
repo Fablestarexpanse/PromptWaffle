@@ -134,13 +134,14 @@ fn ContextMenu(menu: Menu) -> Element {
                 Icon { name: "shuffle" }
                 "Use as Wildcard Studio profile…"
             }
-            div { class: "context-menu-item", role: "menuitem", tabindex: "-1", onclick: move |_| edit(ui, &p_edit),
+            div { class: "context-menu-item", role: "menuitem", tabindex: "-1", onclick: move |_| { ui.menu.set(None); edit(ui, &p_edit); },
                 Icon { name: "edit-3" }
                 "Edit snippet"
             }
             div {
                 class: "context-menu-item", role: "menuitem", tabindex: "-1",
                 onclick: move |_| {
+                    ui.menu.set(None);
                     ui.write("Snippet duplicated", |s| s.duplicate_snippet(&p_dup));
                 },
                 Icon { name: "copy" }
@@ -160,6 +161,7 @@ fn ContextMenu(menu: Menu) -> Element {
             div {
                 class: "context-menu-item danger", role: "menuitem", tabindex: "-1",
                 onclick: move |_| {
+                    ui.menu.set(None);
                     let text = ui.find_snippet(&p_del).and_then(|s| s.text);
                     let name = match text {
                         Some(t) if t.chars().count() > 50 => format!("{}…", t.chars().take(50).collect::<String>()),

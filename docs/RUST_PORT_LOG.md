@@ -1874,3 +1874,25 @@ The two things seen and then fixed before the commit:
 Not built: a bin for deletes, newest-first sort. Seen and left: the
 folder pickers list folders in file order ("Starter" before
 "characters"), not A to Z.
+
+## Bug hunt round three: snippet menu, edit (2026-12-05)
+
+Walked Edit / Duplicate / Delete snippet, the Workflow view and the Generate
+panel in the test copy (snaptest folder). Generate itself was not pressed (it
+would run on the real ComfyUI).
+
+- **The right-click snippet menu stayed open under Edit, Duplicate and
+  Delete**, and kept the keyboard: typing "animal" into the Edit dialog's
+  fields pressed the menu's letters instead (a = Add to board, d = Delete
+  snippet), so a card was added and the delete confirmation came up. The
+  three items now close the menu like the others (`menus.rs`).
+- **An edited snippet kept its old text on the board and in the prompt**
+  until restart: the cards read from the boards' own copy of the snippets,
+  which `Ui::reload` did not refresh. `reload` now refreshes it.
+- **Edit saved "animal, Animal" as two tags** (the create dialog already
+  kept one). `merge_tags_edit` now compares case-insensitively; test added.
+- Folder pickers (new snippet, Move to folder) list folders A to Z instead
+  of file order (`Ui::all_folders`).
+
+Seen, left alone: Esc does not close the Generate panel (a docked panel with
+its own ×, like the metadata panel).

@@ -331,6 +331,12 @@ impl Ui {
         for e in errors {
             eprintln!("[pw] skipped {e}");
         }
+        // The cards read their text from the boards' own copy of the
+        // snippets: without this an edited snippet kept its old text on the
+        // board and in the prompt until the app was restarted.
+        if let Ok(mut boards) = self.boards.try_write() {
+            boards.refresh_snippets(&tree);
+        }
         self.tree.set(tree);
     }
 
@@ -585,6 +591,10 @@ impl Ui {
     /// (`getAllFolders` in item-actions.js).
     pub fn all_folders(&self) -> Vec<(String, String, usize)> {
         fn walk(entries: &[Entry], depth: usize, out: &mut Vec<(String, String, usize)>) {
+            // A to Z whatever the case, as the sidebar lists them; the tree
+            // is in file order ("Starter" before "characters").
+            let mut entries: Vec<&Entry> = entries.iter().collect();
+            entries.sort_by_key(|e| e.name().to_lowercase());
             for e in entries {
                 if let Entry::Folder {
                     name,
