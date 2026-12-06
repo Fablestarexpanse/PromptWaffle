@@ -94,6 +94,55 @@ All notable changes to PromptWaffle will be documented in this file.
 - **Project Cleanup**: Removed experimental ComfyUI extension and browser version
 - **Repository**: Updated .gitignore to reflect removed projects
 
+## [1.4.2]
+
+### Security & Optimization
+
+- **Critical Security Fixes**: Implemented comprehensive input validation and path sanitization across all file system operations to prevent directory traversal and other vulnerabilities.
+- **Launch Stability**: Resolved startup issues related to environment variables and initialization timing.
+- **Performance Improvements**: Refactored application initialization for faster and more reliable startup.
+- **Code Cleanup**: Removed debug code and optimized IPC handlers for better security and performance.
+- **Dependency Updates**: Updated core dependencies for improved stability and security.
+
+## [1.4.0]
+
+### New Features
+
+- **Character Builder**: Comprehensive character creation and management system
+  - Character profile creation with customizable attributes (name, gender, age, hair, eyes, clothing, style, personality, genitals, tags)
+  - Reference image upload and management with automatic resizing and optimization
+  - Character library with visual thumbnails and organized display
+  - Automatic AI-ready prompt generation from character data
+  - Character duplication with intelligent naming conventions (e.g., Character_01, Character_02)
+  - Image management with upload, update, and removal capabilities
+  - Export options including clipboard copy and Markdown export
+  - Sidebar integration as special character snippets with unique styling
+  - Drag-and-drop support for adding characters to boards
+  - Styled confirmation modals for all delete operations
+
+### Improvements
+
+- **Unified Confirmation System**: Replaced all browser confirm() dialogs with styled, centered modals
+- **Enhanced User Experience**: No more typing "delete" - simple click-to-confirm interface
+- **Consistent Styling**: All confirmation dialogs now match the application's design language
+- **Better Image Handling**: Improved character image switching and display
+- **Character Management**: Enhanced character library with better organization and visual feedback
+
+### Bug Fixes
+
+- Fixed character image switching to properly clear and display correct images
+- Resolved duplicate character creation issues
+- Fixed character deletion to properly remove from all locations (file system, AppState, sidebar)
+- Improved character duplication to create independent image copies
+- Enhanced character validation to prevent empty character creation
+
+### Technical
+
+- **Global Confirmation Modal**: Reusable confirmation system for consistent user experience
+- **Character Data Format**: Standardized character storage with snippet compatibility
+- **Image Management**: Enhanced image handling with proper file system operations
+- **State Management**: Improved AppState synchronization for character operations
+
 ## [1.3.1] - 2024-12-30
 
 ### Changed

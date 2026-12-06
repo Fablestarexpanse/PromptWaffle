@@ -1939,3 +1939,13 @@ AGPL-3.0 and pointed at a LICENSE file that was never in the repo. Now
 MIT everywhere, with a LICENSE file (copyright "Fablestarexpanse", the
 GitHub account; all commits are his). This supersedes the earlier note in
 this log that set Cargo's license to AGPL-3.0.
+
+## README cut down (2026-12-05)
+
+Ronan: "Cleanup readme ... readme is to dense". 546 lines to about 90: what
+it is, one screenshot, install, how it works, feature list, ComfyUI in
+three steps, links. Detail lives in `docs/wiki/` (linked as repo files,
+since the GitHub wiki is not published). Release notes left the README;
+the 1.4.0 and 1.4.2 notes, which only the README had, were moved into
+CHANGELOG.md. The Roadmap section was dropped (several items were done or
+stale); it is in git history at ec2e48f if wanted back.
