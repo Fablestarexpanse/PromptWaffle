@@ -1609,3 +1609,4 @@ narrows it; Prompts hides it; Workflow again shows it as it was left.
 Known, not done: the switch makes the toolbar wrap to two rows below about
 1700 px; a dropdown that opens over the editor area would sit behind it
 (none does today).
+- 2026-12-05: Workflow view (21ffbea) pushed to main on Ronan's word; main = redesign.
