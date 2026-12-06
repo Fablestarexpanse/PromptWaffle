@@ -469,11 +469,21 @@ fn use_prompt_feed(ui: Ui) {
     let tx = use_hook(|| {
         let (tx, rx) = std::sync::mpsc::channel::<(String, Value)>();
         std::thread::spawn(move || {
-            while let Ok(mut next) = rx.recv() {
-                while let Ok(newer) = rx.try_recv() {
-                    next = newer;
+            // Sent again every few seconds: a ComfyUI started (or
+            // restarted) after the last change has nothing until then.
+            let mut last = None::<(String, Value)>;
+            loop {
+                match rx.recv_timeout(Duration::from_secs(5)) {
+                    Ok(next) => last = Some(next),
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(_) => break,
                 }
-                let _ = post_json(&next.0, "/promptwaffle/prompt", &next.1);
+                while let Ok(newer) = rx.try_recv() {
+                    last = Some(newer);
+                }
+                if let Some((address, feed)) = &last {
+                    let _ = post_json(address, "/promptwaffle/prompt", feed);
+                }
             }
         });
         tx

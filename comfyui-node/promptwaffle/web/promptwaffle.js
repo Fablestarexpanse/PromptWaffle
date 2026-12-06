@@ -54,6 +54,8 @@ function redraw() {
 }
 
 api.addEventListener("promptwaffle.prompt", (e) => {
+  // PromptWaffle repeats itself every few seconds; only a change redraws.
+  if (JSON.stringify(e.detail) === JSON.stringify(state)) return;
   state = e.detail;
   redraw();
 });

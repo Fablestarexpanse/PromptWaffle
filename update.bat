@@ -15,6 +15,6 @@ if errorlevel 1 (
   exit /b 1
 )
 rem The ComfyUI node, if it was installed from here, is brought up to date.
-if exist comfyui-node\installed-to.txt call install-comfyui-node.bat "" quiet
+if exist comfyui-node\installed-to.txt call "%~dp0install-comfyui-node.bat" "" quiet
 echo Updated. Start it with launch.bat.
 pause

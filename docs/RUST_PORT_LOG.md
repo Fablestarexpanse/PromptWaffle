@@ -1641,3 +1641,14 @@ coloured sections; adding a third card from the sidebar while in the
 Workflow view redrew it at once, and the node's text followed.
 (The pack sits in comfyui-node/, not comfyui/: .gitignore ignores any folder named comfyui, and the first commit went out without the pack.)
 - 2026-12-05: PromptWaffle Prompt node (ee51dca, c68abae) pushed to main on Ronan's word; main = redesign.
+
+2026-12-05, after Ronan said "i dont see the node connected": the saved
+workflow did hold the links; what was missing was the feed. His running
+exe predated it, and once rebuilt the open board was empty. Two faults
+found on the way and fixed:
+- The feed was sent only on a change, so a ComfyUI started later (or a
+  test instance writing over it) left the node stale. It is now repeated
+  every 5 s; the node script ignores a repeat that changes nothing.
+- update.bat's `call install-comfyui-node.bat` failed on this machine
+  (NoDefaultCurrentDirectoryInExePath=1: cmd does not look in the current
+  folder). It now calls it by full path.
