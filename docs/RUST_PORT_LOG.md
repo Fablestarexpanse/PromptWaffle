@@ -13,6 +13,8 @@ break anything").
   (interactive), init and shape (PRODUCT.md exists), and foundations (changes
   outside the UI).
 
+NEXT (2026-12-05, evening): `main` = `redesign` = 0362ec8 (merge button, portraits, save a copy, free-spot fix), pushed at Ronan's word. Ronan's running copy is still the build of 4a3a0f8. Open: "Add example library" menu item; Ko-fi item in the app menu.
+
 NEXT (2026-12-05, save a copy): committed on `redesign` only (4baa4f4). Ronan asked for a way to save
 a board; agreed on Save a copy + a Saved mark, no export (a board file is no use without its
 snippets). At his word the Active character panel is removed, since character cards carry the
