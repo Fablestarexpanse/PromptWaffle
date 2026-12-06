@@ -1652,3 +1652,4 @@ found on the way and fixed:
 - update.bat's `call install-comfyui-node.bat` failed on this machine
   (NoDefaultCurrentDirectoryInExePath=1: cmd does not look in the current
   folder). It now calls it by full path.
+- 2026-12-05: feed repeat and update.bat fix pushed to main on Ronan's word; main = redesign.
