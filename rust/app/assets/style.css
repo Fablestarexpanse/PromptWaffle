@@ -8521,14 +8521,92 @@ mark.search-hit {
 .comic-handle.e, .comic-handle.ne, .comic-handle.se { right: -6px; }
 .comic-handle.nw, .comic-handle.se { cursor: nwse-resize; }
 .comic-handle.ne, .comic-handle.sw { cursor: nesw-resize; }
+/* Two columns beside the sheet (page and layout; panel text and prompt),
+   one under the other when there is no room for both. */
 .comic-side {
   flex: 1 1 320px;
   min-width: 280px;
-  max-width: 560px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 12px;
+  align-content: start;
+  overflow-y: auto;
+}
+.comic-col {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  overflow-y: auto;
+  min-width: 0;
+  max-width: 720px;
+}
+.comic-text {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+.comic-text:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+.comic-card > .comic-text + .comic-hint {
+  margin-top: 8px;
+}
+.comic-panel-text {
+  display: block;
+  margin-bottom: 10px;
+  padding-left: 8px;
+  border-left: 3px solid transparent;
+}
+.comic-panel-text.selected {
+  border-left-color: var(--accent-primary);
+}
+.comic-panel-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+.comic-panel-text.selected .comic-panel-label {
+  color: var(--text-primary);
+}
+.comic-prompt-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.comic-prompt-head h3 {
+  margin: 0;
+}
+.comic-note.quiet {
+  color: var(--text-secondary);
+  flex: 1 1 auto;
+}
+.comic-copy {
+  min-width: 0;
+}
+.comic-prompt {
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.85rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 .comic-card {
   background: var(--bg-panel);

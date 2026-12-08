@@ -1,8 +1,9 @@
 //! Comic page layouts: presets, splitting, snapping, reading order, files.
 
 use pw_core::comic::{
-    delete_layout, is_saved, layouts, load_page, presets, save_layout, save_page, tiers, Rect,
-    GUTTER, HEIGHT, MARGIN, MIN, WIDTH,
+    delete_layout, delete_page, is_saved, layouts, load_comic, load_page, new_page, pages, presets,
+    rename_page, save_comic, save_layout, save_page, tiers, Comic, Page, Rect, GUTTER, HEIGHT,
+    MARGIN, MIN, WIDTH,
 };
 
 #[test]
@@ -121,4 +122,99 @@ fn layouts_and_the_page_are_kept_in_the_comics_folder() {
     page.layout = mine;
     save_page(data, &page).unwrap();
     assert_eq!(load_page(data), page);
+}
+
+#[test]
+fn panels_are_named_by_where_they_are() {
+    let l = tiers("x", &[1, 2, 2]);
+    assert_eq!(l.places(), ["top wide", "middle-left", "middle-right", "bottom-left", "bottom-right"]);
+    assert_eq!(
+        l.sentence(),
+        "Five panels in three tiers: one wide panel in the top tier, two panels in the middle tier, two panels in the bottom tier."
+    );
+    assert_eq!(tiers("x", &[1]).places(), ["full page"]);
+    assert_eq!(tiers("x", &[1]).sentence(), "One full-page panel.");
+    assert_eq!(tiers("x", &[3]).places(), ["left", "centre", "right"]);
+    assert_eq!(tiers("x", &[3]).sentence(), "Three panels side by side.");
+    assert_eq!(tiers("x", &[2, 1]).places(), ["top-left", "top-right", "bottom wide"]);
+    let tall = tiers("x", &[1, 4, 1, 2]);
+    assert_eq!(tall.places()[1], "tier 2 1 of 4");
+    assert_eq!(tall.places()[7], "tier 4 right");
+    assert!(tall.sentence().starts_with("Eight panels in four tiers: one wide panel in tier 1, four panels in tier 2"));
+    // A lone narrow panel in a tier is not called wide.
+    let mut narrow = tiers("x", &[1, 1]);
+    narrow.panels[0].w = 300.0;
+    assert_eq!(narrow.places(), ["top", "bottom wide"]);
+    assert!(narrow.sentence().contains("one panel in the top tier"));
+}
+
+#[test]
+fn the_full_prompt_is_the_style_the_layout_and_each_panel_with_text() {
+    let mut page = Page::new("Page 1", tiers("x", &[1, 2]));
+    page.set_text(0, " Kitchen at night. ".into());
+    page.set_text(2, "She looks up.".into());
+    page.set_text(9, "nowhere".into());
+    assert_eq!(
+        page.full_prompt("Bright comic page.\n"),
+        "Bright comic page.\n\nThree panels in two tiers: one wide panel in the top tier, two panels in the bottom tier.\n\nPanel 1, top wide: Kitchen at night.\n\nPanel 3, bottom-right: She looks up."
+    );
+    // No style: the prompt starts with the layout.
+    assert!(page.full_prompt("  ").starts_with("Three panels"));
+}
+
+#[test]
+fn a_panels_text_follows_it_through_split_remove_and_a_new_layout() {
+    let mut page = Page::new("Page 1", tiers("x", &[1, 2]));
+    for (i, t) in ["one", "two", "three"].into_iter().enumerate() {
+        page.set_text(i, t.into());
+    }
+    assert!(page.split(0, true));
+    assert_eq!(page.texts, ["one", "", "two", "three"]);
+    page.remove(1);
+    assert_eq!(page.texts, ["one", "two", "three"]);
+    let i = page.add();
+    assert_eq!((i, page.text(i)), (3, ""));
+    page.remove(3);
+    // A bigger layout: texts keep their reading-order number.
+    page.set_layout(tiers("y", &[2, 2]));
+    assert_eq!(page.texts, ["one", "two", "three", ""]);
+    // A smaller one: what does not fit is kept on the last panel.
+    page.set_layout(tiers("z", &[1, 1]));
+    assert_eq!(page.texts, ["one", "two\nthree"]);
+}
+
+#[test]
+fn pages_are_listed_in_order_renamed_and_the_last_open_one_comes_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path();
+    assert_eq!(load_comic(data), Comic::default());
+    for _ in 0..11 {
+        new_page(data, presets().remove(0)).unwrap();
+    }
+    let names: Vec<String> = pages(data).into_iter().map(|p| p.name).collect();
+    assert_eq!(&names[..3], ["Page 1", "Page 2", "Page 3"]);
+    assert_eq!(names[10], "Page 11");
+    // A gap is filled by the next new page.
+    delete_page(data, "Page 4").unwrap();
+    assert_eq!(new_page(data, presets().remove(0)).unwrap().name, "Page 4");
+
+    let mut page = pages(data).remove(1);
+    page.set_text(0, "kept".into());
+    assert!(rename_page(data, &mut page, "Page 3").is_err());
+    assert!(rename_page(data, &mut page, "  ").is_err());
+    assert_eq!(page.name, "Page 2");
+    rename_page(data, &mut page, "Page 2: kitchen").unwrap();
+    assert!(!data.join("comics/pages/Page 2.json").exists());
+    assert!(data.join("comics/pages/Page 2_ kitchen.json").is_file());
+    assert_eq!(pages(data).len(), 11);
+    // Its number is still taken: the next new page is not "Page 2".
+    assert_eq!(new_page(data, presets().remove(0)).unwrap().name, "Page 12");
+    delete_page(data, "Page 12").unwrap();
+
+    save_comic(data, &Comic { style: "Bright.".into(), page: "Page 2: kitchen".into() }).unwrap();
+    assert_eq!(load_comic(data).style, "Bright.");
+    assert_eq!(load_page(data), page);
+    // The named page is gone: the first one opens.
+    delete_page(data, "Page 2: kitchen").unwrap();
+    assert_eq!(load_page(data).name, "Page 1");
 }
