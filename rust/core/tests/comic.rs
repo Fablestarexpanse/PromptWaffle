@@ -1,0 +1,220 @@
+//! Comic page layouts: presets, splitting, snapping, reading order, files.
+
+use pw_core::comic::{
+    delete_layout, delete_page, is_saved, layouts, load_comic, load_page, new_page, pages, presets,
+    rename_page, save_comic, save_layout, save_page, tiers, Comic, Page, Rect, GUTTER, HEIGHT,
+    MARGIN, MIN, WIDTH,
+};
+
+#[test]
+fn a_preset_fills_the_page_inside_the_margin_with_gutters_between() {
+    let l = tiers("x", &[1, 2, 2]);
+    assert_eq!(l.panels.len(), 5);
+    assert_eq!(l.panels[0], Rect { x: MARGIN, y: MARGIN, w: WIDTH - 2.0 * MARGIN, h: 493.0 });
+    // Second tier: two panels, a gutter apart, the right one ending at the margin.
+    let (a, b) = (l.panels[1], l.panels[2]);
+    assert_eq!(a.y, l.panels[0].bottom() + GUTTER);
+    assert_eq!(b.x, a.right() + GUTTER);
+    assert_eq!(b.right(), WIDTH - MARGIN);
+    assert!((l.panels[4].bottom() - (HEIGHT - MARGIN)).abs() <= 1.0);
+    // Every preset has a name of its own.
+    let mut names: Vec<String> = presets().into_iter().map(|p| p.name).collect();
+    names.dedup();
+    assert_eq!(names.len(), presets().len());
+}
+
+#[test]
+fn panels_are_numbered_tier_by_tier_then_left_to_right() {
+    let mut l = tiers("x", &[2, 1]);
+    // Stored out of order, and the right panel of the top tier a little lower.
+    l.panels.swap(0, 2);
+    l.panels[1].y += 40.0;
+    // panels: [bottom wide, top right (lower), top left]
+    assert_eq!(l.reading_order(), [2, 1, 0]);
+}
+
+#[test]
+fn a_split_makes_two_panels_a_gutter_apart_in_the_same_space() {
+    let mut l = tiers("x", &[1]);
+    let whole = l.panels[0];
+    assert!(l.split(0, true));
+    let (a, b) = (l.panels[0], l.panels[1]);
+    assert_eq!((a.x, b.right()), (whole.x, whole.right()));
+    assert_eq!(b.x - a.right(), GUTTER);
+    assert_eq!((a.h, b.h), (whole.h, whole.h));
+    assert!(l.split(1, false));
+    assert_eq!(l.panels[2].bottom(), whole.bottom());
+    assert_eq!(l.panels[2].y - l.panels[1].bottom(), GUTTER);
+    // Too small to halve: refused, nothing changes.
+    l.panels[0].w = MIN * 2.0;
+    let before = l.clone();
+    assert!(!l.split(0, true));
+    assert!(!l.split(9, true));
+    assert_eq!(l, before);
+}
+
+#[test]
+fn a_moved_panel_snaps_to_margins_edges_and_gutters_and_stays_on_the_page() {
+    let mut l = tiers("x", &[1]);
+    l.panels[0] = Rect { x: 16.0, y: 16.0, w: 400.0, h: 400.0 };
+    l.panels.push(Rect { x: 600.0, y: 700.0, w: 300.0, h: 300.0 });
+    // Left edge a few px from a gutter right of panel 0; top near its top.
+    let r = l.moved(1, 433.0, 21.0, 10.0);
+    assert_eq!((r.x, r.y), (428.0, 16.0));
+    // Right edge near the page margin: the panel shifts, its size is kept.
+    let r = l.moved(1, 705.0, 700.0, 10.0);
+    assert_eq!((r.right(), r.w), (WIDTH - MARGIN, 300.0));
+    // Far from any line: left where it was put.
+    assert_eq!(l.moved(1, 555.0, 777.0, 10.0).x, 555.0);
+    // Past the page: held inside it.
+    let r = l.moved(1, -500.0, 5000.0, 0.0);
+    assert_eq!((r.x, r.bottom()), (0.0, HEIGHT));
+}
+
+#[test]
+fn a_resize_moves_only_the_dragged_edges_and_stops_at_the_minimum() {
+    let mut l = tiers("x", &[1]);
+    l.panels[0] = Rect { x: 16.0, y: 16.0, w: 400.0, h: 400.0 };
+    l.panels.push(Rect { x: 600.0, y: 16.0, w: 300.0, h: 300.0 });
+    let start = l.panels[1];
+    // Left edge dragged toward panel 0: stops a gutter from it.
+    let r = l.resized(1, start, [true, false, false, false], -168.0, 0.0, 10.0);
+    assert_eq!((r.x, r.right(), r.y, r.h), (428.0, 900.0, 16.0, 300.0));
+    // Bottom edge to panel 0's bottom line.
+    let r = l.resized(1, start, [false, false, false, true], 0.0, 96.0, 10.0);
+    assert_eq!(r.bottom(), 416.0);
+    // Dragged through itself: MIN is left.
+    let r = l.resized(1, start, [false, false, true, true], -900.0, -900.0, 0.0);
+    assert_eq!((r.x, r.y, r.w, r.h), (600.0, 16.0, MIN, MIN));
+}
+
+#[test]
+fn layouts_and_the_page_are_kept_in_the_comics_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path();
+    assert_eq!(layouts(data), presets());
+    assert_eq!(load_page(data).layout, presets()[0]);
+    assert!(!data.join("comics").exists());
+
+    let mut mine = tiers("Tall: left/right?", &[1]);
+    mine.split(0, true);
+    save_layout(data, &mine).unwrap();
+    assert!(data.join("comics/layouts/Tall_ left_right_.json").is_file());
+    assert!(is_saved(data, "Tall: left/right?"));
+    assert!(!is_saved(data, "Splash"));
+    assert_eq!(layouts(data).last(), Some(&mine));
+    // A saved layout with a preset's name is listed once, as saved.
+    let mut splash = mine.clone();
+    splash.name = "Splash".into();
+    save_layout(data, &splash).unwrap();
+    let all = layouts(data);
+    assert_eq!(all.len(), presets().len() + 1);
+    assert_eq!(all.iter().filter(|l| l.name == "Splash").count(), 1);
+    assert_eq!(all.iter().find(|l| l.name == "Splash").unwrap().panels.len(), 2);
+    delete_layout(data, "Splash").unwrap();
+    assert_eq!(layouts(data).len(), presets().len() + 1);
+    // No name: refused.
+    let mut unnamed = mine.clone();
+    unnamed.name = "  ".into();
+    assert!(save_layout(data, &unnamed).is_err());
+
+    let mut page = load_page(data);
+    page.layout = mine;
+    save_page(data, &page).unwrap();
+    assert_eq!(load_page(data), page);
+}
+
+#[test]
+fn panels_are_named_by_where_they_are() {
+    let l = tiers("x", &[1, 2, 2]);
+    assert_eq!(l.places(), ["top wide", "middle-left", "middle-right", "bottom-left", "bottom-right"]);
+    assert_eq!(
+        l.sentence(),
+        "Five panels in three tiers: one wide panel in the top tier, two panels in the middle tier, two panels in the bottom tier."
+    );
+    assert_eq!(tiers("x", &[1]).places(), ["full page"]);
+    assert_eq!(tiers("x", &[1]).sentence(), "One full-page panel.");
+    assert_eq!(tiers("x", &[3]).places(), ["left", "centre", "right"]);
+    assert_eq!(tiers("x", &[3]).sentence(), "Three panels side by side.");
+    assert_eq!(tiers("x", &[2, 1]).places(), ["top-left", "top-right", "bottom wide"]);
+    let tall = tiers("x", &[1, 4, 1, 2]);
+    assert_eq!(tall.places()[1], "tier 2 1 of 4");
+    assert_eq!(tall.places()[7], "tier 4 right");
+    assert!(tall.sentence().starts_with("Eight panels in four tiers: one wide panel in tier 1, four panels in tier 2"));
+    // A lone narrow panel in a tier is not called wide.
+    let mut narrow = tiers("x", &[1, 1]);
+    narrow.panels[0].w = 300.0;
+    assert_eq!(narrow.places(), ["top", "bottom wide"]);
+    assert!(narrow.sentence().contains("one panel in the top tier"));
+}
+
+#[test]
+fn the_full_prompt_is_the_style_the_layout_and_each_panel_with_text() {
+    let mut page = Page::new("Page 1", tiers("x", &[1, 2]));
+    page.set_text(0, " Kitchen at night. ".into());
+    page.set_text(2, "She looks up.".into());
+    page.set_text(9, "nowhere".into());
+    assert_eq!(
+        page.full_prompt("Bright comic page.\n"),
+        "Bright comic page.\n\nThree panels in two tiers: one wide panel in the top tier, two panels in the bottom tier.\n\nPanel 1, top wide: Kitchen at night.\n\nPanel 3, bottom-right: She looks up."
+    );
+    // No style: the prompt starts with the layout.
+    assert!(page.full_prompt("  ").starts_with("Three panels"));
+}
+
+#[test]
+fn a_panels_text_follows_it_through_split_remove_and_a_new_layout() {
+    let mut page = Page::new("Page 1", tiers("x", &[1, 2]));
+    for (i, t) in ["one", "two", "three"].into_iter().enumerate() {
+        page.set_text(i, t.into());
+    }
+    assert!(page.split(0, true));
+    assert_eq!(page.texts, ["one", "", "two", "three"]);
+    page.remove(1);
+    assert_eq!(page.texts, ["one", "two", "three"]);
+    let i = page.add();
+    assert_eq!((i, page.text(i)), (3, ""));
+    page.remove(3);
+    // A bigger layout: texts keep their reading-order number.
+    page.set_layout(tiers("y", &[2, 2]));
+    assert_eq!(page.texts, ["one", "two", "three", ""]);
+    // A smaller one: what does not fit is kept on the last panel.
+    page.set_layout(tiers("z", &[1, 1]));
+    assert_eq!(page.texts, ["one", "two\nthree"]);
+}
+
+#[test]
+fn pages_are_listed_in_order_renamed_and_the_last_open_one_comes_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path();
+    assert_eq!(load_comic(data), Comic::default());
+    for _ in 0..11 {
+        new_page(data, presets().remove(0)).unwrap();
+    }
+    let names: Vec<String> = pages(data).into_iter().map(|p| p.name).collect();
+    assert_eq!(&names[..3], ["Page 1", "Page 2", "Page 3"]);
+    assert_eq!(names[10], "Page 11");
+    // A gap is filled by the next new page.
+    delete_page(data, "Page 4").unwrap();
+    assert_eq!(new_page(data, presets().remove(0)).unwrap().name, "Page 4");
+
+    let mut page = pages(data).remove(1);
+    page.set_text(0, "kept".into());
+    assert!(rename_page(data, &mut page, "Page 3").is_err());
+    assert!(rename_page(data, &mut page, "  ").is_err());
+    assert_eq!(page.name, "Page 2");
+    rename_page(data, &mut page, "Page 2: kitchen").unwrap();
+    assert!(!data.join("comics/pages/Page 2.json").exists());
+    assert!(data.join("comics/pages/Page 2_ kitchen.json").is_file());
+    assert_eq!(pages(data).len(), 11);
+    // Its number is still taken: the next new page is not "Page 2".
+    assert_eq!(new_page(data, presets().remove(0)).unwrap().name, "Page 12");
+    delete_page(data, "Page 12").unwrap();
+
+    save_comic(data, &Comic { style: "Bright.".into(), page: "Page 2: kitchen".into() }).unwrap();
+    assert_eq!(load_comic(data).style, "Bright.");
+    assert_eq!(load_page(data), page);
+    // The named page is gone: the first one opens.
+    delete_page(data, "Page 2: kitchen").unwrap();
+    assert_eq!(load_page(data).name, "Page 1");
+}

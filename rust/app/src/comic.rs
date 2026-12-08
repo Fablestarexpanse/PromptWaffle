@@ -1,0 +1,511 @@
+//! The Comic view: pages of panels. The panels are laid out by hand (move,
+//! resize, snap, split; layouts saved by name), each has its own text, and
+//! the comic's style is written once for every page. The page's prompt is
+//! put together from those. The geometry, the prompt and the files are in
+//! pw_core::comic.
+
+#![allow(non_snake_case)]
+
+use crate::icons::Icon;
+use crate::ui::Ui;
+use dioxus::prelude::*;
+use pw_core::comic::{self, Page, Rect};
+
+/// How near, in screen px, an edge is pulled onto a line.
+const NEAR: f64 = 7.0;
+
+/// A panel in the mouse's hand.
+#[derive(Clone, Copy, PartialEq)]
+struct Grab {
+    panel: usize,
+    /// The edges being dragged (left, top, right, bottom); None moves it.
+    edges: Option<[bool; 4]>,
+    mouse: (f64, f64),
+    start: Rect,
+    /// Page px per screen px.
+    scale: f64,
+}
+
+/// The eight resize handles: class suffix and the edges each one drags.
+const HANDLES: [(&str, [bool; 4]); 8] = [
+    ("nw", [true, true, false, false]),
+    ("n", [false, true, false, false]),
+    ("ne", [false, true, true, false]),
+    ("e", [false, false, true, false]),
+    ("se", [false, false, true, true]),
+    ("s", [false, false, false, true]),
+    ("sw", [true, false, false, true]),
+    ("w", [true, false, false, false]),
+];
+
+#[component]
+pub fn ComicView() -> Element {
+    let mut ui = use_context::<Ui>();
+    let showing = *ui.comic_view.read();
+    let mut page = use_signal(|| comic::load_page(&ui.data.peek()));
+    let mut shared = use_signal(|| comic::load_comic(&ui.data.peek()));
+    let page_names = move || -> Vec<String> { comic::pages(&ui.data.peek()).into_iter().map(|p| p.name).collect() };
+    let mut names = use_signal(page_names);
+    let mut page_name = use_signal(|| page.peek().name.clone());
+    let mut layouts = use_signal(|| comic::layouts(&ui.data.peek()));
+    let mut selected = use_signal(|| None::<usize>);
+    let mut grab = use_signal(|| None::<Grab>);
+    let mut name = use_signal(|| page.peek().layout.name.clone());
+    let mut sheet: Signal<Option<std::rc::Rc<MountedData>>> = use_signal(|| None);
+
+    if !showing {
+        return rsx! {};
+    }
+
+    let mut save_page = move || {
+        let result = comic::save_page(&ui.data.peek(), &page.peek());
+        if let Err(e) = result {
+            ui.toast("error", format!("The page could not be saved: {e}"));
+        }
+    };
+    // A change to the page: `f` gets it and says whether it changed.
+    let mut change = move |f: &dyn Fn(&mut Page) -> bool| {
+        let changed = f(&mut page.write());
+        if changed {
+            save_page();
+        }
+        changed
+    };
+    let mut save_shared = move || {
+        let result = comic::save_comic(&ui.data.peek(), &shared.peek());
+        if let Err(e) = result {
+            ui.toast("error", format!("The comic's settings could not be saved: {e}"));
+        }
+    };
+    // Another page on screen; it is the one that opens next time.
+    let mut open = move |p: Page| {
+        shared.write().page = p.name.clone();
+        save_shared();
+        page_name.set(p.name.clone());
+        name.set(p.layout.name.clone());
+        selected.set(None);
+        page.set(p);
+        names.set(page_names());
+    };
+    let mut start = move |e: MouseEvent, panel: usize, edges: Option<[bool; 4]>| {
+        e.stop_propagation();
+        selected.set(Some(panel));
+        let at = e.client_coordinates();
+        let rect = page.peek().layout.panels[panel];
+        // Held at once, so letting go always ends it; it moves nothing until
+        // the sheet's size on screen is known (scale 0 till then).
+        let held = Grab { panel, edges, mouse: (at.x, at.y), start: rect, scale: 0.0 };
+        grab.set(Some(held));
+        let Some(el) = sheet.peek().clone() else { return };
+        spawn(async move {
+            if let Ok(r) = el.get_client_rect().await {
+                if r.width() > 0.0 && *grab.peek() == Some(held) {
+                    let scale = page.peek().layout.width / r.width();
+                    grab.set(Some(Grab { scale, ..held }));
+                }
+            }
+        });
+    };
+
+    let layout = page.read().layout.clone();
+    let order = layout.reading_order();
+    let number = |i: usize| order.iter().position(|&o| o == i).map_or(0, |n| n + 1);
+    let sel = selected().filter(|&i| i < layout.panels.len());
+    let listed = layouts.read().iter().find(|l| l.name == layout.name).cloned();
+    let edited = listed.as_ref().is_some_and(|l| l.panels != layout.panels);
+    let typed = name.read().trim().to_string();
+    let can_delete = comic::is_saved(&ui.data.peek(), &typed);
+    let places = layout.places();
+    let panel_texts: Vec<(usize, usize, String, String)> = order
+        .iter()
+        .enumerate()
+        .map(|(n, &i)| (i, n + 1, places[i].clone(), page.read().text(i).to_string()))
+        .collect();
+    let prompt = page.read().full_prompt(&shared.read().style);
+    let words = prompt.split_whitespace().count();
+    let empty = panel_texts.iter().filter(|p| p.3.trim().is_empty()).count();
+    let prompt_meta = match empty {
+        0 => format!("{words} words"),
+        1 => format!("{words} words · 1 panel has no text"),
+        n => format!("{words} words · {n} panels have no text"),
+    };
+    let current = page.read().name.clone();
+    let unsaved_page = !names.read().contains(&current);
+    let readout = match sel {
+        Some(i) => {
+            let p = layout.panels[i];
+            format!("Panel {}: {} × {} at {}, {}", number(i), p.w, p.h, p.x, p.y)
+        }
+        None => format!("{} panels on a {} × {} page", layout.panels.len(), layout.width, layout.height),
+    };
+
+    rsx! {
+        div {
+            class: if grab().is_some() { "comic-pane dragging" } else { "comic-pane" },
+            onmousemove: move |e: MouseEvent| {
+                let Some(g) = grab().filter(|g| g.scale > 0.0) else { return };
+                let at = e.client_coordinates();
+                let (dx, dy) = ((at.x - g.mouse.0) * g.scale, (at.y - g.mouse.1) * g.scale);
+                // Alt: no snapping.
+                let near = if e.modifiers().alt() { 0.0 } else { NEAR * g.scale };
+                let mut p = page.write();
+                if g.panel >= p.layout.panels.len() {
+                    return;
+                }
+                let rect = match g.edges {
+                    None => p.layout.moved(g.panel, g.start.x + dx, g.start.y + dy, near),
+                    Some(edges) => p.layout.resized(g.panel, g.start, edges, dx, dy, near),
+                };
+                p.layout.panels[g.panel] = rect;
+            },
+            onmouseup: move |_| {
+                if grab.take().is_some() {
+                    save_page();
+                }
+            },
+            onmouseleave: move |_| {
+                if grab.take().is_some() {
+                    save_page();
+                }
+            },
+            div { class: "comic-sheet-wrap",
+                div {
+                    class: "comic-sheet",
+                    style: "aspect-ratio: {layout.width} / {layout.height};",
+                    onmounted: move |e| sheet.set(Some(e.data())),
+                    onmousedown: move |_| selected.set(None),
+                    for (i, p) in layout.panels.iter().copied().enumerate() {
+                        div {
+                            key: "{i}",
+                            class: if sel == Some(i) { "comic-panel selected" } else { "comic-panel" },
+                            style: "left: {p.x / layout.width * 100.0}%; top: {p.y / layout.height * 100.0}%; width: {p.w / layout.width * 100.0}%; height: {p.h / layout.height * 100.0}%;",
+                            onmousedown: move |e| start(e, i, None),
+                            span { class: "comic-panel-number", "{number(i)}" }
+                            if sel == Some(i) {
+                                for (dir, edges) in HANDLES {
+                                    span {
+                                        key: "{dir}",
+                                        class: "comic-handle {dir}",
+                                        onmousedown: move |e| start(e, i, Some(edges)),
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            div { class: "comic-side",
+              div { class: "comic-col",
+                section { class: "comic-card",
+                    h3 { "Page" }
+                    div { class: "comic-row",
+                        select {
+                            id: "comicPageSelect",
+                            class: "comic-select",
+                            aria_label: "Page",
+                            onchange: move |e: FormEvent| {
+                                let found = comic::pages(&ui.data.peek()).into_iter().find(|p| p.name == e.value());
+                                if let Some(p) = found {
+                                    open(p);
+                                }
+                            },
+                            if unsaved_page {
+                                option { value: "{current}", selected: true, "{current}" }
+                            }
+                            for n in names.read().iter() {
+                                option { key: "{n}", value: "{n}", selected: *n == current, "{n}" }
+                            }
+                        }
+                        button {
+                            id: "comicNewPageBtn",
+                            class: "control-btn",
+                            title: "A new page with this page's layout and empty panels",
+                            onclick: move |_| {
+                                // This page is written first, so it is in the list.
+                                save_page();
+                                let made = comic::new_page(&ui.data.peek(), page.peek().layout.clone());
+                                match made {
+                                    Ok(p) => open(p),
+                                    Err(e) => ui.toast("error", format!("The page was not made: {e}")),
+                                }
+                            },
+                            Icon { name: "plus" }
+                            " "
+                            span { "New page" }
+                        }
+                        button {
+                            id: "comicDeletePageBtn",
+                            class: "control-btn comic-icon-btn",
+                            title: "Delete this page",
+                            aria_label: "Delete this page",
+                            disabled: unsaved_page,
+                            onclick: move |_| {
+                                let gone = page.peek().name.clone();
+                                let result = comic::delete_page(&ui.data.peek(), &gone);
+                                match result {
+                                    Ok(()) => {
+                                        ui.toast("success", format!("{gone} deleted"));
+                                        open(comic::load_page(&ui.data.peek()));
+                                    }
+                                    Err(e) => ui.toast("error", format!("The page was not deleted: {e}")),
+                                }
+                            },
+                            Icon { name: "trash-2" }
+                        }
+                    }
+                    div { class: "comic-row",
+                        input {
+                            id: "comicPageName",
+                            class: "comic-input",
+                            r#type: "text",
+                            aria_label: "Page name",
+                            placeholder: "Page 1: the kitchen",
+                            value: "{page_name}",
+                            oninput: move |e: FormEvent| page_name.set(e.value()),
+                            // Enter or leaving the field renames the page.
+                            onchange: move |_| {
+                                let wanted = page_name.peek().trim().to_string();
+                                if wanted == page.peek().name {
+                                    return;
+                                }
+                                let result = comic::rename_page(&ui.data.peek(), &mut page.write(), &wanted);
+                                match result {
+                                    Ok(()) => {
+                                        shared.write().page = wanted;
+                                        save_shared();
+                                        names.set(page_names());
+                                    }
+                                    Err(e) => {
+                                        ui.toast("error", format!("The page was not renamed: {e}"));
+                                        page_name.set(page.peek().name.clone());
+                                    }
+                                }
+                            },
+                        }
+                    }
+                }
+                section { class: "comic-card",
+                    h3 { "Layout" }
+                    div { class: "comic-row",
+                        select {
+                            id: "comicLayoutSelect",
+                            class: "comic-select",
+                            aria_label: "Layout",
+                            onchange: move |e: FormEvent| {
+                                let chosen = layouts.peek().iter().find(|l| l.name == e.value()).cloned();
+                                if let Some(l) = chosen {
+                                    name.set(l.name.clone());
+                                    selected.set(None);
+                                    change(&|p| {
+                                        p.set_layout(l.clone());
+                                        true
+                                    });
+                                }
+                            },
+                            if listed.is_none() {
+                                option { value: "", selected: true, "{layout.name} (not saved)" }
+                            }
+                            for l in layouts.read().iter() {
+                                option {
+                                    key: "{l.name}",
+                                    value: "{l.name}",
+                                    selected: l.name == layout.name,
+                                    "{l.name}"
+                                }
+                            }
+                        }
+                        if edited {
+                            span { class: "comic-note", "changed" }
+                        }
+                    }
+                    div { class: "comic-row",
+                        input {
+                            id: "comicLayoutName",
+                            class: "comic-input",
+                            r#type: "text",
+                            aria_label: "Layout name",
+                            placeholder: "Six panels, wide middle",
+                            value: "{name}",
+                            oninput: move |e: FormEvent| name.set(e.value()),
+                        }
+                        button {
+                            id: "comicSaveLayoutBtn",
+                            class: "control-btn",
+                            title: "Save these panels as a layout under this name",
+                            onclick: move |_| {
+                                let mut l = page.peek().layout.clone();
+                                l.name = name.peek().trim().to_string();
+                                let result = comic::save_layout(&ui.data.peek(), &l);
+                                match result {
+                                    Ok(()) => {
+                                        ui.toast("success", format!("Layout saved as {}", l.name));
+                                        layouts.set(comic::layouts(&ui.data.peek()));
+                                        change(&|p| {
+                                            p.layout.name = l.name.clone();
+                                            true
+                                        });
+                                    }
+                                    Err(e) => ui.toast("error", format!("The layout was not saved: {e}")),
+                                }
+                            },
+                            Icon { name: "save" }
+                            " "
+                            span { "Save layout" }
+                        }
+                        button {
+                            id: "comicDeleteLayoutBtn",
+                            class: "control-btn comic-icon-btn",
+                            title: "Delete the saved layout with this name",
+                            aria_label: "Delete saved layout",
+                            disabled: !can_delete,
+                            onclick: move |_| {
+                                let n = name.peek().trim().to_string();
+                                let result = comic::delete_layout(&ui.data.peek(), &n);
+                                match result {
+                                    Ok(()) => {
+                                        ui.toast("success", format!("Layout {n} deleted"));
+                                        layouts.set(comic::layouts(&ui.data.peek()));
+                                    }
+                                    Err(e) => ui.toast("error", format!("The layout was not deleted: {e}")),
+                                }
+                            },
+                            Icon { name: "trash-2" }
+                        }
+                    }
+                }
+                section { class: "comic-card",
+                    h3 { "Panels" }
+                    div { class: "comic-row",
+                        button {
+                            id: "comicAddPanelBtn",
+                            class: "control-btn",
+                            title: "Add a panel in the middle of the page",
+                            onclick: move |_| {
+                                let i = page.write().add();
+                                selected.set(Some(i));
+                                save_page();
+                            },
+                            Icon { name: "plus" }
+                            " "
+                            span { "Add panel" }
+                        }
+                        button {
+                            id: "comicSplitAcrossBtn",
+                            class: "control-btn",
+                            title: "Split the selected panel into two side by side",
+                            disabled: sel.is_none(),
+                            onclick: move |_| {
+                                if let Some(i) = sel {
+                                    if !change(&|p| p.split(i, true)) {
+                                        ui.toast("error", "That panel is too narrow to split");
+                                    }
+                                }
+                            },
+                            Icon { name: "columns" }
+                            " "
+                            span { "Split left/right" }
+                        }
+                        button {
+                            id: "comicSplitDownBtn",
+                            class: "control-btn",
+                            title: "Split the selected panel into two, one over the other",
+                            disabled: sel.is_none(),
+                            onclick: move |_| {
+                                if let Some(i) = sel {
+                                    if !change(&|p| p.split(i, false)) {
+                                        ui.toast("error", "That panel is too short to split");
+                                    }
+                                }
+                            },
+                            Icon { name: "server" }
+                            " "
+                            span { "Split top/bottom" }
+                        }
+                        button {
+                            id: "comicRemovePanelBtn",
+                            class: "control-btn",
+                            title: "Remove the selected panel",
+                            disabled: sel.is_none(),
+                            onclick: move |_| {
+                                if let Some(i) = sel {
+                                    selected.set(None);
+                                    change(&|p| {
+                                        p.remove(i);
+                                        true
+                                    });
+                                }
+                            },
+                            Icon { name: "trash-2" }
+                            " "
+                            span { "Remove" }
+                        }
+                    }
+                    p { class: "comic-readout", role: "status", "{readout}" }
+                    p { class: "comic-hint",
+                        "Drag a panel to move it, or its edges and corners to resize. Edges snap to the margin, to other panels and to the gutter; hold Alt to place freely."
+                    }
+                }
+                section { class: "comic-card",
+                    h3 { "Comic style" }
+                    textarea {
+                        id: "comicStyle",
+                        class: "comic-text",
+                        rows: "6",
+                        aria_label: "Comic style",
+                        placeholder: "Full-color comic page, clean soft lineart, bright even lighting, cream gutters between panels.",
+                        value: "{shared.read().style}",
+                        oninput: move |e: FormEvent| {
+                            shared.write().style = e.value();
+                            save_shared();
+                        },
+                    }
+                    p { class: "comic-hint", "The look and anything else that holds for the whole comic. It starts the prompt of every page." }
+                }
+              }
+              div { class: "comic-col",
+                section { class: "comic-card",
+                    h3 { "Panels" }
+                    for (i, number, place, text) in panel_texts {
+                        label {
+                            key: "{i}",
+                            class: if sel == Some(i) { "comic-panel-text selected" } else { "comic-panel-text" },
+                            span { class: "comic-panel-label", "Panel {number}, {place}" }
+                            textarea {
+                                class: "comic-text",
+                                rows: "3",
+                                placeholder: "What this panel shows: the shot, who is where, what happens.",
+                                value: "{text}",
+                                onfocus: move |_| selected.set(Some(i)),
+                                oninput: move |e: FormEvent| {
+                                    page.write().set_text(i, e.value());
+                                    save_page();
+                                },
+                            }
+                        }
+                    }
+                }
+                section { class: "comic-card",
+                    div { class: "comic-prompt-head",
+                        h3 { "Page prompt" }
+                        span { class: "comic-note quiet", "{prompt_meta}" }
+                        button {
+                            id: "comicCopyBtn",
+                            class: "control-btn comic-copy",
+                            title: "Copy the page's prompt",
+                            onclick: move |_| {
+                                let text = page.peek().full_prompt(&shared.peek().style);
+                                crate::board::write_clipboard(&text);
+                                ui.toast("success", "Page prompt copied to clipboard");
+                            },
+                            Icon { name: "copy" }
+                            " "
+                            span { "Copy" }
+                        }
+                    }
+                    pre { id: "comicPrompt", class: "comic-prompt", "{prompt}" }
+                }
+              }
+            }
+        }
+    }
+}

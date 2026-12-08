@@ -259,6 +259,9 @@ pub struct Ui {
     pub gen: Signal<crate::generate::Gen>,
     /// The Workflow view is showing (ComfyUI's editor in place of the board).
     pub workflow_view: Signal<bool>,
+    /// The Comic view is showing (a page's panel layout in place of the
+    /// board). Never set together with `workflow_view`.
+    pub comic_view: Signal<bool>,
     /// The first-run tour's open step.
     pub tour: Signal<Option<usize>>,
     next_toast: Signal<u64>,
@@ -310,6 +313,7 @@ impl Ui {
             stopped_live: Signal::new(false),
             gen: Signal::new(crate::generate::Gen::load(&data)),
             workflow_view: Signal::new(false),
+            comic_view: Signal::new(false),
             history: Signal::new(Vec::new()),
             future: Signal::new(Vec::new()),
             baseline: Signal::new(None),

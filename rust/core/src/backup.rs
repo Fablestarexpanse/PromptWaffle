@@ -9,8 +9,8 @@ use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use zip::write::SimpleFileOptions;
 
-/// The folders a backup holds, in Electron's order.
-pub const FOLDERS: [&str; 4] = ["snippets", "boards", "profiles", "wildcards"];
+/// The folders a backup holds: Electron's four in its order, then comics.
+pub const FOLDERS: [&str; 5] = ["snippets", "boards", "profiles", "wildcards", "comics"];
 
 /// `PromptWaffle_Backup_<yyyymmdd>.zip`, the UTC date of `ms`.
 pub fn file_name(ms: i64) -> String {

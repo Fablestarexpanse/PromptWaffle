@@ -7,6 +7,7 @@ pub mod board;
 pub mod characters;
 pub mod color;
 pub mod comfy;
+pub mod comic;
 pub mod images;
 pub mod model;
 pub mod paths;
