@@ -8730,3 +8730,48 @@ mark.search-hit {
 .comic-input.wide {
   margin-bottom: 8px;
 }
+
+.comic-lettering {
+  margin: 6px 0 14px;
+  font-size: 0.8rem;
+}
+.comic-lettering summary {
+  width: fit-content;
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: 4px 0;
+}
+.comic-lettering-row {
+  margin: 6px 0 8px;
+  padding: 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+.comic-lettering-row > .comic-input {
+  width: 100%;
+  margin-top: 8px;
+}
+.comic-add-lettering {
+  margin-top: 4px;
+}
+.comic-art-options {
+  display: flex;
+  gap: 16px;
+  margin: 0 0 10px;
+  padding: 6px 10px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+.comic-art-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.comic-art-options input {
+  margin: 0;
+  accent-color: var(--accent-primary);
+}

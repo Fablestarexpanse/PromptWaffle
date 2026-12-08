@@ -57,6 +57,47 @@ pub struct Page {
     /// How the characters compare: "her head reaches his chest".
     #[serde(default)]
     pub relation: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    lettering: Vec<Vec<Lettering>>,
+    #[serde(default)]
+    pub art_text: bool,
+    #[serde(default)]
+    pub art_sfx: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Lettering {
+    pub kind: LetteringKind,
+    pub text: String,
+    #[serde(default)]
+    pub placement: String,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LetteringKind {
+    #[default]
+    Balloon,
+    Caption,
+    Sfx,
+}
+
+impl LetteringKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Balloon => "Speech balloon",
+            Self::Caption => "Caption",
+            Self::Sfx => "SFX",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Output {
+    #[default]
+    Full,
+    Art,
+    LetteringEdit,
 }
 
 /// A character from the library on a page.
@@ -95,7 +136,16 @@ pub struct Comic {
 
 impl Page {
     pub fn new(name: &str, layout: Layout) -> Page {
-        Page { name: name.into(), layout, texts: Vec::new(), cast: Vec::new(), relation: String::new() }
+        Page {
+            name: name.into(),
+            layout,
+            texts: Vec::new(),
+            cast: Vec::new(),
+            relation: String::new(),
+            lettering: Vec::new(),
+            art_text: false,
+            art_sfx: false,
+        }
     }
 
     pub fn text(&self, i: usize) -> &str {
@@ -109,12 +159,26 @@ impl Page {
         }
     }
 
-    /// `Layout::split`; the first half keeps the panel's text.
+    pub fn lettering(&self, panel: usize) -> &[Lettering] {
+        self.lettering.get(panel).map_or(&[], Vec::as_slice)
+    }
+
+    pub fn edit_lettering(&mut self, panel: usize, edit: impl FnOnce(&mut Vec<Lettering>)) {
+        if panel < self.layout.panels.len() {
+            self.lettering.resize_with(self.layout.panels.len(), Vec::new);
+            edit(&mut self.lettering[panel]);
+        }
+    }
+
+    /// `Layout::split`; the first half keeps the shot text and lettering.
     pub fn split(&mut self, i: usize, across: bool) -> bool {
         self.texts.resize(self.layout.panels.len(), String::new());
         let done = self.layout.split(i, across);
         if done {
             self.texts.insert(i + 1, String::new());
+            if i < self.lettering.len() {
+                self.lettering.insert(i + 1, Vec::new());
+            }
         }
         done
     }
@@ -125,33 +189,38 @@ impl Page {
         self.layout.add()
     }
 
-    /// Takes panel `i` and its text off the page.
+    /// Takes panel `i`, its shot text, and its lettering off the page.
     pub fn remove(&mut self, i: usize) {
         if i < self.layout.panels.len() {
             self.texts.resize(self.layout.panels.len(), String::new());
             self.layout.panels.remove(i);
             self.texts.remove(i);
+            if i < self.lettering.len() {
+                self.lettering.remove(i);
+            }
         }
     }
 
-    /// Another layout on the page. The texts go with the reading order:
-    /// what was panel 1 is panel 1 of the new layout. Texts past the new
-    /// layout's last panel are kept on that last panel, not dropped.
+    /// Shot text and lettering follow reading order into the new layout.
+    /// When it has fewer panels, its last panel receives the extra content.
     pub fn set_layout(&mut self, layout: Layout) {
-        let old: Vec<String> = self.layout.reading_order().iter().map(|&i| self.text(i).to_string()).collect();
         let order = layout.reading_order();
         let mut texts = vec![String::new(); layout.panels.len()];
-        for (n, text) in old.into_iter().enumerate() {
+        let mut lettering = vec![Vec::new(); layout.panels.len()];
+        for (n, from) in self.layout.reading_order().into_iter().enumerate() {
             let Some(&to) = order.get(n).or(order.last()) else { break };
+            let text = self.text(from);
             if !text.is_empty() {
                 if !texts[to].is_empty() {
                     texts[to].push('\n');
                 }
-                texts[to].push_str(&text);
+                texts[to].push_str(text);
             }
+            lettering[to].extend_from_slice(self.lettering(from));
         }
         self.layout = layout;
         self.texts = texts;
+        self.lettering = lettering;
     }
 
     /// Adds the character to the page; false when it is already on it.
@@ -181,23 +250,64 @@ impl Page {
     /// style, the characters, how they compare, the panels in a sentence,
     /// then each panel that has text as "Panel 2, middle-left: …".
     pub fn full_prompt(&self, style: &str, people: &[Character]) -> String {
+        self.prompt(Output::Full, style, people)
+    }
+
+    pub fn prompt(&self, output: Output, style: &str, people: &[Character]) -> String {
         let places = self.layout.places();
         let mut parts = Vec::new();
-        if !style.trim().is_empty() {
-            parts.push(style.trim().to_string());
-        }
-        parts.extend(self.cast_lines(people));
-        if !self.relation.trim().is_empty() {
-            parts.push(self.relation.trim().to_string());
-        }
-        if !self.layout.panels.is_empty() {
-            parts.push(self.layout.sentence());
+        if output != Output::LetteringEdit {
+            if !style.trim().is_empty() {
+                parts.push(style.trim().to_string());
+            }
+            parts.extend(self.cast_lines(people));
+            if !self.relation.trim().is_empty() {
+                parts.push(self.relation.trim().to_string());
+            }
+            if !self.layout.panels.is_empty() {
+                parts.push(self.layout.sentence());
+            }
+            if output == Output::Art {
+                if !self.art_text {
+                    parts.push("Draw no speech balloons, captions, or dialogue text. Keep speaking characters' mouths closed.".into());
+                }
+                if !self.art_sfx {
+                    parts.push("Draw no lettered sound effects.".into());
+                }
+            }
         }
         for (n, &i) in self.layout.reading_order().iter().enumerate() {
-            let text = self.text(i).trim();
-            if !text.is_empty() {
-                parts.push(format!("Panel {}, {}: {text}", n + 1, places[i]));
+            let heading = format!("Panel {}, {}:", n + 1, places[i]);
+            let shot = self.text(i).trim();
+            let mut panel = if output != Output::LetteringEdit && !shot.is_empty() {
+                vec![format!("{heading} {shot}")]
+            } else {
+                vec![heading]
+            };
+            for row in self.lettering(i).iter().filter(|row| !row.text.trim().is_empty()) {
+                let in_art = if row.kind == LetteringKind::Sfx { self.art_sfx } else { self.art_text };
+                let placement = match row.placement.trim() {
+                    "" if row.kind == LetteringKind::Balloon => "top third",
+                    placement => placement,
+                };
+                if output == Output::Art && !in_art && row.kind == LetteringKind::Balloon {
+                    let space = format!("Leave room for a speech balloon ({placement}).");
+                    if !panel.contains(&space) {
+                        panel.push(space);
+                    }
+                }
+                if output == Output::Full || (output == Output::Art && in_art) || (output == Output::LetteringEdit && !in_art) {
+                    let label = row.kind.label();
+                    let label = if placement.is_empty() { label.to_string() } else { format!("{label} ({placement})") };
+                    panel.push(format!("{label}: \"{}\"", row.text.trim()));
+                }
             }
+            if panel.len() > 1 || (output != Output::LetteringEdit && !shot.is_empty()) {
+                parts.push(panel.join("\n"));
+            }
+        }
+        if output == Output::LetteringEdit && !parts.is_empty() {
+            parts.insert(0, "Add the following lettering to the existing comic page. Keep the artwork, characters, panel layout, and any existing lettering intact.".into());
         }
         parts.join("\n\n")
     }
@@ -571,6 +681,8 @@ pub fn new_page(data: &Path, from: &Page) -> std::io::Result<Page> {
     let mut page = Page::new(&format!("Page {n}"), from.layout.clone());
     page.cast = from.cast.clone();
     page.relation = from.relation.clone();
+    page.art_text = from.art_text;
+    page.art_sfx = from.art_sfx;
     save_page(data, &page)?;
     Ok(page)
 }

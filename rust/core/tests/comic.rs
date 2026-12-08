@@ -2,9 +2,70 @@
 
 use pw_core::comic::{
     delete_layout, delete_page, is_saved, layouts, load_comic, load_page, new_page, pages, presets,
-    rename_page, save_comic, save_layout, save_page, tiers, Comic, Page, Rect, GUTTER, HEIGHT,
+    rename_page, save_comic, save_layout, save_page, tiers, Comic, Lettering, LetteringKind, Output, Page, Rect, GUTTER, HEIGHT,
     MARGIN, MIN, WIDTH,
 };
+
+#[test]
+fn the_art_and_edit_passes_use_complementary_lettering() {
+    let mut page = Page::new("Page 1", tiers("test", &[2]));
+    page.set_text(0, "A quiet ferry terminal.".into());
+    page.edit_lettering(0, |rows| rows.extend([
+        Lettering { kind: LetteringKind::Balloon, text: "Is this the last ferry?".into(), placement: "Above Mara".into() },
+        Lettering { kind: LetteringKind::Caption, text: "MIDNIGHT".into(), placement: String::new() },
+        Lettering { kind: LetteringKind::Caption, text: "  ".into(), placement: "Ignore blank rows".into() },
+    ]));
+    page.edit_lettering(1, |rows| rows.push(Lettering {
+        kind: LetteringKind::Sfx, text: "CLANG".into(), placement: "At the gangway".into(),
+    }));
+    let full = page.full_prompt("Ink and watercolor", &[]);
+    assert!(full.contains("Speech balloon (Above Mara): \"Is this the last ferry?\""));
+    assert!(full.contains("Panel 2, right:\nSFX (At the gangway): \"CLANG\""));
+    assert!(!full.contains("Ignore blank rows"));
+
+    for (text, sfx) in [(false, false), (true, false), (false, true), (true, true)] {
+        page.art_text = text;
+        page.art_sfx = sfx;
+        let art = page.prompt(Output::Art, "Ink and watercolor", &[]);
+        let edit = page.prompt(Output::LetteringEdit, "Ink and watercolor", &[]);
+        assert_eq!(art.contains("MIDNIGHT"), text);
+        assert_eq!(art.contains("Is this the last ferry?"), text);
+        assert_eq!(art.contains("Keep speaking characters' mouths closed"), !text);
+        assert_eq!(art.contains("CLANG"), sfx);
+        assert_eq!(edit.contains("MIDNIGHT"), !text);
+        assert_eq!(edit.contains("CLANG"), !sfx);
+        assert!(!edit.contains("A quiet ferry terminal"));
+        assert!(!edit.contains("Ink and watercolor"));
+        assert_eq!(edit.is_empty(), text && sfx);
+    }
+}
+
+#[test]
+fn lettering_stays_with_panels_and_older_pages_open_without_it() {
+    let mut page = Page::new("Page 1", tiers("test", &[2]));
+    for i in 0..2 {
+        page.edit_lettering(i, |rows| rows.push(Lettering { text: format!("Row {i}"), ..Lettering::default() }));
+    }
+    assert!(page.split(0, false));
+    assert!(page.lettering(1).is_empty());
+    assert_eq!(page.lettering(2)[0].text, "Row 1");
+    page.remove(1);
+    page.set_layout(tiers("splash", &[1]));
+    assert_eq!(page.lettering(0).iter().map(|row| row.text.as_str()).collect::<Vec<_>>(), ["Row 0", "Row 1"]);
+    let library = tempfile::tempdir().unwrap();
+    page.art_sfx = true;
+    save_page(library.path(), &page).unwrap();
+    assert_eq!(load_page(library.path()), page);
+    let next = new_page(library.path(), &page).unwrap();
+    assert!(next.lettering(0).is_empty());
+    assert!(next.art_sfx);
+
+    let old = serde_json::json!({"name":"Old", "layout":page.layout, "texts":["Shot"]});
+    let old: Page = serde_json::from_value(old).unwrap();
+    assert_eq!(old.text(0), "Shot");
+    assert!(old.lettering(0).is_empty());
+    assert!(!old.art_text && !old.art_sfx);
+}
 
 #[test]
 fn a_preset_fills_the_page_inside_the_margin_with_gutters_between() {

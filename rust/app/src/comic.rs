@@ -9,7 +9,7 @@
 use crate::icons::Icon;
 use crate::ui::Ui;
 use dioxus::prelude::*;
-use pw_core::comic::{self, Page, Rect};
+use pw_core::comic::{self, Lettering, LetteringKind, Output, Page, Rect};
 
 /// How near, in screen px, an edge is pulled onto a line.
 const NEAR: f64 = 7.0;
@@ -43,6 +43,7 @@ pub fn ComicView() -> Element {
     let mut ui = use_context::<Ui>();
     let showing = *ui.comic_view.read();
     let mut page = use_signal(|| comic::load_page(&ui.data.peek()));
+    let mut output = use_signal(Output::default);
     let mut shared = use_signal(|| comic::load_comic(&ui.data.peek()));
     let page_names = move || -> Vec<String> { comic::pages(&ui.data.peek()).into_iter().map(|p| p.name).collect() };
     let mut names = use_signal(page_names);
@@ -127,10 +128,12 @@ pub fn ComicView() -> Element {
         .enumerate()
         .map(|(n, &i)| (i, n + 1, places[i].clone(), page.read().text(i).to_string()))
         .collect();
-    let prompt = page.read().full_prompt(&shared.read().style, &people.read());
+    let mode = output();
+    let (art_text, art_sfx) = (page.read().art_text, page.read().art_sfx);
+    let prompt = page.read().prompt(mode, &shared.read().style, &people.read());
     let words = prompt.split_whitespace().count();
     let empty = panel_texts.iter().filter(|p| p.3.trim().is_empty()).count();
-    let prompt_meta = match empty {
+    let prompt_meta = match if mode == Output::LetteringEdit { 0 } else { empty } {
         0 => format!("{words} words"),
         1 => format!("{words} words · 1 panel has no text"),
         n => format!("{words} words · {n} panels have no text"),
@@ -582,20 +585,28 @@ pub fn ComicView() -> Element {
                 section { class: "comic-card",
                     h3 { "Panels" }
                     for (i, number, place, text) in panel_texts {
-                        label {
+                        div {
                             key: "{i}",
                             class: if sel == Some(i) { "comic-panel-text selected" } else { "comic-panel-text" },
-                            span { class: "comic-panel-label", "Panel {number}, {place}" }
-                            textarea {
-                                class: "comic-text",
-                                rows: "3",
-                                placeholder: "What this panel shows: the shot, who is where, what happens.",
-                                value: "{text}",
-                                onfocus: move |_| selected.set(Some(i)),
-                                oninput: move |e: FormEvent| {
-                                    page.write().set_text(i, e.value());
-                                    save_page();
-                                },
+                            label {
+                                span { class: "comic-panel-label", "Panel {number}, {place}" }
+                                textarea {
+                                    class: "comic-text",
+                                    rows: "3",
+                                    placeholder: "What this panel shows: the shot, who is where, what happens.",
+                                    value: "{text}",
+                                    onfocus: move |_| selected.set(Some(i)),
+                                    oninput: move |e: FormEvent| {
+                                        page.write().set_text(i, e.value());
+                                        save_page();
+                                    },
+                                }
+                            }
+                            ComicLettering {
+                                page,
+                                panel: i,
+                                number,
+                                save: move |_| save_page(),
                             }
                         }
                     }
@@ -607,9 +618,10 @@ pub fn ComicView() -> Element {
                         button {
                             id: "comicCopyBtn",
                             class: "control-btn comic-copy",
-                            title: "Copy the page's prompt",
+                            title: "Copy the selected output",
+                            disabled: prompt.is_empty(),
                             onclick: move |_| {
-                                let text = page.peek().full_prompt(&shared.peek().style, &people.peek());
+                                let text = page.peek().prompt(*output.peek(), &shared.peek().style, &people.peek());
                                 crate::board::write_clipboard(&text);
                                 ui.toast("success", "Page prompt copied to clipboard");
                             },
@@ -618,9 +630,137 @@ pub fn ComicView() -> Element {
                             span { "Copy" }
                         }
                     }
-                    pre { id: "comicPrompt", class: "comic-prompt", "{prompt}" }
+                    div { class: "comic-row",
+                        select {
+                            id: "comicOutput",
+                            class: "comic-select",
+                            aria_label: "Prompt output",
+                            onchange: move |e: FormEvent| output.set(match e.value().as_str() {
+                                "art" => Output::Art,
+                                "edit" => Output::LetteringEdit,
+                                _ => Output::Full,
+                            }),
+                            option { value: "full", selected: mode == Output::Full, "Full prompt" }
+                            option { value: "art", selected: mode == Output::Art, "Art pass" }
+                            option { value: "edit", selected: mode == Output::LetteringEdit, "Lettering edit" }
+                        }
+                    }
+                    fieldset { class: "comic-art-options",
+                        legend { "Include in art pass" }
+                        label {
+                            input {
+                                id: "comicArtText",
+                                r#type: "checkbox",
+                                checked: art_text,
+                                onchange: move |e: FormEvent| {
+                                    page.write().art_text = e.checked();
+                                    save_page();
+                                },
+                            }
+                            "Text"
+                        }
+                        label {
+                            input {
+                                id: "comicArtSfx",
+                                r#type: "checkbox",
+                                checked: art_sfx,
+                                onchange: move |e: FormEvent| {
+                                    page.write().art_sfx = e.checked();
+                                    save_page();
+                                },
+                            }
+                            "SFX"
+                        }
+                    }
+                    if prompt.is_empty() {
+                        p { class: "comic-hint", "No lettering to add in the edit pass." }
+                    } else {
+                        pre { id: "comicPrompt", class: "comic-prompt", "{prompt}" }
+                    }
                 }
               }
+            }
+        }
+    }
+}
+
+#[component]
+fn ComicLettering(mut page: Signal<Page>, panel: usize, number: usize, save: EventHandler<()>) -> Element {
+    let rows = page.read().lettering(panel).to_vec();
+    let count = rows.len();
+    rsx! {
+        details { class: "comic-lettering",
+            summary { aria_label: "Panel {number} lettering", "Lettering ({count})" }
+            for (index, row) in rows.into_iter().enumerate() {
+                div { key: "{index}", class: "comic-lettering-row",
+                    div { class: "comic-row",
+                        select {
+                            class: "comic-select",
+                            aria_label: "Panel {number}, lettering {index + 1} type",
+                            onchange: move |e: FormEvent| {
+                                let kind = match e.value().as_str() {
+                                    "caption" => LetteringKind::Caption,
+                                    "sfx" => LetteringKind::Sfx,
+                                    _ => LetteringKind::Balloon,
+                                };
+                                page.write().edit_lettering(panel, |rows| {
+                                    if let Some(row) = rows.get_mut(index) { row.kind = kind; }
+                                });
+                                save.call(());
+                            },
+                            option { value: "balloon", selected: row.kind == LetteringKind::Balloon, "Speech balloon" }
+                            option { value: "caption", selected: row.kind == LetteringKind::Caption, "Caption" }
+                            option { value: "sfx", selected: row.kind == LetteringKind::Sfx, "SFX" }
+                        }
+                        button {
+                            class: "action-button",
+                            aria_label: "Remove lettering {index + 1} from panel {number}",
+                            title: "Remove this lettering",
+                            onclick: move |_| {
+                                page.write().edit_lettering(panel, |rows| {
+                                    if index < rows.len() { rows.remove(index); }
+                                });
+                                save.call(());
+                            },
+                            Icon { name: "x" }
+                        }
+                    }
+                    textarea {
+                        class: "comic-text",
+                        rows: "2",
+                        value: "{row.text}",
+                        aria_label: "Panel {number}, lettering {index + 1} text",
+                        placeholder: "Exact words to draw",
+                        oninput: move |e: FormEvent| {
+                            page.write().edit_lettering(panel, |rows| {
+                                if let Some(row) = rows.get_mut(index) { row.text = e.value(); }
+                            });
+                            save.call(());
+                        },
+                    }
+                    input {
+                        class: "comic-input",
+                        r#type: "text",
+                        value: "{row.placement}",
+                        aria_label: "Panel {number}, lettering {index + 1} placement",
+                        placeholder: "Placement (optional)",
+                        oninput: move |e: FormEvent| {
+                            page.write().edit_lettering(panel, |rows| {
+                                if let Some(row) = rows.get_mut(index) { row.placement = e.value(); }
+                            });
+                            save.call(());
+                        },
+                    }
+                }
+            }
+            button {
+                class: "control-btn comic-add-lettering",
+                aria_label: "Add lettering to panel {number}",
+                onclick: move |_| {
+                    page.write().edit_lettering(panel, |rows| rows.push(Lettering::default()));
+                    save.call(());
+                },
+                "Add lettering"
             }
         }
     }

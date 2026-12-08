@@ -2,8 +2,6 @@
 
 The **Comic** view, between Prompts and Workflow in the toolbar, is for comic pages. You lay out a page's panels, write what each panel shows, and copy one prompt for the whole page. Changing one panel means editing that panel's text, not the whole prompt.
 
-Lettering for balloons, captions, and sound effects is coming.
-
 ## The page
 
 The page is 1024 × 1536, a 2:3 sheet. Each panel shows its number in reading order: tier by tier from the top, left to right inside a tier. The numbers follow the panels as you move them.
@@ -26,7 +24,7 @@ To keep your own, type a name and press **Save layout**. It joins the list; savi
 
 ## Pages
 
-**Page** at the top lists the comic's pages. **New page** copies the layout, characters, their notes, and the relationship line. It starts with empty panel text. The bin deletes the open page. To rename a page, type in the field under the list and press Enter.
+**Page** at the top lists the comic's pages. **New page** copies the layout, characters, their notes, the relationship line, and the art-pass switches. It starts with empty panel text and lettering. The bin deletes the open page. To rename a page, type in the field under the list and press Enter.
 
 ## Comic style
 
@@ -44,6 +42,12 @@ Each panel has a field, in reading order, named by where the panel is: "Panel 2,
 
 A panel's text stays with it when you move, split or remove panels. If you pick a layout with fewer panels, the text that no longer has a panel is kept on the last one.
 
+## Lettering
+
+Open **Lettering** under a panel and select **Add lettering**. Pick **Speech balloon**, **Caption**, or **SFX**, then enter the exact words to draw. Add a placement such as “above Mara” or “by the gangway” if needed. A balloon without a placement goes in the top third of its panel.
+
+Keep the shot in the panel's text field and enter dialogue, captions, and sound effects in their own lettering rows. The output switches act on those rows. Lettering follows its panel when you change the layout, just like shot text.
+
 ## Page prompt
 
 Under the panel fields is the prompt for the page:
@@ -51,9 +55,11 @@ Under the panel fields is the prompt for the page:
 1. the comic style
 2. the characters' appearances and page notes, followed by the relationship line
 3. the layout in a sentence ("Five panels in three tiers: one wide panel in the top tier, ...")
-4. each panel that has text, as "Panel 1, top wide: ..."
+4. each panel with shot text or lettering, in reading order
 
-Panels with no text are left out; the note beside the title says how many are still empty. **Copy** puts the prompt on the clipboard.
+**Full prompt** includes all the lettering. **Art pass** includes the shot descriptions and whatever you enable under **Include in art pass**. **Text** controls speech balloons and captions. **SFX** controls lettered sound effects. Both start off. The art prompt asks for closed mouths and room for any speech balloons you leave for the edit.
+
+**Lettering edit** lists just the lettering left out of the art pass, with panel numbers and placements, for use with the finished artwork in an image-edit workflow. **Copy** puts the selected output on the clipboard.
 
 ## Where it is kept
 

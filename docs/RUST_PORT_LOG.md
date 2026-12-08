@@ -1,5 +1,7 @@
 # Rust port log
 
+NEXT (2026-12-08, comic step 4): Lettering is ready for review in the `redesign` working tree. Step 3 is committed locally as `b3d2006`. The workspace passed 116 tests, including 13 comic tests. In the desktop debug app, a disposable page saved a balloon, caption, and SFX. With Text on and SFX off, Lettering edit contained just the SFX. With both on, the edit was empty and Copy was disabled. Removing a row updated the prompt and saved page. Review screenshots: `rust/target/comic-step4-editor.png` and `rust/target/comic-step4-output.png`. After Ronan approves, commit step 4. Step 5 is Moss layout and Generate.
+
 NEXT (2026-12-08, comic step 3): Library characters are ready for review in the `redesign` working tree. The workspace tests passed. The debug app, run with a copy of the starter library, showed portraits and built the page prompt from the library appearances, page notes, and relationship line. It refused to offer a character already on the page. New page carried over the cast, notes, and relationship line with empty panel text. Removing a character updated the prompt and that page's saved file. Review screenshot: `rust/target/comic-step3.png`. After Ronan approves, commit step 3. Step 4 is lettering.
 
 OVERNIGHT DONE (2026-12-04): both passes are pushed to `redesign` (last commit 3b49591).
