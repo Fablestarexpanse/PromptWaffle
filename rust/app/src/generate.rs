@@ -198,6 +198,7 @@ fn use_open_workflow(mut ui: Ui) {
     let editor = || EDITOR.with(|e| e.borrow().clone()).filter(|e| e.borrow().is_some());
     if editor().is_none() {
         // The editor is made the first time the Workflow view shows.
+        ui.comic_view.set(false);
         ui.workflow_view.set(true);
         say(ui, "Opening the Workflow view to read its workflow…", false);
     } else {
@@ -661,29 +662,44 @@ fn as_character(mut ui: Ui, shot: &Shot) {
     }
 }
 
-/// The Prompts / Workflow switch at the start of the toolbar.
+/// The Prompts / Comic / Workflow switch at the start of the toolbar.
 #[component]
 pub fn ViewSwitch() -> Element {
     let mut ui = use_context::<Ui>();
     let workflow = *ui.workflow_view.read();
+    let comic = *ui.comic_view.read();
+    let mut show = move |comic: bool, workflow: bool| {
+        ui.comic_view.set(comic);
+        ui.workflow_view.set(workflow);
+    };
     rsx! {
         div { class: "view-switch", role: "group", aria_label: "View",
             button {
                 id: "viewPromptsBtn",
-                class: if workflow { "view-switch-btn" } else { "view-switch-btn active" },
+                class: if workflow || comic { "view-switch-btn" } else { "view-switch-btn active" },
                 title: "The prompt board",
-                aria_pressed: "{!workflow}",
-                onclick: move |_| ui.workflow_view.set(false),
+                aria_pressed: "{!workflow && !comic}",
+                onclick: move |_| show(false, false),
                 Icon { name: "layout" }
                 " "
                 span { "Prompts" }
+            }
+            button {
+                id: "viewComicBtn",
+                class: if comic { "view-switch-btn active" } else { "view-switch-btn" },
+                title: "Comic pages: panels and a prompt for each",
+                aria_pressed: "{comic}",
+                onclick: move |_| show(true, false),
+                Icon { name: "grid" }
+                " "
+                span { "Comic" }
             }
             button {
                 id: "viewWorkflowBtn",
                 class: if workflow { "view-switch-btn active" } else { "view-switch-btn" },
                 title: "ComfyUI's workflow editor, inside this window",
                 aria_pressed: "{workflow}",
-                onclick: move |_| ui.workflow_view.set(true),
+                onclick: move |_| show(false, true),
                 Icon { name: "share-2" }
                 " "
                 span { "Workflow" }

@@ -5,6 +5,7 @@
 - [Character Builder](Character-Builder)
 - [Wildcard Studio](Wildcard-Studio)
 - [Images](Images)
+- [Comic Pages](Comic-Pages)
 - [ComfyUI](ComfyUI)
 - [Keyboard Shortcuts](Keyboard-Shortcuts)
 - [Data and Backup](Data-and-Backup)

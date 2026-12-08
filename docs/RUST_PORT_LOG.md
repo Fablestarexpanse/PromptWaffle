@@ -13,6 +13,8 @@ break anything").
   (interactive), init and shape (PRODUCT.md exists), and foundations (changes
   outside the UI).
 
+NEXT (2026-12-08, comic step 1): `main` = a40df83 (icon). On `redesign` only: the Comic view's layout editor (core `comic.rs` + tests, app `comic.rs`, `Ui::comic_view`). Plan and Ronan's picks are in the memory file `promptwaffle-comic-view`: five steps, each shown before commit; next is step 2 (page style, per-panel text, full prompt, Copy), not to start without his word. His passes note: art pass in Moss with no text and no SFX, lettering added in FIBO2 with an edit prompt, so step 4 needs Text and SFX switches. Known gaps: page size fixed at 1024x1536, one page only (first file in `comics/pages`), panels may overlap.
+
 NEXT (2026-12-05, icon): `main` = b825045 (Add example library, Ko-fi item removed). On `redesign` only: the app icon. `rust/app/assets/icon.ico` and `icon.png` are drawn from the logo by `scripts/make-icon.py` (icon.png was the old yellow waffle with the wordmark); `rust/app/build.rs` embeds the ico with `winresource` and both windows take resource 1. Ronan's desktop shortcut opens the installed copy in `AppData\Local\Programs\promptwaffle` (installer of Dec 3), which keeps the old icon until a new installer is built or the shortcut is repointed; not touched, his call.
 
 NEXT (2026-12-05, night): committed on `redesign` only, in Ronan's running copy: app menu **Add example library** (core `paths::add_examples`, skips files that exist, renames/re-ids example boards that clash; tried on a copy of his library: 40 files + 4 boards, his Default Board untouched) and the Saved mark shrinking to its tick under 1549 px (the word pushed View to a second row in his window).

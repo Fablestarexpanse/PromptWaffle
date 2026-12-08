@@ -8,6 +8,7 @@ mod backup;
 mod board;
 mod board_markup;
 mod characters;
+mod comic;
 mod dialogs;
 mod generate;
 mod icons;

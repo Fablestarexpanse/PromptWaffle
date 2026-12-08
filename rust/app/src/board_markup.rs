@@ -57,7 +57,7 @@ pub fn MainContent() -> Element {
         main {
             // In the Workflow view the tools that act on the board's cards
             // (.board-only) are hidden; the board picker stays.
-            class: if *ui.workflow_view.read() { "main-content in-workflow" } else { "main-content" },
+            class: if *ui.workflow_view.read() { "main-content in-workflow" } else if *ui.comic_view.read() { "main-content in-comic" } else { "main-content" },
             " "
             div {
                 class: "board-header",
@@ -237,10 +237,12 @@ pub fn MainContent() -> Element {
             div {
                 class: "board-container",
                 div {
-                    class: if *ui.workflow_view.read() { "board-layout workflow-view" } else { "board-layout" },
+                    class: if *ui.workflow_view.read() { "board-layout workflow-view" } else if *ui.comic_view.read() { "board-layout comic-view" } else { "board-layout" },
                     board::PromptBoard {}
                     " "
                     crate::generate::WorkflowFrame {}
+                    " "
+                    crate::comic::ComicView {}
                     " "
                     crate::generate::GeneratePanel {}
                 }
