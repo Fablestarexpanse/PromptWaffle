@@ -2,7 +2,7 @@
 
 The **Comic** view, between Prompts and Workflow in the toolbar, is for comic pages. You lay out a page's panels, write what each panel shows, and copy one prompt for the whole page. Changing one panel means editing that panel's text, not the whole prompt.
 
-Characters from your library and lettering (balloons, captions, sound effects) are coming.
+Lettering for balloons, captions, and sound effects is coming.
 
 ## The page
 
@@ -26,11 +26,17 @@ To keep your own, type a name and press **Save layout**. It joins the list; savi
 
 ## Pages
 
-**Page** at the top lists the comic's pages. **New page** makes one with the same layout and empty panels; the bin deletes the open page. The field under the list is the page's name: type a new one and press Enter to rename it.
+**Page** at the top lists the comic's pages. **New page** copies the layout, characters, their notes, and the relationship line. It starts with empty panel text. The bin deletes the open page. To rename a page, type in the field under the list and press Enter.
 
 ## Comic style
 
 One text for the whole comic: the medium, the line and colour, the gutters, anything that holds on every page. It is written once and starts every page's prompt.
+
+## Characters on this page
+
+Use **Add a character** to pick someone from your Character Builder library. Their appearance comes from the library and updates when you edit it there. Use the field below their description for details specific to this page, such as an outfit, expression, or prop. Use the last field for a relationship the drawing should show, such as how tall the characters are relative to one another.
+
+The **×** beside a character removes them from the page. Characters deleted from the library are skipped in the prompt.
 
 ## Panel text
 
@@ -43,8 +49,9 @@ A panel's text stays with it when you move, split or remove panels. If you pick 
 Under the panel fields is the prompt for the page:
 
 1. the comic style
-2. the layout in a sentence ("Five panels in three tiers: one wide panel in the top tier, ...")
-3. each panel that has text, as "Panel 1, top wide: ..."
+2. the characters' appearances and page notes, followed by the relationship line
+3. the layout in a sentence ("Five panels in three tiers: one wide panel in the top tier, ...")
+4. each panel that has text, as "Panel 1, top wide: ..."
 
 Panels with no text are left out; the note beside the title says how many are still empty. **Copy** puts the prompt on the clipboard.
 

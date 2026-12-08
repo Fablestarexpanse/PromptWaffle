@@ -155,11 +155,11 @@ fn the_full_prompt_is_the_style_the_layout_and_each_panel_with_text() {
     page.set_text(2, "She looks up.".into());
     page.set_text(9, "nowhere".into());
     assert_eq!(
-        page.full_prompt("Bright comic page.\n"),
+        page.full_prompt("Bright comic page.\n", &[]),
         "Bright comic page.\n\nThree panels in two tiers: one wide panel in the top tier, two panels in the bottom tier.\n\nPanel 1, top wide: Kitchen at night.\n\nPanel 3, bottom-right: She looks up."
     );
     // No style: the prompt starts with the layout.
-    assert!(page.full_prompt("  ").starts_with("Three panels"));
+    assert!(page.full_prompt("  ", &[]).starts_with("Three panels"));
 }
 
 #[test]
@@ -189,14 +189,14 @@ fn pages_are_listed_in_order_renamed_and_the_last_open_one_comes_back() {
     let data = dir.path();
     assert_eq!(load_comic(data), Comic::default());
     for _ in 0..11 {
-        new_page(data, presets().remove(0)).unwrap();
+        new_page(data, &Page::new("x", presets().remove(0))).unwrap();
     }
     let names: Vec<String> = pages(data).into_iter().map(|p| p.name).collect();
     assert_eq!(&names[..3], ["Page 1", "Page 2", "Page 3"]);
     assert_eq!(names[10], "Page 11");
     // A gap is filled by the next new page.
     delete_page(data, "Page 4").unwrap();
-    assert_eq!(new_page(data, presets().remove(0)).unwrap().name, "Page 4");
+    assert_eq!(new_page(data, &Page::new("x", presets().remove(0))).unwrap().name, "Page 4");
 
     let mut page = pages(data).remove(1);
     page.set_text(0, "kept".into());
@@ -208,7 +208,7 @@ fn pages_are_listed_in_order_renamed_and_the_last_open_one_comes_back() {
     assert!(data.join("comics/pages/Page 2_ kitchen.json").is_file());
     assert_eq!(pages(data).len(), 11);
     // Its number is still taken: the next new page is not "Page 2".
-    assert_eq!(new_page(data, presets().remove(0)).unwrap().name, "Page 12");
+    assert_eq!(new_page(data, &Page::new("x", presets().remove(0))).unwrap().name, "Page 12");
     delete_page(data, "Page 12").unwrap();
 
     save_comic(data, &Comic { style: "Bright.".into(), page: "Page 2: kitchen".into() }).unwrap();
@@ -217,4 +217,46 @@ fn pages_are_listed_in_order_renamed_and_the_last_open_one_comes_back() {
     // The named page is gone: the first one opens.
     delete_page(data, "Page 2: kitchen").unwrap();
     assert_eq!(load_page(data).name, "Page 1");
+}
+
+#[test]
+fn the_pages_characters_are_described_after_the_style() {
+    use pw_core::characters::Character;
+    let person = |id: &str, fields: &[(&str, &str)]| {
+        let mut c = Character::default();
+        c.data.insert("id".into(), id.into());
+        for (k, v) in fields {
+            c.data.insert((*k).into(), (*v).into());
+        }
+        c
+    };
+    let people = [
+        person("a", &[("name", "Kenna"), ("gender", "woman"), ("age", "20"), ("hair", "honey-blonde hair"), ("style", "oil painting"), ("personality", "bright"), ("tags", "x, y")]),
+        person("b", &[("name", "Kael"), ("clothing", "dark t-shirt")]),
+        person("c", &[("name", "Nobody")]),
+    ];
+    let mut page = Page::new("Page 1", tiers("x", &[1]));
+    assert!(page.cast_add("a"));
+    assert!(!page.cast_add("a"));
+    assert!(!page.cast_add(""));
+    page.cast_add("gone");
+    page.cast_add("b");
+    page.cast_add("c");
+    page.cast[0].note = " black skirt, ears forced upright ".into();
+    // Style, personality and tags are not part of the look; a deleted
+    // character says nothing; one with no details is just named.
+    assert_eq!(
+        page.cast_lines(&people),
+        ["Kenna: woman, 20, honey-blonde hair. black skirt, ears forced upright", "Kael: dark t-shirt", "Nobody"]
+    );
+    page.relation = "Her head reaches his chest.".into();
+    page.set_text(0, "They meet.".into());
+    assert_eq!(
+        page.full_prompt("Bright.", &people),
+        "Bright.\n\nKenna: woman, 20, honey-blonde hair. black skirt, ears forced upright\n\nKael: dark t-shirt\n\nNobody\n\nHer head reaches his chest.\n\nOne full-page panel.\n\nPanel 1, full page: They meet."
+    );
+    // A new page starts with the same people and notes, and empty panels.
+    let dir = tempfile::tempdir().unwrap();
+    let next = new_page(dir.path(), &page).unwrap();
+    assert_eq!((next.cast, next.relation, next.texts.len()), (page.cast.clone(), page.relation.clone(), 0));
 }

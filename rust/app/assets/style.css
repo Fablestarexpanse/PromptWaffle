@@ -8674,3 +8674,59 @@ mark.search-hit {
   line-height: 1.5;
   color: var(--text-secondary);
 }
+
+.comic-cast {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.comic-cast-portrait {
+  flex: 0 0 48px;
+  width: 48px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+}
+.comic-cast-portrait.none {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+}
+.comic-cast-portrait.none svg {
+  width: 20px;
+  height: 20px;
+}
+.comic-cast-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.comic-cast-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.comic-cast-name {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.comic-cast-look {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+.comic-cast-body .comic-input,
+.comic-input.wide {
+  flex: 0 0 auto;
+  width: 100%;
+}
+.comic-input.wide {
+  margin-bottom: 8px;
+}

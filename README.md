@@ -32,7 +32,7 @@ The app opens with a short tour that points at each part of the window.
 - **Character Builder**: build a character from fields and reference pictures; its card on the board carries the picture.
 - **Wildcard Studio**: roll a prompt from a profile and lists of alternatives.
 - **Images**: reference images on the board, and a watched folder that shows the newest picture.
-- **Comic pages** (in progress): lay out a page's panels, write each panel's text beside one style for the whole comic, and copy the page's prompt.
+- **Comic pages** (in progress): lay out panels, add characters from your library, write each panel's text, and copy the page's prompt.
 - **ComfyUI**: a node that always holds the open board's prompt, a Generate panel that runs your own workflow, and ComfyUI's editor inside the PromptWaffle window.
 - **Your data stays local**: plain JSON files, no account, no telemetry, backup to a ZIP.
 

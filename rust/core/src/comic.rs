@@ -4,6 +4,7 @@
 //! in the data folder. Coordinates are page pixels from the top-left, the
 //! same ones a Moss layout's boxes use.
 
+use crate::characters::Character;
 use crate::store::Store;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -50,6 +51,35 @@ pub struct Page {
     pub layout: Layout,
     #[serde(default)]
     pub texts: Vec<String>,
+    /// The characters on this page, in the order they are described.
+    #[serde(default)]
+    pub cast: Vec<Cast>,
+    /// How the characters compare: "her head reaches his chest".
+    #[serde(default)]
+    pub relation: String,
+}
+
+/// A character from the library on a page.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Cast {
+    /// The character's id (characterData.id); the description is read from
+    /// the library each time, so an edit there reaches every page.
+    pub id: String,
+    /// What holds on this page only: outfit, mood, what they carry.
+    #[serde(default)]
+    pub note: String,
+}
+
+/// How a character looks, for a page prompt: the Character Builder's
+/// fields that can be drawn. Its style, personality and tags are left out
+/// (the comic has one style; the rest is not visible).
+pub fn look(c: &Character) -> String {
+    let parts: Vec<&str> = ["gender", "age", "hair", "eyes", "clothing", "genitals"]
+        .iter()
+        .map(|k| c.get(k).trim())
+        .filter(|v| !v.is_empty())
+        .collect();
+    parts.join(", ")
 }
 
 /// What every page of the comic shares, kept in `comics/comic.json`.
@@ -65,7 +95,7 @@ pub struct Comic {
 
 impl Page {
     pub fn new(name: &str, layout: Layout) -> Page {
-        Page { name: name.into(), layout, texts: Vec::new() }
+        Page { name: name.into(), layout, texts: Vec::new(), cast: Vec::new(), relation: String::new() }
     }
 
     pub fn text(&self, i: usize) -> &str {
@@ -124,14 +154,41 @@ impl Page {
         self.texts = texts;
     }
 
-    /// The whole page as one prompt: the comic's style, the panels in a
-    /// sentence, then each panel that has text as "Panel 2, middle-left: …",
-    /// with blank lines between.
-    pub fn full_prompt(&self, style: &str) -> String {
+    /// Adds the character to the page; false when it is already on it.
+    pub fn cast_add(&mut self, id: &str) -> bool {
+        let new = !id.is_empty() && self.cast.iter().all(|c| c.id != id);
+        if new {
+            self.cast.push(Cast { id: id.into(), note: String::new() });
+        }
+        new
+    }
+
+    /// One paragraph per character on the page that `people` still has:
+    /// "Name: look. This page's note". A character deleted from the library
+    /// has no paragraph.
+    pub fn cast_lines(&self, people: &[Character]) -> Vec<String> {
+        self.cast
+            .iter()
+            .filter_map(|cast| {
+                let c = people.iter().find(|c| c.id() == cast.id)?;
+                let said: Vec<String> = [look(c), cast.note.trim().to_string()].into_iter().filter(|p| !p.is_empty()).collect();
+                Some(format!("{}: {}", c.get("name"), said.join(". ")).trim_end_matches(": ").to_string())
+            })
+            .collect()
+    }
+
+    /// The whole page as one prompt, with blank lines between: the comic's
+    /// style, the characters, how they compare, the panels in a sentence,
+    /// then each panel that has text as "Panel 2, middle-left: …".
+    pub fn full_prompt(&self, style: &str, people: &[Character]) -> String {
         let places = self.layout.places();
         let mut parts = Vec::new();
         if !style.trim().is_empty() {
             parts.push(style.trim().to_string());
+        }
+        parts.extend(self.cast_lines(people));
+        if !self.relation.trim().is_empty() {
+            parts.push(self.relation.trim().to_string());
         }
         if !self.layout.panels.is_empty() {
             parts.push(self.layout.sentence());
@@ -499,9 +556,11 @@ pub fn load_page(data: &Path) -> Page {
     }
 }
 
-/// A new page: "Page N" with the first N no page's name starts with,
-/// on `layout`, its panels empty. It is written at once.
-pub fn new_page(data: &Path, layout: Layout) -> std::io::Result<Page> {
+/// A new page: "Page N" with the first N no page's name starts with. It
+/// takes `from`'s layout, characters with their notes, and relation line
+/// (the next page mostly has the same people); its panels are empty. It is
+/// written at once.
+pub fn new_page(data: &Path, from: &Page) -> std::io::Result<Page> {
     let taken: Vec<String> = pages(data).into_iter().map(|p| p.name.to_lowercase()).collect();
     // "Page 2: the kitchen" has taken 2 as well.
     let has = |n: usize| {
@@ -509,7 +568,9 @@ pub fn new_page(data: &Path, layout: Layout) -> std::io::Result<Page> {
         taken.iter().any(|t| t.strip_prefix(&start).is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_digit())))
     };
     let n = (1..).find(|&n| !has(n)).unwrap_or(1);
-    let page = Page::new(&format!("Page {n}"), layout);
+    let mut page = Page::new(&format!("Page {n}"), from.layout.clone());
+    page.cast = from.cast.clone();
+    page.relation = from.relation.clone();
     save_page(data, &page)?;
     Ok(page)
 }

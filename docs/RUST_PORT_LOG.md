@@ -1,5 +1,7 @@
 # Rust port log
 
+NEXT (2026-12-08, comic step 3): Library characters are ready for review in the `redesign` working tree. The workspace tests passed. The debug app, run with a copy of the starter library, showed portraits and built the page prompt from the library appearances, page notes, and relationship line. It refused to offer a character already on the page. New page carried over the cast, notes, and relationship line with empty panel text. Removing a character updated the prompt and that page's saved file. Review screenshot: `rust/target/comic-step3.png`. After Ronan approves, commit step 3. Step 4 is lettering.
+
 OVERNIGHT DONE (2026-12-04): both passes are pushed to `redesign` (last commit 3b49591).
 Critique 26/40, audit 16/20, detector 0. rust-port and PR #9 are untouched,
 and the 2.0.0 installer is still stale.

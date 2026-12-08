@@ -48,6 +48,12 @@ pub fn ComicView() -> Element {
     let mut names = use_signal(page_names);
     let mut page_name = use_signal(|| page.peek().name.clone());
     let mut layouts = use_signal(|| comic::layouts(&ui.data.peek()));
+    // The library's characters, read again whenever the library changes
+    // (the Character Builder reloads the tree when it saves).
+    let people = use_memo(move || {
+        ui.tree.read();
+        pw_core::characters::load(&ui.data.read())
+    });
     let mut selected = use_signal(|| None::<usize>);
     let mut grab = use_signal(|| None::<Grab>);
     let mut name = use_signal(|| page.peek().layout.name.clone());
@@ -121,7 +127,7 @@ pub fn ComicView() -> Element {
         .enumerate()
         .map(|(n, &i)| (i, n + 1, places[i].clone(), page.read().text(i).to_string()))
         .collect();
-    let prompt = page.read().full_prompt(&shared.read().style);
+    let prompt = page.read().full_prompt(&shared.read().style, &people.read());
     let words = prompt.split_whitespace().count();
     let empty = panel_texts.iter().filter(|p| p.3.trim().is_empty()).count();
     let prompt_meta = match empty {
@@ -129,6 +135,31 @@ pub fn ComicView() -> Element {
         1 => format!("{words} words · 1 panel has no text"),
         n => format!("{words} words · {n} panels have no text"),
     };
+    // The page's characters: id, name, look, portrait, note; None for the
+    // look when the character is no longer in the library.
+    let cast: Vec<(String, String, Option<String>, Option<String>, String)> = page
+        .read()
+        .cast
+        .iter()
+        .map(|c| match people.read().iter().find(|p| p.id() == c.id) {
+            Some(p) => (
+                c.id.clone(),
+                p.get("name").to_string(),
+                Some(comic::look(p)),
+                Some(p.get("imagePath1")).filter(|i| !i.is_empty()).and_then(|i| crate::images::portrait_url(&ui.data.peek(), i)),
+                c.note.clone(),
+            ),
+            None => (c.id.clone(), "Deleted character".to_string(), None, None, c.note.clone()),
+        })
+        .collect();
+    let offered: Vec<(String, String)> = people
+        .read()
+        .iter()
+        .filter(|p| page.read().cast.iter().all(|c| c.id != p.id()))
+        .map(|p| (p.id().to_string(), p.get("name").to_string()))
+        .collect();
+    let no_people = people.read().is_empty();
+    let relation = page.read().relation.clone();
     let current = page.read().name.clone();
     let unsaved_page = !names.read().contains(&current);
     let readout = match sel {
@@ -219,11 +250,11 @@ pub fn ComicView() -> Element {
                         button {
                             id: "comicNewPageBtn",
                             class: "control-btn",
-                            title: "A new page with this page's layout and empty panels",
+                            title: "A new page with this page's layout and characters, and empty panels",
                             onclick: move |_| {
                                 // This page is written first, so it is in the list.
                                 save_page();
-                                let made = comic::new_page(&ui.data.peek(), page.peek().layout.clone());
+                                let made = comic::new_page(&ui.data.peek(), &page.peek());
                                 match made {
                                     Ok(p) => open(p),
                                     Err(e) => ui.toast("error", format!("The page was not made: {e}")),
@@ -461,6 +492,91 @@ pub fn ComicView() -> Element {
                     }
                     p { class: "comic-hint", "The look and anything else that holds for the whole comic. It starts the prompt of every page." }
                 }
+                section { class: "comic-card",
+                    h3 { "Characters on this page" }
+                    for (id, who, look, portrait, note) in cast {
+                        div { key: "{id}", class: "comic-cast",
+                            if let Some(src) = portrait {
+                                img { class: "comic-cast-portrait", src: "{src}", alt: "" }
+                            } else {
+                                span { class: "comic-cast-portrait none", Icon { name: "user" } }
+                            }
+                            div { class: "comic-cast-body",
+                                div { class: "comic-cast-head",
+                                    span { class: "comic-cast-name", "{who}" }
+                                    button {
+                                        class: "action-button",
+                                        title: "Take {who} off this page",
+                                        aria_label: "Take {who} off this page",
+                                        onclick: {
+                                            let id = id.clone();
+                                            move |_| {
+                                                change(&|p| {
+                                                    p.cast.retain(|c| c.id != id);
+                                                    true
+                                                });
+                                            }
+                                        },
+                                        Icon { name: "x" }
+                                    }
+                                }
+                                match look {
+                                    Some(l) if l.is_empty() => rsx! { p { class: "comic-cast-look", "No details set in the Character Builder." } },
+                                    Some(l) => rsx! { p { class: "comic-cast-look", "{l}" } },
+                                    None => rsx! { p { class: "comic-cast-look", "Not in the library any more; left out of the prompt." } },
+                                }
+                                input {
+                                    class: "comic-input",
+                                    r#type: "text",
+                                    aria_label: "{who} on this page",
+                                    placeholder: "On this page: short black skirt, ears forced upright",
+                                    value: "{note}",
+                                    oninput: {
+                                        let id = id.clone();
+                                        move |e: FormEvent| {
+                                            if let Some(c) = page.write().cast.iter_mut().find(|c| c.id == id) {
+                                                c.note = e.value();
+                                            }
+                                            save_page();
+                                        }
+                                    },
+                                }
+                            }
+                        }
+                    }
+                    if no_people {
+                        p { class: "comic-hint", "No characters in your library yet. Make them in the Character Builder, then add them here." }
+                    } else if !offered.is_empty() {
+                        div { class: "comic-row",
+                            select {
+                                id: "comicAddCharacter",
+                                class: "comic-select",
+                                aria_label: "Add a character",
+                                onchange: move |e: FormEvent| {
+                                    let id = e.value();
+                                    change(&|p| p.cast_add(&id));
+                                },
+                                option { value: "", selected: true, "Add a character…" }
+                                for (id, who) in offered {
+                                    option { key: "{id}", value: "{id}", "{who}" }
+                                }
+                            }
+                        }
+                    }
+                    input {
+                        id: "comicRelation",
+                        class: "comic-input wide",
+                        r#type: "text",
+                        aria_label: "How the characters compare",
+                        placeholder: "When they stand, the top of her head reaches his chest.",
+                        value: "{relation}",
+                        oninput: move |e: FormEvent| {
+                            page.write().relation = e.value();
+                            save_page();
+                        },
+                    }
+                    p { class: "comic-hint", "Each character's look comes from the Character Builder and goes into the prompt after the style. The line under a name holds for this page only; the last field says how they compare." }
+                }
               }
               div { class: "comic-col",
                 section { class: "comic-card",
@@ -493,7 +609,7 @@ pub fn ComicView() -> Element {
                             class: "control-btn comic-copy",
                             title: "Copy the page's prompt",
                             onclick: move |_| {
-                                let text = page.peek().full_prompt(&shared.peek().style);
+                                let text = page.peek().full_prompt(&shared.peek().style, &people.peek());
                                 crate::board::write_clipboard(&text);
                                 ui.toast("success", "Page prompt copied to clipboard");
                             },

@@ -11,7 +11,8 @@ All notable changes to PromptWaffle will be documented in this file.
 - **Merge** on the joint between two snapped cards makes them one card and one new snippet in **Merged Snippets**.
 - ComfyUI: the PromptWaffle Prompt node, the Generate panel and the Workflow view.
 - **Comic** view, first part: a page of panels to move, resize, split, add and remove, with snapping to the margin, other panels and the gutter; six starting layouts, and your own saved by name.
-- **Comic** view, second part: several pages, a comic style written once for all of them, a text for each panel, and the page's prompt put together from those with **Copy**. Characters and lettering are not in yet.
+- **Comic** view, second part: several pages, a comic style written once for all of them, a text for each panel, and the page's prompt put together from those with **Copy**.
+- **Comic** view, third part: characters from your library, a note for each character on the page, and a relationship line. The page prompt includes them between the comic style and the panel layout.
 - Starter library for a new install: 31 example snippets in six folders, four example boards, four characters with portraits and fuller wildcard lists (replaces the three Start Here snippets). Existing libraries are not touched; **Add example library** in the app menu adds the examples to one, leaving every file already there as it is.
 - A character's card on the board shows the character's first picture at its left edge.
 - The app's icon is the logo: in the exe, on shortcuts to it, on the taskbar and in the title bar (a build from source had the system's plain icon).
