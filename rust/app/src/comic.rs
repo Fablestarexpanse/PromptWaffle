@@ -131,12 +131,15 @@ pub fn ComicView() -> Element {
     let mode = output();
     let (art_text, art_sfx) = (page.read().art_text, page.read().art_sfx);
     let prompt = page.read().prompt(mode, &shared.read().style, &people.read());
-    let words = prompt.split_whitespace().count();
+    let can_output = prompt.as_ref().is_ok_and(|text| !text.is_empty());
+    let generating = ui.gen.read().busy();
+    let words = prompt.as_ref().map_or(0, |text| text.split_whitespace().count());
     let empty = panel_texts.iter().filter(|p| p.3.trim().is_empty()).count();
-    let prompt_meta = match if mode == Output::LetteringEdit { 0 } else { empty } {
-        0 => format!("{words} words"),
-        1 => format!("{words} words · 1 panel has no text"),
-        n => format!("{words} words · {n} panels have no text"),
+    let prompt_meta = match (mode, empty) {
+        (Output::Moss, _) => format!("{} × {} px", layout.width, layout.height),
+        (Output::LetteringEdit, _) | (_, 0) => format!("{words} words"),
+        (_, 1) => format!("{words} words · 1 panel has no text"),
+        (_, n) => format!("{words} words · {n} panels have no text"),
     };
     // The page's characters: id, name, look, portrait, note; None for the
     // look when the character is no longer in the library.
@@ -619,11 +622,15 @@ pub fn ComicView() -> Element {
                             id: "comicCopyBtn",
                             class: "control-btn comic-copy",
                             title: "Copy the selected output",
-                            disabled: prompt.is_empty(),
-                            onclick: move |_| {
-                                let text = page.peek().prompt(*output.peek(), &shared.peek().style, &people.peek());
-                                crate::board::write_clipboard(&text);
-                                ui.toast("success", "Page prompt copied to clipboard");
+                            disabled: !can_output,
+                            onclick: {
+                                let prompt = prompt.clone();
+                                move |_| {
+                                    if let Ok(text) = &prompt {
+                                        crate::board::write_clipboard(text);
+                                        ui.toast("success", "Page prompt copied to clipboard");
+                                    }
+                                }
                             },
                             Icon { name: "copy" }
                             " "
@@ -638,11 +645,29 @@ pub fn ComicView() -> Element {
                             onchange: move |e: FormEvent| output.set(match e.value().as_str() {
                                 "art" => Output::Art,
                                 "edit" => Output::LetteringEdit,
+                                "moss" => Output::Moss,
                                 _ => Output::Full,
                             }),
                             option { value: "full", selected: mode == Output::Full, "Full prompt" }
                             option { value: "art", selected: mode == Output::Art, "Art pass" }
                             option { value: "edit", selected: mode == Output::LetteringEdit, "Lettering edit" }
+                            option { value: "moss", selected: mode == Output::Moss, "Moss layout" }
+                        }
+                        button {
+                            id: "comicGenerateBtn",
+                            class: "control-btn",
+                            title: "Send the selected output to ComfyUI",
+                            disabled: !can_output || generating,
+                            onclick: {
+                                let prompt = prompt.clone();
+                                move |_| {
+                                    if let Ok(text) = &prompt {
+                                        crate::generate::generate_comic(ui, text.clone());
+                                    }
+                                }
+                            },
+                            Icon { name: "play" }
+                            " Generate"
                         }
                     }
                     fieldset { class: "comic-art-options",
@@ -672,10 +697,21 @@ pub fn ComicView() -> Element {
                             "SFX"
                         }
                     }
-                    if prompt.is_empty() {
-                        p { class: "comic-hint", "No lettering to add in the edit pass." }
-                    } else {
-                        pre { id: "comicPrompt", class: "comic-prompt", "{prompt}" }
+                    if mode == Output::Moss {
+                        p { class: "comic-hint", "Use these canvas dimensions in the ComfyUI workflow." }
+                    }
+                    match &prompt {
+                        Ok(text) if text.is_empty() => rsx! {
+                            p { class: "comic-hint", "No lettering to add in the edit pass." }
+                        },
+                        Ok(text) => rsx! {
+                            pre {
+                                id: "comicPrompt",
+                                class: if mode == Output::Moss { "comic-prompt moss" } else { "comic-prompt" },
+                                "{text}"
+                            }
+                        },
+                        Err(error) => rsx! { p { class: "comic-note", role: "alert", "{error}" } },
                     }
                 }
               }

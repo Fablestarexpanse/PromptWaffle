@@ -61,6 +61,12 @@ Under the panel fields is the prompt for the page:
 
 **Lettering edit** lists just the lettering left out of the art pass, with panel numbers and placements, for use with the finished artwork in an image-edit workflow. **Copy** puts the selected output on the clipboard.
 
+## Moss layout and Generate
+
+Choose **Moss layout** for a compact JSON prompt with one box per panel. The Text and SFX switches also control the lettering boxes in this output. Balloons and captions share the top third of their panel, ordered left to right. SFX go near the lower right. Placement notes describe where the lettering belongs within the shot. Use the displayed canvas dimensions in your ComfyUI workflow so the boxes line up with the image.
+
+Open **Generate** in the toolbar to load a ComfyUI workflow and pick its prompt input. Then select an output in **Page prompt** and press **Generate** there. The response and any finished images appear in the Generate panel. For **Lettering edit**, load an image-edit workflow with the finished page as its input first.
+
 ## Where it is kept
 
 In your library's `comics` folder: pages in `comics/pages`, saved layouts in `comics/layouts`, the comic style in `comics/comic.json`. Everything saves itself as you type.

@@ -7,6 +7,7 @@
 use crate::characters::Character;
 use crate::store::Store;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use std::path::{Path, PathBuf};
 
 /// A 2:3 page at the size Moss draws it.
@@ -98,6 +99,7 @@ pub enum Output {
     Full,
     Art,
     LetteringEdit,
+    Moss,
 }
 
 /// A character from the library on a page.
@@ -250,10 +252,29 @@ impl Page {
     /// style, the characters, how they compare, the panels in a sentence,
     /// then each panel that has text as "Panel 2, middle-left: …".
     pub fn full_prompt(&self, style: &str, people: &[Character]) -> String {
-        self.prompt(Output::Full, style, people)
+        self.prose_prompt(Output::Full, style, people)
     }
 
-    pub fn prompt(&self, output: Output, style: &str, people: &[Character]) -> String {
+    pub fn prompt(&self, output: Output, style: &str, people: &[Character]) -> Result<String, String> {
+        if output == Output::Moss {
+            self.moss_prompt(style, people)
+        } else {
+            Ok(self.prose_prompt(output, style, people))
+        }
+    }
+
+    fn in_art(&self, kind: LetteringKind) -> bool {
+        if kind == LetteringKind::Sfx { self.art_sfx } else { self.art_text }
+    }
+
+    fn art_instructions(&self) -> impl Iterator<Item = &'static str> {
+        [
+            (!self.art_text).then_some("Draw no speech balloons, captions, or dialogue text. Keep speaking characters' mouths closed."),
+            (!self.art_sfx).then_some("Draw no lettered sound effects."),
+        ].into_iter().flatten()
+    }
+
+    fn prose_prompt(&self, output: Output, style: &str, people: &[Character]) -> String {
         let places = self.layout.places();
         let mut parts = Vec::new();
         if output != Output::LetteringEdit {
@@ -268,12 +289,7 @@ impl Page {
                 parts.push(self.layout.sentence());
             }
             if output == Output::Art {
-                if !self.art_text {
-                    parts.push("Draw no speech balloons, captions, or dialogue text. Keep speaking characters' mouths closed.".into());
-                }
-                if !self.art_sfx {
-                    parts.push("Draw no lettered sound effects.".into());
-                }
+                parts.extend(self.art_instructions().map(str::to_string));
             }
         }
         for (n, &i) in self.layout.reading_order().iter().enumerate() {
@@ -285,7 +301,7 @@ impl Page {
                 vec![heading]
             };
             for row in self.lettering(i).iter().filter(|row| !row.text.trim().is_empty()) {
-                let in_art = if row.kind == LetteringKind::Sfx { self.art_sfx } else { self.art_text };
+                let in_art = self.in_art(row.kind);
                 let placement = match row.placement.trim() {
                     "" if row.kind == LetteringKind::Balloon => "top third",
                     placement => placement,
@@ -311,6 +327,102 @@ impl Page {
         }
         parts.join("\n\n")
     }
+
+    /// A compact OpenMOSS layout. The page and its lettering use one
+    /// coordinate system, with zero at the centre of the image.
+    pub fn moss_prompt(&self, style: &str, people: &[Character]) -> Result<String, String> {
+        let Layout { width, height, panels, .. } = &self.layout;
+        let (width, height) = (*width, *height);
+        if ![width, height].into_iter().all(|size| size.is_finite() && size > 0.0 && size % 16.0 == 0.0 && size <= i32::MAX as f64) {
+            return Err("Moss needs page dimensions that are positive multiples of 16.".into());
+        }
+        if panels.is_empty() {
+            return Err("Add a panel to make a Moss layout.".into());
+        }
+
+        let mut summary = vec![style.trim().to_string(), self.layout.sentence(), "Draw a comic page with clear panel borders and gutters.".into()];
+        summary.extend(self.cast_lines(people));
+        summary.push(self.relation.trim().into());
+        summary.extend(self.art_instructions().map(str::to_string));
+        if self.art_text || self.art_sfx {
+            summary.push("Render the supplied lettering exactly as written, preserving its line breaks. Add no other lettering.".into());
+        }
+        summary.retain(|part| !part.is_empty());
+
+        let places = self.layout.places();
+        let mut items = Vec::new();
+        for (n, i) in self.layout.reading_order().into_iter().enumerate() {
+            let panel = panels[i];
+            let bbox = moss_box(panel, width, height)
+                .ok_or_else(|| format!("Panel {} needs a positive area inside the page.", n + 1))?;
+            let mut caption = format!("Panel {}, {}.", n + 1, places[i]);
+            let shot = self.text(i).trim();
+            if !shot.is_empty() {
+                caption.push(' ');
+                caption.push_str(shot);
+            }
+            let rows: Vec<_> = self.lettering(i).iter().filter(|row| !row.text.trim().is_empty()).collect();
+            if !self.art_text && rows.iter().any(|row| row.kind == LetteringKind::Balloon) {
+                caption.push_str(" Leave room for speech balloons in the top third.");
+            }
+            items.push(json!({"label": "object", "caption": caption, "bbox": bbox}));
+
+            for sfx in [false, true] {
+                let band: Vec<_> = rows.iter().copied()
+                    .filter(|row| (row.kind == LetteringKind::Sfx) == sfx && self.in_art(row.kind))
+                    .collect();
+                let count = band.len() as f64;
+                for (position, row) in band.into_iter().enumerate() {
+                    let (left, top, span, band_height) = if sfx { (0.40, 0.68, 0.56, 0.26) } else { (0.04, 0.04, 0.92, 0.25) };
+                    let slot = span / count;
+                    let area = Rect {
+                        x: panel.x + (left + position as f64 * slot) * panel.w,
+                        y: panel.y + top * panel.h,
+                        w: slot * 0.90 * panel.w,
+                        h: band_height * panel.h,
+                    };
+                    let bbox = moss_box(area, width, height)
+                        .ok_or_else(|| format!("Lettering in panel {} needs more room.", n + 1))?;
+                    let mut caption = match row.kind {
+                        LetteringKind::Balloon => "White oval speech balloon with a black outline, a tail toward the speaker, and legible comic lettering".to_string(),
+                        LetteringKind::Caption => "Rectangular caption box with legible comic lettering".to_string(),
+                        LetteringKind::Sfx => "Lettered comic sound effect with a clear outline".to_string(),
+                    };
+                    if !row.placement.trim().is_empty() {
+                        caption.push_str(", ");
+                        caption.push_str(row.placement.trim());
+                    }
+                    items.push(json!({"label": "text", "caption": caption, "text": row.text, "bbox": bbox}));
+                }
+            }
+        }
+
+        Ok(json!({
+            "summary": {"caption": summary.join("\n\n"), "canvas": "multi_panel"},
+            "items": items,
+            "bbox_coord_space": "abs_centralized",
+            "bbox_format": "yxyx",
+        }).to_string())
+    }
+}
+
+fn moss_box(rect: Rect, width: f64, height: f64) -> Option<[i32; 4]> {
+    let (right, bottom) = (rect.right(), rect.bottom());
+    if !(0.0 <= rect.x && rect.x < right && right <= width
+        && 0.0 <= rect.y && rect.y < bottom && bottom <= height) {
+        return None;
+    }
+    // Match the OpenMOSS compiler's enclosing pixel edges before centering.
+    let round_edge = |edge: f64| (edge * 1e9).round() / 1e9;
+    let mid_x = width as i32 / 2;
+    let mid_y = height as i32 / 2;
+    let bbox = [
+        round_edge(rect.y).floor() as i32 - mid_y,
+        round_edge(rect.x).floor() as i32 - mid_x,
+        round_edge(bottom).ceil() as i32 - mid_y,
+        round_edge(right).ceil() as i32 - mid_x,
+    ];
+    (bbox[0] < bbox[2] && bbox[1] < bbox[3]).then_some(bbox)
 }
 
 /// "one" to "twelve", then digits.

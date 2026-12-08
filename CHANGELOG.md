@@ -14,6 +14,7 @@ All notable changes to PromptWaffle will be documented in this file.
 - **Comic** view, second part: several pages, a comic style written once for all of them, a text for each panel, and the page's prompt put together from those with **Copy**.
 - **Comic** view, third part: characters from your library, a note for each character on the page, and a relationship line. The page prompt includes them between the comic style and the panel layout.
 - **Comic** view, fourth part: per-panel speech balloons, captions, and sound effects. Separate Text and SFX switches control what goes in the art pass. The lettering edit prompt carries the rest.
+- **Comic** view, fifth part: export Moss layout JSON with panel boxes and enabled lettering. Generate sends the selected comic output to the configured ComfyUI workflow.
 - Starter library for a new install: 31 example snippets in six folders, four example boards, four characters with portraits and fuller wildcard lists (replaces the three Start Here snippets). Existing libraries are not touched; **Add example library** in the app menu adds the examples to one, leaving every file already there as it is.
 - A character's card on the board shows the character's first picture at its left edge.
 - The app's icon is the logo: in the exe, on shortcuts to it, on the taskbar and in the title bar (a build from source had the system's plain icon).

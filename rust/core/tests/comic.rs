@@ -7,6 +7,56 @@ use pw_core::comic::{
 };
 
 #[test]
+fn moss_compiles_panel_geometry_and_only_the_lettering_enabled_for_art() {
+    let mut layout = tiers("test", &[2]);
+    layout.panels[0] = Rect { x: 16.25, y: 16.75, w: 480.5, h: 900.5 };
+    let mut page = Page::new("Page 1", layout);
+    page.set_text(0, "Mara waits at the ferry terminal.".into());
+    let wording = "Last ferry?\n‘Oui.’";
+    page.edit_lettering(0, |rows| rows.extend([
+        Lettering { text: wording.into(), placement: "above Mara".into(), ..Lettering::default() },
+        Lettering { text: "MIDNIGHT".into(), kind: LetteringKind::Caption, ..Lettering::default() },
+        Lettering { text: "CLANG".into(), kind: LetteringKind::Sfx, ..Lettering::default() },
+    ]));
+    for (text, sfx) in [(false, false), (true, false), (false, true), (true, true)] {
+        page.art_text = text;
+        page.art_sfx = sfx;
+        let prompt = page.prompt(Output::Moss, "Ink and watercolor", &[]).unwrap();
+        assert_eq!(prompt.lines().count(), 1);
+        let json: serde_json::Value = serde_json::from_str(&prompt).unwrap();
+        assert_eq!(json["bbox_format"], "yxyx");
+        assert_eq!(json["bbox_coord_space"], "abs_centralized");
+        assert!(json.get("width").is_none() && json.get("height").is_none());
+        assert_eq!(json["summary"]["canvas"], "multi_panel");
+        assert!(json["summary"]["caption"].as_str().unwrap().contains("Ink and watercolor"));
+        let items = json["items"].as_array().unwrap();
+        assert_eq!(items[0]["bbox"], serde_json::json!([-752, -496, 150, -15]));
+        assert!(items[0]["caption"].as_str().unwrap().contains("Mara waits"));
+        assert_eq!(items.iter().filter(|item| item["label"] == "object").count(), 2);
+        assert_eq!(items.iter().any(|item| item["text"] == wording), text);
+        assert_eq!(items.iter().any(|item| item["text"] == "CLANG"), sfx);
+        if text {
+            let balloon = items.iter().find(|item| item["text"] == wording).unwrap();
+            let caption = items.iter().find(|item| item["text"] == "MIDNIGHT").unwrap();
+            assert!(balloon["caption"].as_str().unwrap().contains("above Mara"));
+            assert!(balloon["bbox"][2].as_i64().unwrap() < -450);
+            assert!(balloon["bbox"][3].as_i64().unwrap() <= caption["bbox"][1].as_i64().unwrap());
+        } else {
+            assert!(items[0]["caption"].as_str().unwrap().contains("Leave room"));
+        }
+    }
+}
+
+#[test]
+fn moss_refuses_empty_and_out_of_bounds_layouts() {
+    let mut page = Page::new("Page 1", tiers("test", &[1]));
+    page.layout.panels[0].x = -0.1;
+    assert!(page.moss_prompt("", &[]).unwrap_err().contains("Panel 1"));
+    page.layout.panels.clear();
+    assert!(page.moss_prompt("", &[]).unwrap_err().contains("Add a panel"));
+}
+
+#[test]
 fn the_art_and_edit_passes_use_complementary_lettering() {
     let mut page = Page::new("Page 1", tiers("test", &[2]));
     page.set_text(0, "A quiet ferry terminal.".into());
@@ -26,8 +76,8 @@ fn the_art_and_edit_passes_use_complementary_lettering() {
     for (text, sfx) in [(false, false), (true, false), (false, true), (true, true)] {
         page.art_text = text;
         page.art_sfx = sfx;
-        let art = page.prompt(Output::Art, "Ink and watercolor", &[]);
-        let edit = page.prompt(Output::LetteringEdit, "Ink and watercolor", &[]);
+        let art = page.prompt(Output::Art, "Ink and watercolor", &[]).unwrap();
+        let edit = page.prompt(Output::LetteringEdit, "Ink and watercolor", &[]).unwrap();
         assert_eq!(art.contains("MIDNIGHT"), text);
         assert_eq!(art.contains("Is this the last ferry?"), text);
         assert_eq!(art.contains("Keep speaking characters' mouths closed"), !text);

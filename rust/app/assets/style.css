@@ -8608,6 +8608,10 @@ mark.search-hit {
   overflow-wrap: anywhere;
   user-select: text;
 }
+.comic-prompt.moss {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.8rem;
+}
 .comic-card {
   background: var(--bg-panel);
   border: 1px solid var(--border-subtle);

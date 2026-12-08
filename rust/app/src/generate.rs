@@ -35,6 +35,8 @@ pub struct Gen {
     pub open: bool,
     pub settings: Settings,
     pub workflow: Option<Map<String, Value>>,
+    /// The queue request is in flight and has not returned a run id yet.
+    submitting: bool,
     /// The id of the run being waited for.
     pub running: Option<String>,
     /// The status line and whether it is an error.
@@ -55,6 +57,10 @@ impl Gen {
             workflow: comfy::load_workflow(data),
             ..Default::default()
         }
+    }
+
+    pub fn busy(&self) -> bool {
+        self.submitting || self.running.is_some()
     }
 
     /// Where the prompt goes: the saved choice if the workflow still has
@@ -246,51 +252,78 @@ fn use_open_workflow(mut ui: Ui) {
     });
 }
 
-/// Queue the board's prompt and wait for its pictures.
-fn generate(mut ui: Ui) {
+/// Queue the active board's prompt through the shared Generate workflow.
+fn generate_board(ui: Ui) {
+    queue_prompt(ui, || crate::board::compiled_text(ui), "The board has no prompt yet. Add a snippet to it first.");
+}
+
+/// Send the same output the Comic view shows and copies.
+pub fn generate_comic(mut ui: Ui, prompt: String) {
+    ui.gen.write().open = true;
+    queue_prompt(ui, || prompt, "Choose a comic output with a prompt first.");
+}
+
+fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str) {
     let g = ui.gen.peek().clone();
-    if g.running.is_some() {
+    if g.busy() {
         return;
     }
     let (Some(workflow), Some(target)) = (g.workflow.clone(), g.target()) else {
-        return say(ui, "Load a workflow first: run it once in ComfyUI, then choose Use ComfyUI's last run.", true);
+        return say(ui, "Load a workflow first. Use the one open in Workflow or the one ComfyUI last ran.", true);
     };
-    let prompt = crate::board::compiled_text(ui);
+    let prompt = prompt();
     if prompt.trim().is_empty() {
-        return say(ui, "The board has no prompt yet. Add a snippet to it first.", true);
+        return say(ui, empty, true);
     }
     let seed = g.settings.seed;
     let Some(prepared) = comfy::prepare(&workflow, &target, &prompt, Some(seed)) else {
         return say(ui, "The workflow no longer has the node the prompt goes to. Pick another.", true);
     };
     // This run has its seed; the field moves on to the next run's.
-    ui.gen.write().settings.seed = g.settings.seed_mode.next(seed, random_seed());
+    {
+        let mut state = ui.gen.write();
+        state.submitting = true;
+        state.settings.seed = g.settings.seed_mode.next(seed, random_seed());
+    }
     save_settings(ui);
     let address = g.settings.address.clone();
     say(ui, "Sending to ComfyUI…", false);
-    // Not tied to the panel: closing it must not lose a run under way.
-    dioxus::core::spawn_forever(async move {
+    // Run for the lifetime of the owning app state, even if the view closes.
+    dioxus::core::Runtime::current().spawn(ui.gen.origin_scope(), async move {
         let body = json!({"prompt": prepared, "client_id": "promptwaffle"});
         let a = address.clone();
         let sent = tokio::task::spawn_blocking(move || post_json(&a, "/prompt", &body))
             .await
             .unwrap_or_else(|e| Err(e.to_string()));
-        let id = match sent {
+        let queued = match sent {
             Ok((200, answer)) => match answer["prompt_id"].as_str() {
                 // Queued, but with nodes ComfyUI found wrong: it would run
                 // without the outputs that depend on them. Taken back.
                 Some(id) if answer["node_errors"].as_object().is_some_and(|n| !n.is_empty()) => {
                     let (a, body) = (address.clone(), json!({"delete": [id]}));
                     let _ = tokio::task::spawn_blocking(move || post_json(&a, "/queue", &body)).await;
-                    return say(ui, comfy::refusal(&answer), true);
+                    Err(comfy::refusal(&answer))
                 }
-                Some(id) => id.to_string(),
-                None => return say(ui, "ComfyUI took the workflow but gave no run id.", true),
+                Some(id) => Ok(id.to_string()),
+                None => Err("ComfyUI took the workflow but gave no run id.".into()),
             },
-            Ok((_, answer)) => return say(ui, comfy::refusal(&answer), true),
-            Err(e) => return say(ui, e, true),
+            Ok((_, answer)) => Err(comfy::refusal(&answer)),
+            Err(e) => Err(e),
         };
-        ui.gen.write().running = Some(id.clone());
+        let id = {
+            let mut state = ui.gen.write();
+            state.submitting = false;
+            match queued {
+                Ok(id) => {
+                    state.running = Some(id.clone());
+                    id
+                }
+                Err(error) => {
+                    drop(state);
+                    return say(ui, error, true);
+                }
+            }
+        };
         let started = std::time::Instant::now();
         let outcome = loop {
             say(ui, format!("Generating… {} s", started.elapsed().as_secs()), false);
@@ -396,7 +429,8 @@ pub fn GeneratePanel() -> Element {
     }
     let targets = g.workflow.as_ref().map(comfy::targets).unwrap_or_default();
     let chosen = g.target();
-    let running = g.running.is_some();
+    let busy = g.busy();
+    let comic = *ui.comic_view.read();
     let nodes = g.workflow.as_ref().map_or(0, Map::len);
     rsx! {
         aside { id: "generatePanel", class: "generate-panel", aria_label: "Generate with ComfyUI",
@@ -437,7 +471,7 @@ pub fn GeneratePanel() -> Element {
                 button {
                     id: "generateUseLastBtn",
                     class: "generate-btn",
-                    disabled: running,
+                    disabled: busy,
                     onclick: move |_| use_last_run(ui),
                     Icon { name: "download" }
                     " Use ComfyUI's last run"
@@ -445,7 +479,7 @@ pub fn GeneratePanel() -> Element {
                 button {
                     id: "generateUseOpenBtn",
                     class: "generate-btn",
-                    disabled: running,
+                    disabled: busy,
                     title: "Take the workflow open in the Workflow view. It does not have to be run first.",
                     onclick: move |_| use_open_workflow(ui),
                     Icon { name: "share-2" }
@@ -457,7 +491,7 @@ pub fn GeneratePanel() -> Element {
                     span { "Prompt goes to" }
                     select {
                         id: "generateTarget",
-                        disabled: running,
+                        disabled: busy,
                         onchange: move |e| {
                             let v = e.value();
                             if let Some((node, input)) = v.split_once('|') {
@@ -512,17 +546,17 @@ pub fn GeneratePanel() -> Element {
                     }
                 }
             }
-            if running {
+            if g.running.is_some() {
                 button { id: "generateCancelBtn", class: "generate-btn", onclick: move |_| cancel(ui),
                     Icon { name: "square" }
                     " Cancel"
                 }
-            } else {
+            } else if !comic {
                 button {
                     id: "generateBtn",
                     class: "generate-btn primary",
-                    disabled: nodes == 0,
-                    onclick: move |_| generate(ui),
+                    disabled: nodes == 0 || busy,
+                    onclick: move |_| generate_board(ui),
                     Icon { name: "play" }
                     " Generate"
                 }
