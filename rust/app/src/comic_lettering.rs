@@ -336,7 +336,7 @@ pub async fn apply(
     plan: LetteringPlan,
     prompt: String,
     seed: u64,
-) -> Result<(), String> {
+) -> Result<String, String> {
     let mut drawing = document::eval(DRAW_LETTERING);
     drawing
         .send(json!({"image": image, "plan": plan}))
@@ -376,6 +376,7 @@ pub async fn apply(
     })
     .await
     .map_err(|e| e.to_string())??;
+    let id = render.1.clone();
     ui.gen.write().last_comic_render = Some(render);
-    Ok(())
+    Ok(id)
 }

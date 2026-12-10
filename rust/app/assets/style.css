@@ -9889,3 +9889,53 @@ button.comic-page-entry:hover,
 .comic-page-actions {
   gap: 4px;
 }
+
+/* Comic: lettering has two paths, by hand or with a model. */
+.comic-step > .comic-step-hint {
+  margin: 0;
+}
+.comic-letter-path {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 0 26px;
+}
+.comic-letter-path-name {
+  flex: none;
+  width: 84px;
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+}
+.comic-letter-path .control-btn {
+  padding-inline: 8px;
+}
+.comic-letter-path .control-btn[aria-pressed="true"] {
+  border-color: var(--accent-primary);
+  color: var(--text-primary);
+}
+.comic-letter-more {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+.comic-letter-more summary {
+  cursor: pointer;
+}
+.comic-letter-more[open] {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-left: 90px;
+}
+.comic-link-btn {
+  margin-left: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-primary);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}

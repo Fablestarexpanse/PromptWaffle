@@ -266,6 +266,35 @@ fn set_lettering_workflow(mut ui: Ui, workflow: LetteringWorkflow) -> bool {
     }
 }
 
+pub(crate) const IDEOGRAM_LETTERING: &str = "Ideogram 4.6 edit";
+
+/// The bundled Ideogram 4.6 image-edit graph as the lettering workflow, with
+/// its page and prompt inputs already chosen. It needs the Ideogram 4.6 Dev
+/// models that ComfyUI's own "Ideogram 4.6 Dev: Image Edit" template uses;
+/// ComfyUI names any that are missing when a run is sent.
+pub(crate) fn use_ideogram_lettering(ui: Ui) {
+    let nodes: Map<String, Value> = serde_json::from_str(include_str!("../assets/ideogram46_lettering.json"))
+        .expect("bundled lettering workflow");
+    let workflow = LetteringWorkflow {
+        nodes,
+        name: Some(IDEOGRAM_LETTERING.into()),
+        target: Some(("5".into(), "value".into())),
+        image_node: Some("55".into()),
+    };
+    if set_lettering_workflow(ui, workflow) {
+        say(ui, "Ideogram 4.6 edit is the lettering workflow.", false);
+    }
+}
+
+/// What to ask an edit model for when the page already carries lettering
+/// drawn by the app: redraw it as comic lettering, same words, same places.
+/// `placed` is the prompt the app's own lettering take was made from; its
+/// rows tell the model the exact words.
+pub(crate) fn polish_prompt(placed: &str) -> String {
+    let rows = placed.split_once("\n\n").map_or(placed, |(_, rows)| rows).trim();
+    format!("This comic page has placeholder lettering: plain white speech balloons, thought bubbles and caption boxes with plain typed text, and plain sound-effect words. Redraw every one of them as professional hand-lettered comic book lettering that matches the artwork: bold upper-case comic lettering inside inked balloons, each tail pointing at its speaker, captions in neat boxes, sound effects as drawn display lettering. Keep each one in the place and panel it is in now, sized to fit that panel without covering faces. Keep every word exactly as written, with the same spelling and punctuation, and add no other text. Change nothing else in the image.\n\nThe lettering on the page, for the exact words:\n{rows}")
+}
+
 fn adopt_lettering(ui: Ui, nodes: Map<String, Value>, name: Option<String>) {
     if comfy::image_targets(&nodes).is_empty() {
         return say(ui, "The lettering workflow needs a Load Image node for the comic page.", true);
