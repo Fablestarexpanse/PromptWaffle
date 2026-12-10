@@ -1,0 +1,77 @@
+use pw_core::{comic, comic_projects as projects};
+use std::{fs::File, io::Read};
+
+#[test]
+fn projects_keep_legacy_pages_and_export_preferred_takes_in_page_order() {
+    let temp = tempfile::tempdir().unwrap();
+    let library = temp.path();
+    let legacy = comic::Page::new("Legacy", comic::tiers("Splash", &[1]));
+    comic::save_page(library, &legacy).unwrap();
+    let id = projects::create(library, "Fablestar").unwrap();
+    let scope = projects::data_for(library, &id).unwrap();
+    projects::set_active(library, &id).unwrap();
+    assert_eq!(projects::active(library), id);
+    assert!(projects::data_for(library, "../outside").is_none());
+    assert!(projects::create(library, "fablestar").is_err());
+    assert_eq!(comic::pages(library)[0].name, "Legacy");
+    let mut first = comic::load_page(&scope);
+    let later = comic::Page::new("Page 10", comic::tiers("Splash", &[1]));
+    comic::save_page(&scope, &later).unwrap();
+    let preferred = b"\x89PNG\r\n\x1a\npreferred";
+    let latest = b"\x89PNG\r\n\x1a\nlatest";
+    let output = library.join("issue.cbz");
+    let take = comic::save_render_with_workflow(
+        &scope,
+        first.id(),
+        comic::Output::Art,
+        "art",
+        17,
+        None,
+        Some("Moss".into()),
+        preferred,
+    )
+    .unwrap();
+    assert_eq!(
+        comic::renders(&scope, first.id())[0].workflow.as_deref(),
+        Some("Moss")
+    );
+    comic::save_render(
+        &scope,
+        first.id(),
+        comic::Output::Art,
+        "art",
+        18,
+        None,
+        latest,
+    )
+    .unwrap();
+    first.preferred_render = Some(take.id);
+    comic::save_page(&scope, &first).unwrap();
+    assert!(projects::export(&scope, &output).is_err());
+    assert!(!output.exists());
+    comic::save_render(
+        &scope,
+        later.id(),
+        comic::Output::Art,
+        "art",
+        19,
+        None,
+        latest,
+    )
+    .unwrap();
+    assert_eq!(projects::export(&scope, &output).unwrap(), 2);
+    // The save dialog asks before replacing; the export then replaces.
+    assert_eq!(projects::export(&scope, &output).unwrap(), 2);
+    assert!(!output.with_file_name("issue.cbz.part").exists());
+    let mut zip = zip::ZipArchive::new(File::open(output).unwrap()).unwrap();
+    for (index, expected) in [preferred.as_slice(), latest.as_slice()]
+        .into_iter()
+        .enumerate()
+    {
+        let mut entry = zip.by_index(index).unwrap();
+        assert_eq!(entry.name().unwrap(), format!("{:04}.png", index + 1));
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, expected);
+    }
+}

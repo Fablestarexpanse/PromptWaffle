@@ -5,6 +5,36 @@ use pw_core::comfy::{
     base, default_target, feed, is_workflow, prepare, refusal, run_state, targets, view_url,
     workflow_from_history, Image, Run, SeedMode, Settings,
 };
+
+#[test]
+fn lettering_workflow_requires_an_explicit_image_choice_when_there_are_multiple() {
+    use pw_core::comfy::{load_lettering_workflow, put_input_image, save_lettering_workflow, LetteringWorkflow};
+    let data = tempfile::tempdir().unwrap();
+    let mut workflow = serde_json::json!({
+        "2": {"class_type":"TextEncodeFibo2", "inputs":{"prompt":"Old prompt","image_1":["8",0]}},
+        "8": {"class_type":"LoadImage", "inputs":{"image":"old.png"}, "_meta":{"title":"Page"}},
+        "11": {"class_type":"LoadImage", "inputs":{"image":"reference.png"}},
+        "12": {"class_type":"PreviewImage", "inputs":{"images":["8",0]}},
+    }).as_object().unwrap().clone();
+    let mut edit = LetteringWorkflow::new(workflow.clone(), Some("FIBO2 edit".into()));
+    assert!(edit.image_target().is_none());
+    assert_eq!(edit.prompt_target().unwrap().node, "2");
+    edit.image_node = Some("8".into());
+    assert_eq!(edit.image_target().unwrap().label, "Page (node 8)");
+    save_lettering_workflow(data.path(), &edit).unwrap();
+    assert_eq!(load_lettering_workflow(data.path()), Some(edit));
+
+    assert!(put_input_image(&mut workflow, "8", "promptwaffle/comics/new.png"));
+    assert!(!put_input_image(&mut workflow, "12", "other.png"));
+    assert_eq!(workflow["8"]["inputs"]["image"], "promptwaffle/comics/new.png");
+    assert_eq!(workflow["11"]["inputs"]["image"], "reference.png");
+
+    workflow["2"]["inputs"]["prompt"] = serde_json::json!(["13",0]);
+    workflow.insert("12".into(), serde_json::json!({"class_type":"PrimitiveStringMultiline", "inputs":{"value":"System instructions"}, "_meta":{"title":"String (System Prompt VGL)"}}));
+    workflow.insert("13".into(), serde_json::json!({"class_type":"PrimitiveStringMultiline", "inputs":{"value":"User instructions"}, "_meta":{"title":"String (User Prompt)"}}));
+    let edit = LetteringWorkflow::new(workflow, None);
+    assert_eq!(edit.prompt_target().unwrap().node, "13");
+}
 use serde_json::{json, Map, Value};
 
 fn workflow() -> Map<String, Value> {
@@ -137,6 +167,7 @@ fn settings_round_trip_and_default_when_missing() {
     let s = Settings {
         address: "http://box:9000".into(),
         target: Some(("6".into(), "value".into())),
+        workflow_name: Some("Last Ferry Moss".into()),
         seed: 77,
         seed_mode: SeedMode::Back,
     };
@@ -145,6 +176,7 @@ fn settings_round_trip_and_default_when_missing() {
     // The older file had only "newSeed": off meant the seed stays.
     std::fs::write(dir.path().join("comfyui/generate.json"), r#"{"newSeed": false}"#).unwrap();
     assert_eq!(Settings::load(dir.path()).seed_mode, SeedMode::Hold);
+    assert_eq!(Settings::load(dir.path()).workflow_name, None);
 }
 
 #[test]

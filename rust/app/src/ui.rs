@@ -78,6 +78,7 @@ impl Modal {
 pub enum Pending {
     DeleteSnippet(String),
     DeleteFolder(String),
+    DeleteComicPage(EventHandler<()>),
     /// Clear every card of this board.
     ClearBoard(String),
     /// Delete the character with this id.

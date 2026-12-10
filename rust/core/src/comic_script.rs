@@ -1,0 +1,377 @@
+//! Plain-text comic script intake. Parsing has no filesystem side effects.
+
+use crate::comic::{self, Layout, Lettering, Page, Rect, TailSide};
+use crate::comic_styles;
+use std::fmt;
+
+pub const EXAMPLE: &str = "Issue: A signal in the dark
+Page 1 — Arrival
+Layout: 1 / 2
+Panel 1: A battered salvage ship approaches the station.
+Caption: Nothing called us here.
+Panel 2: Lan checks the comms beside Vexa.
+Lan [left]: Are you hearing this?
+Vexa [right]: Every word.
+Panel 3: The receiver lights up.
+Lan [thought]: It knows my name.
+Control [radio]: Do not dock.
+SFX: KZZZT";
+
+pub const MAX_BYTES: usize = 1024 * 1024;
+const MAX_PAGES: usize = 200;
+const MAX_PANELS: usize = 24;
+
+#[derive(Debug)]
+pub struct Script {
+    pub title: String,
+    pub style: String,
+    pub pages: Vec<Page>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct ScriptError {
+    pub line: usize,
+    pub message: String,
+}
+
+impl fmt::Display for ScriptError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Line {} — {}", self.line, self.message)
+    }
+}
+
+fn error(line: usize, message: impl Into<String>) -> ScriptError {
+    ScriptError {
+        line,
+        message: message.into(),
+    }
+}
+
+struct PanelDraft {
+    shot: String,
+    lettering: Vec<Lettering>,
+}
+
+struct PageDraft {
+    line: usize,
+    name: String,
+    layout: Option<(usize, Layout)>,
+    panels: Vec<PanelDraft>,
+}
+
+impl PageDraft {
+    fn finish(self) -> Result<Page, ScriptError> {
+        let count = self.panels.len();
+        if count == 0 {
+            return Err(error(self.line, "Add at least one Panel to this page"));
+        }
+        let layout = match self.layout {
+            Some((line, layout)) if layout.panels.len() != count => {
+                return Err(error(
+                    line,
+                    format!(
+                        "Layout has {} slots for {count} panels",
+                        layout.panels.len()
+                    ),
+                ));
+            }
+            Some((_, layout)) => layout,
+            None => comic::presets()
+                .into_iter()
+                .find(|preset| preset.panels.len() == count)
+                .unwrap_or_else(|| {
+                    let rows: Vec<_> = (0..count.div_ceil(2))
+                        .map(|index| (count - index * 2).min(2))
+                        .collect();
+                    comic::tiers("Script layout", &rows)
+                }),
+        };
+        let order = layout.reading_order();
+        let mut page = Page::new(&self.name, layout);
+        for (panel, draft) in order.into_iter().zip(self.panels) {
+            page.set_text(panel, draft.shot);
+            page.edit_lettering(panel, |rows| *rows = draft.lettering);
+        }
+        Ok(page)
+    }
+}
+
+/// Accepts panel counts per row, or relative height and width weights.
+fn parse_layout(text: &str) -> Option<Layout> {
+    let number = |text: &str| {
+        text.trim()
+            .parse::<usize>()
+            .ok()
+            .filter(|n| (1..=1000).contains(n))
+    };
+    let rows: Vec<(usize, Vec<usize>)> = if text.contains(':') {
+        text.split(';')
+            .map(|row| {
+                let (height, widths) = row.split_once(':')?;
+                Some((
+                    number(height)?,
+                    widths.split(',').map(number).collect::<Option<_>>()?,
+                ))
+            })
+            .collect::<Option<_>>()?
+    } else {
+        text.split('/')
+            .map(|row| {
+                let count = number(row)?;
+                (count <= MAX_PANELS).then(|| (1, vec![1; count]))
+            })
+            .collect::<Option<_>>()?
+    };
+    if rows.iter().map(|(_, widths)| widths.len()).sum::<usize>() > MAX_PANELS {
+        return None;
+    }
+    use comic::{GUTTER, HEIGHT, MARGIN, MIN, WIDTH};
+    let total_height = HEIGHT - MARGIN * 2.0 - GUTTER * (rows.len() - 1) as f64;
+    let height_weights = rows.iter().map(|(height, _)| height).sum::<usize>() as f64;
+    let mut panels = Vec::new();
+    let mut y = MARGIN;
+    for (height, widths) in rows {
+        let h = total_height * height as f64 / height_weights;
+        let total_width = WIDTH - MARGIN * 2.0 - GUTTER * (widths.len() - 1) as f64;
+        let width_weights = widths.iter().sum::<usize>() as f64;
+        let mut x = MARGIN;
+        for width in widths {
+            let w = total_width * width as f64 / width_weights;
+            if w < MIN || h < MIN {
+                return None;
+            }
+            panels.push(Rect {
+                x: x.round(),
+                y: y.round(),
+                w: (x + w).round() - x.round(),
+                h: (y + h).round() - y.round(),
+            });
+            x += w + GUTTER;
+        }
+        y += h + GUTTER;
+    }
+    Some(Layout {
+        name: "Script layout".into(),
+        width: WIDTH,
+        height: HEIGHT,
+        panels,
+    })
+}
+
+fn heading<'a>(prefix: &str, text: &'a str) -> Option<(usize, &'a str)> {
+    let (word, rest) = text.split_once(char::is_whitespace)?;
+    if !word.eq_ignore_ascii_case(prefix) {
+        return None;
+    }
+    let rest = rest.trim_start();
+    let tail = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+    if !tail.is_empty() && !tail.starts_with(|c: char| c.is_whitespace() || ":—–-.".contains(c))
+    {
+        return None;
+    }
+    let number = rest[..rest.len() - tail.len()].parse().ok()?;
+    let title = tail
+        .trim_start()
+        .trim_start_matches([':', '—', '–', '-', '.'])
+        .trim();
+    Some((number, title))
+}
+
+fn lettering(label: &str, text: &str, built_ins: &[comic_styles::Preset]) -> Option<Lettering> {
+    let speaker = label.split('[').next()?.trim();
+    let reserved = match speaker.to_ascii_lowercase().as_str() {
+        "caption" | "narration" => Some("Caption"),
+        "thought" => Some("Thought"),
+        "radio" => Some("Radio"),
+        "sfx" => Some("SFX"),
+        "title" => Some("Title"),
+        _ => None,
+    };
+    let mut style = reserved.unwrap_or("Speech");
+    let mut tail = TailSide::Auto;
+    let mut tags = label[speaker.len()..].trim();
+    while !tags.is_empty() {
+        let (tag, rest) = tags.strip_prefix('[')?.split_once(']')?;
+        match tag.trim().to_ascii_lowercase().as_str() {
+            "radio" => style = "Radio",
+            "thought" => style = "Thought",
+            "caption" | "narration" => style = "Caption",
+            "left" => tail = TailSide::Left,
+            "right" => tail = TailSide::Right,
+            "center" => tail = TailSide::Center,
+            _ => return None,
+        }
+        tags = rest.trim();
+    }
+    let preset = built_ins.iter().find(|preset| preset.name == style)?;
+    Some(Lettering {
+        text: text.into(),
+        speaker: if reserved.is_none() {
+            speaker.into()
+        } else {
+            String::new()
+        },
+        kind: preset.kind,
+        style: preset.style.clone(),
+        tail: if preset.kind.has_tail() {
+            tail
+        } else {
+            TailSide::Auto
+        },
+        ..Lettering::default()
+    })
+}
+
+pub fn parse(input: &str) -> Result<Script, ScriptError> {
+    if input.len() > MAX_BYTES {
+        return Err(error(1, "The script exceeds 1 MiB"));
+    }
+    let mut script = Script {
+        title: String::new(),
+        style: String::new(),
+        pages: Vec::new(),
+    };
+    let built_ins = comic_styles::built_ins();
+    let mut draft: Option<PageDraft> = None;
+    let mut last_letter = false;
+    for (index, raw) in input.trim_start_matches('\u{feff}').lines().enumerate() {
+        let line = index + 1;
+        let text = raw.trim().trim_start_matches('#').trim_start();
+        if text.is_empty() {
+            continue;
+        }
+        if let Some((number, title)) = heading("page", text) {
+            if let Some(page) = draft.take() {
+                script.pages.push(page.finish()?);
+            }
+            if number != script.pages.len() + 1 || number > MAX_PAGES {
+                return Err(error(
+                    line,
+                    format!(
+                        "Expected Page {} (maximum {MAX_PAGES} pages)",
+                        script.pages.len() + 1
+                    ),
+                ));
+            }
+            if title.chars().count() > 100 || title.chars().any(char::is_control) {
+                return Err(error(
+                    line,
+                    "Keep the page title at 100 characters or fewer",
+                ));
+            }
+            let name = if title.is_empty() {
+                format!("Page {number}")
+            } else {
+                format!("Page {number} — {title}")
+            };
+            draft = Some(PageDraft {
+                line,
+                name,
+                layout: None,
+                panels: Vec::new(),
+            });
+            last_letter = false;
+            continue;
+        }
+        if let Some((number, shot)) = heading("panel", text) {
+            let page = draft
+                .as_mut()
+                .ok_or_else(|| error(line, "Start a Page before adding panels"))?;
+            if number != page.panels.len() + 1 || number > MAX_PANELS || shot.is_empty() {
+                return Err(error(
+                    line,
+                    format!(
+                        "Expected Panel {} with a shot description (maximum {MAX_PANELS} panels)",
+                        page.panels.len() + 1
+                    ),
+                ));
+            }
+            page.panels.push(PanelDraft {
+                shot: shot.into(),
+                lettering: Vec::new(),
+            });
+            last_letter = false;
+            continue;
+        }
+        if let Some(continuation) = text.strip_prefix('|') {
+            let panel = draft
+                .as_mut()
+                .and_then(|page| page.panels.last_mut())
+                .ok_or_else(|| {
+                    error(
+                        line,
+                        "Put a continuation directly below a shot or lettering line",
+                    )
+                })?;
+            let target = if last_letter {
+                &mut panel
+                    .lettering
+                    .last_mut()
+                    .expect("a lettering line precedes this")
+                    .text
+            } else {
+                &mut panel.shot
+            };
+            target.push('\n');
+            target.push_str(continuation.trim_start());
+            continue;
+        }
+        let (label, content) = text.split_once(':').ok_or_else(|| {
+            error(
+                line,
+                "Use a Page heading, Panel number, or a label followed by a colon",
+            )
+        })?;
+        let (label, content) = (label.trim(), content.trim());
+        if label.is_empty() || content.is_empty() {
+            return Err(error(line, "Enter both a label and its text"));
+        }
+        match label.to_ascii_lowercase().as_str() {
+            "issue" | "style" => {
+                if draft.is_some() {
+                    return Err(error(line, "Put Issue and Style before Page 1"));
+                }
+                let target = if label.eq_ignore_ascii_case("issue") {
+                    &mut script.title
+                } else {
+                    &mut script.style
+                };
+                if !target.is_empty()
+                    || (label.eq_ignore_ascii_case("issue") && content.chars().count() > 120)
+                {
+                    return Err(error(
+                        line,
+                        "Use one Issue title of up to 120 characters and one optional Style line",
+                    ));
+                }
+                *target = content.into();
+            }
+            "layout" => {
+                let page = draft
+                    .as_mut()
+                    .ok_or_else(|| error(line, "Start a Page before defining its Layout"))?;
+                if !page.panels.is_empty() || page.layout.is_some() {
+                    return Err(error(line, "Put one Layout before the page’s first Panel"));
+                }
+                let layout = parse_layout(content).ok_or_else(|| error(line, "Use row counts such as 1 / 2 / 1, with panels large enough to fit the page"))?;
+                page.layout = Some((line, layout));
+            }
+            _ => {
+                let panel = draft
+                    .as_mut()
+                    .and_then(|page| page.panels.last_mut())
+                    .ok_or_else(|| error(line, "Start a Panel before adding lettering"))?;
+                panel.lettering.push(lettering(label, content, &built_ins).ok_or_else(|| error(line, "Use a speaker or Caption, Thought, Title, Radio, or SFX. Check bracketed tags."))?);
+                last_letter = true;
+            }
+        }
+    }
+    if script.title.is_empty() || draft.is_none() {
+        return Err(error(
+            1,
+            "Start with an Issue title and at least one Page with panels",
+        ));
+    }
+    script.pages.push(draft.expect("a page exists").finish()?);
+    Ok(script)
+}

@@ -1,0 +1,297 @@
+use crate::{icons::Icon, ui::Ui};
+use dioxus::prelude::*;
+use pw_core::{
+    comic::Page,
+    comic_projects,
+    comic_script::{self, Script},
+    comic_styles::{self, Preset},
+};
+use std::{io::Read, path::PathBuf};
+
+#[component]
+pub fn ImportScript(
+    library: PathBuf,
+    cancel: EventHandler<()>,
+    imported: EventHandler<String>,
+) -> Element {
+    let mut source = use_signal(String::new);
+    let mut preview = use_signal(|| None::<Script>);
+    let mut selected = use_signal(|| 0usize);
+    let mut error = use_signal(String::new);
+    let mut reading = use_signal(|| false);
+    let mut inspect = move || {
+        error.set(String::new());
+        selected.set(0);
+        match comic_script::parse(&source.peek()) {
+            Ok(script) => preview.set(Some(script)),
+            Err(problem) => {
+                preview.set(None);
+                error.set(problem.to_string());
+            }
+        }
+    };
+    let close = move || {
+        let _ = document::eval("document.getElementById('comicImportDialog')?.close()");
+        cancel.call(());
+    };
+    let active = preview.read();
+    rsx! {
+        dialog {
+            id: "comicImportDialog", class: "comic-import-dialog",
+            aria_labelledby: "comicImportTitle",
+            onmounted: move |_| {
+                let _ = document::eval("document.getElementById('comicImportDialog')?.showModal(); document.getElementById('comicScriptSource')?.focus()");
+            },
+            onkeydown: move |event| {
+                if event.key() == Key::Escape {
+                    event.prevent_default();
+                    close();
+                }
+            },
+            div { class: "dialog-header",
+                h3 { id: "comicImportTitle", "Import comic script" }
+                button { class: "dialog-close", aria_label: "Close import", onclick: move |_| close(), Icon { name: "x" } }
+            }
+            div { class: "comic-import-content",
+                section { class: "comic-import-editor",
+                    div { class: "comic-row",
+                        label { r#for: "comicScriptSource", "Script" }
+                        crate::comic::ComicTextActions {
+                            label: "script", text: source.read().clone(),
+                            clear: move |_| {
+                                source.set(String::new());
+                                preview.set(None);
+                                error.set(String::new());
+                            }
+                        }
+                        button {
+                            class: "control-btn", disabled: reading(),
+                            onclick: move |_| {
+                                reading.set(true);
+                                spawn(async move {
+                                    let file = rfd::AsyncFileDialog::new()
+                                        .set_title("Open comic script").add_filter("Text or Markdown", &["txt", "md"])
+                                        .pick_file().await;
+                                    if let Some(file) = file {
+                                        let mut text = String::new();
+                                        let result = std::fs::File::open(file.path()).and_then(|file|
+                                            file.take(comic_script::MAX_BYTES as u64 + 1).read_to_string(&mut text)
+                                        );
+                                        match result {
+                                            Ok(_) if text.len() <= comic_script::MAX_BYTES => {
+                                                source.set(text);
+                                                preview.set(None);
+                                                error.set(String::new());
+                                            }
+                                            Ok(_) => error.set("The script exceeds 1 MiB.".into()),
+                                            Err(problem) => error.set(format!("Could not open script: {problem}")),
+                                        }
+                                    }
+                                    reading.set(false);
+                                });
+                            },
+                            "Open file"
+                        }
+                        button { class: "control-btn",
+                            disabled: reading() || !source.read().trim().is_empty(),
+                            onclick: move |_| { source.set(comic_script::EXAMPLE.into()); error.set(String::new()); },
+                            "Use example"
+                        }
+                    }
+                    textarea {
+                        id: "comicScriptSource", class: "comic-text", spellcheck: false,
+                        placeholder: "Issue: My comic", value: "{source}", disabled: reading(),
+                        oninput: move |event| {
+                            source.set(event.value());
+                            preview.set(None);
+                            error.set(String::new());
+                        }
+                    }
+                    p { class: "comic-note", "Use Issue, Page and Panel headings. Add Speaker: dialogue, Caption, or SFX below each panel. Use [thought] or [radio] after a speaker’s name." }
+                    if !error.read().is_empty() {
+                        p { class: "comic-import-error", role: "alert", "{error}" }
+                    }
+                }
+                section { class: "comic-import-preview", aria_label: "Script preview",
+                    if let Some(script) = active.as_ref() {
+                      {
+                        let pages = script.pages.len();
+                        let panels = script.pages.iter().map(|page| page.layout.panels.len()).sum::<usize>();
+                        let page = &script.pages[selected().min(pages - 1)];
+                        let layout = &page.layout;
+                        let order = layout.reading_order();
+                        rsx! {
+                        h4 { "{script.title}" }
+                        p { class: "comic-note", "{pages} pages · {panels} panels" }
+                        select {
+                            id: "comicScriptPreviewPage", class: "comic-select", aria_label: "Preview page",
+                            onchange: move |event| { if let Ok(index) = event.value().parse() { selected.set(index); } },
+                            for (index, candidate) in script.pages.iter().enumerate() {
+                                option { value: "{index}", selected: index == selected(), "{candidate.name}" }
+                            }
+                        }
+                        div { class: "comic-script-sheet", aria_hidden: "true",
+                            for (number, &index) in order.iter().enumerate() {
+                                {
+                                    let panel = layout.panels[index];
+                                    let left = 100.0 * panel.x / layout.width;
+                                    let top = 100.0 * panel.y / layout.height;
+                                    let width = 100.0 * panel.w / layout.width;
+                                    let height = 100.0 * panel.h / layout.height;
+                                    rsx! { span { style: "left:{left}%;top:{top}%;width:{width}%;height:{height}%", "{number + 1}" } }
+                                }
+                            }
+                        }
+                        ol { class: "comic-script-panels",
+                            for &index in &order {
+                                li {
+                                    p { "{page.text(index)}" }
+                                    for row in page.lettering(index) {
+                                        div { class: "comic-script-line",
+                                            strong {
+                                                if row.speaker.is_empty() { "{row.kind.label()}" } else { "{row.speaker} · {row.kind.label()}" }
+                                            }
+                                            span { "{row.text}" }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        }
+                      }
+                    } else {
+                        p { class: "comic-note", "Preview the layout and lettering before creating the comic." }
+                    }
+                }
+            }
+            div { class: "comic-import-footer",
+                button { class: "control-btn", onclick: move |_| close(), "Cancel" }
+                button {
+                    id: "comicPreviewScript", class: "control-btn",
+                    disabled: source.read().trim().is_empty() || reading(),
+                    onclick: move |_| inspect(), "Preview script"
+                }
+                button {
+                    id: "comicCreateFromScript", class: "control-btn primary",
+                    disabled: active.is_none() || reading(),
+                    onclick: move |_| {
+                        let result = {
+                            let preview = preview.peek();
+                            let Some(script) = preview.as_ref() else { return };
+                            comic_projects::create_with_pages(&library, &script.title, &script.style, &script.pages)
+                        };
+                        match result {
+                            Ok(id) => imported.call(id),
+                            Err(problem) => error.set(problem.to_string()),
+                        }
+                    },
+                    "Create comic"
+                }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn LetteringPresets(
+    mut page: Signal<Page>,
+    panel: usize,
+    number: usize,
+    index: usize,
+    scope: Memo<PathBuf>,
+    mut custom: Signal<Vec<Preset>>,
+    save: EventHandler<()>,
+) -> Element {
+    let mut ui = use_context::<Ui>();
+    let mut selection = use_signal(String::new);
+    let mut new_name = use_signal(String::new);
+    let mut saving = use_signal(|| false);
+    let mut matching = use_signal(|| false);
+    let built_ins = comic_styles::built_ins();
+    let chosen = selection();
+    let is_custom = custom.read().iter().any(|item| item.name == chosen);
+    rsx! {
+        div { class: "comic-presets",
+            div { class: "comic-row",
+                select {
+                    class: "comic-select", aria_label: "Panel {number}, lettering {index + 1} style preset",
+                    value: "{chosen}",
+                    onchange: move |event| selection.set(event.value()),
+                    option { value: "", selected: chosen.is_empty(), "Choose style…" }
+                    optgroup { label: "Built-in",
+                        for preset in &built_ins {
+                            option { value: "{preset.name}", selected: chosen == preset.name, "{preset.name}" }
+                        }
+                    }
+                    if !custom.read().is_empty() {
+                        optgroup { label: "This comic",
+                            for preset in custom.read().iter() {
+                                option { value: "{preset.name}", selected: chosen == preset.name, "{preset.name}" }
+                            }
+                        }
+                    }
+                }
+                button {
+                    class: "control-btn", disabled: chosen.is_empty(),
+                    onclick: move |_| {
+                        let name = selection.peek();
+                        let custom = custom.peek();
+                        if let Some(preset) = built_ins.iter().chain(custom.iter()).find(|item| item.name == *name) {
+                            page.write().apply_lettering_style(panel, index, preset.kind, &preset.style, matching());
+                            save.call(());
+                        }
+                    },
+                    "Apply"
+                }
+            }
+            label { class: "comic-preset-match",
+                input { r#type: "checkbox", checked: matching(),
+                    onchange: move |event| matching.set(event.checked()),
+                    title: "Match the original lettering type and appearance" }
+                "Apply to matching rows on this page"
+            }
+            div { class: "comic-row",
+                button { class: "control-btn", aria_expanded: "{saving()}",
+                    onclick: move |_| { saving.toggle(); }, "Save as style" }
+                if is_custom {
+                    button {
+                        class: "control-btn", title: "Remove this preset from the comic. Existing lettering keeps its appearance.",
+                        onclick: move |_| {
+                            let mut presets = custom.peek().clone();
+                            presets.retain(|item| item.name != *selection.peek());
+                            match comic_styles::save(&scope.peek(), &presets) {
+                                Ok(()) => { custom.set(presets); selection.set(String::new()); }
+                                Err(problem) => ui.toast("error", format!("Could not remove style: {problem}")),
+                            }
+                        },
+                        "Remove preset"
+                    }
+                }
+            }
+            if saving() {
+                form {
+                    class: "comic-row",
+                    onsubmit: move |event| {
+                        event.prevent_default();
+                        let row = page.peek().lettering(panel).get(index).cloned();
+                        let Some(row) = row else { return };
+                        let name = new_name.peek().trim().to_owned();
+                        match comic_styles::add(&scope.peek(), &name, row.kind, row.style) {
+                            Ok(presets) => {
+                                custom.set(presets);
+                                selection.set(name);
+                                new_name.set(String::new());
+                                saving.set(false);
+                            }
+                            Err(problem) => ui.toast("error", format!("Could not save style: {problem}")),
+                        }
+                    },
+                    input { class: "comic-input", aria_label: "New lettering style name",
+                        placeholder: "Style name", maxlength: 40, value: "{new_name}",
+                        oninput: move |event| new_name.set(event.value()) }
+                    button { r#type: "submit", class: "control-btn", disabled: new_name.read().trim().is_empty(), "Save" }
+                }
+            }
+        }
+    }
+}

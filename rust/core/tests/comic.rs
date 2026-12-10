@@ -7,6 +7,111 @@ use pw_core::comic::{
 };
 
 #[test]
+fn comic_renders_keep_their_source_page_after_a_rename_and_reopen() {
+    use pw_core::comic::{render_image, renders, save_render};
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path();
+    let mut page: Page = serde_json::from_value(serde_json::json!({
+        "name": "Original", "layout": tiers("test", &[1])
+    })).unwrap();
+    save_page(data, &page).unwrap();
+    page.ensure_id();
+    save_page(data, &page).unwrap();
+    let id = page.id().to_string();
+    let png = b"\x89PNG\r\n\x1a\nfixture";
+    let first = save_render(data, &id, Output::Moss, "First prompt", 123, Some(page.art_pass()), png).unwrap();
+    rename_page(data, &mut page, "Renamed").unwrap();
+    let next = new_page(data, &page).unwrap();
+    let second = save_render(data, &id, Output::Art, "Second prompt", 124, Some(page.art_pass()), png).unwrap();
+    assert_eq!(pages(data).into_iter().find(|p| p.name == "Renamed").unwrap().id(), id);
+    assert!(renders(data, next.id()).is_empty());
+    let saved = renders(data, &id);
+    assert_eq!(saved, [second.clone(), first.clone()]);
+    assert_eq!((saved[1].output, saved[1].prompt.as_str(), saved[1].seed), (Output::Moss, "First prompt", 123));
+    let (path, kind) = render_image(data, &id, &first.id).unwrap();
+    assert_eq!(kind, "image/png");
+    assert_eq!(std::fs::read(path).unwrap(), png);
+    assert!(render_image(data, next.id(), &first.id).is_none());
+    assert!(render_image(data, &id, "../comics").is_none());
+
+    delete_page(data, "Renamed").unwrap();
+    assert!(renders(data, &id).is_empty());
+    assert!(save_render(data, &id, Output::Moss, "Late result", 125, None, png).is_err());
+    let replacement = Page::new("Renamed", tiers("test", &[1]));
+    save_page(data, &replacement).unwrap();
+    assert_ne!(replacement.id(), id);
+    assert!(renders(data, replacement.id()).is_empty());
+    assert!(save_render(data, replacement.id(), Output::Art, "Bad image", 125, None, b"not an image").is_err());
+}
+
+#[test]
+fn lettering_uses_the_selected_renders_switches_and_original_geometry() {
+    use pw_core::comic::save_render;
+    let dir = tempfile::tempdir().unwrap();
+    let mut page = Page::new("Page 1", tiers("test", &[1]));
+    page.art_sfx = true;
+    page.edit_lettering(0, |rows| rows.extend([
+        Lettering { text: "Original dialogue".into(), ..Lettering::default() },
+        Lettering { kind: LetteringKind::Sfx, text: "CLANG".into(), ..Lettering::default() },
+    ]));
+    save_page(dir.path(), &page).unwrap();
+    let art = page.prompt(Output::Moss, "Ink", &[]).unwrap();
+    assert!(!art.contains("Original dialogue"));
+    assert!(art.contains("CLANG"));
+    let png = b"\x89PNG\r\n\x1a\nfixture";
+    let render = save_render(dir.path(), page.id(), Output::Moss, &art, 123, Some(page.art_pass()), png).unwrap();
+    let legacy = save_render(dir.path(), page.id(), Output::Moss, &art, 123, None, png).unwrap();
+    let lettered = save_render(dir.path(), page.id(), Output::LetteringEdit, "Overlay", 123, None, png).unwrap();
+    page.art_text = true;
+    page.art_sfx = false;
+    page.edit_lettering(0, |rows| rows[0].text = "Revised dialogue".into());
+    for source in [&legacy, &render] {
+        let edit = page.lettering_for_render(source).unwrap();
+        assert!(edit.contains("Revised dialogue"));
+        assert!(!edit.contains("CLANG"));
+    }
+    assert!(page.lettering_for_render(&lettered).is_none());
+    page.set_layout(tiers("different", &[1, 2]));
+    let edit = page.lettering_for_render(&render).unwrap();
+    assert!(edit.contains("Original dialogue"));
+    assert!(!edit.contains("Revised dialogue"));
+}
+
+#[test]
+fn the_overlay_plan_keeps_two_speakers_and_a_thought_separate() {
+    use pw_core::comic::{save_render, LetteringPoint, TailSide};
+    let dir = tempfile::tempdir().unwrap();
+    let mut page = Page::new("Page 1", tiers("test", &[1, 1]));
+    page.edit_lettering(0, |rows| rows.extend([
+        Lettering::default(),
+        Lettering { text: "Is there room?".into(), tail: TailSide::Left, speaker: "Mara".into(),
+            position: Some(LetteringPoint { x: 0.4, y: 0.2 }), ..Lettering::default() },
+        Lettering { text: "Always.".into(), tail: TailSide::Right, ..Lettering::default() },
+        Lettering { text: "I made it.\nAt last.".into(), kind: LetteringKind::Thought, ..Lettering::default() },
+    ]));
+    page.edit_lettering(1, |rows| rows.push(Lettering {
+        text: "CLANK".into(), kind: LetteringKind::Sfx, ..Lettering::default()
+    }));
+    save_page(dir.path(), &page).unwrap();
+    let png = b"\x89PNG\r\n\x1a\nfixture";
+    let render = save_render(dir.path(), page.id(), Output::Moss, "art", 52, Some(page.art_pass()), png).unwrap();
+    let mut plan = page.lettering_plan(&render).unwrap();
+    assert!(plan.editable);
+    assert_eq!(plan.panels[0].rows.len(), 3);
+    assert_eq!(plan.panels[0].rows[0].index, 1);
+    assert_eq!(plan.panels[0].rows[0].speaker, "Mara");
+    assert_eq!(plan.panels[0].rows[0].position, Some(LetteringPoint { x: 0.4, y: 0.2 }));
+    assert_eq!(plan.panels[0].rows[0].tail, TailSide::Left);
+    assert_eq!(plan.panels[0].rows[1].tail, TailSide::Right);
+    assert_eq!(plan.panels[0].rows[2].kind, LetteringKind::Thought);
+    assert_eq!(plan.panels[0].rows[2].text, "I made it.\nAt last.");
+    assert_eq!(plan.panels[1].rows[0].kind, LetteringKind::Sfx);
+    page.set_layout(tiers("different", &[1]));
+    plan.editable = false;
+    assert_eq!(page.lettering_plan(&render).unwrap(), plan);
+}
+
+#[test]
 fn moss_compiles_panel_geometry_and_only_the_lettering_enabled_for_art() {
     let mut layout = tiers("test", &[2]);
     layout.panels[0] = Rect { x: 16.25, y: 16.75, w: 480.5, h: 900.5 };
@@ -48,6 +153,25 @@ fn moss_compiles_panel_geometry_and_only_the_lettering_enabled_for_art() {
 }
 
 #[test]
+fn moss_splash_uses_the_single_canvas_without_asking_for_balloon_shapes() {
+    let mut page = Page::new("Opening splash", tiers("Splash", &[1]));
+    page.set_text(0, "An orbital station above a gas giant.".into());
+    page.edit_lettering(0, |rows| rows.push(Lettering {
+        text: "This is the captain.".into(),
+        ..Lettering::default()
+    }));
+    let prompt: serde_json::Value = serde_json::from_str(&page.moss_prompt("Ink", &[]).unwrap()).unwrap();
+    assert_eq!(prompt["summary"]["canvas"], "single");
+    assert_eq!(prompt["items"].as_array().unwrap().len(), 1);
+    let summary = prompt["summary"]["caption"].as_str().unwrap();
+    assert!(summary.starts_with("One continuous full-page illustration"));
+    assert!(!summary.contains("clear panel borders and gutters"));
+    let shot = prompt["items"][0]["caption"].as_str().unwrap();
+    assert!(shot.contains("low-detail background"));
+    assert!(!shot.contains("balloon"));
+}
+
+#[test]
 fn moss_refuses_empty_and_out_of_bounds_layouts() {
     let mut page = Page::new("Page 1", tiers("test", &[1]));
     page.layout.panels[0].x = -0.1;
@@ -61,12 +185,12 @@ fn the_art_and_edit_passes_use_complementary_lettering() {
     let mut page = Page::new("Page 1", tiers("test", &[2]));
     page.set_text(0, "A quiet ferry terminal.".into());
     page.edit_lettering(0, |rows| rows.extend([
-        Lettering { kind: LetteringKind::Balloon, text: "Is this the last ferry?".into(), placement: "Above Mara".into() },
-        Lettering { kind: LetteringKind::Caption, text: "MIDNIGHT".into(), placement: String::new() },
-        Lettering { kind: LetteringKind::Caption, text: "  ".into(), placement: "Ignore blank rows".into() },
+        Lettering { kind: LetteringKind::Balloon, text: "Is this the last ferry?".into(), placement: "Above Mara".into(), ..Lettering::default() },
+        Lettering { kind: LetteringKind::Caption, text: "MIDNIGHT".into(), ..Lettering::default() },
+        Lettering { kind: LetteringKind::Caption, text: "  ".into(), placement: "Ignore blank rows".into(), ..Lettering::default() },
     ]));
     page.edit_lettering(1, |rows| rows.push(Lettering {
-        kind: LetteringKind::Sfx, text: "CLANG".into(), placement: "At the gangway".into(),
+        kind: LetteringKind::Sfx, text: "CLANG".into(), placement: "At the gangway".into(), ..Lettering::default()
     }));
     let full = page.full_prompt("Ink and watercolor", &[]);
     assert!(full.contains("Speech balloon (Above Mara): \"Is this the last ferry?\""));
@@ -368,6 +492,48 @@ fn the_pages_characters_are_described_after_the_style() {
     );
     // A new page starts with the same people and notes, and empty panels.
     let dir = tempfile::tempdir().unwrap();
+    page.scene = "A night ferry in dense fog.".into();
+    page.style_override = "Pale graphite.".into();
     let next = new_page(dir.path(), &page).unwrap();
+    assert!(next.scene.is_empty() && next.style_override.is_empty());
     assert_eq!((next.cast, next.relation, next.texts.len()), (page.cast.clone(), page.relation.clone(), 0));
+}
+
+#[test]
+fn page_art_direction_keeps_the_shared_default_and_only_sends_selected_cast() {
+    use pw_core::characters::Character;
+    let character = |id: &str, name: &str| {
+        let mut character = Character::default();
+        character.data.insert("id".into(), id.into());
+        character.data.insert("name".into(), name.into());
+        character
+    };
+    let people = [character("pilot", "Vexa"), character("captain", "Mara")];
+    let mut page = Page::new("Arrival", tiers("Splash", &[1]));
+    page.scene = "  Empty docking ring in amber fog.  ".into();
+    page.cast_add("pilot");
+    page.set_text(0, "Distant shuttle at the outer dock.".into());
+    page.edit_lettering(0, |rows| rows.push(Lettering { text: "At last.".into(), ..Default::default() }));
+    let shared = "Dark ink with watercolor wash.";
+
+    for output in [Output::Art, Output::Full, Output::Moss] {
+        let prompt = page.prompt(output, shared, &people).unwrap();
+        assert!(prompt.contains(shared) && prompt.contains("Scene direction: Empty docking ring in amber fog."));
+        assert!(prompt.contains("Vexa") && !prompt.contains("Mara"));
+    }
+    page.style_override = "Muted copper and black ink.".into();
+    page.cast.clear();
+    for output in [Output::Art, Output::Full, Output::Moss] {
+        let prompt = page.prompt(output, shared, &people).unwrap();
+        assert!(prompt.contains("Muted copper and black ink."));
+        assert!(!prompt.contains(shared) && !prompt.contains("Vexa") && !prompt.contains("Mara"));
+    }
+    let edit = page.prompt(Output::LetteringEdit, shared, &people).unwrap();
+    assert!(edit.contains("At last.") && !edit.contains("Empty docking ring") && !edit.contains("Muted copper"));
+    page.style_override = "  ".into();
+    assert!(page.prompt(Output::Moss, shared, &people).unwrap().contains(shared));
+
+    let dir = tempfile::tempdir().unwrap();
+    save_page(dir.path(), &page).unwrap();
+    assert_eq!(load_page(dir.path()), page);
 }

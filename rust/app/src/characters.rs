@@ -12,6 +12,7 @@ use std::collections::HashMap;
 pub struct Builder {
     pub open: bool,
     pub characters: Vec<Character>,
+    add_to_comic: Option<Callback<String, bool>>,
     /// The character being edited (currentCharacter).
     current: Character,
     form: Form,
@@ -150,6 +151,7 @@ pub fn open(mut ui: Ui) {
             b.reset_editor(ch::new_character());
         }
         b.refresh_urls(&data);
+        b.add_to_comic = None;
         b.open = true;
     }
     document::eval(
@@ -163,10 +165,25 @@ pub fn open(mut ui: Ui) {
     );
 }
 
+pub(crate) fn open_for_comic(mut ui: Ui, add: Callback<String, bool>) {
+    open(ui);
+    ui.builder.write().add_to_comic = Some(add);
+}
+
+pub(crate) fn close_comic_editor(mut ui: Ui) {
+    if let Ok(mut builder) = ui.builder.try_write() {
+        if builder.add_to_comic.take().is_some() {
+            builder.open = false;
+            builder.closed_once = true;
+        }
+    }
+}
+
 pub(crate) fn close(mut ui: Ui) {
     let mut b = ui.builder.write();
     b.open = false;
     b.closed_once = true;
+    b.add_to_comic = None;
 }
 
 fn select(mut ui: Ui, i: usize) {
@@ -586,6 +603,7 @@ pub fn CharacterBuilder() -> Element {
     let can_clear = dirty(&b) || !none_selected;
     let blank = ch::prompt(&b.form).trim().is_empty();
     let unchanged = !none_selected && !dirty(&b);
+    let add_to_comic = b.add_to_comic;
     let characters = b.characters.clone();
     let form = b.form.clone();
     let content_style = b.closed_once.then_some("transform: translate(0px, 0px);");
@@ -719,31 +737,47 @@ pub fn CharacterBuilder() -> Element {
                                         onclick: move |_| close(ui),
                                         "Cancel"
                                     }
-                                    button {
-                                        id: "addToBoardBtn",
-                                        class: "character-builder-btn character-builder-btn-secondary",
-                                        // A new character is saved first, then added.
-                                        disabled: blank || (none_selected && refused.is_some()),
-                                        title: "Put this character on the board",
-                                        onclick: move |_| {
-                                            if none_selected && !save(ui) {
-                                                return;
-                                            }
-                                            add_to_board(ui);
-                                        },
-                                        if none_selected { "Save and add to board" } else { "Add to board" }
+                                    if add_to_comic.is_none() {
+                                        button {
+                                            id: "addToBoardBtn",
+                                            class: "character-builder-btn character-builder-btn-secondary",
+                                            // A new character is saved first, then added.
+                                            disabled: blank || (none_selected && refused.is_some()),
+                                            title: "Put this character on the board",
+                                            onclick: move |_| {
+                                                if none_selected && !save(ui) {
+                                                    return;
+                                                }
+                                                add_to_board(ui);
+                                            },
+                                            if none_selected { "Save and add to board" } else { "Add to board" }
+                                        }
                                     }
                                     button {
                                         id: "saveCharacterBtn",
                                         class: "character-builder-btn character-builder-btn-primary",
-                                        title: if none_selected { "Save as a new character in the library" } else if unchanged { "No changes to save" } else { "Save changes to this character" },
+                                        title: if add_to_comic.is_some() { "Add this character to the comic page" } else if none_selected { "Save as a new character in the library" } else if unchanged { "No changes to save" } else { "Save changes to this character" },
                                         // A saved character with no edits has nothing to save (F24).
-                                        disabled: refused.is_some() || unchanged,
+                                        disabled: refused.is_some() || (unchanged && add_to_comic.is_none()),
                                         aria_describedby: if refused.is_some() && !blank { "characterSaveHint" } else { "" },
                                         onclick: move |_| {
-                                            save(ui);
+                                            if !unchanged && !save(ui) {
+                                                return;
+                                            }
+                                            if let Some(add) = add_to_comic {
+                                                if !*ui.comic_view.peek() {
+                                                    ui.toast("info", "Open the comic page to add the saved character.");
+                                                    return;
+                                                }
+                                                let character = ui.builder.peek().current.id().to_owned();
+                                                if add.call(character) {
+                                                    close(ui);
+                                                }
+                                            }
                                         },
-                                        if none_selected { "Save character" } else { "Save changes" }
+                                        if add_to_comic.is_some() {
+                                            if unchanged { "Add to page" } else { "Save and add to page" }
+                                        } else if none_selected { "Save character" } else { "Save changes" }
                                     }
                                 }
                             }

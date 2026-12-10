@@ -3,6 +3,7 @@
 //! and what a finished run produced. No network here; the app does that.
 
 use crate::store::Store;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
@@ -56,6 +57,8 @@ pub struct Settings {
     pub address: String,
     /// The chosen target as (node, input); None follows `default_target`.
     pub target: Option<(String, String)>,
+    /// Display name supplied by the editor that exported the current graph.
+    pub workflow_name: Option<String>,
     /// The seed the next run is sent with.
     pub seed: u64,
     /// What happens to `seed` once a run is sent.
@@ -107,6 +110,7 @@ impl Default for Settings {
         Settings {
             address: DEFAULT_ADDRESS.into(),
             target: None,
+            workflow_name: None,
             seed: 0,
             seed_mode: SeedMode::Random,
         }
@@ -128,6 +132,7 @@ impl Settings {
             target: text("targetNode")
                 .zip(text("targetInput"))
                 .map(|(n, i)| (n.to_string(), i.to_string())),
+            workflow_name: text("workflowName").map(str::to_owned),
             seed: m.get("seed").and_then(Value::as_u64).unwrap_or(0) % SEED_LIMIT,
             // "newSeed": false is the older file's way of saying Hold.
             seed_mode: text("seedMode").and_then(SeedMode::from_name).unwrap_or(
@@ -145,6 +150,7 @@ impl Settings {
                 "address": self.address,
                 "targetNode": node,
                 "targetInput": input,
+                "workflowName": self.workflow_name,
                 "seed": self.seed,
                 "seedMode": self.seed_mode.name(),
             }),
@@ -165,6 +171,72 @@ pub fn save_workflow(data: &Path, workflow: &Map<String, Value>) -> std::io::Res
         &dir(data).join("workflow.json"),
         &Value::Object(workflow.clone()),
     )
+}
+
+/// A separate graph for editing an already generated comic page.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LetteringWorkflow {
+    pub nodes: Map<String, Value>,
+    pub name: Option<String>,
+    pub target: Option<(String, String)>,
+    pub image_node: Option<String>,
+}
+
+impl LetteringWorkflow {
+    pub fn new(nodes: Map<String, Value>, name: Option<String>) -> Self {
+        Self { nodes, name, target: None, image_node: None }
+    }
+
+    pub fn prompt_target(&self) -> Option<Target> {
+        let all = targets(&self.nodes);
+        if let Some((node, input)) = &self.target {
+            return all.into_iter().find(|target| target.node == *node && target.input == *input);
+        }
+        all.iter().find(|target| title(&self.nodes[&target.node]).to_ascii_lowercase().contains("user prompt"))
+            .cloned()
+            .or_else(|| all.into_iter().find(|target| self.nodes[&target.node]["class_type"] == "TextEncodeFibo2"))
+            .or_else(|| default_target(&self.nodes))
+    }
+
+    pub fn image_target(&self) -> Option<Target> {
+        let all = image_targets(&self.nodes);
+        if let Some(node) = &self.image_node {
+            return all.into_iter().find(|target| target.node == *node);
+        }
+        if all.len() == 1 { all.into_iter().next() } else { None }
+    }
+}
+
+pub fn load_lettering_workflow(data: &Path) -> Option<LetteringWorkflow> {
+    let workflow: LetteringWorkflow = serde_json::from_str(
+        &std::fs::read_to_string(dir(data).join("lettering-workflow.json")).ok()?
+    ).ok()?;
+    is_workflow(&workflow.nodes).then_some(workflow)
+}
+
+pub fn save_lettering_workflow(data: &Path, workflow: &LetteringWorkflow) -> std::io::Result<()> {
+    Store::write_json(&dir(data).join("lettering-workflow.json"), &serde_json::to_value(workflow)?)
+}
+
+pub fn image_targets(workflow: &Map<String, Value>) -> Vec<Target> {
+    ordered(workflow).into_iter().filter_map(|id| {
+        let node = &workflow[id];
+        image_slot(node).then(|| Target {
+            node: id.clone(),
+            input: "image".into(),
+            label: format!("{} (node {id})", title(node)),
+        })
+    }).collect()
+}
+
+fn image_slot(node: &Value) -> bool {
+    node["class_type"] == "LoadImage" && node["inputs"]["image"].is_string()
+}
+
+pub fn put_input_image(workflow: &mut Map<String, Value>, id: &str, image: &str) -> bool {
+    let Some(node) = workflow.get_mut(id).filter(|node| image_slot(node)) else { return false };
+    node["inputs"]["image"] = json!(image);
+    true
 }
 
 /// API format: a non-empty map of node id to `{class_type, inputs}`. (The

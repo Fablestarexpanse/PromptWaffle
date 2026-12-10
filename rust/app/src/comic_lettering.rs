@@ -1,0 +1,376 @@
+use crate::ui::Ui;
+use base64::Engine;
+use dioxus::prelude::*;
+use pw_core::comic::{
+    self, LetteringKind, LetteringPlan, LetteringPoint, LetteringStyle, Output, Page,
+};
+use pw_core::comic_styles::Preset;
+use std::path::PathBuf;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+const DRAW_LETTERING: &str = concat!(
+    include_str!("../assets/comic_lettering.js"),
+    r#"
+const request = await dioxus.recv();
+try {
+    const png = await drawComicLettering(request.image, request.plan);
+    for (let i = 0; i < png.length; i += 262144) {
+        dioxus.send({chunk: png.slice(i, i + 262144)});
+    }
+    dioxus.send(null);
+} catch (error) {
+    dioxus.send({error: error.message || String(error)});
+}
+"#
+);
+
+const PREVIEW_LETTERING: &str = concat!(
+    include_str!("../assets/comic_lettering.js"),
+    r#"
+const plan = await dioxus.recv();
+const layer = document.getElementById("comicLetteringLayer");
+if (layer) await previewComicLettering(layer, plan);
+"#
+);
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Handle {
+    Position,
+    Tip,
+    Origin,
+    Select,
+    Pin,
+}
+
+#[derive(Deserialize)]
+struct Placement {
+    panel: usize,
+    #[serde(default)]
+    row: usize,
+    kind: Handle,
+    #[serde(default)]
+    x: f64,
+    #[serde(default)]
+    y: f64,
+    #[serde(default)]
+    positions: Vec<(usize, LetteringPoint)>,
+}
+
+#[component]
+pub fn LetteringPreview(
+    plan: ReadSignal<LetteringPlan>,
+    mut page: Signal<Page>,
+    save: EventHandler<()>,
+    select: EventHandler<(usize, usize)>,
+) -> Element {
+    use_effect(move || {
+        let preview = document::eval(PREVIEW_LETTERING);
+        let _ = preview.send(&*plan.read());
+    });
+    rsx! {
+        div { id: "comicLetteringLayer",
+            p { class: "comic-proof-status", role: "status" }
+            textarea {
+                hidden: true,
+                oninput: move |event: FormEvent| {
+                    let Ok(update) = serde_json::from_str::<Placement>(&event.value()) else { return };
+                    if !plan.peek().editable || !plan.peek().panels.iter().any(|panel| panel.panel == update.panel) {
+                        return;
+                    }
+                    if matches!(update.kind, Handle::Select) {
+                        select.call((update.panel, update.row));
+                        return;
+                    }
+                    if matches!(update.kind, Handle::Pin) {
+                        page.write().edit_lettering(update.panel, |rows| {
+                            for (index, point) in update.positions {
+                                if let Some(row) = rows.get_mut(index) {
+                                    row.position = Some(point);
+                                }
+                            }
+                        });
+                        save.call(());
+                        return;
+                    }
+                    let point = Some(LetteringPoint {
+                        x: update.x.clamp(0.0, 1.0),
+                        y: update.y.clamp(0.0, 1.0),
+                    });
+                    page.write().edit_lettering(update.panel, |rows| {
+                        if let Some(row) = rows.get_mut(update.row) {
+                            match update.kind {
+                                Handle::Position => row.position = point,
+                                Handle::Tip => row.tip = point,
+                                Handle::Origin => row.tail_origin = point,
+                                _ => {}
+                            }
+                        }
+                    });
+                    save.call(());
+                }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn LetteringAppearance(
+    mut page: Signal<Page>,
+    panel: usize,
+    number: usize,
+    index: usize,
+    kind: LetteringKind,
+    style: LetteringStyle,
+    scope: Memo<PathBuf>,
+    custom_styles: Signal<Vec<Preset>>,
+    save: EventHandler<()>,
+) -> Element {
+    let shape: &'static [(&str, &str)] = &[
+        ("", "Auto"),
+        ("oval", "Oval"),
+        ("rounded", "Rounded"),
+        ("box", "Box"),
+        ("cloud", "Cloud"),
+        ("burst", "Burst"),
+        ("plain", "Plain text"),
+    ];
+    let alignment: &'static [(&str, &str)] = &[
+        ("", "Auto"),
+        ("left", "Left"),
+        ("center", "Center"),
+        ("right", "Right"),
+    ];
+    let treatment: &'static [(&str, &str)] = &[
+        ("", "Auto"),
+        ("regular", "Regular"),
+        ("bold", "Bold"),
+        ("italic", "Italic"),
+        ("bold_italic", "Bold italic"),
+    ];
+    let tail_style: &'static [(&str, &str)] = &[
+        ("", "Auto"),
+        ("straight", "Straight"),
+        ("curved", "Curved"),
+        ("dots", "Dots"),
+        ("none", "None"),
+    ];
+    let has_tail = kind.has_tail() && style.shape != "plain";
+    let show_tail_width = has_tail && style.tail_style != "none";
+    let mut edit = move |change: &dyn Fn(&mut LetteringStyle)| {
+        page.write().edit_lettering(panel, |rows| {
+            if let Some(row) = rows.get_mut(index) {
+                change(&mut row.style);
+            }
+        });
+        save.call(());
+    };
+    let sizes = [
+        ("font", "Type size (px)", style.font_size, 8, 180, true),
+        ("width", "Width (% of panel)", style.width, 10, 100, true),
+        ("height", "Height (% of panel)", style.height, 5, 100, true),
+        (
+            "tail_width",
+            "Tail width (px)",
+            style.tail_width,
+            2,
+            80,
+            show_tail_width,
+        ),
+        (
+            "outline",
+            "Text outline (px)",
+            style.outline_width,
+            0,
+            24,
+            true,
+        ),
+    ];
+    let options = [
+        ("shape", "Shape", style.shape.as_str(), shape, true),
+        (
+            "align",
+            "Text alignment",
+            style.align.as_str(),
+            alignment,
+            true,
+        ),
+        (
+            "treatment",
+            "Type style",
+            style.treatment.as_str(),
+            treatment,
+            true,
+        ),
+        (
+            "tail_style",
+            "Tail style",
+            style.tail_style.as_str(),
+            tail_style,
+            has_tail,
+        ),
+    ];
+    let automatic_ink = if kind == LetteringKind::Sfx {
+        "#fff4ce"
+    } else {
+        "#161319"
+    };
+    let automatic_fill = if kind == LetteringKind::Caption {
+        "#fff0ca"
+    } else {
+        "#fffdf7"
+    };
+    let colors = [
+        ("ink", "Text color", style.ink.as_str(), automatic_ink, true),
+        (
+            "fill",
+            "Fill color",
+            style.fill.as_str(),
+            automatic_fill,
+            style.shape != "plain" && !(style.shape.is_empty() && kind == LetteringKind::Sfx),
+        ),
+        (
+            "outline_color",
+            "Outline color",
+            style.outline_color.as_str(),
+            "#231e22",
+            style.outline_width.unwrap_or_default() > 0 || kind == LetteringKind::Sfx,
+        ),
+    ];
+    rsx! {
+        details { class: "comic-lettering-appearance",
+            summary { "Appearance" }
+            crate::comic_production::LetteringPresets {
+                page, panel, number, index, scope, custom: custom_styles, save
+            }
+            div { class: "comic-appearance-fields",
+                for (property, label, current, choices, visible) in options {
+                    if visible {
+                        label { key: "{property}", class: "comic-edit-field",
+                            span { "{label}" }
+                            select {
+                                class: "comic-select",
+                                aria_label: "Panel {number}, lettering {index + 1} {label}",
+                                onchange: move |event: FormEvent| {
+                                    let value = event.value();
+                                    if !choices.iter().any(|(key, _)| *key == value) { return }
+                                    edit(&|style| match property {
+                                        "shape" => style.shape.clone_from(&value),
+                                        "align" => style.align.clone_from(&value),
+                                        "treatment" => style.treatment.clone_from(&value),
+                                        _ => style.tail_style.clone_from(&value),
+                                    });
+                                },
+                                for (value, text) in choices {
+                                    option { value: *value, selected: current == *value, "{text}" }
+                                }
+                            }
+                        }
+                    }
+                }
+                for (property, label, current, min, max, visible) in sizes {
+                    if visible {
+                        label { key: "{property}", class: "comic-edit-field",
+                            span { "{label}" }
+                            input {
+                                class: "comic-input", r#type: "number", min: "{min}", max: "{max}",
+                                placeholder: "Auto",
+                                value: current.map(|value| value.to_string()).unwrap_or_default(),
+                                aria_label: "Panel {number}, lettering {index + 1} {label}",
+                                onchange: move |event: FormEvent| {
+                                    let value = event.value().parse::<u16>().ok().map(|n| n.clamp(min, max));
+                                    edit(&|style| match property {
+                                        "font" => style.font_size = value,
+                                        "width" => style.width = value,
+                                        "height" => style.height = value,
+                                        "tail_width" => style.tail_width = value,
+                                        _ => style.outline_width = value,
+                                    });
+                                },
+                            }
+                        }
+                    }
+                }
+                for (property, label, current, fallback, visible) in colors {
+                    if visible {
+                        label { key: "{property}", class: "comic-edit-field",
+                            span { "{label}" }
+                            input {
+                                class: "comic-color", r#type: "color",
+                                value: if current.is_empty() { fallback } else { current },
+                                aria_label: "Panel {number}, lettering {index + 1} {label}",
+                                onchange: move |event: FormEvent| {
+                                    let value = event.value();
+                                    edit(&|style| match property {
+                                        "ink" => style.ink.clone_from(&value),
+                                        "fill" => style.fill.clone_from(&value),
+                                        _ => style.outline_color.clone_from(&value),
+                                    });
+                                },
+                            }
+                        }
+                    }
+                }
+            }
+            if style != LetteringStyle::default() {
+                button {
+                    class: "control-btn",
+                    aria_label: "Reset appearance of lettering {index + 1} in panel {number}",
+                    onclick: move |_| edit(&|style| *style = LetteringStyle::default()),
+                    "Reset appearance"
+                }
+            }
+        }
+    }
+}
+
+pub async fn apply(
+    mut ui: Ui,
+    data: std::path::PathBuf,
+    page: String,
+    image: String,
+    plan: LetteringPlan,
+    prompt: String,
+    seed: u64,
+) -> Result<(), String> {
+    let mut drawing = document::eval(DRAW_LETTERING);
+    drawing
+        .send(json!({"image": image, "plan": plan}))
+        .map_err(|e| e.to_string())?;
+    let mut png = String::new();
+    loop {
+        let message = drawing.recv::<Value>().await.map_err(|e| e.to_string())?;
+        if message.is_null() {
+            break;
+        }
+        if let Some(error) = message["error"].as_str() {
+            return Err(error.into());
+        }
+        let chunk = message["chunk"]
+            .as_str()
+            .ok_or("The lettering pass did not return an image.")?;
+        png.push_str(chunk);
+    }
+    let render = tokio::task::spawn_blocking(move || {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(png)
+            .map_err(|e| e.to_string())?;
+        comic::save_render_with_workflow(
+            &data,
+            &page,
+            Output::LetteringOverlay,
+            &prompt,
+            seed,
+            None,
+            Some("PromptWaffle lettering".into()),
+            &bytes,
+        )
+        .map(|render| (page, render.id))
+        .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    ui.gen.write().last_comic_render = Some(render);
+    Ok(())
+}

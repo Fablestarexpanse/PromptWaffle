@@ -15,6 +15,20 @@ All notable changes to PromptWaffle will be documented in this file.
 - **Comic** view, third part: characters from your library, a note for each character on the page, and a relationship line. The page prompt includes them between the comic style and the panel layout.
 - **Comic** view, fourth part: per-panel speech balloons, captions, and sound effects. Separate Text and SFX switches control what goes in the art pass. The lettering edit prompt carries the rest.
 - **Comic** view, fifth part: export Moss layout JSON with panel boxes and enabled lettering. Generate sends the selected comic output to the configured ComfyUI workflow.
+- The Comic view shows finished images beside the selected panel's editor. Each page keeps its renders for comparison, and the inspector shows when the current prompt has changed since the displayed render.
+- Page Layout comes first in the Comic inspector. The top bar shows the active workflow and next seed. Each saved render shows the seed it used.
+- Comic art generation respects separate Text and SFX switches. A saved art render can go to a separate lettering workflow with its original image and the deferred lettering. The result is kept as a new render.
+- Apply lettering draws separate speech and thought bubbles, captions and sound effects onto a selected Comic render. The live proof lets you drag or nudge lettering and tail tips over the artwork. Speaker names preserve sides across exchanges, and single-word sound effects stay on one line.
+- Each lettering item has its own shape, dimensions, typography and colors. Proof has separate handles for the tail attachment and tip, with straight, curved, dotted and hidden tails.
+- Click lettering in Proof to reveal its inspector row, pin a panel's lettering positions, and add configurable text outlines.
+- Create and switch between comic projects, choose a preferred render per page, and export pages in order as a CBZ.
+- Import a plain-text comic script with a preview of page layouts and lettering. Save named lettering styles for a comic and apply them to matching rows.
+- Approve a specific page render and export an approved issue as a CBZ once every page has been reviewed. Draft export remains available during production.
+- Backups leave out comic page images (`comics/renders`) and are written straight to disk, so a library with many renders still backs up quickly.
+- Select comic panels with numbered buttons linked to the layout, copy or clear writing fields, and delete the current page from the Pages list.
+- One-panel Moss splashes use the single-image canvas. Proof can aim tails with a click, and art with unwanted lettering can be sent to an image-edit workflow for cleanup.
+- Each comic page can set its own scene direction and cast. A page can inherit the shared visual style or save a visual-style override.
+- Open Character Builder from a comic’s cast picker and save a new character directly to that page.
 - Starter library for a new install: 31 example snippets in six folders, four example boards, four characters with portraits and fuller wildcard lists (replaces the three Start Here snippets). Existing libraries are not touched; **Add example library** in the app menu adds the examples to one, leaving every file already there as it is.
 - A character's card on the board shows the character's first picture at its left edge.
 - The app's icon is the logo: in the exe, on shortcuts to it, on the taskbar and in the title bar (a build from source had the system's plain icon).
