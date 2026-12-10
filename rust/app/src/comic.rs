@@ -848,7 +848,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                     // Lettering is placed on one picture; a comparison would hide it.
                                     if lettering_preview() { compare.set(None); }
                                 },
-                                "Proof"
+                                "Place lettering"
                             }
                         }
                     }
@@ -1674,9 +1674,9 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                         let lettering_state = if !on_render { "Needs a render of the page" }
                             else if placed.is_some() { "Drawn as placed. A model can redraw it." }
                             else if apply.is_some() { "Lettering waiting to be drawn" }
-                            else if can_letter { "Press Place to add lettering on the page" }
+                            else if can_letter { "Press Place lettering to add it on the page" }
                             else { "Nothing to letter on this render" };
-                        let approve_why = if !on_render { no_render } else if approve.is_none() { "Leave Proof to approve the render itself" } else if approved { "Reopen this page for review" } else { "Approve this exact render and make it preferred" };
+                        let approve_why = if !on_render { no_render } else if approve.is_none() { "Leave Place lettering to approve the render itself" } else if approved { "Reopen this page for review" } else { "Approve this exact render and make it preferred" };
                         rsx! {
                             div { class: "comic-step",
                                 span { class: "comic-step-number", "1" }
@@ -1820,7 +1820,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                     // Lettering is placed on one picture; a comparison would hide it.
                                     if lettering_preview() { compare.set(None); }
                                 },
-                                    "Place"
+                                    "Place lettering"
                                 }
                                 button {
                                     id: "comicApplyLetteringBtn", class: "control-btn",

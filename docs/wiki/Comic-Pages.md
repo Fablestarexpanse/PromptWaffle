@@ -119,7 +119,7 @@ In **Render**, choose **Approve page** (step 3 under the inspector) for the exac
 
 ### Lettering on the page
 
-In **Render**, open **Proof** (or **Place** in step 2). A strip of tools appears beside the picture: **Speech**, **Shout** (a spiky balloon), **Thought**, **Narration** and **SFX**.
+In **Render**, open **Place lettering** (in the top bar, or in step 2). A strip of tools appears beside the picture: **Speech**, **Shout** (a spiky balloon), **Thought**, **Narration** and **SFX**.
 
 - **Add:** drag a tool onto the art, or click it and then click the page. Type the words in the box that opens and press Enter (Shift+Enter for a new line, Esc to cancel). This works on a picture with no lettering yet.
 - **Move:** drag the piece. It can sit anywhere on the page, across a border or in a gutter.
@@ -133,19 +133,19 @@ A tool is greyed when the picture was rendered with that kind of lettering drawn
 
 While lettering is on, the **Panel** tab opens with **On this page**: every piece on the page with its words, kind and panel. Click a row to choose that piece on the picture and open its settings below; the bin on a row deletes it.
 
-In **Render**, select the art image you like and open **Proof**. Drag the lettering itself to move it. Scroll the mouse wheel over it to change its type size. The square sets where a tail attaches to the balloon. The circle sets the tail endpoint and its length. You can also Tab to any of these handles and nudge it with arrow keys. Hold Shift for a larger step. **Reset placement** restores the row's automatic position and tail.
+In **Render**, select the art image you like and open **Place lettering**. Drag the lettering itself to move it. Scroll the mouse wheel over it to change its type size. The square sets where a tail attaches to the balloon. The circle sets the tail endpoint and its length. You can also Tab to any of these handles and nudge it with arrow keys. Hold Shift for a larger step. **Reset placement** restores the row's automatic position and tail.
 
-Use **Aim tail** on a speech or thought row in Proof, then click the actual speaker in the panel. This moves the tail tip while preserving the balloon position and reading order. Press Escape to cancel aiming.
+Use **Aim tail** on a speech or thought row in **Place lettering**, then click the actual speaker in the panel. This moves the tail tip while preserving the balloon position and reading order. Press Escape to cancel aiming.
 
 Open **Appearance** on a lettering row to set the shape, width and height as percentages of the panel, type size, alignment, type style, and text and fill colors. Use **Plain text** for titles, credits, or unboxed dialogue. Speech and thought tails can be straight, curved, dotted, or hidden. **Tail width** sets the width at the attachment. Leave a size field empty for automatic sizing. **Reset appearance** restores the defaults for that item.
 
 Choose a built-in style such as **Radio** or **Thought** and press **Apply**. Use **Save as style** to store the current appearance under a name for this comic. To style several items at once, check **Apply to matching rows on this page**. The match uses the selected row’s current lettering type and appearance. Applying a style keeps each row’s wording, speaker, and placement. Applied styles stay editable on each row.
 
-Click a lettering item in **Proof** to highlight its inspector row. **Pin positions** holds the current balloon locations in that panel while you move an item or edit its styling. Use **Text outline** and **Outline color** in Appearance for lettering over detailed artwork.
+Click a lettering item in **Place lettering** to highlight its inspector row. **Pin positions** holds the current balloon locations in that panel while you move an item or edit its styling. Use **Text outline** and **Outline color** in Appearance for lettering over detailed artwork.
 
 Step **2 Lettering** has two paths.
 
-**By hand.** **Place** shows the proof (the same as **Proof**), and **Draw as placed** saves it as a new full-resolution **Lettered** render beside the original. The words and positions are exactly yours. If a specified size will not fit, the error identifies the lettering row and panel.
+**By hand.** **Place lettering** opens the page for lettering (the same button as in the top bar), and **Draw as placed** saves it as a new full-resolution **Lettered** render beside the original. The words and positions are exactly yours. If a specified size will not fit, the error identifies the lettering row and panel.
 
 **With a model.** **Letter with model** sends the lettered page to an image-edit model in ComfyUI, which redraws your placed lettering as comic lettering with the same words in the same places. If the open render is not yet a Lettered one, it is drawn as placed first. When the run ends, the placed version and the model's version open side by side: check every word, because a model can misspell.
 
@@ -167,7 +167,7 @@ Backups hold the `comics` folder too, except the page images in `renders`: they 
 
 The **Comic** menu under the comic picker holds **New comic**, **Import script**, **Import images**, **Rename**, **Export draft**, **Export approved** and **Delete comic**. Deleting a comic takes its pages and renders with it and asks first. The original comic cannot be renamed or deleted.
 
-Under the inspector the work is laid out as three steps that stay in place: **1 Art** (Prose or Moss layout, **Generate page**, and what to draw in the art), **2 Lettering** (by hand: **Place**, **Draw as placed**; with a model: **Letter with model**) and **3 Review** (**Approve page**). A step that cannot run yet is greyed out; hold the mouse over it to read why.
+Under the inspector the work is laid out as three steps that stay in place: **1 Art** (Prose or Moss layout, **Generate page**, and what to draw in the art), **2 Lettering** (by hand: **Place lettering**, **Draw as placed**; with a model: **Letter with model**) and **3 Review** (**Approve page**). A step that cannot run yet is greyed out; hold the mouse over it to read why.
 
 ## Import finished pages
 
