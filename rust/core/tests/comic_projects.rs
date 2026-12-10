@@ -97,3 +97,24 @@ fn a_comic_is_renamed_and_deleted_but_not_the_original() {
     assert!(projects::delete(library, projects::DEFAULT).is_err());
     assert!(library.join("comics").exists());
 }
+
+#[test]
+fn a_render_is_deleted_and_the_rest_stay() {
+    let library = tempfile::tempdir().unwrap();
+    let id = projects::create(library.path(), "Takes").unwrap();
+    let scope = projects::data_for(library.path(), &id).unwrap();
+    let page = comic::load_page(&scope);
+    let png = [137, 80, 78, 71, 13, 10, 26, 10, 0];
+    let first = comic::save_render(&scope, page.id(), comic::Output::Art, "a", 1, None, &png).unwrap();
+    let second = comic::save_render(&scope, page.id(), comic::Output::Art, "b", 2, None, &png).unwrap();
+    comic::delete_render(&scope, page.id(), &first.id).unwrap();
+    let left: Vec<_> = comic::renders(&scope, page.id()).into_iter().map(|r| r.id).collect();
+    assert_eq!(left, [second.id.clone()]);
+    assert!(comic::render_image(&scope, page.id(), &first.id).is_none());
+    // Gone already, a made-up id, a path: all refused.
+    assert!(comic::delete_render(&scope, page.id(), &first.id).is_err());
+    assert!(comic::delete_render(&scope, page.id(), "../pages").is_err());
+    // The next render does not take the deleted number of a later one.
+    let third = comic::save_render(&scope, page.id(), comic::Output::Art, "c", 3, None, &png).unwrap();
+    assert!(third.id > second.id);
+}

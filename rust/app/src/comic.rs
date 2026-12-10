@@ -79,6 +79,18 @@ fn use_render_assets(ui: Ui) {
     });
 }
 
+/// What a render is, with its number among the page's renders.
+fn take_label(render: &comic::Render, number: usize) -> String {
+    let kind = match render.output {
+        Output::LetteringEdit => "Image edit",
+        Output::LetteringOverlay => "Lettered",
+        Output::CleanArt => "Cleaned art",
+        Output::Moss => "Moss art",
+        _ => "Prose art",
+    };
+    format!("{kind} {number}")
+}
+
 /// A panel in the mouse's hand.
 #[derive(Clone, Copy, PartialEq)]
 struct Grab {
@@ -166,6 +178,8 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let mut full_size = use_signal(|| false);
     let mut applying = use_signal(|| false);
     let mut lettering_preview = use_signal(|| false);
+    // The take held on the left while another is looked at beside it.
+    let mut compare = use_signal(|| None::<String>);
     let mut proof_row = use_signal(|| None::<(usize, usize)>);
     let custom_styles = use_signal(|| match comic_styles::custom(&scope.peek()) {
         Ok(styles) => styles,
@@ -187,6 +201,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let mut seen = use_signal(|| last_render.peek().clone());
     let renders = use_memo(move || {
         last_render.read();
+        rail_version.read();
         comic::renders(&scope.read(), &page_id.read())
     });
     let page_rail = use_memo(move || {
@@ -273,6 +288,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
         selected.set(None);
         render_choice.set(None);
         render_view.set(None);
+        compare.set(None);
         full_size.set(false);
         lettering_preview.set(false);
         proof_row.set(None);
@@ -416,6 +432,21 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let edit = chosen.and_then(|render| {
         page.read().lettering_for_render(render).filter(|prompt| !prompt.is_empty())
             .map(|prompt| (render.id.clone(), render.seed, prompt, page.read().lettering_plan(render)))
+    });
+    let comparing = show_render && compare.read().is_some();
+    let compared = compare.read().as_ref().filter(|_| show_render).and_then(|left| {
+        let shown = chosen.filter(|render| render.id != *left)?;
+        let l = history.iter().position(|render| render.id == *left)?;
+        let r = history.iter().position(|render| render.id == shown.id)?;
+        // Unlettered art always sits on the left and the lettered take on
+        // the right, whichever was held first.
+        let lettered = |render: &comic::Render| matches!(render.output, Output::LetteringOverlay | Output::LetteringEdit);
+        let (l, r) = if lettered(&history[l]) && !lettered(&history[r]) { (r, l) } else { (l, r) };
+        let side = |i: usize| (
+            render_url(&project.peek(), &page_id.read(), &history[i].id),
+            take_label(&history[i], history.len() - i),
+        );
+        Some((side(l), side(r)))
     });
     let edit_label = lettering_workflow.as_deref().unwrap_or("Choose an edit workflow");
     let proof = edit.as_ref().and_then(|(_, _, _, plan)| plan.as_ref()).filter(|plan| !plan.panels.is_empty());
@@ -822,45 +853,70 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                 div { id: "comicCanvas", class: if zoom && show_render { "comic-stage actual-size" } else { "comic-stage" },
                     if show_render {
                         if let Some(src) = &image {
-                            div { class: "comic-stage-fit",
-                                img { id: "comicRenderImage", src: "{src}", alt: "Rendered comic page: {current}" }
-                                if !zoom && !lettering_preview() {
-                                    div {
-                                        class: if inspector() == Inspector::Panel { "comic-render-panels picking" } else { "comic-render-panels" },
-                                        style: "--comic-ratio: {layout.width / layout.height}; --comic-page-width: {layout.width}px;",
-                                        for (i, p) in layout.panels.iter().copied().enumerate() {
-                                            button {
-                                                key: "{i}",
-                                                class: if sel == Some(i) { "comic-render-panel selected" } else { "comic-render-panel" },
-                                                aria_label: "Panel {number(i)}", title: "Panel {number(i)}: edit its shot and lettering",
-                                                style: "left: {p.x / layout.width * 100.0}%; top: {p.y / layout.height * 100.0}%; width: {p.w / layout.width * 100.0}%; height: {p.h / layout.height * 100.0}%;",
-                                                onclick: move |_| {
-                                                    selected.set(Some(i));
-                                                    proof_row.set(None);
-                                                    inspector.set(Inspector::Panel);
-                                                },
-                                                span { "{number(i)}" }
+                            if let Some(((left, left_label), (right, right_label))) = &compared {
+                                div { class: "comic-compare",
+                                    figure {
+                                        figcaption { "{left_label}" }
+                                        img { src: "{left}", alt: "{left_label}" }
+                                    }
+                                    figure {
+                                        figcaption { "{right_label}" }
+                                        img { src: "{right}", alt: "{right_label}" }
+                                    }
+                                }
+                            } else {
+                                div { class: "comic-stage-fit",
+                                    img { id: "comicRenderImage", src: "{src}", alt: "Rendered comic page: {current}" }
+                                    if !zoom && !lettering_preview() && compared.is_none() {
+                                        div {
+                                            class: if inspector() == Inspector::Panel { "comic-render-panels picking" } else { "comic-render-panels" },
+                                            style: "--comic-ratio: {layout.width / layout.height}; --comic-page-width: {layout.width}px;",
+                                            for (i, p) in layout.panels.iter().copied().enumerate() {
+                                                button {
+                                                    key: "{i}",
+                                                    class: if sel == Some(i) { "comic-render-panel selected" } else { "comic-render-panel" },
+                                                    aria_label: "Panel {number(i)}", title: "Panel {number(i)}: edit its shot and lettering",
+                                                    style: "left: {p.x / layout.width * 100.0}%; top: {p.y / layout.height * 100.0}%; width: {p.w / layout.width * 100.0}%; height: {p.h / layout.height * 100.0}%;",
+                                                    onclick: move |_| {
+                                                        selected.set(Some(i));
+                                                        proof_row.set(None);
+                                                        inspector.set(Inspector::Panel);
+                                                    },
+                                                    span { "{number(i)}" }
+                                                }
                                             }
                                         }
                                     }
-                                }
-                                if let Some(plan) = proof.filter(|_| lettering_preview()) {
-                                    crate::comic_lettering::LetteringPreview {
-                                        key: "{src}",
-                                        plan: plan.clone(),
-                                        page,
-                                        save: move |_| save_page(),
-                                        select: move |(panel, row)| {
-                                            selected.set(Some(panel));
-                                            inspector.set(Inspector::Panel);
-                                            proof_row.set(Some((panel, row)));
+                                    if let Some(plan) = proof.filter(|_| lettering_preview()) {
+                                        crate::comic_lettering::LetteringPreview {
+                                            key: "{src}",
+                                            plan: plan.clone(),
+                                            page,
+                                            save: move |_| save_page(),
+                                            select: move |(panel, row)| {
+                                                selected.set(Some(panel));
+                                                inspector.set(Inspector::Panel);
+                                                proof_row.set(Some((panel, row)));
+                                            }
                                         }
                                     }
                                 }
                             }
                         } else {
                             div { class: "comic-stage-fit",
-                                p { class: "comic-empty", "Generate this page to see the finished image here." }
+                                div { class: "comic-guide",
+                                    h3 { "No picture of this page yet" }
+                                    ol {
+                                        li { "Describe each panel under " strong { "Panel" } ", and set the comic's look under " strong { "Page" } "." }
+                                        li {
+                                            "Choose the ComfyUI workflow that makes the art."
+                                            if workflow.is_none() {
+                                                button { class: "control-btn", onclick: move |_| ui.gen.write().open = true, "Choose workflow" }
+                                            }
+                                        }
+                                        li { "Press " strong { "Generate page" } ". The picture appears here and is kept with the page." }
+                                    }
+                                }
                             }
                         }
                     } else {
@@ -931,23 +987,66 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                             },
                             if preferred { "Preferred" } else { "Prefer render" }
                         }
+                        button {
+                            id: "comicCompareRender", class: "control-btn",
+                            aria_pressed: "{comparing}",
+                            disabled: history.len() < 2,
+                            title: if comparing { "Stop comparing" } else { "Hold this render on the left, then pick another to see beside it" },
+                            onclick: {
+                                let id = chosen.id.clone();
+                                move |_| {
+                                    let next = if compare.peek().is_some() { None } else { Some(id.clone()) };
+                                    compare.set(next);
+                                    lettering_preview.set(false);
+                                    full_size.set(false);
+                                }
+                            },
+                            if comparing { "Comparing" } else { "Compare" }
+                        }
+                        button {
+                            id: "comicDeleteRender", class: "control-btn comic-icon-btn",
+                            title: "Delete this render", aria_label: "Delete this render",
+                            onclick: {
+                                let id = chosen.id.clone();
+                                move |_| {
+                                    let id = id.clone();
+                                    ui.modal.set(Modal::Confirm {
+                                        title: "Delete render".into(),
+                                        message: "Delete this render of the page? The picture is removed from the library.".into(),
+                                        confirm: "Delete render".into(),
+                                        action: Pending::DeleteComicPage(EventHandler::new(move |_| {
+                                            let result = comic::delete_render(&scope.peek(), page.peek().id(), &id);
+                                            if let Err(error) = result {
+                                                return ui.toast("error", format!("The render was not deleted: {error}"));
+                                            }
+                                            if page.peek().preferred_render.as_ref() == Some(&id) {
+                                                page.write().preferred_render = None;
+                                                save_page();
+                                            }
+                                            render_choice.set(None);
+                                            compare.set(None);
+                                            lettering_preview.set(false);
+                                            rail_version.with_mut(|version| *version = version.wrapping_add(1));
+                                        })),
+                                    });
+                                }
+                            },
+                            Icon { name: "trash-2" }
+                        }
                         }
                       }
                     }
                     if history.is_empty() {
                         span { class: "comic-note quiet", "No renders yet" }
                     }
+                    if comparing && compared.is_none() {
+                        span { class: "comic-note", "Pick another render to see beside it" }
+                    }
                     for (index, render) in history.iter().enumerate() {
                         {
                             let id = render.id.clone();
                             let src = render_url(&project.peek(), &page_id.read(), &id);
-                            let kind = match render.output {
-                                Output::LetteringEdit => "Image edit",
-                                Output::LetteringOverlay => "Lettered",
-                                Output::CleanArt => "Cleaned art",
-                                _ => "Render",
-                            };
-                            let label = format!("{kind} {}", history.len() - index);
+                            let label = take_label(render, history.len() - index);
                             let preferred = page.read().preferred_render.as_ref() == Some(&id);
                             let workflow = render.workflow.as_deref().unwrap_or("Workflow not recorded");
                             let active = show_render && chosen.is_some_and(|r| r.id == id);
@@ -1180,7 +1279,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                 class: "comic-text",
                                 rows: "6",
                                 aria_label: "Comic style",
-                                placeholder: "Full-color comic page, clean soft lineart, bright even lighting, cream gutters between panels.",
+                                placeholder: "The look of every page, written once. For example: full-color comic page, clean soft lineart, bright even lighting.",
                                 value: "{shared.read().style}",
                                 oninput: move |e: FormEvent| {
                                     shared.write().style = e.value();

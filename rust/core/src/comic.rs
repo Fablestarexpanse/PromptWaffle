@@ -1267,6 +1267,19 @@ pub fn save_render_with_workflow(data: &Path, page_id: &str, output: Output, pro
     Ok(render)
 }
 
+/// Delete one render of a page. Its metadata goes first, so a folder the
+/// filesystem will not fully remove no longer appears in the render strip.
+pub fn delete_render(data: &Path, page_id: &str, id: &str) -> io::Result<()> {
+    let _guard = RENDER_FILES.lock().map_err(|_| io::Error::other("The render store is unavailable"))?;
+    if !valid_page_id(page_id) || !valid_render_id(id) {
+        return Err(io::Error::new(io::ErrorKind::NotFound, "This render is missing"));
+    }
+    let folder = dir(data, "renders").join(page_id).join(id);
+    fs::remove_file(folder.join("render.json"))?;
+    let _ = fs::remove_dir_all(folder);
+    Ok(())
+}
+
 pub fn renders(data: &Path, page_id: &str) -> Vec<Render> {
     if !valid_page_id(page_id) {
         return Vec::new();
