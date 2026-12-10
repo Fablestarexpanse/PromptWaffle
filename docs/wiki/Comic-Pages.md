@@ -12,7 +12,7 @@ The page is 1024 × 1536, a 2:3 sheet. Each panel shows its number in reading or
 
 ## Panel tools
 
-Start with **Page Layout** in the right inspector. It stays beside the Panel and Output tabs on wide windows. On a narrower window, open **Page** to get back to it.
+Start with **Page Layout** under **Page** in the right inspector, and switch the canvas to **Layout**. The page takes the middle of the window; the panel tools below sit in a bar over it while Layout is showing.
 
 - **Add panel** puts a new panel in the middle of the page.
 - **Split left/right** and **Split top/bottom** turn the selected panel into two with a gutter between.

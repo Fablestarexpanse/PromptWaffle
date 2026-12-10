@@ -706,6 +706,76 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                         }
                     }
                 }
+                div { class: "comic-layout-tools", aria_label: "Panel tools",
+                    if !show_render {
+                        div { class: "comic-row",
+                            button {
+                                id: "comicAddPanelBtn",
+                                class: "control-btn",
+                                title: "Add a panel in the middle of the page",
+                                onclick: move |_| {
+                                    let i = page.write().add();
+                                    selected.set(Some(i));
+                                    save_page();
+                                },
+                                Icon { name: "plus" }
+                                " "
+                                span { "Add panel" }
+                            }
+                            button {
+                                id: "comicSplitAcrossBtn",
+                                class: "control-btn",
+                                title: "Split the selected panel into two side by side",
+                                disabled: sel.is_none(),
+                                onclick: move |_| {
+                                    if let Some(i) = sel {
+                                        if !change(&|p| p.split(i, true)) {
+                                            ui.toast("error", "That panel is too narrow to split");
+                                        }
+                                    }
+                                },
+                                Icon { name: "columns" }
+                                " "
+                                span { "Split left/right" }
+                            }
+                            button {
+                                id: "comicSplitDownBtn",
+                                class: "control-btn",
+                                title: "Split the selected panel into two, one over the other",
+                                disabled: sel.is_none(),
+                                onclick: move |_| {
+                                    if let Some(i) = sel {
+                                        if !change(&|p| p.split(i, false)) {
+                                            ui.toast("error", "That panel is too short to split");
+                                        }
+                                    }
+                                },
+                                Icon { name: "server" }
+                                " "
+                                span { "Split top/bottom" }
+                            }
+                            button {
+                                id: "comicRemovePanelBtn",
+                                class: "control-btn",
+                                title: "Remove the selected panel",
+                                disabled: sel.is_none(),
+                                onclick: move |_| {
+                                    if let Some(i) = sel {
+                                        selected.set(None);
+                                        change(&|p| {
+                                            p.remove(i);
+                                            true
+                                        });
+                                    }
+                                },
+                                Icon { name: "trash-2" }
+                                " "
+                                span { "Remove" }
+                            }
+                        }
+                        p { class: "comic-readout", role: "status", "{readout}" }
+                    }
+                }
                 div { id: "comicCanvas", class: if zoom && show_render { "comic-stage actual-size" } else { "comic-stage" },
                     if show_render {
                         if let Some(src) = &image {
@@ -951,76 +1021,6 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                     Icon { name: "trash-2" }
                                 }
                             }
-                        }
-                        section { class: "comic-card",
-                            h3 { "Panels" }
-                            div { class: "comic-row",
-                                button {
-                                    id: "comicAddPanelBtn",
-                                    class: "control-btn",
-                                    title: "Add a panel in the middle of the page",
-                                    onclick: move |_| {
-                                        let i = page.write().add();
-                                        selected.set(Some(i));
-                                        save_page();
-                                    },
-                                    Icon { name: "plus" }
-                                    " "
-                                    span { "Add panel" }
-                                }
-                                button {
-                                    id: "comicSplitAcrossBtn",
-                                    class: "control-btn",
-                                    title: "Split the selected panel into two side by side",
-                                    disabled: sel.is_none(),
-                                    onclick: move |_| {
-                                        if let Some(i) = sel {
-                                            if !change(&|p| p.split(i, true)) {
-                                                ui.toast("error", "That panel is too narrow to split");
-                                            }
-                                        }
-                                    },
-                                    Icon { name: "columns" }
-                                    " "
-                                    span { "Split left/right" }
-                                }
-                                button {
-                                    id: "comicSplitDownBtn",
-                                    class: "control-btn",
-                                    title: "Split the selected panel into two, one over the other",
-                                    disabled: sel.is_none(),
-                                    onclick: move |_| {
-                                        if let Some(i) = sel {
-                                            if !change(&|p| p.split(i, false)) {
-                                                ui.toast("error", "That panel is too short to split");
-                                            }
-                                        }
-                                    },
-                                    Icon { name: "server" }
-                                    " "
-                                    span { "Split top/bottom" }
-                                }
-                                button {
-                                    id: "comicRemovePanelBtn",
-                                    class: "control-btn",
-                                    title: "Remove the selected panel",
-                                    disabled: sel.is_none(),
-                                    onclick: move |_| {
-                                        if let Some(i) = sel {
-                                            selected.set(None);
-                                            change(&|p| {
-                                                p.remove(i);
-                                                true
-                                            });
-                                        }
-                                    },
-                                    Icon { name: "trash-2" }
-                                    " "
-                                    span { "Remove" }
-                                }
-                            }
-                            p { class: "comic-readout", role: "status", "{readout}" }
-                            p { class: "comic-hint", "In Layout, drag a panel or its handles. Hold Alt to move without snapping." }
                         }
                     }
                     div { class: "comic-inspector-detail",
