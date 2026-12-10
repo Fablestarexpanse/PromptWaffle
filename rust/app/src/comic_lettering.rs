@@ -22,6 +22,9 @@ try {
 } catch (error) {
     dioxus.send({error: error.message || String(error)});
 }
+// Stay alive until the app has read everything: an eval that has returned
+// drops what it sent and has not been read yet.
+await dioxus.recv();
 "#
 );
 
@@ -42,6 +45,7 @@ enum Handle {
     Origin,
     Select,
     Pin,
+    Size,
 }
 
 #[derive(Deserialize)]
@@ -89,6 +93,15 @@ pub fn LetteringPreview(
                                 if let Some(row) = rows.get_mut(index) {
                                     row.position = Some(point);
                                 }
+                            }
+                        });
+                        save.call(());
+                        return;
+                    }
+                    if matches!(update.kind, Handle::Size) {
+                        page.write().edit_lettering(update.panel, |rows| {
+                            if let Some(row) = rows.get_mut(update.row) {
+                                row.style.font_size = Some(update.x.clamp(8.0, 180.0) as u16);
                             }
                         });
                         save.call(());
@@ -333,7 +346,7 @@ pub async fn apply(
     plan: LetteringPlan,
     prompt: String,
     seed: u64,
-) -> Result<(), String> {
+) -> Result<String, String> {
     let mut drawing = document::eval(DRAW_LETTERING);
     drawing
         .send(json!({"image": image, "plan": plan}))
@@ -342,9 +355,11 @@ pub async fn apply(
     loop {
         let message = drawing.recv::<Value>().await.map_err(|e| e.to_string())?;
         if message.is_null() {
+            let _ = drawing.send(Value::Null);
             break;
         }
         if let Some(error) = message["error"].as_str() {
+            let _ = drawing.send(Value::Null);
             return Err(error.into());
         }
         let chunk = message["chunk"]
@@ -371,6 +386,7 @@ pub async fn apply(
     })
     .await
     .map_err(|e| e.to_string())??;
+    let id = render.1.clone();
     ui.gen.write().last_comic_render = Some(render);
-    Ok(())
+    Ok(id)
 }

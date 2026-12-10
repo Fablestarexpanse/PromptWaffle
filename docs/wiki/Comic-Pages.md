@@ -117,7 +117,7 @@ In **Render**, choose **Approve page** (step 3 under the inspector) for the exac
 
 ## Add lettering in a second pass
 
-In **Render**, select the art image you like and open **Proof**. Drag the lettering itself to move it. The square sets where a tail attaches to the balloon. The circle sets the tail endpoint and its length. You can also Tab to any of these handles and nudge it with arrow keys. Hold Shift for a larger step. **Reset placement** restores the row's automatic position and tail.
+In **Render**, select the art image you like and open **Proof**. Drag the lettering itself to move it. Scroll the mouse wheel over it to change its type size. The square sets where a tail attaches to the balloon. The circle sets the tail endpoint and its length. You can also Tab to any of these handles and nudge it with arrow keys. Hold Shift for a larger step. **Reset placement** restores the row's automatic position and tail.
 
 Use **Aim tail** on a speech or thought row in Proof, then click the actual speaker in the panel. This moves the tail tip while preserving the balloon position and reading order. Press Escape to cancel aiming.
 
@@ -127,11 +127,17 @@ Choose a built-in style such as **Radio** or **Thought** and press **Apply**. Us
 
 Click a lettering item in **Proof** to highlight its inspector row. **Pin positions** holds the current balloon locations in that panel while you move an item or edit its styling. Use **Text outline** and **Outline color** in Appearance for lettering over detailed artwork.
 
-Use **Apply lettering** to save the proof as a new full-resolution render beside the original. If a specified size will not fit, the error identifies the lettering row and panel.
+Step **2 Lettering** has two paths.
 
-To send the image and lettering to ComfyUI for an image edit, open `image_fibo2_edit_dev_pe` in **Workflow** and choose **Use for Lettering**. If the graph has several **Load Image** nodes, choose the one that receives the page in the Generate panel. The lettering prompt input for this template is **String (User Prompt)**. Return to **Render**, select the art image and press **Run image edit**. Placement notes such as “above Mara” or “by the gangway” go into the edit prompt. Review that output for spelling, placement, and changes to the art.
+**By hand.** **Place** shows the proof (the same as **Proof**), and **Draw as placed** saves it as a new full-resolution **Lettered** render beside the original. The words and positions are exactly yours. If a specified size will not fit, the error identifies the lettering row and panel.
 
-If the image model drew unwanted text with both art-pass switches off, select that art render and use **Clean art** with the same image-edit workflow. Compare the new **Cleaned art** version with its source, then apply the editable lettering to whichever version you prefer.
+**With a model.** **Letter with model** sends the lettered page to an image-edit model in ComfyUI, which redraws your placed lettering as comic lettering with the same words in the same places. If the open render is not yet a Lettered one, it is drawn as placed first. When the run ends, the placed version and the model's version open side by side: check every word, because a model can misspell.
+
+The line under the buttons names the model. **Use Ideogram 4.6 edit** sets a bundled workflow in one click; it needs the Ideogram 4.6 Dev models that ComfyUI's own "Ideogram 4.6 Dev: Image Edit" template uses, and ComfyUI names any that are missing when the run is sent. To use another edit graph instead, open it in **Workflow** and choose **Use for Lettering**; if it has several **Load Image** nodes, choose the one that receives the page in the Generate panel.
+
+Under **More**, **Model places it too** sends the unlettered art and the lettering text and leaves placement to the model. The row's **Placement note for the image-edit model** goes into the edit prompt as written. An edit model needs the target named: say which figure by panel and look, which empty area the lettering goes in, and how much of it may be covered. For example: “in the white gap at the top centre, just behind the witch in the top-left panel with the wide hat; her hat brim covers only the first letters of each line, every word stays readable; no box or balloon”. A vague note such as “behind the top witch” gives a different result on every run.
+
+If the image model drew unwanted text with both art-pass switches off, select that art render and use **More > Clean art** with the same image-edit workflow. Compare the new **Cleaned art** version with its source, then apply the editable lettering to whichever version you prefer.
 
 Use **Lettering prompt for selected render** under **Output** to inspect or copy what will be sent. You can revise the lettering before running it while the layout still matches the selected image. If you restructure the layout after an art render, its edit uses the lettering saved with its original panel order.
 
@@ -145,7 +151,7 @@ Backups hold the `comics` folder too, except the page images in `renders`: they 
 
 The **Comic** menu under the comic picker holds **New comic**, **Import script**, **Import images**, **Rename**, **Export draft**, **Export approved** and **Delete comic**. Deleting a comic takes its pages and renders with it and asks first. The original comic cannot be renamed or deleted.
 
-Under the inspector the work is laid out as three steps that stay in place: **1 Art** (Prose or Moss layout, **Generate page**, and what to draw in the art), **2 Lettering** (**Apply lettering**, **Run image edit**, **Clean art**) and **3 Review** (**Approve page**). A step that cannot run yet is greyed out; hold the mouse over it to read why.
+Under the inspector the work is laid out as three steps that stay in place: **1 Art** (Prose or Moss layout, **Generate page**, and what to draw in the art), **2 Lettering** (by hand: **Place**, **Draw as placed**; with a model: **Letter with model**) and **3 Review** (**Approve page**). A step that cannot run yet is greyed out; hold the mouse over it to read why.
 
 ## Import finished pages
 

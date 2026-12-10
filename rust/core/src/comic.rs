@@ -1172,8 +1172,12 @@ pub fn import_images(data: &Path, files: &[PathBuf]) -> io::Result<(Vec<String>,
             panels: vec![Rect { x: MARGIN, y: MARGIN, w: WIDTH - MARGIN * 2.0, h: height - MARGIN * 2.0 }],
         };
         let mut page = Page::new(&name, layout);
+        // A finished picture has no lettering of ours in it, so all of the
+        // page's lettering is still to be drawn on it.
+        page.art_text = false;
+        page.art_sfx = false;
         save_page(data, &page)?;
-        let render = match save_render(data, page.id(), Output::Imported, "", 0, None, &bytes) {
+        let render = match save_render(data, page.id(), Output::Imported, "", 0, Some(page.art_pass()), &bytes) {
             Ok(render) => render,
             Err(e) => {
                 let _ = delete_page(data, &name);

@@ -1141,7 +1141,8 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                     span {
                                         strong { "{label}" }
                                         if preferred { small { class: "comic-render-seed", "Preferred" } }
-                                        if render.output != Output::Imported {
+                                        // An imported picture, and lettering drawn on one, has no seed.
+                                        if render.seed != 0 {
                                             small { class: "comic-render-seed", "Seed {render.seed}" }
                                         }
                                     }
@@ -1592,6 +1593,18 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                         let apply_why = if !on_render { no_render } else if apply.is_none() { "This render has no lettering left to draw" } else { "Draw the held-back lettering on this render without rerendering the art" };
                         let pass_why = if !on_render { no_render } else if pass.is_none() { "This render has no lettering left to add" } else if lettering_workflow.is_none() { "Choose an image-edit workflow in Generate first" } else { "Send this render and its held-back lettering to the image-edit workflow" };
                         let clean_why = if !on_render { no_render } else if clean.is_none() { "Only an art render made without text or SFX can be cleaned" } else if lettering_workflow.is_none() { "Choose an image-edit workflow in Generate first" } else { "Use the image-edit workflow to remove stray lettering from this artwork" };
+                        // A take the app drew the lettering on: what a model can redraw.
+                        let placed = chosen.filter(|render| show_render && render.output == Output::LetteringOverlay)
+                            .map(|render| (render.id.clone(), render.prompt.clone()));
+                        let model_why = if !on_render { no_render }
+                            else if lettering_workflow.is_none() { "Choose a model first: Use Ideogram 4.6 edit, or an image-edit workflow in Generate" }
+                            else if placed.is_some() { "Send this lettered page to the model to redraw the lettering as comic lettering, same words, same places" }
+                            else if apply.is_some() { "Draw the lettering as placed, then send that page to the model to redraw it as comic lettering" }
+                            else { "Add lettering to a panel first" };
+                        let lettering_state = if !on_render { "Needs a render of the page" }
+                            else if placed.is_some() { "Drawn as placed. A model can redraw it." }
+                            else if apply.is_some() { "Lettering waiting to be drawn" }
+                            else { "Nothing to letter on this render" };
                         let approve_why = if !on_render { no_render } else if approve.is_none() { "Leave Proof to approve the render itself" } else if approved { "Reopen this page for review" } else { "Approve this exact render and make it preferred" };
                         rsx! {
                             div { class: "comic-step",
@@ -1721,45 +1734,110 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                             div { class: "comic-step",
                                 span { class: "comic-step-number", "2" }
                                 span { class: "comic-step-name", "Lettering" }
+                                span { class: "comic-step-hint", "{lettering_state}" }
+                            }
+                            div { class: "comic-letter-path",
+                                span { class: "comic-letter-path-name", "By hand" }
+                                button {
+                                    id: "comicPlaceLettering", class: "control-btn",
+                                    aria_pressed: "{lettering_preview()}",
+                                    title: if proof.is_some() { "Show the lettering on the page and drag each piece where it belongs" } else { apply_why },
+                                    disabled: busy || proof.is_none() || !show_render,
+                                    onclick: move |_| { lettering_preview.toggle(); },
+                                    "Place"
+                                }
                                 button {
                                     id: "comicApplyLetteringBtn", class: "control-btn",
                                     title: apply_why, disabled: busy || apply.is_none(),
-                                    onclick: move |_| {
-                                        let Some((id, seed, prompt, plan)) = apply.clone() else { return };
-                                        if *applying.peek() { return; }
-                                        let page = page.peek().id().to_string();
-                                        let image = render_url(&project.peek(), &page, &id);
-                                        applying.set(true);
-                                        spawn(async move {
-                                            let result = crate::comic_lettering::apply(ui, scope.peek().clone(), page, image, plan, prompt, seed).await;
-                                            applying.set(false);
-                                            if let Err(error) = result {
-                                                ui.toast("error", error);
-                                            }
-                                        });
+                                    onclick: {
+                                        let apply = apply.clone();
+                                        move |_| {
+                                            let Some((id, seed, prompt, plan)) = apply.clone() else { return };
+                                            if *applying.peek() { return; }
+                                            let page = page.peek().id().to_string();
+                                            let image = render_url(&project.peek(), &page, &id);
+                                            applying.set(true);
+                                            spawn(async move {
+                                                let result = crate::comic_lettering::apply(ui, scope.peek().clone(), page, image, plan, prompt, seed).await;
+                                                applying.set(false);
+                                                if let Err(error) = result {
+                                                    ui.toast("error", error);
+                                                }
+                                            });
+                                        }
                                     },
-                                    "Apply lettering"
-                                }
-                                button {
-                                    id: "comicLetteringPassBtn", class: "control-btn",
-                                    title: pass_why, disabled: busy || pass.is_none() || lettering_workflow.is_none(),
-                                    onclick: move |_| {
-                                        let Some((id, lettering)) = pass.clone() else { return };
-                                        crate::generate::letter_comic(ui, scope.peek().clone(), page.peek().id().to_string(), id, lettering)
-                                    },
-                                    "Run image edit"
-                                }
-                                button {
-                                    id: "comicCleanArt", class: "control-btn",
-                                    title: clean_why, disabled: busy || clean.is_none() || lettering_workflow.is_none(),
-                                    onclick: move |_| {
-                                        let Some((id, art_pass)) = clean.clone() else { return };
-                                        crate::generate::clean_comic_art(ui, scope.peek().clone(), page.peek().id().into(), id, art_pass)
-                                    },
-                                    "Clean art"
+                                    "Draw as placed"
                                 }
                             }
-                            p { class: "comic-step-hint", "Image-edit workflow: {edit_label}" }
+                            div { class: "comic-letter-path",
+                                span { class: "comic-letter-path-name", "With a model" }
+                                button {
+                                    id: "comicLetterWithModel", class: "control-btn",
+                                    title: model_why,
+                                    disabled: busy || lettering_workflow.is_none() || (placed.is_none() && apply.is_none()),
+                                    onclick: {
+                                        let (placed, apply) = (placed.clone(), apply.clone());
+                                        move |_| {
+                                            let data = scope.peek().clone();
+                                            let page_id = page.peek().id().to_string();
+                                            // Already drawn as placed: send that take.
+                                            if let Some((id, prompt)) = placed.clone() {
+                                                compare.set(Some(id.clone()));
+                                                return crate::generate::letter_comic(ui, data, page_id, id, crate::generate::polish_prompt(&prompt));
+                                            }
+                                            // Otherwise draw it as placed first, then send that.
+                                            let Some((id, seed, prompt, plan)) = apply.clone() else { return };
+                                            if *applying.peek() { return; }
+                                            let image = render_url(&project.peek(), &page_id, &id);
+                                            applying.set(true);
+                                            spawn(async move {
+                                                let drawn = crate::comic_lettering::apply(ui, data.clone(), page_id.clone(), image, plan, prompt.clone(), seed).await;
+                                                applying.set(false);
+                                                match drawn {
+                                                    Ok(id) => {
+                                                        compare.set(Some(id.clone()));
+                                                        crate::generate::letter_comic(ui, data, page_id, id, crate::generate::polish_prompt(&prompt));
+                                                    }
+                                                    Err(error) => ui.toast("error", error),
+                                                }
+                                            });
+                                        }
+                                    },
+                                    "Letter with model"
+                                }
+                                details { class: "comic-letter-more",
+                                    summary { "More" }
+                                    button {
+                                        id: "comicLetteringPassBtn", class: "control-btn",
+                                        title: pass_why, disabled: busy || pass.is_none() || lettering_workflow.is_none(),
+                                        onclick: move |_| {
+                                            let Some((id, lettering)) = pass.clone() else { return };
+                                            crate::generate::letter_comic(ui, scope.peek().clone(), page.peek().id().to_string(), id, lettering)
+                                        },
+                                        "Model places it too"
+                                    }
+                                    button {
+                                        id: "comicCleanArt", class: "control-btn",
+                                        title: clean_why, disabled: busy || clean.is_none() || lettering_workflow.is_none(),
+                                        onclick: move |_| {
+                                            let Some((id, art_pass)) = clean.clone() else { return };
+                                            crate::generate::clean_comic_art(ui, scope.peek().clone(), page.peek().id().into(), id, art_pass)
+                                        },
+                                        "Clean art"
+                                    }
+                                }
+                            }
+                            p { class: "comic-step-hint",
+                                "Model: {edit_label}"
+                                if lettering_workflow.as_deref() != Some(crate::generate::IDEOGRAM_LETTERING) {
+                                    button {
+                                        id: "comicUseIdeogram", class: "comic-link-btn",
+                                        title: "Use the bundled Ideogram 4.6 image-edit workflow. Needs the Ideogram 4.6 Dev models in ComfyUI.",
+                                        onclick: move |_| crate::generate::use_ideogram_lettering(ui),
+                                        "Use Ideogram 4.6 edit"
+                                    }
+                                }
+                            }
                             div { class: "comic-step",
                                 span { class: "comic-step-number", "3" }
                                 span { class: "comic-step-name", "Review" }
@@ -2008,12 +2086,15 @@ fn ComicLettering(mut page: Signal<Page>, panel: usize, number: usize, active: O
                     if has_edit || !row.placement.trim().is_empty() {
                         label { class: "comic-edit-field",
                             span { "Placement note for the image-edit model" }
+                            span { class: "comic-note",
+                                "Used by Model places it too. Name the figure by panel and look, the empty area the lettering goes in, and how much of it may be covered."
+                            }
                         input {
                             class: "comic-input",
                             r#type: "text",
                             value: "{row.placement}",
                             aria_label: "Panel {number}, lettering {index + 1} placement",
-                            placeholder: "Where the edit model should put it, e.g. top left",
+                            placeholder: "e.g. in the white gap top centre, just behind the witch in the top-left panel; her hat covers only the first letters",
                             oninput: move |e: FormEvent| {
                                 page.write().edit_lettering(panel, |rows| {
                                     if let Some(row) = rows.get_mut(index) { row.placement = e.value(); }
