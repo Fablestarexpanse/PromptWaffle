@@ -83,6 +83,17 @@ function comicPanelMargin(panel, scale) {
   return Math.max(4 * scale, Math.min(panel.w, panel.h) * .035);
 }
 
+// A canvas draws with a fallback face until the chosen one has loaded, so
+// every face the page uses is loaded before the first stroke.
+function comicFonts(plan) {
+  const families = new Set(["Inter"]);
+  for (const panel of plan.panels ?? []) for (const row of panel.rows ?? []) {
+    if (/^[\w -]{1,60}$/.test(row.style?.font ?? "")) families.add(row.style.font);
+  }
+  return Promise.all([...families].flatMap(family => ["400", "600", "800", "italic 400", "italic 800"]
+    .map(face => document.fonts.load(`${face} 27px "${family}"`).catch(() => {}))));
+}
+
 function comicLabels(ctx, rows, panel, scale, number, page) {
   const gap = 7 * scale;
   const margin = comicPanelMargin(panel, scale);
@@ -367,8 +378,8 @@ function drawComicPanels(ctx, panels, scale) {
   }
 }
 
-async function loadComicImage(source) {
-  await Promise.all([document.fonts.load("600 27px Inter"), document.fonts.load("800 36px Inter")]);
+async function loadComicImage(source, plan) {
+  await comicFonts(plan);
   const image = new Image();
   image.src = source;
   await image.decode();
@@ -376,7 +387,7 @@ async function loadComicImage(source) {
 }
 
 async function drawComicLettering(source, plan) {
-  const image = await loadComicImage(source);
+  const image = await loadComicImage(source, plan);
   const canvas = document.createElement("canvas");
   paintComicLettering(canvas, plan, image.naturalWidth, image.naturalHeight, image);
   return canvas.toDataURL("image/png").split(",")[1];
@@ -407,7 +418,7 @@ async function previewComicLettering(layer, plan) {
     sync();
   }
   try {
-    await Promise.all([image.decode(), document.fonts.load("600 27px Inter"), document.fonts.load("800 36px Inter")]);
+    await Promise.all([image.decode(), comicFonts(plan)]);
     if (layer.previewToken !== token || !layer.isConnected || layer.previewDragging) return;
     const width = image.naturalWidth, height = image.naturalHeight;
     const canvas = document.createElement("canvas");
