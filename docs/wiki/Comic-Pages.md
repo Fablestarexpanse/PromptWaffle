@@ -125,7 +125,7 @@ In **Render**, open **Place lettering** (in the top bar, or in step 2). A strip 
 - **Move:** drag the piece. It can sit anywhere on the page, across a border or in a gutter.
 - **Resize:** click a piece to choose it. The side grips change its width and the words rewrap; the corner grips make it larger or smaller.
 - **Turn:** a piece with no tail (a sound effect, narration) has a round grip under its box. Drag it to turn the piece; it settles level near 0 degrees.
-- **Font:** in the **Panel** tab, open the piece's **Appearance** and pick a **Font**. **Comic Neue** and **Bangers** ship inside the app, so they look the same on any computer; the rest of the list are faces that come with Windows. **Auto** is the app's own.
+- **Font:** in the **Panel** tab, open the piece's **Appearance** and pick a **Font**. **Comic Neue** and **Bangers** ship inside the app, so they look the same on any computer; the rest of the list are faces that come with Windows. **Auto** letters a piece in Comic Neue, or Bangers for a sound effect.
 - **Reword:** double-click it, or choose it and press **Edit words**.
 - **Remove:** choose it and press **Delete** on the bar or the Delete key. Ctrl+Z brings it back.
 
