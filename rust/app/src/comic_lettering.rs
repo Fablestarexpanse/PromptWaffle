@@ -235,9 +235,12 @@ pub fn LetteringAppearance(
         ("italic", "Italic"),
         ("bold_italic", "Bold italic"),
     ];
-    // Families that come with Windows; one that is missing falls back to the app's own.
+    // The first two ship inside the app. The rest come with Windows; one
+    // that is missing falls back to the app's own.
     let font: &'static [(&str, &str)] = &[
         ("", "Auto"),
+        ("Comic Neue", "Comic Neue"),
+        ("Bangers", "Bangers"),
         ("Comic Sans MS", "Comic Sans MS"),
         ("Ink Free", "Ink Free"),
         ("Segoe Print", "Segoe Print"),
