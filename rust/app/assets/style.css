@@ -9939,3 +9939,149 @@ button.comic-page-entry:hover,
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* Comic: lettering tools on the page. */
+.comic-letter-tools {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border-medium);
+  border-radius: 8px;
+  background: var(--bg-panel);
+}
+.comic-letter-tool {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 64px;
+  margin: 0;
+  padding: 6px 2px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.comic-letter-tool svg {
+  width: 18px;
+  height: 18px;
+}
+.comic-letter-tool:hover:not(:disabled),
+.comic-letter-tool[aria-pressed="true"] {
+  border-color: var(--accent-primary);
+  color: var(--text-primary);
+}
+.comic-letter-tool:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.comic-letter-ghost {
+  position: fixed;
+  z-index: 1000;
+  transform: translate(-50%, -50%);
+  padding: 6px 12px;
+  border: 2px solid #231e22;
+  border-radius: 14px;
+  background: #fffdf7;
+  color: #161319;
+  font-size: 0.8rem;
+  font-weight: 600;
+  pointer-events: none;
+}
+#comicLetteringLayer .comic-letter-editor,
+#comicLetteringLayer .comic-letter-editor:focus {
+  position: absolute;
+  z-index: 4;
+  transform: translate(-50%, -50%);
+  width: min(70%, 260px);
+  padding: 8px 10px;
+  border: 2px solid var(--accent-primary);
+  border-radius: 12px;
+  background: #fffdf7;
+  color: #161319;
+  box-shadow: 0 4px 16px #0008;
+  font: 600 0.9rem Inter, "Segoe UI", sans-serif;
+  text-align: center;
+  resize: none;
+  pointer-events: auto;
+}
+.comic-letter-box {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  border: 1px dashed var(--accent-primary);
+  pointer-events: none;
+}
+.comic-letter-grip {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 10px;
+  height: 10px;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--accent-primary);
+  border-radius: 2px;
+  background: #fff;
+  pointer-events: auto;
+  touch-action: none;
+}
+.comic-letter-grip:hover,
+.comic-letter-grip:focus {
+  transform: translate(-50%, -50%);
+  background: var(--accent-primary);
+  box-shadow: none;
+}
+.comic-letter-grip.nw, .comic-letter-grip.se { cursor: nwse-resize; }
+.comic-letter-grip.ne, .comic-letter-grip.sw { cursor: nesw-resize; }
+.comic-letter-grip.e, .comic-letter-grip.w { cursor: ew-resize; }
+.comic-letter-bar {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 10px);
+  transform: translateX(-50%);
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--bg-panel);
+  white-space: nowrap;
+  pointer-events: auto;
+}
+/* No room above a piece at the top of the page: the bar goes beside it,
+   clear of the tail below. */
+.comic-letter-bar.below {
+  left: calc(100% + 10px);
+  top: 0;
+  bottom: auto;
+  transform: none;
+  flex-direction: column;
+}
+.comic-letter-bar button {
+  margin: 0;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-primary);
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+.comic-letter-editor::placeholder {
+  color: #6b6570;
+}
+.comic-letter-bar button:hover {
+  background: var(--accent-primary);
+  color: #fff;
+  transform: none;
+}

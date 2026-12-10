@@ -205,6 +205,13 @@ pub struct LetteringPlan {
     pub height: f64,
     pub panels: Vec<LetteringPanel>,
     pub editable: bool,
+    /// Every panel's bounds, by panel index: where new lettering can land,
+    /// including panels that have none yet.
+    pub frames: Vec<Rect>,
+    /// The art was rendered with its dialogue (or its sound effects) drawn
+    /// in, so lettering of that kind is not drawn over it.
+    pub text_in_art: bool,
+    pub sfx_in_art: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -522,7 +529,10 @@ impl Page {
             (!rows.is_empty()).then_some(LetteringPanel { number: n + 1, panel: i, bounds: page.layout.panels[i], rows })
         }).collect();
         let editable = render.art_pass.as_ref().is_none_or(|pass| self.same_art_geometry(pass));
-        Some(LetteringPlan { width: page.layout.width, height: page.layout.height, panels, editable })
+        Some(LetteringPlan {
+            width: page.layout.width, height: page.layout.height, panels, editable,
+            frames: page.layout.panels.clone(), text_in_art: page.art_text, sfx_in_art: page.art_sfx,
+        })
     }
 
     fn same_art_geometry(&self, pass: &ArtPass) -> bool {

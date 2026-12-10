@@ -46,6 +46,10 @@ enum Handle {
     Select,
     Pin,
     Size,
+    Width,
+    Add,
+    Text,
+    Delete,
 }
 
 #[derive(Deserialize)]
@@ -60,67 +64,125 @@ struct Placement {
     y: f64,
     #[serde(default)]
     positions: Vec<(usize, LetteringPoint)>,
+    /// What kind of lettering `Add` makes.
+    #[serde(default)]
+    lettering: Option<LetteringKind>,
+    #[serde(default)]
+    text: String,
 }
 
+/// The lettering of the open render, drawn over it and edited on it: tools
+/// to drop a new piece onto the page, and each piece moved, sized, reworded
+/// or removed where it sits.
 #[component]
 pub fn LetteringPreview(
     plan: ReadSignal<LetteringPlan>,
     mut page: Signal<Page>,
     save: EventHandler<()>,
     select: EventHandler<(usize, usize)>,
+    removed: EventHandler<()>,
 ) -> Element {
     use_effect(move || {
         let preview = document::eval(PREVIEW_LETTERING);
         let _ = preview.send(&*plan.read());
     });
+    let (editable, text_in_art, sfx_in_art) = {
+        let plan = plan.read();
+        (plan.editable, plan.text_in_art, plan.sfx_in_art)
+    };
+    let tools = [
+        ("balloon", "message-circle", "Speech", text_in_art),
+        ("thought", "cloud", "Thought", text_in_art),
+        ("caption", "square", "Narration", text_in_art),
+        ("sfx", "zap", "SFX", sfx_in_art),
+    ];
     rsx! {
+        if editable {
+            div { class: "comic-letter-tools", role: "toolbar", aria_label: "Add lettering",
+                for (kind, icon, name, in_art) in tools {
+                    button {
+                        key: "{kind}",
+                        r#type: "button", class: "comic-letter-tool", "data-letter-kind": kind,
+                        aria_pressed: "false", disabled: in_art,
+                        title: if in_art { "This picture was rendered with these drawn into the art" }
+                            else { "Drag onto the page, or click here and then click the page" },
+                        crate::icons::Icon { name: icon }
+                        span { "{name}" }
+                    }
+                }
+            }
+        }
         div { id: "comicLetteringLayer",
             p { class: "comic-proof-status", role: "status" }
             textarea {
                 hidden: true,
                 oninput: move |event: FormEvent| {
                     let Ok(update) = serde_json::from_str::<Placement>(&event.value()) else { return };
-                    if !plan.peek().editable || !plan.peek().panels.iter().any(|panel| panel.panel == update.panel) {
-                        return;
+                    {
+                        let plan = plan.peek();
+                        // New lettering may go in a panel that has none yet.
+                        let known = if matches!(update.kind, Handle::Add) { update.panel < plan.frames.len() }
+                            else { plan.panels.iter().any(|panel| panel.panel == update.panel) };
+                        if !plan.editable || !known {
+                            return;
+                        }
                     }
-                    if matches!(update.kind, Handle::Select) {
-                        select.call((update.panel, update.row));
-                        return;
-                    }
-                    if matches!(update.kind, Handle::Pin) {
-                        page.write().edit_lettering(update.panel, |rows| {
+                    // A placed piece may sit outside its panel, anywhere on the page.
+                    let point = Some(LetteringPoint {
+                        x: update.x.clamp(-50.0, 50.0),
+                        y: update.y.clamp(-50.0, 50.0),
+                    });
+                    let words = update.text.trim().to_string();
+                    let width = |percent: f64| Some(percent.clamp(10.0, 400.0) as u16);
+                    match update.kind {
+                        Handle::Select => return select.call((update.panel, update.row)),
+                        Handle::Add => {
+                            let Some(kind) = update.lettering.filter(|_| !words.is_empty()) else { return };
+                            let mut index = 0;
+                            page.write().edit_lettering(update.panel, |rows| {
+                                rows.push(pw_core::comic::Lettering { kind, text: words, position: point, ..Default::default() });
+                                index = rows.len() - 1;
+                            });
+                            save.call(());
+                            return select.call((update.panel, index));
+                        }
+                        Handle::Delete => {
+                            page.write().edit_lettering(update.panel, |rows| {
+                                if update.row < rows.len() {
+                                    rows.remove(update.row);
+                                }
+                            });
+                            save.call(());
+                            return removed.call(());
+                        }
+                        Handle::Pin => page.write().edit_lettering(update.panel, |rows| {
                             for (index, point) in update.positions {
                                 if let Some(row) = rows.get_mut(index) {
                                     row.position = Some(point);
                                 }
                             }
-                        });
-                        save.call(());
-                        return;
-                    }
-                    if matches!(update.kind, Handle::Size) {
-                        page.write().edit_lettering(update.panel, |rows| {
-                            if let Some(row) = rows.get_mut(update.row) {
-                                row.style.font_size = Some(update.x.clamp(8.0, 180.0) as u16);
-                            }
-                        });
-                        save.call(());
-                        return;
-                    }
-                    let point = Some(LetteringPoint {
-                        x: update.x.clamp(0.0, 1.0),
-                        y: update.y.clamp(0.0, 1.0),
-                    });
-                    page.write().edit_lettering(update.panel, |rows| {
-                        if let Some(row) = rows.get_mut(update.row) {
+                        }),
+                        _ => page.write().edit_lettering(update.panel, |rows| {
+                            let Some(row) = rows.get_mut(update.row) else { return };
                             match update.kind {
                                 Handle::Position => row.position = point,
                                 Handle::Tip => row.tip = point,
-                                Handle::Origin => row.tail_origin = point,
+                                Handle::Origin => row.tail_origin = Some(LetteringPoint {
+                                    x: update.x.clamp(0.0, 1.0),
+                                    y: update.y.clamp(0.0, 1.0),
+                                }),
+                                Handle::Size => {
+                                    row.style.font_size = Some(update.x.clamp(8.0, 180.0) as u16);
+                                    if update.y > 0.0 {
+                                        row.style.width = width(update.y);
+                                    }
+                                }
+                                Handle::Width => row.style.width = width(update.x),
+                                Handle::Text if !words.is_empty() => row.text = words,
                                 _ => {}
                             }
-                        }
-                    });
+                        }),
+                    }
                     save.call(());
                 }
             }

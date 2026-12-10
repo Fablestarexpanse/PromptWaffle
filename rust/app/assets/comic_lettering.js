@@ -81,11 +81,15 @@ function comicPanelMargin(panel, scale) {
   return Math.max(4 * scale, Math.min(panel.w, panel.h) * .035);
 }
 
-function comicLabels(ctx, rows, panel, scale, number) {
+function comicLabels(ctx, rows, panel, scale, number, page) {
   const gap = 7 * scale;
   const margin = comicPanelMargin(panel, scale);
   const left = panel.x + margin, right = panel.x + panel.w - margin;
   const top = panel.y + margin, bottom = panel.y + panel.h - margin;
+  // Lettering the user has placed may sit anywhere on the page: over a
+  // border, in a gutter, across two panels. Only its own page edge holds it.
+  const edge = 4 * scale;
+  const free = { left: edge, right: page.w - edge, top: edge, bottom: page.h - edge };
   const styles = rows.map(comicStyle);
   const tails = rows.filter((row, index) => (row.kind === "balloon" || row.kind === "thought")
     && styles[index].shape !== "plain" && styles[index].tail_style !== "none");
@@ -120,10 +124,12 @@ function comicLabels(ctx, rows, panel, scale, number) {
     const earliest = effect || !prior || prior.kind === "sfx" ? top :
       prior.y + (sideX <= prior.x + prior.w / 2 ? gap : 0);
     const maxWidth = right - left;
-    const widths = style.width ? [Math.min(maxWidth, panel.w * comicClamp(style.width, 10, 100) / 100)]
+    const widest = row.position ? free.right - free.left : maxWidth;
+    const widths = style.width ? [Math.min(widest, panel.w * comicClamp(style.width, 10, 400) / 100)]
       : effect || side === undefined ? [maxWidth]
       : [maxWidth * (tails.length < 2 ? .68 : .48), maxWidth * .75, maxWidth];
-    const height = style.height ? Math.min(bottom-top, panel.h*comicClamp(style.height, 5, 100)/100) : bottom-top;
+    const tallest = row.position ? free.bottom - free.top : bottom - top;
+    const height = style.height ? Math.min(tallest, panel.h*comicClamp(style.height, 5, 100)/100) : tallest;
     const requestedSize = style.font_size ? comicClamp(style.font_size, 8, 180) : null;
     const sizes = requestedSize === null ?
       [Math.floor((effect ? 36 : 27)*scale), Math.ceil(12*scale)] :
@@ -135,23 +141,26 @@ function comicLabels(ctx, rows, panel, scale, number) {
         if (!label) continue;
         const center = row.position ? panel.x + row.position.x * panel.w
           : side !== undefined || effect ? sideX : left + label.w / 2;
-        const x = comicClamp(center - label.w / 2, left, right - label.w);
+        if (row.position && label.w > free.right - free.left) continue;
+        const x = row.position ? comicClamp(center - label.w / 2, free.left, free.right - label.w)
+          : comicClamp(center - label.w / 2, left, right - label.w);
         const limit = bottom - label.h - (side === undefined ? 0 : gap);
-        const y = row.position ? comicClamp(panel.y + row.position.y * panel.h - label.h / 2, top, bottom - label.h)
+        const y = row.position ? comicClamp(panel.y + row.position.y * panel.h - label.h / 2, free.top, free.bottom - label.h)
           : Math.min(limit, Math.max(earliest, preferredY));
         const heights = row.position ? [y] : [
           y, ...labels.map(other => occupiedBottom(other) + gap).filter(other => other >= y).sort((a,b) => a-b),
         ];
-        const available = heights.find(at => at >= top && (row.position || (at >= earliest && at <= limit && !collides(x, at, label))));
+        const available = heights.find(at => (row.position || at >= top) && (row.position || (at >= earliest && at <= limit && !collides(x, at, label))));
         if (available === undefined) continue;
         const tip = side === undefined ? null : row.tip ? {
-          x: comicClamp(panel.x + row.tip.x * panel.w, left, right),
-          y: comicClamp(panel.y + row.tip.y * panel.h, top, bottom),
+          x: comicClamp(panel.x + row.tip.x * panel.w, free.left, free.right),
+          y: comicClamp(panel.y + row.tip.y * panel.h, free.top, free.bottom),
         } : {
-          x: comicClamp(sideX, left, right),
-          y: Math.min(bottom, available + label.h + 17 * scale),
+          x: row.position ? comicClamp(x + label.w * .3, free.left, free.right) : comicClamp(sideX, left, right),
+          y: Math.min(row.position ? free.bottom : bottom, available + label.h + 17 * scale),
         };
         result = { ...label, x, y: available, tip, autoTip: tip !== null && !row.tip,
+          free: Boolean(row.position), text: row.text, fixedWidth: Boolean(style.width),
           tailOrigin: row.tail_origin, tailStyle: style.tail_style,
           tailWidth: comicClamp(style.tail_width || 12, 2, 80) * scale, row: row.index ?? index };
         break;
@@ -329,7 +338,7 @@ function paintComicLettering(canvas, plan, width, height, image) {
     if (!(x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= width + .01 && y + h <= height + .01)) {
       throw new Error("Panel " + number + " does not fit the saved image.");
     }
-    const labels = comicLabels(ctx, rows, {x,y,w,h}, scale, number);
+    const labels = comicLabels(ctx, rows, {x,y,w,h}, scale, number, {w:width, h:height});
     return { x, y, w, h, panel, number, labels };
   });
   drawComicPanels(ctx, panels, scale);
@@ -342,8 +351,10 @@ function drawComicPanels(ctx, panels, scale) {
     ctx.beginPath();
     ctx.rect(panel.x, panel.y, panel.w, panel.h);
     ctx.clip();
-    panel.labels.forEach(label => paintComicLabel(ctx, label, scale));
+    panel.labels.forEach(label => label.free || paintComicLabel(ctx, label, scale));
     ctx.restore();
+    // Placed lettering is not cut off at its panel's border.
+    panel.labels.forEach(label => label.free && paintComicLabel(ctx, label, scale));
   }
 }
 
@@ -366,9 +377,10 @@ async function previewComicLettering(layer, plan) {
   layer.pendingPlan = plan;
   if (layer.previewDragging) return;
   const image = layer.parentElement.querySelector("#comicRenderImage");
-  const input = layer.querySelector("textarea");
+  const input = layer.querySelector("textarea[hidden]");
   const status = layer.querySelector("[role=status]");
   if (!image || !input) return;
+  image.draggable = false;
   const token = {};
   layer.previewToken = token;
   const sync = () => {
@@ -393,7 +405,7 @@ async function previewComicLettering(layer, plan) {
     canvas.setAttribute("aria-hidden", "true");
     const panels = paintComicLettering(canvas, plan, width, height);
     const focused = layer.querySelector(".comic-proof-handle:focus")?.dataset.control;
-    layer.querySelectorAll("canvas,.comic-proof-handle").forEach(node => node.remove());
+    layer.querySelectorAll("canvas,.comic-proof-handle,.comic-letter-ui").forEach(node => node.remove());
     layer.prepend(canvas);
     status.textContent = plan.editable ? "" : "Preview uses this render’s original panel layout.";
     if (!plan.editable) return;
@@ -408,9 +420,19 @@ async function previewComicLettering(layer, plan) {
         label.row,{x:(label.x+label.w/2-panel.x)/panel.w,y:(label.y+label.h/2-panel.y)/panel.h},
       ])});
     };
-    layer.aimTail = (panelIndex, row, button) => {
-      const panel = panels.find(panel => panel.panel === panelIndex);
-      if (!panel?.labels.some(label => label.row === row && label.tip)) return;
+    const toPage = event => {
+      const box = layer.getBoundingClientRect();
+      return [(event.clientX - box.left) * width / box.width, (event.clientY - box.top) * height / box.height];
+    };
+    const xf = width / plan.width, yf = height / plan.height;
+    const frames = plan.frames.map((f, panel) => ({panel, x:f.x*xf, y:f.y*yf, w:f.w*xf, h:f.h*yf}));
+    // The panel a point is in, or the nearest one from a gutter.
+    const frameAt = (x, y) => frames.reduce((best, f) => {
+      const d = Math.hypot(Math.max(f.x - x, 0, x - f.x - f.w), Math.max(f.y - y, 0, y - f.y - f.h));
+      return !best || d < best.d ? {...f, d} : best;
+    }, null);
+    // Wait for one click on the page. Esc cancels.
+    const pickPoint = (message, returnTo, done, stopped) => {
       layer.cancelTailAim?.();
       const listeners = new AbortController();
       const stop = () => {
@@ -418,11 +440,12 @@ async function previewComicLettering(layer, plan) {
         layer.classList.remove("aiming-tail");
         layer.cancelTailAim = null;
         status.textContent = "";
-        button?.focus({preventScroll:true});
+        stopped?.();
+        returnTo?.focus({preventScroll:true});
       };
       layer.cancelTailAim = stop;
       layer.classList.add("aiming-tail");
-      status.textContent = "Click the speaker in this panel to aim the tail. Esc cancels.";
+      status.textContent = message;
       layer.tabIndex = -1;
       layer.focus({preventScroll:true});
       const options = {capture:true, signal:listeners.signal};
@@ -434,16 +457,193 @@ async function previewComicLettering(layer, plan) {
       }, options);
       layer.addEventListener("click", event => {
         event.stopPropagation();
-        const bounds = layer.getBoundingClientRect();
-        const x = ((event.clientX - bounds.left) * width / bounds.width - panel.x) / panel.w;
-        const y = ((event.clientY - bounds.top) * height / bounds.height - panel.y) / panel.h;
-        if (x < 0 || x > 1 || y < 0 || y > 1) return;
         stop();
-        sendEvent({kind:"tip",panel:panelIndex,row,x,y});
+        done(...toPage(event));
       }, options);
+    };
+    layer.aimTail = (panelIndex, row, button) => {
+      const panel = panels.find(panel => panel.panel === panelIndex);
+      if (!panel?.labels.some(label => label.row === row && label.tip)) return;
+      pickPoint("Click the speaker to aim the tail. Esc cancels.", button, (x, y) =>
+        sendEvent({kind:"tip",panel:panelIndex,row,x:(x-panel.x)/panel.w,y:(y-panel.y)/panel.h}));
+    };
+    // Words are typed on the page, where they will sit. Enter keeps them.
+    const openEditor = (x, y, text, commit) => {
+      layer.querySelector(".comic-letter-editor")?.remove();
+      const box = document.createElement("textarea");
+      box.className = "comic-letter-editor";
+      box.value = text;
+      box.rows = 2;
+      box.placeholder = "Type the words, then Enter";
+      box.setAttribute("aria-label", "Lettering words. Enter keeps them, Esc cancels.");
+      box.style.left = comicClamp(x / width, .12, .88) * 100 + "%";
+      box.style.top = comicClamp(y / height, .04, .96) * 100 + "%";
+      let closed = false;
+      const close = keep => {
+        if (closed) return;
+        closed = true;
+        const words = box.value.trim();
+        box.remove();
+        if (keep && words && words !== text) commit(words);
+      };
+      box.addEventListener("keydown", event => {
+        event.stopPropagation();
+        if (event.key === "Enter" && !event.shiftKey) {
+          event.preventDefault();
+          close(true);
+        } else if (event.key === "Escape") close(false);
+      });
+      box.addEventListener("pointerdown", event => event.stopPropagation());
+      box.addEventListener("blur", () => close(true));
+      layer.append(box);
+      box.focus({preventScroll:true});
+      box.select();
+    };
+    const drop = (kind, x, y) => {
+      const frame = frameAt(x, y);
+      if (!frame) return;
+      openEditor(x, y, "", text => {
+        layer.selectedLetter = frame.panel + "-new";
+        sendEvent({kind:"add", lettering:kind, panel:frame.panel, text,
+          x:(x-frame.x)/frame.w, y:(y-frame.y)/frame.h});
+      });
+    };
+    // A tool is dragged onto the page, or clicked and then the page is clicked.
+    layer.startTool = (tool, event) => {
+      if (event.button !== 0) return;
+      const kind = tool.dataset.letterKind;
+      const ghost = document.createElement("div");
+      ghost.className = "comic-letter-ghost";
+      ghost.textContent = tool.textContent.trim();
+      const follow = at => Object.assign(ghost.style, {left: at.clientX + "px", top: at.clientY + "px"});
+      follow(event);
+      const start = {x:event.clientX, y:event.clientY};
+      const drag = new AbortController();
+      const options = {signal:drag.signal, capture:true};
+      const far = at => Math.hypot(at.clientX-start.x, at.clientY-start.y) > 5;
+      window.addEventListener("pointermove", at => {
+        if (far(at) && !ghost.isConnected) document.body.append(ghost);
+        follow(at);
+      }, options);
+      window.addEventListener("pointerup", at => {
+        drag.abort();
+        ghost.remove();
+        const box = layer.getBoundingClientRect();
+        if (!far(at)) {
+          tool.setAttribute("aria-pressed", "true");
+          pickPoint("Click on the page where it goes. Esc cancels.", null,
+            (x, y) => drop(kind, x, y), () => tool.setAttribute("aria-pressed", "false"));
+        } else if (at.clientX >= box.left && at.clientX <= box.right && at.clientY >= box.top && at.clientY <= box.bottom) {
+          drop(kind, ...toPage(at));
+        }
+      }, options);
+      window.addEventListener("pointercancel", () => { drag.abort(); ghost.remove(); }, options);
+    };
+    const stage = layer.parentElement;
+    stage.querySelectorAll("[data-letter-kind]").forEach(tool => {
+      if (tool.letterBound) return;
+      tool.letterBound = true;
+      tool.addEventListener("pointerdown", event =>
+        document.getElementById("comicLetteringLayer")?.startTool?.(tool, event));
+    });
+    if (!stage.letterBound) {
+      stage.letterBound = true;
+      stage.addEventListener("pointerdown", event => {
+        if (!event.target.closest("#comicLetteringLayer,.comic-letter-tools")) {
+          document.getElementById("comicLetteringLayer")?.deselectLetter?.();
+        }
+      });
+    }
+    layer.deselectLetter = () => {
+      layer.selectedLetter = null;
+      layer.querySelectorAll(".comic-letter-box").forEach(node => node.remove());
     };
     const scale = Math.min(width / 1024, height / 1536);
     const handles = new Map();
+    const editWords = (panel, label) => openEditor(label.x+label.w/2, label.y+label.h/2, label.text,
+      text => sendEvent({kind:"text", panel:panel.panel, row:label.row, text}));
+    const removeLetter = (panel, label) => {
+      layer.deselectLetter();
+      sendEvent({kind:"delete", panel:panel.panel, row:label.row});
+    };
+    // The box around the chosen piece: side grips set its width, corner
+    // grips scale it, and the bar edits its words or removes it.
+    const selectLetter = (panel, label) => {
+      layer.querySelectorAll(".comic-letter-box").forEach(node => node.remove());
+      layer.selectedLetter = `${panel.panel}-${label.row}`;
+      const box = document.createElement("div");
+      box.className = "comic-letter-ui comic-letter-box";
+      const place = (x, y, w, h) => Object.assign(box.style, {left: x/width*100+"%", top: y/height*100+"%",
+        width: w/width*100+"%", height: h/height*100+"%"});
+      place(label.x, label.y, label.w, label.h);
+      const cx = label.x + label.w/2, cy = label.y + label.h/2;
+      const size = parseInt(/(\d+)px/.exec(label.font)?.[1] ?? "0", 10) / scale;
+      const ctx = canvas.getContext("2d");
+      ctx.font = label.font;
+      const narrowest = Math.max(40*scale, (Math.max(...label.text.split(/\s+/u)
+        .map(word => ctx.measureText(word).width)) + 2*label.padding) / label.inset + 2);
+      for (const [name, fx, fy] of [["nw",0,0],["ne",1,0],["se",1,1],["sw",0,1],["e",1,.5],["w",0,.5]]) {
+        const corner = name.length === 2;
+        const grip = document.createElement("button");
+        grip.type = "button";
+        grip.className = "comic-letter-grip " + name;
+        grip.style.left = fx*100 + "%";
+        grip.style.top = fy*100 + "%";
+        grip.title = corner ? "Drag to make the lettering larger or smaller" : "Drag to make it wider or narrower";
+        grip.setAttribute("aria-label", grip.title);
+        grip.addEventListener("pointerdown", event => {
+          if (event.button !== 0 || !size) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const drag = new AbortController();
+          const options = {signal:drag.signal, capture:true};
+          let next;
+          window.addEventListener("pointermove", at => {
+            const [x, y] = toPage(at);
+            if (corner) {
+              const factor = comicClamp(Math.hypot(x-cx, y-cy) / Math.hypot(label.w/2, label.h/2),
+                8/size, Math.min(180/size, (width - 8*scale)/label.w));
+              next = {factor};
+              place(cx-label.w*factor/2, cy-label.h*factor/2, label.w*factor, label.h*factor);
+            } else {
+              const w = comicClamp(2*Math.abs(x-cx), narrowest, width - 8*scale);
+              next = {w};
+              place(cx-w/2, label.y, w, label.h);
+            }
+          }, options);
+          window.addEventListener("pointerup", () => {
+            drag.abort();
+            if (!next) return;
+            const percent = w => comicClamp(Math.round(w/panel.w*100), 10, 400);
+            if (next.factor) sendEvent({kind:"size", panel:panel.panel, row:label.row,
+              x:comicClamp(Math.round(size*next.factor), 8, 180),
+              y:label.fixedWidth ? percent(label.w*next.factor) : 0});
+            else sendEvent({kind:"width", panel:panel.panel, row:label.row, x:percent(next.w)});
+          }, options);
+          window.addEventListener("pointercancel", () => {
+            drag.abort();
+            place(label.x, label.y, label.w, label.h);
+          }, options);
+        });
+        box.append(grip);
+      }
+      const bar = document.createElement("div");
+      bar.className = label.y / height < .07 ? "comic-letter-bar below" : "comic-letter-bar";
+      for (const [text, title, act] of [
+        ["Edit words", "Edit the words (or double-click the lettering)", () => editWords(panel, label)],
+        ["Delete", "Remove this lettering (Delete key)", () => removeLetter(panel, label)],
+      ]) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = text;
+        button.title = title;
+        button.addEventListener("pointerdown", event => event.stopPropagation());
+        button.addEventListener("click", act);
+        bar.append(button);
+      }
+      box.append(bar);
+      layer.append(box);
+    };
     const addHandle = (panel, label, kind, px, py) => {
       const handle = document.createElement("button");
       const id = `${panel.panel}-${label.row}-${kind}`;
@@ -454,7 +654,7 @@ async function previewComicLettering(layer, plan) {
       handle.dataset.control = id;
       const wording = label.lines.join(" ");
       const accessibleName = `${name}, panel ${panel.number}: ${wording}`;
-      handle.title = kind === "position" ? accessibleName + " (drag to move, scroll to resize)" : accessibleName;
+      handle.title = kind === "position" ? accessibleName + " (drag to move, double-click to edit the words)" : accessibleName;
       handle.setAttribute("aria-label", accessibleName);
       const showAt = (x, y) => {
         handle.style.left = x / width * 100 + "%";
@@ -463,9 +663,9 @@ async function previewComicLettering(layer, plan) {
       handles.set(id,showAt);
       const send = (x, y) => {
         const bounds = kind === "origin" ? label : panel;
+        const within = kind === "origin" ? value => comicClamp(value, 0, 1) : value => value;
         sendEvent({panel: panel.panel, row: label.row, kind,
-          x: comicClamp((x-bounds.x) / bounds.w, 0, 1),
-          y: comicClamp((y-bounds.y) / bounds.h, 0, 1)});
+          x: within((x-bounds.x) / bounds.w), y: within((y-bounds.y) / bounds.h)});
       };
       if (kind === "position") {
         handle.style.width = label.w / width * 100 + "%";
@@ -475,8 +675,8 @@ async function previewComicLettering(layer, plan) {
       let from;
       let moved = false;
       let tracking;
-      const original = {x: label.x, y: label.y, tip: label.tip, tailOrigin: label.tailOrigin};
-      const margin = comicPanelMargin(panel,scale);
+      const original = {x: label.x, y: label.y, tip: label.tip, tailOrigin: label.tailOrigin, free: label.free};
+      const margin = 4 * scale;
       const refresh = () => {
         const ctx = canvas.getContext("2d");
         ctx.clearRect(0,0,width,height);
@@ -492,24 +692,29 @@ async function previewComicLettering(layer, plan) {
       const paintAt = (x,y) => {
         if (kind === "tip") {
           label.tip = {
-            x:comicClamp(x,panel.x+margin,panel.x+panel.w-margin),
-            y:comicClamp(y,panel.y+margin,panel.y+panel.h-margin),
+            x:comicClamp(x,margin,width-margin),
+            y:comicClamp(y,margin,height-margin),
           };
         } else if (kind === "origin") {
           label.tailOrigin = {
             x:comicClamp((x-label.x)/label.w,0,1), y:comicClamp((y-label.y)/label.h,0,1),
           };
         } else {
-          label.x = comicClamp(x-label.w/2,panel.x+margin,panel.x+panel.w-margin-label.w);
-          label.y = comicClamp(y-label.h/2,panel.y+margin,panel.y+panel.h-margin-label.h);
+          label.x = comicClamp(x-label.w/2,margin,width-margin-label.w);
+          label.y = comicClamp(y-label.h/2,margin,height-margin-label.h);
+          label.free = true;
           if (label.autoTip) label.tip = {
-            x:original.tip.x, y:Math.min(panel.y+panel.h-margin,label.y+label.h+17*scale),
+            x:comicClamp(label.x+label.w*.3,margin,width-margin), y:Math.min(height-margin,label.y+label.h+17*scale),
           };
         }
         refresh();
       };
       handle.addEventListener("pointerdown", event => {
         if (event.button !== 0 || layer.previewDragging) return;
+        // Without this the browser can take the drag for one of its own
+        // (the picture underneath is draggable) and cancel ours part-way.
+        event.preventDefault();
+        handle.focus({preventScroll:true});
         from = {x:event.clientX, y:event.clientY};
         moved = false;
         layer.previewDragging = true;
@@ -522,12 +727,13 @@ async function previewComicLettering(layer, plan) {
       });
       const move = event => {
         const box = layer.getBoundingClientRect();
-        return [comicClamp(px + (event.clientX-from.x)*width/box.width,panel.x,panel.x+panel.w),
-          comicClamp(py + (event.clientY-from.y)*height/box.height,panel.y,panel.y+panel.h)];
+        return [comicClamp(px + (event.clientX-from.x)*width/box.width,0,width),
+          comicClamp(py + (event.clientY-from.y)*height/box.height,0,height)];
       };
       const track = event => {
-        if (!layer.isConnected || !(event.buttons & 1)) cancel();
-        else paintAt(...move(event));
+        if (!layer.isConnected || !(event.buttons & 1)) return cancel();
+        layer.querySelectorAll(".comic-letter-box").forEach(node => node.remove());
+        paintAt(...move(event));
       };
       const release = () => {
         tracking.abort();
@@ -539,6 +745,7 @@ async function previewComicLettering(layer, plan) {
         release();
         if (Math.hypot(next[0]-px,next[1]-py) > 1) {
           moved = true;
+          if (kind === "position") layer.selectedLetter = `${panel.panel}-${label.row}`;
           paintAt(...next);
           send(...next);
         } else if (layer.pendingPlan !== plan) {
@@ -552,6 +759,15 @@ async function previewComicLettering(layer, plan) {
         if (layer.isConnected && layer.pendingPlan !== plan) previewComicLettering(layer,layer.pendingPlan);
       };
       handle.addEventListener("keydown", event => {
+        if (kind === "position" && (event.key === "Delete" || event.key === "Backspace")) {
+          event.preventDefault();
+          event.stopPropagation();
+          return removeLetter(panel, label);
+        }
+        if (kind === "position" && (event.key === "Enter" || event.key === "F2")) {
+          event.preventDefault();
+          return editWords(panel, label);
+        }
         const direction = {ArrowLeft:[-1,0], ArrowRight:[1,0], ArrowUp:[0,-1], ArrowDown:[0,1]}[event.key];
         if (!direction) return;
         event.preventDefault();
@@ -568,9 +784,13 @@ async function previewComicLettering(layer, plan) {
           x:comicClamp(Math.round(now + (event.deltaY < 0 ? step : -step)), 8, 180)});
       }, {passive:false});
       handle.addEventListener("click", () => {
-        if (!moved) sendEvent({kind:"select",panel:panel.panel,row:label.row});
+        if (!moved) {
+          if (kind === "position") selectLetter(panel, label);
+          sendEvent({kind:"select",panel:panel.panel,row:label.row});
+        }
         moved = false;
       });
+      if (kind === "position") handle.addEventListener("dblclick", () => editWords(panel, label));
       layer.append(handle);
       if (id === focused) handle.focus({preventScroll:true});
     };
@@ -584,12 +804,20 @@ async function previewComicLettering(layer, plan) {
         }
       }
     }
+    // Keep the chosen piece chosen across a redraw; a piece just added is
+    // the last one in its panel.
+    const [chosenPanel, chosenRow] = (layer.selectedLetter ?? "").split("-");
+    const inPanel = panels.find(panel => String(panel.panel) === chosenPanel);
+    const chosen = chosenRow === "new" ? inPanel?.labels.reduce((last, label) => !last || label.row > last.row ? label : last, null)
+      : inPanel?.labels.find(label => String(label.row) === chosenRow);
+    if (chosen) selectLetter(inPanel, chosen);
+    else layer.selectedLetter = null;
   } catch (error) {
     if (layer.previewToken === token && layer.isConnected) {
       layer.pinLettering = null;
       layer.aimTail = null;
       layer.cancelTailAim?.();
-      layer.querySelectorAll("canvas,.comic-proof-handle").forEach(node => node.remove());
+      layer.querySelectorAll("canvas,.comic-proof-handle,.comic-letter-ui").forEach(node => node.remove());
       status.textContent = error.message || String(error);
     }
   }

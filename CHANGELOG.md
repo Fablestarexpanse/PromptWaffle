@@ -33,6 +33,8 @@ All notable changes to PromptWaffle will be documented in this file.
 - Comic view: pages can be moved earlier or later, and changes to the open page can be undone and redone (Ctrl+Z, Ctrl+Y).
 - Comic view: **Import images** in the Comic menu adds finished pictures as pages of the open comic.
 - Comic lettering has two paths: **By hand** (Place, Draw as placed) and **With a model** (Letter with model redraws placed lettering as comic lettering). **Use Ideogram 4.6 edit** sets a bundled local edit workflow in one click.
+- Comic lettering on the page: drag Speech, Thought, Narration or SFX onto the art, type in place, resize with grips, double-click to reword, Delete to remove. Placed lettering can cross panel borders.
+- Fixed: dragging a tail tip could be cancelled part-way.
 - Comic lettering: scroll the mouse wheel over a piece of lettering in **Place** to resize it.
 - Fixed: imported pages can be lettered, and Apply lettering no longer fails on large pictures.
 - Backups leave out comic page images (`comics/renders`) and are written straight to disk, so a library with many renders still backs up quickly.

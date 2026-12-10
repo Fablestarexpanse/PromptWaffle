@@ -117,6 +117,18 @@ In **Render**, choose **Approve page** (step 3 under the inspector) for the exac
 
 ## Add lettering in a second pass
 
+### Lettering on the page
+
+In **Render**, open **Proof** (or **Place** in step 2). A strip of tools appears beside the picture: **Speech**, **Thought**, **Narration** and **SFX**.
+
+- **Add:** drag a tool onto the art, or click it and then click the page. Type the words in the box that opens and press Enter (Shift+Enter for a new line, Esc to cancel). This works on a picture with no lettering yet.
+- **Move:** drag the piece. It can sit anywhere on the page, across a border or in a gutter.
+- **Resize:** click a piece to choose it. The side grips change its width and the words rewrap; the corner grips make it larger or smaller.
+- **Reword:** double-click it, or choose it and press **Edit words**.
+- **Remove:** choose it and press **Delete** on the bar or the Delete key. Ctrl+Z brings it back.
+
+A tool is greyed when the picture was rendered with that kind of lettering drawn into the art. The same pieces are listed in the **Panel** tab, where their style is set.
+
 In **Render**, select the art image you like and open **Proof**. Drag the lettering itself to move it. Scroll the mouse wheel over it to change its type size. The square sets where a tail attaches to the balloon. The circle sets the tail endpoint and its length. You can also Tab to any of these handles and nudge it with arrow keys. Hold Shift for a larger step. **Reset placement** restores the row's automatic position and tail.
 
 Use **Aim tail** on a speech or thought row in Proof, then click the actual speaker in the panel. This moves the tail tip while preserving the balloon position and reading order. Press Escape to cancel aiming.
