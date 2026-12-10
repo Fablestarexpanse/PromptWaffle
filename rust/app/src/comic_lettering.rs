@@ -45,6 +45,7 @@ enum Handle {
     Origin,
     Select,
     Pin,
+    Size,
 }
 
 #[derive(Deserialize)]
@@ -92,6 +93,15 @@ pub fn LetteringPreview(
                                 if let Some(row) = rows.get_mut(index) {
                                     row.position = Some(point);
                                 }
+                            }
+                        });
+                        save.call(());
+                        return;
+                    }
+                    if matches!(update.kind, Handle::Size) {
+                        page.write().edit_lettering(update.panel, |rows| {
+                            if let Some(row) = rows.get_mut(update.row) {
+                                row.style.font_size = Some(update.x.clamp(8.0, 180.0) as u16);
                             }
                         });
                         save.call(());

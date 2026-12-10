@@ -117,7 +117,7 @@ In **Render**, choose **Approve page** (step 3 under the inspector) for the exac
 
 ## Add lettering in a second pass
 
-In **Render**, select the art image you like and open **Proof**. Drag the lettering itself to move it. The square sets where a tail attaches to the balloon. The circle sets the tail endpoint and its length. You can also Tab to any of these handles and nudge it with arrow keys. Hold Shift for a larger step. **Reset placement** restores the row's automatic position and tail.
+In **Render**, select the art image you like and open **Proof**. Drag the lettering itself to move it. Scroll the mouse wheel over it to change its type size. The square sets where a tail attaches to the balloon. The circle sets the tail endpoint and its length. You can also Tab to any of these handles and nudge it with arrow keys. Hold Shift for a larger step. **Reset placement** restores the row's automatic position and tail.
 
 Use **Aim tail** on a speech or thought row in Proof, then click the actual speaker in the panel. This moves the tail tip while preserving the balloon position and reading order. Press Escape to cancel aiming.
 
@@ -135,7 +135,7 @@ Step **2 Lettering** has two paths.
 
 The line under the buttons names the model. **Use Ideogram 4.6 edit** sets a bundled workflow in one click; it needs the Ideogram 4.6 Dev models that ComfyUI's own "Ideogram 4.6 Dev: Image Edit" template uses, and ComfyUI names any that are missing when the run is sent. To use another edit graph instead, open it in **Workflow** and choose **Use for Lettering**; if it has several **Load Image** nodes, choose the one that receives the page in the Generate panel.
 
-Under **More**, **Model places it too** sends the unlettered art and the lettering text and leaves placement to the model. Placement notes such as “above Mara” or “by the gangway” go into the edit prompt.
+Under **More**, **Model places it too** sends the unlettered art and the lettering text and leaves placement to the model. The row's **Placement note for the image-edit model** goes into the edit prompt as written. An edit model needs the target named: say which figure by panel and look, which empty area the lettering goes in, and how much of it may be covered. For example: “in the white gap at the top centre, just behind the witch in the top-left panel with the wide hat; her hat brim covers only the first letters of each line, every word stays readable; no box or balloon”. A vague note such as “behind the top witch” gives a different result on every run.
 
 If the image model drew unwanted text with both art-pass switches off, select that art render and use **More > Clean art** with the same image-edit workflow. Compare the new **Cleaned art** version with its source, then apply the editable lettering to whichever version you prefer.
 

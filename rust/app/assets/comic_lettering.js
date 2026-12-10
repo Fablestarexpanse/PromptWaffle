@@ -454,7 +454,7 @@ async function previewComicLettering(layer, plan) {
       handle.dataset.control = id;
       const wording = label.lines.join(" ");
       const accessibleName = `${name}, panel ${panel.number}: ${wording}`;
-      handle.title = accessibleName;
+      handle.title = kind === "position" ? accessibleName + " (drag to move, scroll to resize)" : accessibleName;
       handle.setAttribute("aria-label", accessibleName);
       const showAt = (x, y) => {
         handle.style.left = x / width * 100 + "%";
@@ -558,6 +558,15 @@ async function previewComicLettering(layer, plan) {
         const step = event.shiftKey ? 12 : 3;
         send(px+direction[0]*step,py+direction[1]*step);
       });
+      // The wheel over a piece of lettering sets its type size, in page pixels.
+      if (kind === "position") handle.addEventListener("wheel", event => {
+        event.preventDefault();
+        const now = parseInt(/(\d+)px/.exec(label.font)?.[1] ?? "0", 10) / scale;
+        if (!now || !event.deltaY) return;
+        const step = Math.max(1, Math.round(now * .08));
+        sendEvent({kind:"size", panel:panel.panel, row:label.row,
+          x:comicClamp(Math.round(now + (event.deltaY < 0 ? step : -step)), 8, 180)});
+      }, {passive:false});
       handle.addEventListener("click", () => {
         if (!moved) sendEvent({kind:"select",panel:panel.panel,row:label.row});
         moved = false;

@@ -2086,12 +2086,15 @@ fn ComicLettering(mut page: Signal<Page>, panel: usize, number: usize, active: O
                     if has_edit || !row.placement.trim().is_empty() {
                         label { class: "comic-edit-field",
                             span { "Placement note for the image-edit model" }
+                            span { class: "comic-note",
+                                "Used by Model places it too. Name the figure by panel and look, the empty area the lettering goes in, and how much of it may be covered."
+                            }
                         input {
                             class: "comic-input",
                             r#type: "text",
                             value: "{row.placement}",
                             aria_label: "Panel {number}, lettering {index + 1} placement",
-                            placeholder: "Where the edit model should put it, e.g. top left",
+                            placeholder: "e.g. in the white gap top centre, just behind the witch in the top-left panel; her hat covers only the first letters",
                             oninput: move |e: FormEvent| {
                                 page.write().edit_lettering(panel, |rows| {
                                     if let Some(row) = rows.get_mut(index) { row.placement = e.value(); }
