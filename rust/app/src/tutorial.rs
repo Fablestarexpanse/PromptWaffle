@@ -162,6 +162,9 @@ pub fn Tutorial(shown: bool) -> Element {
                     "Escape" => skip(step),
                     "Close" => close_top(ui),
                     "Copy" => crate::board::click("copyCompiledBtn"),
+                    // In the Comic view the keys undo the open page, not the board.
+                    "Undo" if *ui.comic_view.peek() => { document::eval("document.getElementById('comicUndoBtn')?.click()"); }
+                    "Redo" if *ui.comic_view.peek() => { document::eval("document.getElementById('comicRedoBtn')?.click()"); }
                     "Undo" => crate::board::undo(ui),
                     "Redo" => crate::board::redo(ui),
                     "NewSnippet" => {

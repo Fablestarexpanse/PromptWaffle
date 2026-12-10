@@ -118,3 +118,29 @@ fn a_render_is_deleted_and_the_rest_stay() {
     let third = comic::save_render(&scope, page.id(), comic::Output::Art, "c", 3, None, &png).unwrap();
     assert!(third.id > second.id);
 }
+
+#[test]
+fn a_page_is_moved_and_the_order_is_kept() {
+    let library = tempfile::tempdir().unwrap();
+    let id = projects::create(library.path(), "Order").unwrap();
+    let scope = projects::data_for(library.path(), &id).unwrap();
+    let first = comic::load_page(&scope);
+    comic::save_page(&scope, &first).unwrap();
+    let second = comic::new_page(&scope, &first).unwrap();
+    let third = comic::new_page(&scope, &second).unwrap();
+    let names = |scope: &std::path::Path| comic::pages(scope).into_iter().map(|p| p.name).collect::<Vec<_>>();
+    assert_eq!(names(&scope), ["Page 1", "Page 2", "Page 3"]);
+    // Nothing to do at either end, or for a page that does not exist.
+    assert!(comic::moved_order(&scope, "Page 1", true).unwrap().is_none());
+    assert!(comic::moved_order(&scope, "Page 3", false).unwrap().is_none());
+    assert!(comic::moved_order(&scope, "Page 9", true).unwrap().is_none());
+    let mut shared = comic::load_comic(&scope);
+    shared.order = comic::moved_order(&scope, "Page 3", true).unwrap().unwrap();
+    comic::save_comic(&scope, &shared).unwrap();
+    assert_eq!(names(&scope), ["Page 1", "Page 3", "Page 2"]);
+    // A page added later goes to the end; a renamed page keeps its place.
+    let fourth = comic::new_page(&scope, &third).unwrap();
+    let mut moved = comic::pages(&scope).remove(1);
+    comic::rename_page(&scope, &mut moved, "Aardvark").unwrap();
+    assert_eq!(names(&scope), ["Page 1", "Aardvark", "Page 2", fourth.name.as_str()]);
+}

@@ -9880,3 +9880,12 @@ button.comic-page-entry:hover,
   flex: none;
   height: 32px;
 }
+
+/* Comic: four page buttons no longer fit beside the heading. */
+.comic-pages-head {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.comic-page-actions {
+  gap: 4px;
+}

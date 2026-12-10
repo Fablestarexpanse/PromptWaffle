@@ -260,6 +260,10 @@ pub struct Comic {
     /// The page that was open last.
     #[serde(default)]
     pub page: String,
+    /// Page ids in reading order, once the user has moved a page. Pages not
+    /// listed follow, by name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub order: Vec<String>,
 }
 
 impl Page {
@@ -1066,11 +1070,34 @@ fn natural(name: &str) -> String {
     out
 }
 
-/// Every page, "Page 2" before "Page 10".
+/// Every page in reading order: the order the user set, then the rest by
+/// name, "Page 2" before "Page 10".
 pub fn pages(data: &Path) -> Vec<Page> {
+    let order = load_comic(data).order;
     let mut all: Vec<Page> = read_all(&dir(data, "pages"));
-    all.sort_by_key(|p| natural(&p.name));
+    all.sort_by_key(|p| {
+        let at = order.iter().position(|id| !id.is_empty() && id == p.id()).unwrap_or(usize::MAX);
+        (at, natural(&p.name))
+    });
     all
+}
+
+/// The page order with `name` moved one place earlier or later, for
+/// `Comic::order`. `None` at either end or for a page that is not saved. A
+/// page from before pages had ids is given one, since the order lists ids.
+pub fn moved_order(data: &Path, name: &str, earlier: bool) -> std::io::Result<Option<Vec<String>>> {
+    let mut all = pages(data);
+    let Some(at) = all.iter().position(|p| p.name == name) else { return Ok(None) };
+    let to = if earlier { at.checked_sub(1) } else { Some(at + 1).filter(|&to| to < all.len()) };
+    let Some(to) = to else { return Ok(None) };
+    all.swap(at, to);
+    for page in &mut all {
+        if page.id.is_empty() {
+            page.ensure_id();
+            save_page(data, page)?;
+        }
+    }
+    Ok(Some(all.into_iter().map(|p| p.id).collect()))
 }
 
 /// The page to open: the one named in `comic.json`, else the first, else a

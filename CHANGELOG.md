@@ -30,6 +30,7 @@ All notable changes to PromptWaffle will be documented in this file.
 - Comic view: renders are named by kind, two can be compared side by side (art left, lettered right), a render can be deleted, and a page with no render shows how to get one.
 - Comic view: script import reads looser scripts (PAGE ONE, a shot on the line under its Panel heading, wrapped lines) and previews as you type; the workflow and seed row folds under step 1; an edited layout is named Custom.
 - A `promptwaffle-comic-script` skill in `skills/` teaches an LLM to write scripts the importer accepts.
+- Comic view: pages can be moved earlier or later, and changes to the open page can be undone and redone (Ctrl+Z, Ctrl+Y).
 - Backups leave out comic page images (`comics/renders`) and are written straight to disk, so a library with many renders still backs up quickly.
 - Select comic panels with numbered buttons linked to the layout, copy or clear writing fields, and delete the current page from the Pages list.
 - One-panel Moss splashes use the single-image canvas. Proof can aim tails with a click, and art with unwanted lettering can be sent to an image-edit workflow for cleanup.
