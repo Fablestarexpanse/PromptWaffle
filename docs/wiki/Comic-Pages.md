@@ -129,7 +129,9 @@ In **Render**, open **Proof** (or **Place** in step 2). A strip of tools appears
 - **Reword:** double-click it, or choose it and press **Edit words**.
 - **Remove:** choose it and press **Delete** on the bar or the Delete key. Ctrl+Z brings it back.
 
-A tool is greyed when the picture was rendered with that kind of lettering drawn into the art. The same pieces are listed in the **Panel** tab, where their style is set.
+A tool is greyed when the picture was rendered with that kind of lettering drawn into the art.
+
+While lettering is on, the **Panel** tab opens with **On this page**: every piece on the page with its words, kind and panel. Click a row to choose that piece on the picture and open its settings below; the bin on a row deletes it.
 
 In **Render**, select the art image you like and open **Proof**. Drag the lettering itself to move it. Scroll the mouse wheel over it to change its type size. The square sets where a tail attaches to the balloon. The circle sets the tail endpoint and its length. You can also Tab to any of these handles and nudge it with arrow keys. Hold Shift for a larger step. **Reset placement** restores the row's automatic position and tail.
 

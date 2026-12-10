@@ -10096,3 +10096,73 @@ button.comic-page-entry:hover,
   border-radius: 50%;
   cursor: grab;
 }
+/* The tool strip keeps its own column, so it never covers the picture's corner. */
+.comic-stage-fit:has(.comic-letter-tools) {
+  padding-left: 92px;
+}
+/* Comic: every piece of lettering on the page, in one list */
+.comic-letter-list {
+  display: grid;
+  gap: 2px;
+  margin-bottom: 12px;
+}
+.comic-letter-list h4 {
+  margin: 0 0 4px;
+}
+.comic-letter-list-empty {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.comic-letter-list-row {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+.comic-letter-list-row[aria-current="true"] {
+  border-color: var(--accent-primary);
+  background: var(--bg-panel);
+}
+.comic-letter-list-pick {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.comic-letter-list-words {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.comic-letter-list-kind {
+  color: var(--text-secondary);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.comic-letter-list-remove {
+  min-width: 0;
+  min-height: 0;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.comic-letter-list-pick:hover,
+.comic-letter-list-remove:hover {
+  color: var(--accent-primary);
+  background: none;
+  box-shadow: none;
+  transform: none;
+}
