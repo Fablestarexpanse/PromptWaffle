@@ -130,3 +130,49 @@ fn approved_export_only_uses_the_reviewed_render_and_refuses_changed_pages() {
     assert!(!rejected.exists());
     assert_eq!(projects::export(&scope, &rejected).unwrap(), 1);
 }
+
+#[test]
+fn a_script_in_the_usual_loose_format_is_read() {
+    let issue = script::parse(
+        "Issue: Loose\n\nPAGE ONE\n\nPANEL 1\nWide shot: the city\nat night.\n\nLAN: Are you\nhearing this?\n\nPANEL TWO\nCAPTION: Later.\n",
+    );
+    // Panel 2 opens with lettering and never gets a shot.
+    assert_eq!(issue.unwrap_err().line, 12);
+    let issue = script::parse(
+        "Issue: Loose\nPAGE ONE\nPANEL 1\nWide shot: the city\nat night.\nLAN: Are you\nhearing this?\nPanel Two.\nThe door.",
+    )
+    .unwrap();
+    let page = &issue.pages[0];
+    assert_eq!(page.text(0), "Wide shot: the city at night.");
+    assert_eq!(page.lettering(0)[0].speaker, "LAN");
+    assert_eq!(page.lettering(0)[0].text, "Are you hearing this?");
+    assert_eq!(page.text(1), "The door.");
+    // Still refused: a word that is not a number, and text before any panel.
+    assert_eq!(script::parse("Issue: Fail\nPage 1\nPanel first: Shot").unwrap_err().line, 3);
+    assert_eq!(script::parse("Issue: Fail\nPage 1\nA stray line").unwrap_err().line, 3);
+}
+
+/// The skill people give their LLM documents this parser. Every script in it
+/// must import, so the two cannot drift apart unnoticed.
+#[test]
+fn every_script_in_the_writing_skill_imports() {
+    let skill = include_str!("../../../skills/promptwaffle-comic-script/SKILL.md");
+    let scripts: Vec<&str> = skill.split("```text\n").skip(1).filter_map(|block| block.split("```").next()).collect();
+    assert_eq!(scripts.len(), 2);
+    for text in &scripts {
+        if let Err(problem) = script::parse(text) {
+            panic!("{problem}\n{text}");
+        }
+    }
+    let issue = script::parse(scripts[0]).unwrap();
+    assert_eq!(issue.pages.len(), 2);
+    assert_eq!(issue.pages[0].layout.panels.len(), 3);
+    assert_eq!(issue.pages[0].lettering(2)[1].style.fill, "#153b4c");
+    assert_eq!(script::parse(scripts[1]).unwrap().pages[0].lettering(0)[0].text, "DO NOT DOCK\nREPEAT");
+    // Claims the skill makes about tags and layouts.
+    assert!(script::parse("Issue: T\nPage 1\nPanel 1: Shot\nVexa [radio] [left]: Copy.\nThought: Hm.\nNarration: Later.\nTitle: END").is_ok());
+    assert_eq!(script::parse("Issue: T\nPage 1\nLayout: 65:100;35:40,60\nPanel 1: A\nPanel 2: B\nPanel 3: C").unwrap().pages[0].layout.panels.len(), 3);
+    assert_eq!(script::parse("Issue: T\nPage 1\nLayout: 1 / 2 / 1\nPanel 1: A").unwrap_err().line, 3);
+    assert_eq!(script::parse("Issue: T\nPage 1\nPanel 1: A\nLan:").unwrap_err().line, 4);
+    assert_eq!(script::parse("Issue: T\nPage 1\nA note\nPanel 1: A").unwrap_err().line, 3);
+}

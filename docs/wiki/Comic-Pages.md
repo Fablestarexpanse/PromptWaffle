@@ -32,7 +32,7 @@ The **Pages** list on the left shows a render for each page. **New page** copies
 
 ### Import a script
 
-Open the **Comic** menu under the comic picker and choose **Import script**. Paste text, open a UTF-8 text or Markdown file, or load the example. Choose **Preview script** to check the page layouts, shot descriptions, and lettering before you create a separate comic.
+Open the **Comic** menu under the comic picker and choose **Import script**. Paste text, open a UTF-8 text or Markdown file, or load the example. The preview beside the box follows the text as you type, so check the page layouts, shot descriptions, and lettering there before you create the comic.
 
 ```text
 Issue: A signal in the dark
@@ -52,7 +52,11 @@ SFX: KZZZT
 
 Number pages starting at 1 and restart the panel numbers on each page. Each panel starts with a shot description. Add one lettering item per line. Use `Caption:`, `Title:`, `SFX:`, or the speaker’s name followed by a colon. Add `[thought]`, `[radio]`, `[left]`, `[right]`, or `[center]` after a name when needed. Start a continuation line with `|` to add a line break within the preceding shot or lettering item.
 
-**Layout** is optional. Use row counts like `1 / 2` or relative dimensions like `65:100;35:40,60` for a taller top row and an uneven split in the second row. Without a layout, the app chooses one from the panel count. The importer reads the explicit headings and labels, so add page and panel breaks to a prose outline before importing it.
+**Layout** is optional. Use row counts like `1 / 2` or relative dimensions like `65:100;35:40,60` for a taller top row and an uneven split in the second row. Without a layout, the app chooses one from the panel count. The importer reads the explicit headings and labels, so add page and panel breaks to a prose outline before importing it. Headings may be written `PAGE ONE` or `PANEL TWO`, a panel's shot may sit on the line under its heading, and a line with no label carries on the shot or lettering above it.
+
+### Have an LLM write the script
+
+The repository has a skill, [`skills/promptwaffle-comic-script/SKILL.md`](https://github.com/Fablestarexpanse/PromptWaffle/blob/main/skills/promptwaffle-comic-script/SKILL.md), that teaches an assistant this format exactly: the line order, the lettering tags, layouts, and what gets a script refused. In Claude Code or Claude, copy the `promptwaffle-comic-script` folder into your skills folder. With any other assistant, paste the file's text into the chat or its custom instructions, then ask for your pages. Every example in the skill is run through the importer by the test suite, so the skill and the app agree.
 
 ## Comic style
 

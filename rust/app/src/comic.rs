@@ -492,61 +492,6 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                     save_page();
                 }
             },
-            header { class: "comic-run-toolbar", aria_label: "Workflow and seed",
-                div { class: "comic-run-workflow",
-                    span { class: "comic-run-label", "Workflow" }
-                    button {
-                        id: "comicWorkflowSettings",
-                        class: "control-btn",
-                        title: workflow.as_deref().unwrap_or("Choose a workflow"),
-                        aria_label: "Open Generate workflow settings",
-                        onclick: move |_| ui.gen.write().open = true,
-                        Icon { name: "share-2" }
-                        span { "{workflow_text}" }
-                    }
-                }
-                label { class: "comic-run-field",
-                    span { class: "comic-run-label", "Next seed" }
-                    input {
-                        id: "comicSeed",
-                        class: "comic-input",
-                        r#type: "number",
-                        min: "0",
-                        max: "4294967295",
-                        value: "{seed}",
-                        onchange: move |e| crate::generate::set_seed(ui, &e.value()),
-                    }
-                }
-                label { class: "comic-run-field",
-                    span { class: "comic-run-label", "After each run" }
-                    select {
-                        id: "comicSeedMode",
-                        class: "comic-select",
-                        onchange: move |e: FormEvent| {
-                            if let Some(mode) = SeedMode::from_name(&e.value()) {
-                                crate::generate::set_seed_mode(ui, mode);
-                            }
-                        },
-                        option { value: "Random", selected: seed_mode == SeedMode::Random, "Random" }
-                        option { value: "Forward", selected: seed_mode == SeedMode::Forward, "Incremental" }
-                        option { value: "Hold", selected: seed_mode == SeedMode::Hold, "Fixed" }
-                        if seed_mode == SeedMode::Back {
-                            option { value: "Back", selected: true, "Decremental" }
-                        }
-                    }
-                }
-                if let Some(seed) = render_seed {
-                    button {
-                        id: "comicReuseSeed",
-                        class: "control-btn comic-reuse-seed",
-                        title: "Use seed {seed} for the next run and keep it fixed",
-                        onclick: move |_| crate::generate::reuse_seed(ui, seed),
-                        Icon { name: "hash" }
-                        " Use render seed"
-                    }
-                }
-            }
-
             nav { class: "comic-pages", aria_label: "Comic pages",
                 if importing() {
                     crate::comic_production::ImportScript {
@@ -1103,17 +1048,17 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                     if listed.is_none() {
                                         option { value: "", selected: true, "{layout.name} (not saved)" }
                                     }
+                                    if edited {
+                                        option { value: "", selected: true, "Custom ({layout.panels.len()} panels, from {layout.name})" }
+                                    }
                                     for l in layouts.read().iter() {
                                         option {
                                             key: "{l.name}",
                                             value: "{l.name}",
-                                            selected: l.name == layout.name,
+                                            selected: !edited && l.name == layout.name,
                                             "{l.name}"
                                         }
                                     }
-                                }
-                                if edited {
-                                    span { class: "comic-note", "changed" }
                                 }
                             }
                             p { class: "comic-hint", "{layout.panels.len()} panels · {layout.width} × {layout.height} px" }
@@ -1554,6 +1499,63 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                         },
                                         Icon { name: "play" }
                                         " Generate page"
+                                    }
+                                }
+                            }
+                            details { class: "comic-run-settings",
+                                summary { id: "comicRunSettings", "Workflow: {workflow_text} · seed {seed}" }
+                                div { class: "comic-run-toolbar", aria_label: "Workflow and seed",
+                                    div { class: "comic-run-workflow",
+                                        span { class: "comic-run-label", "Workflow" }
+                                        button {
+                                            id: "comicWorkflowSettings",
+                                            class: "control-btn",
+                                            title: workflow.as_deref().unwrap_or("Choose a workflow"),
+                                            aria_label: "Open Generate workflow settings",
+                                            onclick: move |_| ui.gen.write().open = true,
+                                            Icon { name: "share-2" }
+                                            span { "{workflow_text}" }
+                                        }
+                                    }
+                                    label { class: "comic-run-field",
+                                        span { class: "comic-run-label", "Next seed" }
+                                        input {
+                                            id: "comicSeed",
+                                            class: "comic-input",
+                                            r#type: "number",
+                                            min: "0",
+                                            max: "4294967295",
+                                            value: "{seed}",
+                                            onchange: move |e| crate::generate::set_seed(ui, &e.value()),
+                                        }
+                                    }
+                                    label { class: "comic-run-field",
+                                        span { class: "comic-run-label", "After each run" }
+                                        select {
+                                            id: "comicSeedMode",
+                                            class: "comic-select",
+                                            onchange: move |e: FormEvent| {
+                                                if let Some(mode) = SeedMode::from_name(&e.value()) {
+                                                    crate::generate::set_seed_mode(ui, mode);
+                                                }
+                                            },
+                                            option { value: "Random", selected: seed_mode == SeedMode::Random, "Random" }
+                                            option { value: "Forward", selected: seed_mode == SeedMode::Forward, "Incremental" }
+                                            option { value: "Hold", selected: seed_mode == SeedMode::Hold, "Fixed" }
+                                            if seed_mode == SeedMode::Back {
+                                                option { value: "Back", selected: true, "Decremental" }
+                                            }
+                                        }
+                                    }
+                                    if let Some(seed) = render_seed {
+                                        button {
+                                            id: "comicReuseSeed",
+                                            class: "control-btn comic-reuse-seed",
+                                            title: "Use seed {seed} for the next run and keep it fixed",
+                                            onclick: move |_| crate::generate::reuse_seed(ui, seed),
+                                            Icon { name: "hash" }
+                                            " Use render seed"
+                                        }
                                     }
                                 }
                             }
