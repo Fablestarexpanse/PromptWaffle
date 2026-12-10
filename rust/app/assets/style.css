@@ -8470,7 +8470,7 @@ mark.search-hit {
   min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template: auto minmax(0, 1fr) / clamp(122px, 12%, 164px) var(--comic-preview-width) minmax(0, 1fr);
+  grid-template: minmax(0, 1fr) / clamp(122px, 12%, 164px) minmax(0, 1fr) clamp(340px, 30%, 460px);
   background: var(--bg-app);
 }
 .comic-run-toolbar {
@@ -8969,7 +8969,7 @@ button.comic-page-entry:hover,
 }
 .comic-workspace {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
   min-width: 0;
   min-height: 0;
 }
@@ -8989,6 +8989,18 @@ button.comic-page-entry:hover,
   font-size: 1rem;
   font-weight: 650;
   color: var(--text-primary);
+}
+.comic-layout-tools:not(:empty) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+}
+.comic-layout-tools .comic-readout {
+  margin: 0 0 0 auto;
 }
 .comic-view-toggle {
   display: flex;
@@ -9539,13 +9551,13 @@ button.comic-page-entry:hover,
 }
 @media (max-width: 1100px) {
   .comic-pane {
-    grid-template-columns: 130px var(--comic-preview-width) minmax(0, 1fr);
+    grid-template-columns: 130px minmax(0, 1fr) clamp(300px, 36%, 380px);
   }
   .comic-page-thumb { flex-basis: 23px; width: 23px; height: 35px; }
 }
 @media (max-width: 870px) {
   .comic-pane {
-    grid-template: auto auto minmax(0, 1fr) / minmax(0, .92fr) minmax(0, 1fr);
+    grid-template: auto minmax(0, 1fr) / minmax(0, .92fr) minmax(0, 1fr);
   }
   .comic-pages {
     grid-column: 1 / -1;
@@ -9564,10 +9576,307 @@ button.comic-page-entry:hover,
 }
 @media (max-width: 640px) {
   .comic-pane {
-    grid-template: auto auto minmax(390px, 65dvh) minmax(410px, auto) / minmax(0, 1fr);
+    grid-template: auto minmax(390px, 65dvh) minmax(410px, auto) / minmax(0, 1fr);
     overflow-y: auto;
   }
   .comic-run-workflow { max-width: 100%; }
   .comic-inspector { border-left: 0; }
   .comic-inspector-body { max-height: 62dvh; }
+}
+
+/* Comic: the Comic menu and the three fixed steps under the inspector. */
+.comic-menu {
+  position: relative;
+}
+.comic-menu > .control-btn {
+  width: 100%;
+  justify-content: space-between;
+}
+.comic-menu-list {
+  position: absolute;
+  z-index: 4;
+  top: 100%;
+  left: 0;
+  min-width: 190px;
+  display: grid;
+  padding: 4px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+  box-shadow: 0 10px 30px #0008;
+}
+.comic-menu-list button {
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--radius-sm, 4px);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.82rem;
+  text-align: left;
+  cursor: pointer;
+}
+.comic-menu-list button:hover:not(:disabled) {
+  background: var(--bg-hover, #ffffff14);
+}
+.comic-menu-list button:disabled {
+  color: var(--text-secondary);
+  opacity: 0.6;
+  cursor: default;
+}
+.comic-menu-list button.danger:not(:disabled) {
+  color: var(--accent-danger, #f87171);
+}
+.comic-step {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.comic-step + .comic-step,
+.comic-step-hint + .comic-step,
+.comic-step-options + .comic-step {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+.comic-step-number {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--bg-hover, #ffffff14);
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+}
+.comic-step-name {
+  min-width: 62px;
+  font-size: 0.82rem;
+  font-weight: 580;
+  color: var(--text-primary);
+}
+.comic-step .comic-step-main {
+  margin-left: auto;
+}
+.comic-step-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 6px 0 0 26px;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+.comic-step-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.comic-step-options input {
+  margin: 0;
+  accent-color: var(--accent-primary);
+}
+.comic-step-hint {
+  margin: 4px 0 0 26px;
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}
+.comic-step-options .comic-step-hint {
+  margin: 0;
+}
+
+.comic-step .control-btn {
+  padding-inline: 8px;
+}
+.comic-step-name {
+  min-width: 54px;
+}
+
+/* Comic: what each panel holds, shown on the layout; panels picked on a render. */
+.comic-panel {
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  overflow: hidden;
+}
+.comic-panel-number {
+  line-height: 1;
+}
+.comic-panel-shot {
+  max-width: 100%;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  color: #374151;
+  font-size: 0.72rem;
+  line-height: 1.3;
+  text-align: center;
+  pointer-events: none;
+}
+.comic-panel-letters {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: #6b7280;
+  font-size: 0.72rem;
+}
+.comic-panel-letters svg {
+  width: 12px;
+  height: 12px;
+}
+.comic-render-panels {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: min(100cqw, calc(100cqh * var(--comic-ratio)), var(--comic-page-width));
+  aspect-ratio: var(--comic-ratio);
+  pointer-events: none;
+}
+.comic-render-panel {
+  position: absolute;
+  box-sizing: border-box;
+  padding: 0;
+  border: 2px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.comic-render-panel span {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  min-width: 18px;
+  padding: 1px 4px;
+  border-radius: 9px;
+  background: var(--accent-primary);
+  color: white;
+  font-size: 0.7rem;
+  opacity: 0;
+}
+.comic-render-panel:hover {
+  border-color: #ffffff99;
+}
+.comic-render-panel:hover span,
+.comic-render-panels.picking .comic-render-panel.selected span {
+  opacity: 1;
+}
+.comic-render-panels.picking .comic-render-panel.selected {
+  border-color: var(--accent-primary);
+}
+.comic-lettering-kind {
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+}
+.comic-lettering-kind .control-btn {
+  padding-inline: 8px;
+}
+.comic-lettering-kind .control-btn[aria-pressed="true"] {
+  border-color: var(--accent-primary);
+  color: var(--text-primary);
+}
+.comic-render-panel:hover,
+.comic-render-panel:focus,
+.comic-render-panel:active {
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+}
+
+/* Comic: two takes side by side, and the guide shown before the first render. */
+.comic-compare {
+  box-sizing: border-box;
+  height: 100%;
+  padding: 12px;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+.comic-compare figure {
+  margin: 0;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  justify-items: center;
+  gap: 6px;
+}
+.comic-compare figcaption {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+.comic-compare img {
+  max-width: 100%;
+  max-height: 100%;
+  min-height: 0;
+  object-fit: contain;
+  box-shadow: 0 6px 24px #0006;
+}
+.comic-guide {
+  max-width: 420px;
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+.comic-guide h3 {
+  margin: 0 0 8px;
+  color: var(--text-primary);
+  font-size: 1rem;
+  font-weight: 600;
+}
+.comic-guide ol {
+  margin: 0;
+  padding-left: 20px;
+}
+.comic-guide li + li {
+  margin-top: 8px;
+}
+.comic-guide .control-btn {
+  display: block;
+  margin-top: 6px;
+}
+.comic-guide strong {
+  color: var(--text-primary);
+  font-weight: 580;
+}
+.comic-renders > .comic-note {
+  order: 9;
+}
+
+/* Comic: workflow and seed, folded under step 1. */
+.comic-run-settings {
+  margin: 6px 0 0 26px;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+.comic-run-settings summary {
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.comic-run-settings .comic-run-toolbar {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.comic-run-settings .comic-run-workflow {
+  max-width: 100%;
+}
+.comic-run-settings .comic-run-label {
+  width: 92px;
+}
+.comic-run-settings .comic-reuse-seed {
+  justify-self: start;
+}
+.comic-import-preview > .comic-select {
+  flex: none;
+  height: 32px;
 }

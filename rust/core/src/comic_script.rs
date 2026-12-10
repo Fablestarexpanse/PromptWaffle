@@ -48,6 +48,7 @@ fn error(line: usize, message: impl Into<String>) -> ScriptError {
 }
 
 struct PanelDraft {
+    line: usize,
     shot: String,
     lettering: Vec<Lettering>,
 }
@@ -64,6 +65,9 @@ impl PageDraft {
         let count = self.panels.len();
         if count == 0 {
             return Err(error(self.line, "Add at least one Panel to this page"));
+        }
+        if let Some((index, panel)) = self.panels.iter().enumerate().find(|(_, panel)| panel.shot.is_empty()) {
+            return Err(error(panel.line, format!("Describe the shot for Panel {}", index + 1)));
         }
         let layout = match self.layout {
             Some((line, layout)) if layout.panels.len() != count => {
@@ -158,18 +162,31 @@ fn parse_layout(text: &str) -> Option<Layout> {
     })
 }
 
+const NUMBER_WORDS: [&str; 20] = [
+    "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven",
+    "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
+    "twenty",
+];
+
 fn heading<'a>(prefix: &str, text: &'a str) -> Option<(usize, &'a str)> {
     let (word, rest) = text.split_once(char::is_whitespace)?;
     if !word.eq_ignore_ascii_case(prefix) {
         return None;
     }
     let rest = rest.trim_start();
-    let tail = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+    // "Page 2" or "PAGE TWO": digits, or a number word up to twenty.
+    let digits = rest.starts_with(|c: char| c.is_ascii_digit());
+    let tail = rest.trim_start_matches(|c: char| if digits { c.is_ascii_digit() } else { c.is_ascii_alphabetic() });
     if !tail.is_empty() && !tail.starts_with(|c: char| c.is_whitespace() || ":—–-.".contains(c))
     {
         return None;
     }
-    let number = rest[..rest.len() - tail.len()].parse().ok()?;
+    let number = &rest[..rest.len() - tail.len()];
+    let number = if digits {
+        number.parse().ok()?
+    } else {
+        NUMBER_WORDS.iter().position(|word| word.eq_ignore_ascii_case(number))? + 1
+    };
     let title = tail
         .trim_start()
         .trim_start_matches([':', '—', '–', '-', '.'])
@@ -277,16 +294,17 @@ pub fn parse(input: &str) -> Result<Script, ScriptError> {
             let page = draft
                 .as_mut()
                 .ok_or_else(|| error(line, "Start a Page before adding panels"))?;
-            if number != page.panels.len() + 1 || number > MAX_PANELS || shot.is_empty() {
+            if number != page.panels.len() + 1 || number > MAX_PANELS {
                 return Err(error(
                     line,
                     format!(
-                        "Expected Panel {} with a shot description (maximum {MAX_PANELS} panels)",
+                        "Expected Panel {} (maximum {MAX_PANELS} panels)",
                         page.panels.len() + 1
                     ),
                 ));
             }
             page.panels.push(PanelDraft {
+                line,
                 shot: shot.into(),
                 lettering: Vec::new(),
             });
@@ -315,6 +333,26 @@ pub fn parse(input: &str) -> Result<Script, ScriptError> {
             target.push('\n');
             target.push_str(continuation.trim_start());
             continue;
+        }
+        // A panel heading on its own line takes the next line as its shot,
+        // colon or not, unless that line is plainly lettering. After that,
+        // a line with no label carries on the shot or lettering above it.
+        let labelled = text.split_once(':').map(|(label, _)| label.trim().to_ascii_lowercase());
+        let reserved = matches!(labelled.as_deref(), Some("caption" | "narration" | "thought" | "radio" | "sfx" | "title"));
+        if let Some(panel) = draft.as_mut().and_then(|page| page.panels.last_mut()) {
+            if panel.shot.is_empty() && panel.lettering.is_empty() && !reserved {
+                panel.shot = text.into();
+                continue;
+            }
+            if labelled.is_none() {
+                let target = match panel.lettering.last_mut() {
+                    Some(row) if last_letter => &mut row.text,
+                    _ => &mut panel.shot,
+                };
+                target.push(' ');
+                target.push_str(text);
+                continue;
+            }
         }
         let (label, content) = text.split_once(':').ok_or_else(|| {
             error(

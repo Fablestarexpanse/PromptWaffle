@@ -19,10 +19,14 @@ pub fn ImportScript(
     let mut selected = use_signal(|| 0usize);
     let mut error = use_signal(String::new);
     let mut reading = use_signal(|| false);
+    // Runs on every change, so the preview follows the text.
     let mut inspect = move || {
         error.set(String::new());
-        selected.set(0);
-        match comic_script::parse(&source.peek()) {
+        if source.peek().trim().is_empty() {
+            return preview.set(None);
+        }
+        let result = comic_script::parse(&source.peek());
+        match result {
             Ok(script) => preview.set(Some(script)),
             Err(problem) => {
                 preview.set(None);
@@ -80,8 +84,8 @@ pub fn ImportScript(
                                         match result {
                                             Ok(_) if text.len() <= comic_script::MAX_BYTES => {
                                                 source.set(text);
-                                                preview.set(None);
-                                                error.set(String::new());
+                                                selected.set(0);
+                                                inspect();
                                             }
                                             Ok(_) => error.set("The script exceeds 1 MiB.".into()),
                                             Err(problem) => error.set(format!("Could not open script: {problem}")),
@@ -94,7 +98,7 @@ pub fn ImportScript(
                         }
                         button { class: "control-btn",
                             disabled: reading() || !source.read().trim().is_empty(),
-                            onclick: move |_| { source.set(comic_script::EXAMPLE.into()); error.set(String::new()); },
+                            onclick: move |_| { source.set(comic_script::EXAMPLE.into()); inspect(); },
                             "Use example"
                         }
                     }
@@ -103,11 +107,10 @@ pub fn ImportScript(
                         placeholder: "Issue: My comic", value: "{source}", disabled: reading(),
                         oninput: move |event| {
                             source.set(event.value());
-                            preview.set(None);
-                            error.set(String::new());
+                            inspect();
                         }
                     }
-                    p { class: "comic-note", "Use Issue, Page and Panel headings. Add Speaker: dialogue, Caption, or SFX below each panel. Use [thought] or [radio] after a speaker’s name." }
+                    p { class: "comic-note", "Start with Issue: and a title. Then Page 1 (or PAGE ONE) and Panel 1 headings, each panel’s shot on the heading line or the line below. Under a panel: Speaker: dialogue, Caption:, SFX:. Add [thought] or [radio] after a speaker’s name. The preview follows as you type." }
                     if !error.read().is_empty() {
                         p { class: "comic-import-error", role: "alert", "{error}" }
                     }
@@ -166,11 +169,6 @@ pub fn ImportScript(
             }
             div { class: "comic-import-footer",
                 button { class: "control-btn", onclick: move |_| close(), "Cancel" }
-                button {
-                    id: "comicPreviewScript", class: "control-btn",
-                    disabled: source.read().trim().is_empty() || reading(),
-                    onclick: move |_| inspect(), "Preview script"
-                }
                 button {
                     id: "comicCreateFromScript", class: "control-btn primary",
                     disabled: active.is_none() || reading(),
