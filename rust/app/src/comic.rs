@@ -522,6 +522,11 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     });
     let edit_label = lettering_workflow.as_deref().unwrap_or("Choose an edit workflow");
     let proof = edit.as_ref().and_then(|(_, _, _, plan)| plan.as_ref()).filter(|plan| !plan.panels.is_empty());
+    // What the lettering tools work on: a render whose lettering can still
+    // be edited, even one with no lettering yet, or one with a proof to show.
+    let lettering_stage = chosen.and_then(|render| page.read().lettering_plan(render))
+        .filter(|plan| plan.editable || !plan.panels.is_empty());
+    let can_letter = show_render && lettering_stage.is_some();
     let changed_since_render = chosen.is_some_and(|render| {
         !matches!(render.output, Output::LetteringEdit | Output::LetteringOverlay | Output::CleanArt | Output::Imported) &&
             page.read().prompt(render.output, &shared.read().style, &people.read()).as_deref() != Ok(render.prompt.as_str())
@@ -833,11 +838,11 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                 render_view.set(Some(true));
                                 lettering_preview.set(false);
                             }, "Render" }
-                        if show_render && proof.is_some() {
+                        if show_render && lettering_stage.is_some() {
                             button {
                                 id: "comicLetteringPreviewBtn", class: "control-btn",
                                 aria_pressed: "{lettering_preview()}",
-                                title: "Preview lettering. Drag the square for its tail origin and the circle for its tip.",
+                                title: "Add and arrange lettering on the page. Drag a kind onto the art; drag a piece to move it, its square for the tail origin and its circle for the tip.",
                                 onclick: move |_| { lettering_preview.toggle(); },
                                 "Proof"
                             }
@@ -963,12 +968,13 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                             }
                                         }
                                     }
-                                    if let Some(plan) = proof.filter(|_| lettering_preview()) {
+                                    if let Some(plan) = lettering_stage.as_ref().filter(|_| lettering_preview()) {
                                         crate::comic_lettering::LetteringPreview {
                                             key: "{src}",
                                             plan: plan.clone(),
                                             page,
                                             save: move |_| save_page(),
+                                            removed: move |_| proof_row.set(None),
                                             select: move |(panel, row)| {
                                                 selected.set(Some(panel));
                                                 inspector.set(Inspector::Panel);
@@ -1604,6 +1610,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                         let lettering_state = if !on_render { "Needs a render of the page" }
                             else if placed.is_some() { "Drawn as placed. A model can redraw it." }
                             else if apply.is_some() { "Lettering waiting to be drawn" }
+                            else if can_letter { "Press Place to add lettering on the page" }
                             else { "Nothing to letter on this render" };
                         let approve_why = if !on_render { no_render } else if approve.is_none() { "Leave Proof to approve the render itself" } else if approved { "Reopen this page for review" } else { "Approve this exact render and make it preferred" };
                         rsx! {
@@ -1741,8 +1748,9 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                 button {
                                     id: "comicPlaceLettering", class: "control-btn",
                                     aria_pressed: "{lettering_preview()}",
-                                    title: if proof.is_some() { "Show the lettering on the page and drag each piece where it belongs" } else { apply_why },
-                                    disabled: busy || proof.is_none() || !show_render,
+                                    title: if can_letter { "Add lettering on the page and drag each piece where it belongs" }
+                                        else if !on_render { no_render } else { "This take's lettering is already drawn in. Open the art take to change it." },
+                                    disabled: busy || !can_letter,
                                     onclick: move |_| { lettering_preview.toggle(); },
                                     "Place"
                                 }

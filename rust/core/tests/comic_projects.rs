@@ -179,6 +179,10 @@ fn finished_images_become_pages_after_the_ones_already_there() {
     assert_eq!(renders[0].output, comic::Output::Imported);
     assert_eq!(tall.preferred_render.as_ref(), Some(&renders[0].id));
     assert_eq!(std::fs::read(comic::render_image(&scope, tall.id(), &renders[0].id).unwrap().0).unwrap(), jpeg);
+    // With no lettering yet there is still somewhere to put the first piece.
+    let empty = tall.lettering_plan(&renders[0]).unwrap();
+    assert!(empty.editable && empty.panels.is_empty() && empty.frames.len() == 1);
+    assert!(!empty.text_in_art && !empty.sfx_in_art);
     // Lettering written later is all still to be drawn on the picture.
     let mut lettered = tall.clone();
     lettered.edit_lettering(0, |rows| rows.push(comic::Lettering { text: "Hello".into(), ..Default::default() }));
