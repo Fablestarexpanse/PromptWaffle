@@ -22,6 +22,9 @@ try {
 } catch (error) {
     dioxus.send({error: error.message || String(error)});
 }
+// Stay alive until the app has read everything: an eval that has returned
+// drops what it sent and has not been read yet.
+await dioxus.recv();
 "#
 );
 
@@ -342,9 +345,11 @@ pub async fn apply(
     loop {
         let message = drawing.recv::<Value>().await.map_err(|e| e.to_string())?;
         if message.is_null() {
+            let _ = drawing.send(Value::Null);
             break;
         }
         if let Some(error) = message["error"].as_str() {
+            let _ = drawing.send(Value::Null);
             return Err(error.into());
         }
         let chunk = message["chunk"]

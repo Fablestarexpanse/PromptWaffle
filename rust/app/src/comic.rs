@@ -1141,7 +1141,8 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                     span {
                                         strong { "{label}" }
                                         if preferred { small { class: "comic-render-seed", "Preferred" } }
-                                        if render.output != Output::Imported {
+                                        // An imported picture, and lettering drawn on one, has no seed.
+                                        if render.seed != 0 {
                                             small { class: "comic-render-seed", "Seed {render.seed}" }
                                         }
                                     }

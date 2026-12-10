@@ -32,6 +32,7 @@ All notable changes to PromptWaffle will be documented in this file.
 - A `promptwaffle-comic-script` skill in `skills/` teaches an LLM to write scripts the importer accepts.
 - Comic view: pages can be moved earlier or later, and changes to the open page can be undone and redone (Ctrl+Z, Ctrl+Y).
 - Comic view: **Import images** in the Comic menu adds finished pictures as pages of the open comic.
+- Fixed: imported pages can be lettered, and Apply lettering no longer fails on large pictures.
 - Backups leave out comic page images (`comics/renders`) and are written straight to disk, so a library with many renders still backs up quickly.
 - Select comic panels with numbered buttons linked to the layout, copy or clear writing fields, and delete the current page from the Pages list.
 - One-panel Moss splashes use the single-image canvas. Proof can aim tails with a click, and art with unwanted lettering can be sent to an image-edit workflow for cleanup.
