@@ -36,6 +36,7 @@ All notable changes to PromptWaffle will be documented in this file.
 - Comic lettering on the page: drag Speech, Thought, Narration or SFX onto the art, type in place, resize with grips, double-click to reword, Delete to remove. Placed lettering can cross panel borders.
 - Comic lettering: choose a font per piece, turn sound effects and narration with a rotate grip, and a Shout tool for burst balloons.
 - Fixed: dragging a tail tip could be cancelled part-way.
+- Fixed: in a narrow window the lettering tool strip covered the corner of the picture; Proof pressed during a comparison showed no tools.
 - Comic lettering: scroll the mouse wheel over a piece of lettering in **Place** to resize it.
 - Fixed: imported pages can be lettered, and Apply lettering no longer fails on large pictures.
 - Backups leave out comic page images (`comics/renders`) and are written straight to disk, so a library with many renders still backs up quickly.

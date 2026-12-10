@@ -843,7 +843,11 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                 id: "comicLetteringPreviewBtn", class: "control-btn",
                                 aria_pressed: "{lettering_preview()}",
                                 title: "Add and arrange lettering on the page. Drag a kind onto the art; drag a piece to move it, its square for the tail origin and its circle for the tip.",
-                                onclick: move |_| { lettering_preview.toggle(); },
+                                onclick: move |_| {
+                                    lettering_preview.toggle();
+                                    // Lettering is placed on one picture; a comparison would hide it.
+                                    if lettering_preview() { compare.set(None); }
+                                },
                                 "Proof"
                             }
                         }
@@ -1751,7 +1755,11 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                     title: if can_letter { "Add lettering on the page and drag each piece where it belongs" }
                                         else if !on_render { no_render } else { "This take's lettering is already drawn in. Open the art take to change it." },
                                     disabled: busy || !can_letter,
-                                    onclick: move |_| { lettering_preview.toggle(); },
+                                    onclick: move |_| {
+                                    lettering_preview.toggle();
+                                    // Lettering is placed on one picture; a comparison would hide it.
+                                    if lettering_preview() { compare.set(None); }
+                                },
                                     "Place"
                                 }
                                 button {

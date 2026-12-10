@@ -10096,3 +10096,7 @@ button.comic-page-entry:hover,
   border-radius: 50%;
   cursor: grab;
 }
+/* The tool strip keeps its own column, so it never covers the picture's corner. */
+.comic-stage-fit:has(.comic-letter-tools) {
+  padding-left: 92px;
+}
