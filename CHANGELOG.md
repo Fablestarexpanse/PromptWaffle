@@ -35,6 +35,7 @@ All notable changes to PromptWaffle will be documented in this file.
 - Comic lettering has two paths: **By hand** (Place, Draw as placed) and **With a model** (Letter with model redraws placed lettering as comic lettering). **Use Ideogram 4.6 edit** sets a bundled local edit workflow in one click.
 - Comic lettering on the page: drag Speech, Thought, Narration or SFX onto the art, type in place, resize with grips, double-click to reword, Delete to remove. Placed lettering can cross panel borders.
 - Comic lettering: choose a font per piece, turn sound effects and narration with a rotate grip, and a Shout tool for burst balloons.
+- Comic lettering: an "On this page" list in the Panel tab shows every piece; click a row to choose it on the picture, or delete it there.
 - Fixed: dragging a tail tip could be cancelled part-way.
 - Fixed: in a narrow window the lettering tool strip covered the corner of the picture; Proof pressed during a comparison showed no tools.
 - Comic lettering: scroll the mouse wheel over a piece of lettering in **Place** to resize it.

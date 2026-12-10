@@ -851,6 +851,12 @@ async function previewComicLettering(layer, plan) {
       : inPanel?.labels.find(label => String(label.row) === chosenRow);
     if (chosen) selectLetter(inPanel, chosen);
     else layer.selectedLetter = null;
+    // The list beside the page chooses a piece by its panel and row.
+    layer.pickLetter = (index, row) => {
+      const panel = panels.find(panel => panel.panel === index);
+      const label = panel?.labels.find(label => label.row === row);
+      if (label) selectLetter(panel, label);
+    };
   } catch (error) {
     if (layer.previewToken === token && layer.isConnected) {
       layer.pinLettering = null;
