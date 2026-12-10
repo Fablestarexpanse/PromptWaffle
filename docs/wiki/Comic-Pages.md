@@ -72,7 +72,7 @@ The **×** beside a character removes them from the page. Characters deleted fro
 
 ## Panel text
 
-Under **Panel**, use the numbered buttons to select the panel you want, or click its box in **Layout**. The selected button and the panel outline on the layout highlight together. Switching to **Render** keeps the selected panel open in the inspector.
+Under **Panel**, use the numbered buttons to select the panel you want, or click its box in **Layout**. The selected button and the panel outline on the layout highlight together. Each box in **Layout** shows the start of its shot and how many lettering rows it has. In **Render** you can click a panel on the picture to open it; the open panel is outlined while the Panel tab is showing. Pick the lettering type with the **Speech**, **Thought**, **Caption** and **SFX** buttons.
 
 Use **Copy** or **Clear** next to a writing field to copy its exact contents or empty it. Clearing a lettering field keeps its row and styling available for replacement text.
 

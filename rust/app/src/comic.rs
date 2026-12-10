@@ -824,6 +824,26 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                         if let Some(src) = &image {
                             div { class: "comic-stage-fit",
                                 img { id: "comicRenderImage", src: "{src}", alt: "Rendered comic page: {current}" }
+                                if !zoom && !lettering_preview() {
+                                    div {
+                                        class: if inspector() == Inspector::Panel { "comic-render-panels picking" } else { "comic-render-panels" },
+                                        style: "--comic-ratio: {layout.width / layout.height}; --comic-page-width: {layout.width}px;",
+                                        for (i, p) in layout.panels.iter().copied().enumerate() {
+                                            button {
+                                                key: "{i}",
+                                                class: if sel == Some(i) { "comic-render-panel selected" } else { "comic-render-panel" },
+                                                aria_label: "Panel {number(i)}", title: "Panel {number(i)}: edit its shot and lettering",
+                                                style: "left: {p.x / layout.width * 100.0}%; top: {p.y / layout.height * 100.0}%; width: {p.w / layout.width * 100.0}%; height: {p.h / layout.height * 100.0}%;",
+                                                onclick: move |_| {
+                                                    selected.set(Some(i));
+                                                    proof_row.set(None);
+                                                    inspector.set(Inspector::Panel);
+                                                },
+                                                span { "{number(i)}" }
+                                            }
+                                        }
+                                    }
+                                }
                                 if let Some(plan) = proof.filter(|_| lettering_preview()) {
                                     crate::comic_lettering::LetteringPreview {
                                         key: "{src}",
@@ -862,6 +882,21 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                         start(e, i, None);
                                     },
                                     span { class: "comic-panel-number", "{number(i)}" }
+                                    {
+                                        let shot = page.read().text(i).trim().to_string();
+                                        let letters = page.read().lettering(i).iter().filter(|row| !row.text.trim().is_empty()).count();
+                                        rsx! {
+                                            if !shot.is_empty() {
+                                                span { class: "comic-panel-shot", "{shot}" }
+                                            }
+                                            if letters > 0 {
+                                                span { class: "comic-panel-letters", title: "Lettering rows in this panel",
+                                                    Icon { name: "message-square" }
+                                                    " {letters}"
+                                                }
+                                            }
+                                        }
+                                    }
                                     if sel == Some(i) {
                                         for (dir, edges) in HANDLES {
                                             span {
@@ -1586,6 +1621,7 @@ fn ComicPromptDetails(title: &'static str, text: String) -> Element {
 fn ComicLettering(mut page: Signal<Page>, panel: usize, number: usize, active: Option<usize>, pin: bool,
     scope: Memo<std::path::PathBuf>, custom_styles: Signal<Vec<comic_styles::Preset>>, save: EventHandler<()>) -> Element {
     let rows = page.read().lettering(panel).to_vec();
+    let has_edit = use_context::<Ui>().gen.read().lettering.is_some();
     rsx! {
         section { class: "comic-lettering", aria_label: "Panel {number} lettering",
             div { class: "comic-row comic-lettering-head",
@@ -1607,25 +1643,21 @@ fn ComicLettering(mut page: Signal<Page>, panel: usize, number: usize, active: O
                     class: if active == Some(index) { "comic-lettering-row proof-selected" } else { "comic-lettering-row" },
                     "data-lettering-row": "{panel}-{index}",
                     div { class: "comic-row",
-                        select {
-                            class: "comic-select",
+                        div { class: "comic-view-toggle comic-lettering-kind", role: "group",
                             aria_label: "Panel {number}, lettering {index + 1} type",
-                            onchange: move |e: FormEvent| {
-                                let kind = match e.value().as_str() {
-                                    "thought" => LetteringKind::Thought,
-                                    "caption" => LetteringKind::Caption,
-                                    "sfx" => LetteringKind::Sfx,
-                                    _ => LetteringKind::Balloon,
-                                };
-                                page.write().edit_lettering(panel, |rows| {
-                                    if let Some(row) = rows.get_mut(index) { row.kind = kind; }
-                                });
-                                save.call(());
-                            },
-                            option { value: "balloon", selected: row.kind == LetteringKind::Balloon, "Speech balloon" }
-                            option { value: "thought", selected: row.kind == LetteringKind::Thought, "Thought bubble" }
-                            option { value: "caption", selected: row.kind == LetteringKind::Caption, "Caption" }
-                            option { value: "sfx", selected: row.kind == LetteringKind::Sfx, "SFX" }
+                            for (kind, label) in [(LetteringKind::Balloon, "Speech"), (LetteringKind::Thought, "Thought"), (LetteringKind::Caption, "Caption"), (LetteringKind::Sfx, "SFX")] {
+                                button {
+                                    key: "{label}", class: "control-btn", r#type: "button",
+                                    aria_pressed: "{row.kind == kind}",
+                                    onclick: move |_| {
+                                        page.write().edit_lettering(panel, |rows| {
+                                            if let Some(row) = rows.get_mut(index) { row.kind = kind; }
+                                        });
+                                        save.call(());
+                                    },
+                                    "{label}"
+                                }
+                            }
                         }
                         button {
                             class: "action-button",
@@ -1680,18 +1712,7 @@ fn ComicLettering(mut page: Signal<Page>, panel: usize, number: usize, active: O
                         }
                         div { class: "comic-row comic-speaker-controls",
                           div { class: "comic-edit-field",
-                            div { class: "comic-field-head",
-                                span { "Speaker" }
-                                ComicTextActions {
-                                    label: format!("panel {number}, lettering {} speaker", index + 1), text: row.speaker.clone(),
-                                    clear: move |_| {
-                                        page.write().edit_lettering(panel, |rows| {
-                                            if let Some(row) = rows.get_mut(index) { row.speaker.clear(); }
-                                        });
-                                        save.call(());
-                                    }
-                                }
-                            }
+                            span { "Speaker" }
                             input {
                                 class: "comic-input",
                                 value: "{row.speaker}",
@@ -1750,30 +1771,23 @@ fn ComicLettering(mut page: Signal<Page>, panel: usize, number: usize, active: O
                     crate::comic_lettering::LetteringAppearance {
                         page, panel, number, index, kind: row.kind, style: row.style.clone(), scope, custom_styles, save
                     }
-                    div { class: "comic-field-head",
-                        span { "Image edit placement" }
-                        ComicTextActions {
-                            label: format!("panel {number}, lettering {} placement", index + 1), text: row.placement.clone(),
-                            clear: move |_| {
+                    if has_edit || !row.placement.trim().is_empty() {
+                        label { class: "comic-edit-field",
+                            span { "Placement note for the image-edit model" }
+                        input {
+                            class: "comic-input",
+                            r#type: "text",
+                            value: "{row.placement}",
+                            aria_label: "Panel {number}, lettering {index + 1} placement",
+                            placeholder: "Where the edit model should put it, e.g. top left",
+                            oninput: move |e: FormEvent| {
                                 page.write().edit_lettering(panel, |rows| {
-                                    if let Some(row) = rows.get_mut(index) { row.placement.clear(); }
+                                    if let Some(row) = rows.get_mut(index) { row.placement = e.value(); }
                                 });
                                 save.call(());
-                            }
+                            },
                         }
-                    }
-                    input {
-                        class: "comic-input",
-                        r#type: "text",
-                        value: "{row.placement}",
-                        aria_label: "Panel {number}, lettering {index + 1} placement",
-                        placeholder: "Image edit placement note",
-                        oninput: move |e: FormEvent| {
-                            page.write().edit_lettering(panel, |rows| {
-                                if let Some(row) = rows.get_mut(index) { row.placement = e.value(); }
-                            });
-                            save.call(());
-                        },
+                        }
                     }
                 }
             }
