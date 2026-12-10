@@ -143,9 +143,13 @@ Backups hold the `comics` folder too, except the page images in `renders`: they 
 
 ## The Comic menu and the three steps
 
-The **Comic** menu under the comic picker holds **New comic**, **Import script**, **Rename**, **Export draft**, **Export approved** and **Delete comic**. Deleting a comic takes its pages and renders with it and asks first. The original comic cannot be renamed or deleted.
+The **Comic** menu under the comic picker holds **New comic**, **Import script**, **Import images**, **Rename**, **Export draft**, **Export approved** and **Delete comic**. Deleting a comic takes its pages and renders with it and asks first. The original comic cannot be renamed or deleted.
 
 Under the inspector the work is laid out as three steps that stay in place: **1 Art** (Prose or Moss layout, **Generate page**, and what to draw in the art), **2 Lettering** (**Apply lettering**, **Run image edit**, **Clean art**) and **3 Review** (**Approve page**). A step that cannot run yet is greyed out; hold the mouse over it to read why.
+
+## Import finished pages
+
+If you already have finished pictures, open the **Comic** menu and choose **Import images**. Pick one or more PNG, JPEG, WebP, GIF or BMP files. Each becomes a page of the open comic, named after its file and added after the pages already there, in file-name order (`2` before `10`). The page is one panel shaped like the picture, and the picture is its preferred render, so it appears in the page list and in exports straight away. Files that are not images, or are larger than 64 MiB, are left out and named in the message. The whole picture counts as one panel even when it shows several.
 
 ## Page order and undo
 

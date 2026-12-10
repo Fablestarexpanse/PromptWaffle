@@ -86,6 +86,7 @@ fn take_label(render: &comic::Render, number: usize) -> String {
         Output::LetteringOverlay => "Lettered",
         Output::CleanArt => "Cleaned art",
         Output::Moss => "Moss art",
+        Output::Imported => "Imported",
         _ => "Prose art",
     };
     format!("{kind} {number}")
@@ -522,7 +523,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let edit_label = lettering_workflow.as_deref().unwrap_or("Choose an edit workflow");
     let proof = edit.as_ref().and_then(|(_, _, _, plan)| plan.as_ref()).filter(|plan| !plan.panels.is_empty());
     let changed_since_render = chosen.is_some_and(|render| {
-        !matches!(render.output, Output::LetteringEdit | Output::LetteringOverlay | Output::CleanArt) &&
+        !matches!(render.output, Output::LetteringEdit | Output::LetteringOverlay | Output::CleanArt | Output::Imported) &&
             page.read().prompt(render.output, &shared.read().style, &people.read()).as_deref() != Ok(render.prompt.as_str())
     });
     let active_panel = panel_texts.iter().find(|p| Some(p.0) == sel).cloned();
@@ -598,6 +599,37 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                 button { id: "comicImportScript", role: "menuitem",
                                     onclick: move |_| { menu.set(false); importing.set(true); },
                                     "Import script…" }
+                                button { id: "comicImportImages", role: "menuitem",
+                                    title: "Add finished pictures as pages of this comic, in file-name order",
+                                    onclick: move |_| {
+                                        menu.set(false);
+                                        spawn(async move {
+                                            let picked = rfd::AsyncFileDialog::new()
+                                                .set_title("Import finished pages")
+                                                .add_filter("Images", &["png", "jpg", "jpeg", "webp", "gif", "bmp"])
+                                                .pick_files().await;
+                                            let Some(picked) = picked else { return };
+                                            let files: Vec<_> = picked.iter().map(|file| file.path().to_path_buf()).collect();
+                                            let data = scope.peek().clone();
+                                            // The open page first, so a page not yet on disk keeps its place.
+                                            let result = comic::save_page(&data, &page.peek())
+                                                .and_then(|()| comic::import_images(&data, &files));
+                                            match result {
+                                                Ok((made, skipped)) => {
+                                                    shared.set(comic::load_comic(&data));
+                                                    let first = made.first().and_then(|name| comic::pages(&data).into_iter().find(|page| &page.name == name));
+                                                    if let Some(first) = first {
+                                                        open(first);
+                                                    }
+                                                    rail_version.with_mut(|version| *version = version.wrapping_add(1));
+                                                    let left_out = skipped.first().map(|(name, why)| format!(" {} left out ({name}: {why}).", skipped.len())).unwrap_or_default();
+                                                    ui.toast(if made.is_empty() { "error" } else { "success" }, format!("{} pages imported.{left_out}", made.len()));
+                                                }
+                                                Err(e) => ui.toast("error", format!("The images were not imported: {e}")),
+                                            }
+                                        });
+                                    },
+                                    "Import images…" }
                                 button { id: "comicRenameProject", role: "menuitem", disabled: original,
                                     title: if original { "The original comic keeps its name" } else { "Change this comic's title" },
                                     onclick: {
@@ -1109,7 +1141,9 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                     span {
                                         strong { "{label}" }
                                         if preferred { small { class: "comic-render-seed", "Preferred" } }
-                                        small { class: "comic-render-seed", "Seed {render.seed}" }
+                                        if render.output != Output::Imported {
+                                            small { class: "comic-render-seed", "Seed {render.seed}" }
+                                        }
                                     }
                                 }
                             }

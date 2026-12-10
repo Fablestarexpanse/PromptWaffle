@@ -9,7 +9,7 @@
 | Ctrl+Shift+C | Copy the compiled prompt |
 | Ctrl+N | New snippet |
 | Ctrl+F or / | Search snippets and tags |
-| Ctrl+Z | Undo the last change to the board |
+| Ctrl+Z | Undo the last change to the board, or to the open page in the Comic view |
 | Ctrl+Y | Redo what Ctrl+Z undid |
 | F6 or Shift+F6 | Move between the library, toolbar, board and prompt |
 | Escape | Close the menu or dialog on top |
