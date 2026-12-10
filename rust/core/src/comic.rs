@@ -4,9 +4,13 @@
 //! in the data folder. Coordinates are page pixels from the top-left, the
 //! same ones a Moss layout's boxes use.
 
+use crate::characters::Character;
 use crate::store::Store;
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use std::{fs, io, path::{Path, PathBuf}, sync::Mutex};
 
 /// A 2:3 page at the size Moss draws it.
 pub const WIDTH: f64 = 1024.0;
@@ -47,9 +51,204 @@ pub struct Layout {
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Page {
     pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    id: String,
     pub layout: Layout,
     #[serde(default)]
     pub texts: Vec<String>,
+    /// Shared scene notes for the panels on this page.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub scene: String,
+    /// An optional alternative to the comic's visual style for this page.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub style_override: String,
+    /// The characters on this page, in the order they are described.
+    #[serde(default)]
+    pub cast: Vec<Cast>,
+    /// How the characters compare: "her head reaches his chest".
+    #[serde(default)]
+    pub relation: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    lettering: Vec<Vec<Lettering>>,
+    #[serde(default)]
+    pub art_text: bool,
+    #[serde(default)]
+    pub art_sfx: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preferred_render: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    approval: Option<PageApproval>,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+struct PageApproval {
+    render: String,
+    revision: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Lettering {
+    pub kind: LetteringKind,
+    pub text: String,
+    #[serde(default)]
+    pub placement: String,
+    #[serde(default)]
+    pub tail: TailSide,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub speaker: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<LetteringPoint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tip: Option<LetteringPoint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tail_origin: Option<LetteringPoint>,
+    #[serde(default, skip_serializing_if = "LetteringStyle::is_auto")]
+    pub style: LetteringStyle,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LetteringStyle {
+    pub shape: String,
+    pub font_size: Option<u16>,
+    pub width: Option<u16>,
+    pub height: Option<u16>,
+    pub align: String,
+    pub treatment: String,
+    pub ink: String,
+    pub fill: String,
+    pub tail_style: String,
+    pub tail_width: Option<u16>,
+    pub outline_width: Option<u16>,
+    pub outline_color: String,
+}
+
+impl LetteringStyle {
+    fn is_auto(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// A point within the panel, expressed as fractions of its width and height.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LetteringPoint {
+    pub x: f64,
+    pub y: f64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TailSide {
+    #[default]
+    Auto,
+    Left,
+    Center,
+    Right,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LetteringKind {
+    #[default]
+    Balloon,
+    Thought,
+    Caption,
+    Sfx,
+}
+
+impl LetteringKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Balloon => "Speech balloon",
+            Self::Thought => "Thought bubble",
+            Self::Caption => "Caption",
+            Self::Sfx => "SFX",
+        }
+    }
+
+    pub fn has_tail(self) -> bool {
+        matches!(self, Self::Balloon | Self::Thought)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Output {
+    #[default]
+    Full,
+    Art,
+    LetteringEdit,
+    LetteringOverlay,
+    CleanArt,
+    Moss,
+}
+
+const OMIT_TEXT: &str = "Draw no speech balloons, captions, or dialogue text. Keep speaking characters' mouths closed.";
+const OMIT_SFX: &str = "Draw no lettered sound effects.";
+const OMIT_THOUGHTS: &str = "Draw no thought bubbles.";
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ArtPass {
+    text: bool,
+    sfx: bool,
+    layout: Layout,
+    skipped: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rows: Option<Vec<Vec<Lettering>>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct LetteringPlan {
+    pub width: f64,
+    pub height: f64,
+    pub panels: Vec<LetteringPanel>,
+    pub editable: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct LetteringPanel {
+    pub number: usize,
+    pub panel: usize,
+    pub bounds: Rect,
+    pub rows: Vec<LetteringPlanRow>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct LetteringPlanRow {
+    pub index: usize,
+    #[serde(flatten)]
+    pub row: Lettering,
+}
+
+impl std::ops::Deref for LetteringPlanRow {
+    type Target = Lettering;
+
+    fn deref(&self) -> &Self::Target {
+        &self.row
+    }
+}
+
+/// A character from the library on a page.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Cast {
+    /// The character's id (characterData.id); the description is read from
+    /// the library each time, so an edit there reaches every page.
+    pub id: String,
+    /// What holds on this page only: outfit, mood, what they carry.
+    #[serde(default)]
+    pub note: String,
+}
+
+/// How a character looks, for a page prompt: the Character Builder's
+/// fields that can be drawn. Its style, personality and tags are left out
+/// (the comic has one style; the rest is not visible).
+pub fn look(c: &Character) -> String {
+    let parts: Vec<&str> = ["gender", "age", "hair", "eyes", "clothing", "genitals"]
+        .iter()
+        .map(|k| c.get(k).trim())
+        .filter(|v| !v.is_empty())
+        .collect();
+    parts.join(", ")
 }
 
 /// What every page of the comic shares, kept in `comics/comic.json`.
@@ -65,7 +264,77 @@ pub struct Comic {
 
 impl Page {
     pub fn new(name: &str, layout: Layout) -> Page {
-        Page { name: name.into(), layout, texts: Vec::new() }
+        Page {
+            name: name.into(),
+            id: page_id(),
+            layout,
+            texts: Vec::new(),
+            scene: String::new(),
+            style_override: String::new(),
+            cast: Vec::new(),
+            relation: String::new(),
+            lettering: Vec::new(),
+            art_text: false,
+            art_sfx: false,
+            preferred_render: None,
+            approval: None,
+        }
+    }
+
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// Compare the editable page with the one that was last reviewed.
+    fn approval_revision(&self) -> String {
+        let content = serde_json::to_vec(&(
+            &self.layout, &self.texts, &self.cast, &self.relation, &self.lettering,
+            self.art_text, self.art_sfx,
+        )).expect("page content is serializable");
+        let direction = (self.scene.trim(), self.style_override.trim());
+        let mut digest = Sha256::new();
+        digest.update(content);
+        // Keep the original revision for saved pages without any art direction.
+        if direction != ("", "") {
+            digest.update([0]);
+            digest.update(serde_json::to_vec(&direction).expect("art direction is serializable"));
+        }
+        URL_SAFE_NO_PAD.encode(digest.finalize())
+    }
+
+    pub fn approved_render(&self) -> Option<&str> {
+        let approval = self.approval.as_ref()?;
+        (self.preferred_render.as_deref() == Some(approval.render.as_str())
+            && approval.revision == self.approval_revision()).then_some(&approval.render)
+    }
+
+    pub fn approve_render(&mut self, data: &Path, render: &str) -> io::Result<()> {
+        if !renders(data, self.id()).iter().any(|entry| entry.id == render)
+            || render_image(data, self.id(), render).is_none()
+        {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "This render is missing"));
+        }
+        self.preferred_render = Some(render.to_owned());
+        self.approval = Some(PageApproval {
+            render: render.to_owned(),
+            revision: self.approval_revision(),
+        });
+        Ok(())
+    }
+
+    pub fn clear_approval(&mut self) {
+        self.approval = None;
+    }
+
+    pub fn has_review(&self) -> bool {
+        self.approval.is_some()
+    }
+
+    /// Older pages receive an identity before their first render is sent.
+    pub fn ensure_id(&mut self) {
+        if !valid_page_id(&self.id) {
+            self.id = page_id();
+        }
     }
 
     pub fn text(&self, i: usize) -> &str {
@@ -79,12 +348,46 @@ impl Page {
         }
     }
 
-    /// `Layout::split`; the first half keeps the panel's text.
+    pub fn lettering(&self, panel: usize) -> &[Lettering] {
+        self.lettering.get(panel).map_or(&[], Vec::as_slice)
+    }
+
+    pub fn edit_lettering(&mut self, panel: usize, edit: impl FnOnce(&mut Vec<Lettering>)) {
+        if panel < self.layout.panels.len() {
+            self.lettering.resize_with(self.layout.panels.len(), Vec::new);
+            edit(&mut self.lettering[panel]);
+        }
+    }
+
+    /// Apply typography without touching the words, speaker, or any coordinates.
+    pub fn apply_lettering_style(
+        &mut self, panel: usize, index: usize, kind: LetteringKind,
+        style: &LetteringStyle, matching_on_page: bool,
+    ) {
+        if matching_on_page {
+            let Some(source) = self.lettering(panel).get(index) else { return };
+            let original = (source.kind, source.style.clone());
+            for row in self.lettering.iter_mut().flatten() {
+                if row.kind == original.0 && row.style == original.1 {
+                    row.kind = kind;
+                    row.style = style.clone();
+                }
+            }
+        } else if let Some(row) = self.lettering.get_mut(panel).and_then(|rows| rows.get_mut(index)) {
+            row.kind = kind;
+            row.style = style.clone();
+        }
+    }
+
+    /// `Layout::split`; the first half keeps the shot text and lettering.
     pub fn split(&mut self, i: usize, across: bool) -> bool {
         self.texts.resize(self.layout.panels.len(), String::new());
         let done = self.layout.split(i, across);
         if done {
             self.texts.insert(i + 1, String::new());
+            if i < self.lettering.len() {
+                self.lettering.insert(i + 1, Vec::new());
+            }
         }
         done
     }
@@ -95,55 +398,339 @@ impl Page {
         self.layout.add()
     }
 
-    /// Takes panel `i` and its text off the page.
+    /// Takes panel `i`, its shot text, and its lettering off the page.
     pub fn remove(&mut self, i: usize) {
         if i < self.layout.panels.len() {
             self.texts.resize(self.layout.panels.len(), String::new());
             self.layout.panels.remove(i);
             self.texts.remove(i);
+            if i < self.lettering.len() {
+                self.lettering.remove(i);
+            }
         }
     }
 
-    /// Another layout on the page. The texts go with the reading order:
-    /// what was panel 1 is panel 1 of the new layout. Texts past the new
-    /// layout's last panel are kept on that last panel, not dropped.
+    /// Shot text and lettering follow reading order into the new layout.
+    /// When it has fewer panels, its last panel receives the extra content.
     pub fn set_layout(&mut self, layout: Layout) {
-        let old: Vec<String> = self.layout.reading_order().iter().map(|&i| self.text(i).to_string()).collect();
         let order = layout.reading_order();
         let mut texts = vec![String::new(); layout.panels.len()];
-        for (n, text) in old.into_iter().enumerate() {
+        let mut lettering = vec![Vec::new(); layout.panels.len()];
+        for (n, from) in self.layout.reading_order().into_iter().enumerate() {
             let Some(&to) = order.get(n).or(order.last()) else { break };
+            let text = self.text(from);
             if !text.is_empty() {
                 if !texts[to].is_empty() {
                     texts[to].push('\n');
                 }
-                texts[to].push_str(&text);
+                texts[to].push_str(text);
             }
+            lettering[to].extend_from_slice(self.lettering(from));
         }
         self.layout = layout;
         self.texts = texts;
+        self.lettering = lettering;
     }
 
-    /// The whole page as one prompt: the comic's style, the panels in a
-    /// sentence, then each panel that has text as "Panel 2, middle-left: …",
-    /// with blank lines between.
-    pub fn full_prompt(&self, style: &str) -> String {
+    /// Adds the character to the page; false when it is already on it.
+    pub fn cast_add(&mut self, id: &str) -> bool {
+        let new = !id.is_empty() && self.cast.iter().all(|c| c.id != id);
+        if new {
+            self.cast.push(Cast { id: id.into(), note: String::new() });
+        }
+        new
+    }
+
+    /// One paragraph per character on the page that `people` still has:
+    /// "Name: look. This page's note". A character deleted from the library
+    /// has no paragraph.
+    pub fn cast_lines(&self, people: &[Character]) -> Vec<String> {
+        self.cast
+            .iter()
+            .filter_map(|cast| {
+                let c = people.iter().find(|c| c.id() == cast.id)?;
+                let said: Vec<String> = [look(c), cast.note.trim().to_string()].into_iter().filter(|p| !p.is_empty()).collect();
+                Some(format!("{}: {}", c.get("name"), said.join(". ")).trim_end_matches(": ").to_string())
+            })
+            .collect()
+    }
+
+    /// The whole page as one prompt, with blank lines between: the comic's
+    /// style, the characters, how they compare, the panels in a sentence,
+    /// then each panel that has text as "Panel 2, middle-left: …".
+    pub fn full_prompt(&self, style: &str, people: &[Character]) -> String {
+        self.prose_prompt(Output::Full, style, people)
+    }
+
+    pub fn prompt(&self, output: Output, style: &str, people: &[Character]) -> Result<String, String> {
+        match output {
+            Output::Moss => self.moss_prompt(style, people),
+            Output::LetteringOverlay => Ok(self.prose_prompt(Output::LetteringEdit, "", &[])),
+            _ => Ok(self.prose_prompt(output, style, people)),
+        }
+    }
+
+    fn in_art(&self, kind: LetteringKind) -> bool {
+        if kind == LetteringKind::Sfx { self.art_sfx } else { self.art_text }
+    }
+
+    fn art_instructions(&self) -> impl Iterator<Item = &'static str> {
+        [
+            (!self.art_text).then_some(OMIT_TEXT),
+            (!self.art_text).then_some(OMIT_THOUGHTS),
+            (!self.art_sfx).then_some(OMIT_SFX),
+        ].into_iter().flatten()
+    }
+
+    /// The inputs to lettering that are tied to an individual art render.
+    pub fn art_pass(&self) -> ArtPass {
+        ArtPass {
+            text: self.art_text,
+            sfx: self.art_sfx,
+            layout: self.layout.clone(),
+            skipped: self.prose_prompt(Output::LetteringEdit, "", &[]),
+            rows: Some(self.lettering.clone()),
+        }
+    }
+
+    /// Use the selected image's switches. Revised lettering can go on that
+    /// image while its geometry still matches. If the layout was replaced,
+    /// use the lettering written for that render's original panel order.
+    pub fn lettering_for_render(&self, render: &Render) -> Option<String> {
+        if let Some(pass) = &render.art_pass {
+            if !self.same_art_geometry(pass) && pass.rows.is_none() {
+                return Some(pass.skipped.clone());
+            }
+        }
+        Some(self.lettering_source(render)?.prose_prompt(Output::LetteringEdit, "", &[]))
+    }
+
+    pub fn lettering_plan(&self, render: &Render) -> Option<LetteringPlan> {
+        let page = self.lettering_source(render)?;
+        let panels = page.layout.reading_order().into_iter().enumerate().filter_map(|(n, i)| {
+            let rows: Vec<_> = page.lettering(i).iter()
+                .enumerate()
+                .filter(|(_, row)| !row.text.trim().is_empty() && !page.in_art(row.kind))
+                .map(|(index, row)| LetteringPlanRow { index, row: row.clone() })
+                .collect();
+            (!rows.is_empty()).then_some(LetteringPanel { number: n + 1, panel: i, bounds: page.layout.panels[i], rows })
+        }).collect();
+        let editable = render.art_pass.as_ref().is_none_or(|pass| self.same_art_geometry(pass));
+        Some(LetteringPlan { width: page.layout.width, height: page.layout.height, panels, editable })
+    }
+
+    fn same_art_geometry(&self, pass: &ArtPass) -> bool {
+        pass.layout.panels == self.layout.panels && pass.layout.width == self.layout.width
+            && pass.layout.height == self.layout.height
+    }
+
+    fn lettering_source(&self, render: &Render) -> Option<Page> {
+        let mut page = self.clone();
+        let (text, sfx) = match &render.art_pass {
+            Some(pass) => {
+                if !self.same_art_geometry(pass) {
+                    page.layout = pass.layout.clone();
+                    page.lettering = pass.rows.as_ref()?.clone();
+                }
+                (pass.text, pass.sfx)
+            }
+            // Older art outputs recorded the exclusions in the sent prompt.
+            None if render.output == Output::Art => sent_switches(&render.prompt),
+            None if render.output == Output::Moss => {
+                let json: serde_json::Value = serde_json::from_str(&render.prompt).ok()?;
+                sent_switches(json["summary"]["caption"].as_str()?)
+            }
+            None => return None,
+        };
+        page.art_text = text;
+        page.art_sfx = sfx;
+        Some(page)
+    }
+
+    fn effective_style<'a>(&'a self, comic_style: &'a str) -> &'a str {
+        let style = self.style_override.trim();
+        if style.is_empty() { comic_style.trim() } else { style }
+    }
+
+    fn scene_direction(&self) -> Option<String> {
+        let scene = self.scene.trim();
+        (!scene.is_empty()).then(|| format!("Scene direction: {scene}"))
+    }
+
+    fn prose_prompt(&self, output: Output, style: &str, people: &[Character]) -> String {
         let places = self.layout.places();
         let mut parts = Vec::new();
-        if !style.trim().is_empty() {
-            parts.push(style.trim().to_string());
-        }
-        if !self.layout.panels.is_empty() {
-            parts.push(self.layout.sentence());
+        if output != Output::LetteringEdit {
+            let style = self.effective_style(style);
+            if !style.is_empty() {
+                parts.push(style.to_string());
+            }
+            parts.extend(self.scene_direction());
+            parts.extend(self.cast_lines(people));
+            if !self.relation.trim().is_empty() {
+                parts.push(self.relation.trim().to_string());
+            }
+            if !self.layout.panels.is_empty() {
+                parts.push(self.layout.sentence());
+            }
+            if output == Output::Art {
+                parts.extend(self.art_instructions().map(str::to_string));
+            }
         }
         for (n, &i) in self.layout.reading_order().iter().enumerate() {
-            let text = self.text(i).trim();
-            if !text.is_empty() {
-                parts.push(format!("Panel {}, {}: {text}", n + 1, places[i]));
+            let heading = format!("Panel {}, {}:", n + 1, places[i]);
+            let shot = self.text(i).trim();
+            let mut panel = if output != Output::LetteringEdit && !shot.is_empty() {
+                vec![format!("{heading} {shot}")]
+            } else {
+                vec![heading]
+            };
+            for row in self.lettering(i).iter().filter(|row| !row.text.trim().is_empty()) {
+                let in_art = self.in_art(row.kind);
+                let placement = match row.placement.trim() {
+                    "" if row.kind.has_tail() => "top third",
+                    placement => placement,
+                };
+                if output == Output::Art && !in_art && row.kind.has_tail() {
+                    let space = "Leave some simple, low-detail background in the upper third.".to_string();
+                    if !panel.contains(&space) {
+                        panel.push(space);
+                    }
+                }
+                if output == Output::Full || (output == Output::Art && in_art) || (output == Output::LetteringEdit && !in_art) {
+                    let label = row.kind.label();
+                    let label = if placement.is_empty() { label.to_string() } else { format!("{label} ({placement})") };
+                    let label = if row.kind.has_tail() && !row.speaker.trim().is_empty() {
+                        format!("{label} for {}", row.speaker.trim())
+                    } else {
+                        label
+                    };
+                    panel.push(format!("{label}: \"{}\"", row.text.trim()));
+                }
             }
+            if panel.len() > 1 || (output != Output::LetteringEdit && !shot.is_empty()) {
+                parts.push(panel.join("\n"));
+            }
+        }
+        if output == Output::LetteringEdit && !parts.is_empty() {
+            parts.insert(0, "Add the following lettering to the existing comic page. Keep the artwork, characters, panel layout, and any existing lettering intact.".into());
         }
         parts.join("\n\n")
     }
+
+    /// A compact OpenMOSS layout. The page and its lettering use one
+    /// coordinate system, with zero at the centre of the image.
+    pub fn moss_prompt(&self, style: &str, people: &[Character]) -> Result<String, String> {
+        let Layout { width, height, panels, .. } = &self.layout;
+        let (width, height) = (*width, *height);
+        if ![width, height].into_iter().all(|size| size.is_finite() && size > 0.0 && size % 16.0 == 0.0 && size <= i32::MAX as f64) {
+            return Err("Moss needs page dimensions that are positive multiples of 16.".into());
+        }
+        if panels.is_empty() {
+            return Err("Add a panel to make a Moss layout.".into());
+        }
+
+        let splash = panels.len() == 1;
+        let framing = if splash {
+            "One continuous full-page illustration in a single frame. The scene extends across the image without insets, split views, portraits outside the scene, or internal borders."
+        } else {
+            "Draw a comic page with clear panel borders and gutters."
+        };
+        let mut summary = vec![framing.into(), self.effective_style(style).to_string()];
+        if !splash {
+            summary.push(self.layout.sentence());
+        }
+        summary.extend(self.scene_direction());
+        summary.extend(self.cast_lines(people));
+        summary.push(self.relation.trim().into());
+        summary.extend(self.art_instructions().map(str::to_string));
+        if self.art_text || self.art_sfx {
+            summary.push("Render the supplied lettering exactly as written, preserving its line breaks. Add no other lettering.".into());
+        } else {
+            summary.push("Deliver finished artwork only. Any displays, signs, and documents in the scene use pictograms, light, or abstract marks instead of writing.".into());
+        }
+        summary.retain(|part| !part.is_empty());
+
+        let places = self.layout.places();
+        let mut items = Vec::new();
+        for (n, i) in self.layout.reading_order().into_iter().enumerate() {
+            let panel = panels[i];
+            let bbox = moss_box(panel, width, height)
+                .ok_or_else(|| format!("Panel {} needs a positive area inside the page.", n + 1))?;
+            let mut caption = if splash { "One uninterrupted scene.".into() } else { format!("Panel {}, {}.", n + 1, places[i]) };
+            let shot = self.text(i).trim();
+            if !shot.is_empty() {
+                caption.push(' ');
+                caption.push_str(shot);
+            }
+            let rows: Vec<_> = self.lettering(i).iter().filter(|row| !row.text.trim().is_empty()).collect();
+            if !self.art_text && rows.iter().any(|row| row.kind.has_tail()) {
+                caption.push_str(" Leave room for an uncluttered, low-detail background in the upper third.");
+            }
+            items.push(json!({"label": "object", "caption": caption, "bbox": bbox}));
+
+            for sfx in [false, true] {
+                let band: Vec<_> = rows.iter().copied()
+                    .filter(|row| (row.kind == LetteringKind::Sfx) == sfx && self.in_art(row.kind))
+                    .collect();
+                let count = band.len() as f64;
+                for (position, row) in band.into_iter().enumerate() {
+                    let (left, top, span, band_height) = if sfx { (0.40, 0.68, 0.56, 0.26) } else { (0.04, 0.04, 0.92, 0.25) };
+                    let slot = span / count;
+                    let area = Rect {
+                        x: panel.x + (left + position as f64 * slot) * panel.w,
+                        y: panel.y + top * panel.h,
+                        w: slot * 0.90 * panel.w,
+                        h: band_height * panel.h,
+                    };
+                    let bbox = moss_box(area, width, height)
+                        .ok_or_else(|| format!("Lettering in panel {} needs more room.", n + 1))?;
+                    let mut caption = match row.kind {
+                        LetteringKind::Balloon => "White oval speech balloon with a black outline, a tail toward the speaker, and legible comic lettering".to_string(),
+                        LetteringKind::Thought => "White cloud-shaped thought bubble with a black outline and a trail of small dots toward the thinker".to_string(),
+                        LetteringKind::Caption => "Rectangular caption box with legible comic lettering".to_string(),
+                        LetteringKind::Sfx => "Lettered comic sound effect with a clear outline".to_string(),
+                    };
+                    if !row.placement.trim().is_empty() {
+                        caption.push_str(", ");
+                        caption.push_str(row.placement.trim());
+                    }
+                    items.push(json!({"label": "text", "caption": caption, "text": row.text, "bbox": bbox}));
+                }
+            }
+        }
+
+        Ok(json!({
+            "summary": {"caption": summary.join("\n\n"), "canvas": if splash { "single" } else { "multi_panel" }},
+            "items": items,
+            "bbox_coord_space": "abs_centralized",
+            "bbox_format": "yxyx",
+        }).to_string())
+    }
+}
+
+fn sent_switches(caption: &str) -> (bool, bool) {
+    let omitted = |directive| caption.split("\n\n").any(|part| part.trim() == directive);
+    (!omitted(OMIT_TEXT), !omitted(OMIT_SFX))
+}
+
+fn moss_box(rect: Rect, width: f64, height: f64) -> Option<[i32; 4]> {
+    let (right, bottom) = (rect.right(), rect.bottom());
+    if !(0.0 <= rect.x && rect.x < right && right <= width
+        && 0.0 <= rect.y && rect.y < bottom && bottom <= height) {
+        return None;
+    }
+    // Match the OpenMOSS compiler's enclosing pixel edges before centering.
+    let round_edge = |edge: f64| (edge * 1e9).round() / 1e9;
+    let mid_x = width as i32 / 2;
+    let mid_y = height as i32 / 2;
+    let bbox = [
+        round_edge(rect.y).floor() as i32 - mid_y,
+        round_edge(rect.x).floor() as i32 - mid_x,
+        round_edge(bottom).ceil() as i32 - mid_y,
+        round_edge(right).ceil() as i32 - mid_x,
+    ];
+    (bbox[0] < bbox[2] && bbox[1] < bbox[3]).then_some(bbox)
 }
 
 /// "one" to "twelve", then digits.
@@ -499,9 +1086,11 @@ pub fn load_page(data: &Path) -> Page {
     }
 }
 
-/// A new page: "Page N" with the first N no page's name starts with,
-/// on `layout`, its panels empty. It is written at once.
-pub fn new_page(data: &Path, layout: Layout) -> std::io::Result<Page> {
+/// A new page: "Page N" with the first N no page's name starts with. It
+/// takes `from`'s layout, characters with their notes, and relation line
+/// (the next page mostly has the same people); its panels are empty. It is
+/// written at once.
+pub fn new_page(data: &Path, from: &Page) -> std::io::Result<Page> {
     let taken: Vec<String> = pages(data).into_iter().map(|p| p.name.to_lowercase()).collect();
     // "Page 2: the kitchen" has taken 2 as well.
     let has = |n: usize| {
@@ -509,7 +1098,11 @@ pub fn new_page(data: &Path, layout: Layout) -> std::io::Result<Page> {
         taken.iter().any(|t| t.strip_prefix(&start).is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_digit())))
     };
     let n = (1..).find(|&n| !has(n)).unwrap_or(1);
-    let page = Page::new(&format!("Page {n}"), layout);
+    let mut page = Page::new(&format!("Page {n}"), from.layout.clone());
+    page.cast = from.cast.clone();
+    page.relation = from.relation.clone();
+    page.art_text = from.art_text;
+    page.art_sfx = from.art_sfx;
     save_page(data, &page)?;
     Ok(page)
 }
@@ -527,20 +1120,184 @@ pub fn rename_page(data: &Path, page: &mut Page, name: &str) -> std::io::Result<
     if !old.eq_ignore_ascii_case(&new) && folder.join(&new).exists() {
         return refuse("Another page has that name");
     }
-    page.name = name.to_string();
-    save_page(data, page)?;
+    let mut renamed = page.clone();
+    renamed.name = name.to_string();
+    save_page(data, &renamed)?;
     if !old.eq_ignore_ascii_case(&new) {
         let _ = std::fs::remove_file(folder.join(old));
     }
+    *page = renamed;
     Ok(())
 }
 
 pub fn delete_page(data: &Path, name: &str) -> std::io::Result<()> {
-    std::fs::remove_file(dir(data, "pages").join(file_name(name)))
+    let _guard = RENDER_FILES.lock().map_err(|_| io::Error::other("The render store is unavailable"))?;
+    let file = dir(data, "pages").join(file_name(name));
+    let page = fs::read_to_string(&file).ok().and_then(|s| serde_json::from_str::<Page>(&s).ok());
+    fs::remove_file(file)?;
+    if let Some(page) = page.filter(|p| valid_page_id(p.id())) {
+        // If the filesystem refuses cleanup, there is no page left to claim
+        // the old images. A new page with the same name has a different id.
+        let _ = fs::remove_dir_all(dir(data, "renders").join(page.id()));
+    }
+    Ok(())
 }
 
 pub fn save_page(data: &Path, page: &Page) -> std::io::Result<()> {
     let folder = dir(data, "pages");
     std::fs::create_dir_all(&folder)?;
-    Store::write_json(&folder.join(file_name(&page.name)), &serde_json::to_value(page)?)
+    let mut value = serde_json::to_value(page)?;
+    if page.approved_render().is_none() {
+        value.as_object_mut().expect("page is a JSON object").remove("approval");
+    }
+    Store::write_json(&folder.join(file_name(&page.name)), &value)
+}
+
+fn page_id() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    format!("{:016x}", std::collections::hash_map::RandomState::new().build_hasher().finish())
+}
+
+fn valid_page_id(id: &str) -> bool {
+    id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn valid_render_id(id: &str) -> bool {
+    id.len() == 10 && id.bytes().all(|b| b.is_ascii_digit())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum RenderImage {
+    Png,
+    Jpeg,
+    Webp,
+    Gif,
+    Bmp,
+}
+
+impl RenderImage {
+    fn of(image: &[u8]) -> Option<Self> {
+        match image {
+            [137, 80, 78, 71, 13, 10, 26, 10, ..] => Some(Self::Png),
+            [255, 216, 255, ..] => Some(Self::Jpeg),
+            [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some(Self::Webp),
+            [b'G', b'I', b'F', b'8', b'7' | b'9', b'a', ..] => Some(Self::Gif),
+            [b'B', b'M', ..] => Some(Self::Bmp),
+            _ => None,
+        }
+    }
+
+    fn mime(self) -> &'static str {
+        match self {
+            Self::Png => "image/png",
+            Self::Jpeg => "image/jpeg",
+            Self::Webp => "image/webp",
+            Self::Gif => "image/gif",
+            Self::Bmp => "image/bmp",
+        }
+    }
+
+    fn file_name(self) -> &'static str {
+        match self {
+            Self::Png => "image.png",
+            Self::Jpeg => "image.jpg",
+            Self::Webp => "image.webp",
+            Self::Gif => "image.gif",
+            Self::Bmp => "image.bmp",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Render {
+    pub id: String,
+    pub output: Output,
+    pub prompt: String,
+    pub seed: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    art_pass: Option<ArtPass>,
+    image: RenderImage,
+}
+
+impl Render {
+    pub fn cleanup_pass(&self) -> Option<&ArtPass> {
+        self.art_pass.as_ref().filter(|pass| {
+            matches!(self.output, Output::Art | Output::Moss | Output::CleanArt) && !pass.text && !pass.sfx
+        })
+    }
+}
+
+// A page deletion and a returning render from the same process must agree
+// on whether the page still exists. A later result must not recreate it.
+static RENDER_FILES: Mutex<()> = Mutex::new(());
+
+/// Stores each image in its own folder. The metadata is published last so
+/// an interrupted write never appears in the render strip.
+pub fn save_render(data: &Path, page_id: &str, output: Output, prompt: &str, seed: u64, art_pass: Option<ArtPass>, bytes: &[u8]) -> io::Result<Render> {
+    save_render_with_workflow(data, page_id, output, prompt, seed, art_pass, None, bytes)
+}
+
+pub fn save_render_with_workflow(data: &Path, page_id: &str, output: Output, prompt: &str, seed: u64, art_pass: Option<ArtPass>, workflow: Option<String>, bytes: &[u8]) -> io::Result<Render> {
+    let _guard = RENDER_FILES.lock().map_err(|_| io::Error::other("The render store is unavailable"))?;
+    let image = RenderImage::of(bytes).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "The render is not a supported image"))?;
+    if !valid_page_id(page_id) || !pages(data).iter().any(|page| page.id() == page_id) {
+        return Err(io::Error::new(io::ErrorKind::NotFound, "The page for this render no longer exists"));
+    }
+    let root = dir(data, "renders").join(page_id);
+    fs::create_dir_all(&root)?;
+    let last = fs::read_dir(&root)?
+        .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse::<u32>().ok())
+        .max().unwrap_or(0);
+    let mut dirs = (last..u32::MAX).map(|n| format!("{:010}", n + 1));
+    let (id, folder) = loop {
+        let id = dirs.next().ok_or_else(|| io::Error::other("This page has run out of render numbers"))?;
+        let folder = root.join(&id);
+        match fs::create_dir(&folder) {
+            Ok(()) => break (id, folder),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    };
+    let render = Render { id, output, prompt: prompt.into(), seed, workflow, art_pass, image };
+    fs::write(folder.join(image.file_name()), bytes)?;
+    Store::write_json(&folder.join("render.json"), &serde_json::to_value(&render)?)?;
+    Ok(render)
+}
+
+pub fn renders(data: &Path, page_id: &str) -> Vec<Render> {
+    if !valid_page_id(page_id) {
+        return Vec::new();
+    }
+    let mut all: Vec<Render> = fs::read_dir(dir(data, "renders").join(page_id))
+        .into_iter().flatten().flatten()
+        .filter_map(|entry| {
+            let id = entry.file_name();
+            let id = id.to_str().filter(|id| valid_render_id(id))?;
+            read_render(data, page_id, id)
+        }).collect();
+    all.sort_by(|a, b| b.id.cmp(&a.id));
+    all
+}
+
+fn read_render(data: &Path, page_id: &str, id: &str) -> Option<Render> {
+    let folder = dir(data, "renders").join(page_id).join(id);
+    let render: Render = serde_json::from_str(&fs::read_to_string(folder.join("render.json")).ok()?).ok()?;
+    (render.id == id && folder.join(render.image.file_name()).is_file()).then_some(render)
+}
+
+/// Only application-owned raster assets under this library are served to the webview.
+pub fn render_image(data: &Path, page_id: &str, id: &str) -> Option<(PathBuf, &'static str)> {
+    if !valid_page_id(page_id) || !valid_render_id(id) {
+        return None;
+    }
+    let root = dir(data, "renders");
+    let render = read_render(data, page_id, id)?;
+    let path = root.join(page_id).join(id).join(render.image.file_name()).canonicalize().ok()?;
+    if !path.starts_with(root.canonicalize().ok()?) {
+        return None;
+    }
+    Some((path, render.image.mime()))
 }

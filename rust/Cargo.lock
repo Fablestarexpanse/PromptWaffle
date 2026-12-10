@@ -3459,6 +3459,7 @@ dependencies = [
  "dioxus",
  "promptwaffle-core",
  "rfd",
+ "serde",
  "serde_json",
  "tokio",
  "ureq",

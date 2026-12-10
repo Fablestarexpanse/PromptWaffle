@@ -41,6 +41,11 @@ fn walk(dir: &Path, zip_dir: &str, out: &mut Vec<(String, Option<PathBuf>)>) -> 
         let entry = entry?;
         let name = format!("{zip_dir}/{}", entry.file_name().to_string_lossy());
         if entry.file_type()?.is_dir() {
+            // Comic renders are pictures ComfyUI made, megabytes each; a
+            // backup holds what was written (pages, layouts, styles).
+            if entry.file_name() == "renders" && zip_dir.ends_with("comics") {
+                continue;
+            }
             out.push((format!("{name}/"), None));
             walk(&entry.path(), &name, out)?;
         } else {
@@ -59,25 +64,35 @@ pub fn export(data: &Path, out: &Path, ms: i64, app_version: &str) -> io::Result
             walk(&dir, folder, &mut entries)?;
         }
     }
-    // Build in memory first, so a failure leaves no half-written file.
-    let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
-    let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-    for (name, file) in entries {
-        match file {
-            None => zip
-                .add_directory(name.trim_end_matches('/'), opts)
-                .map_err(io::Error::other)?,
-            Some(path) => {
-                zip.start_file(name, opts).map_err(io::Error::other)?;
-                zip.write_all(&fs::read(path)?)?;
+    // Written beside `out` and renamed, so a failure leaves no half-written
+    // file and nothing is held in memory.
+    let mut name = out.file_name().unwrap_or_default().to_owned();
+    name.push(".part");
+    let part = out.with_file_name(name);
+    let result = (|| {
+        let mut zip = zip::ZipWriter::new(fs::File::create(&part)?);
+        let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        for (name, file) in entries {
+            match file {
+                None => zip
+                    .add_directory(name.trim_end_matches('/'), opts)
+                    .map_err(io::Error::other)?,
+                Some(path) => {
+                    zip.start_file(name, opts).map_err(io::Error::other)?;
+                    io::copy(&mut fs::File::open(path)?, &mut zip)?;
+                }
             }
         }
+        zip.start_file("export_manifest.json", opts)
+            .map_err(io::Error::other)?;
+        zip.write_all(crate::store::to_json(&manifest(data, ms, app_version)).as_bytes())?;
+        zip.finish().map_err(io::Error::other)?.sync_all()?;
+        fs::rename(&part, out)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&part);
     }
-    zip.start_file("export_manifest.json", opts)
-        .map_err(io::Error::other)?;
-    zip.write_all(crate::store::to_json(&manifest(data, ms, app_version)).as_bytes())?;
-    let bytes = zip.finish().map_err(io::Error::other)?.into_inner();
-    fs::write(out, bytes)
+    result
 }
 
 /// Where an entry goes under `data`, or None when it would land outside

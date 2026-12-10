@@ -26,7 +26,7 @@ Deleting a snippet, folder or board is permanent. Back up first if you are unsur
 
 In the app menu (⋯ at the top of the library):
 
-- **Back up…** writes everything to one ZIP file.
+- **Back up…** writes everything to one ZIP file, except comic page images (`comics/renders`), which are large.
 - **Restore backup…** reads a ZIP back in.
 - **Verify backup** checks a ZIP without restoring it.
 

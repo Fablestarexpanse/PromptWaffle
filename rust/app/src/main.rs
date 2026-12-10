@@ -9,6 +9,8 @@ mod board;
 mod board_markup;
 mod characters;
 mod comic;
+mod comic_lettering;
+mod comic_production;
 mod dialogs;
 mod generate;
 mod icons;
@@ -247,8 +249,9 @@ fn Main(generation: u32) -> Element {
     let more_open = *ui.sort_menu_open.read();
     let ascending = *ui.sort_ascending.read();
     let workflow = *ui.workflow_view.read();
+    let comic = *ui.comic_view.read();
     let mut library_open = use_signal(|| false);
-    let rail = workflow && !library_open();
+    let rail = (workflow || comic) && !library_open();
     // #sidebarExpandBtn: widens the sidebar (`sidebar-expanded`).
     let mut wide = use_signal(|| false);
     let mut menu_btn: Signal<Option<std::rc::Rc<MountedData>>> = use_signal(|| None);
@@ -262,9 +265,9 @@ fn Main(generation: u32) -> Element {
                 ui.sort_menu_open.set(false);
             },
             aside { class: match (rail, wide()) { (true, _) => "sidebar rail", (false, true) => "sidebar sidebar-expanded", (false, false) => "sidebar" },
-                // In the Workflow view the library folds to a rail, so the
-                // editor gets the width; one button brings it back.
-                if workflow {
+                // The editors use the width of the window. One button brings
+                // the shared library back when it is needed.
+                if workflow || comic {
                     button {
                         id: "libraryRailBtn",
                         class: "sidebar-rail-btn",

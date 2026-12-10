@@ -8,3 +8,5 @@
 4. **Add to board** puts the character on the open board as a card. If the character has a picture, the card shows its first picture at the left edge.
 
 From the builder you can also duplicate or delete a character, copy its prompt, and export it as Markdown.
+
+From **Comic → Page → Art direction**, **New character** opens the same builder. Choose **Save and add to page** to save the character and add them to that page’s cast.

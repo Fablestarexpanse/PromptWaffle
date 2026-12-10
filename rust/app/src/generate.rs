@@ -7,7 +7,8 @@ use crate::icons::Icon;
 use crate::ui::Ui;
 use base64::Engine;
 use dioxus::prelude::*;
-use pw_core::comfy::{self, Run, SeedMode, Settings, Target};
+use pw_core::comfy::{self, LetteringWorkflow, Run, SeedMode, Settings, Target};
+use pw_core::comic::{ArtPass, Output};
 use serde_json::{json, Map, Value};
 use std::hash::{BuildHasher, Hasher};
 use std::time::Duration;
@@ -35,8 +36,15 @@ pub struct Gen {
     pub open: bool,
     pub settings: Settings,
     pub workflow: Option<Map<String, Value>>,
+    pub lettering: Option<LetteringWorkflow>,
+    /// The queue request is in flight and has not returned a run id yet.
+    submitting: bool,
     /// The id of the run being waited for.
     pub running: Option<String>,
+    /// Origin of the current or most recently submitted comic run.
+    pub comic_page: Option<String>,
+    /// Page and render identifiers for the most recent image saved to a page.
+    pub last_comic_render: Option<(String, String)>,
     /// The status line and whether it is an error.
     pub status: String,
     pub failed: bool,
@@ -53,8 +61,28 @@ impl Gen {
         Gen {
             settings,
             workflow: comfy::load_workflow(data),
+            lettering: comfy::load_lettering_workflow(data),
             ..Default::default()
         }
+    }
+
+    pub fn busy(&self) -> bool {
+        self.submitting || self.running.is_some()
+    }
+
+    pub(crate) fn workflow_label(&self) -> Option<String> {
+        let workflow = self.workflow.as_ref()?;
+        if let Some(name) = &self.settings.workflow_name {
+            return Some(name.clone());
+        }
+        // Older saved graphs and queue history can lack the editor's title.
+        let model = workflow.values().find_map(|node| {
+            ["unet_name", "ckpt_name"].into_iter().find_map(|key| node["inputs"][key].as_str())
+        });
+        Some(match model.and_then(|path| path.rsplit(['/', '\\']).next()) {
+            Some(file) => format!("Unnamed · {}", file.trim_end_matches(".safetensors")),
+            None => "Unnamed workflow".into(),
+        })
     }
 
     /// Where the prompt goes: the saved choice if the workflow still has
@@ -105,6 +133,35 @@ fn post_json(address: &str, path: &str, body: &Value) -> Result<(u16, Value), St
     Ok((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
 }
 
+fn upload_page(address: &str, file: &std::path::Path, mime: &str, filename: &str) -> Result<String, String> {
+    let image = std::fs::read(file).map_err(|e| format!("Could not read the selected render: {e}"))?;
+    let boundary = format!("promptwaffle-{:016x}", random_seed());
+    let folder = "promptwaffle/comics";
+    let mut body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"type\"\r\n\r\ninput\r\n\
+         --{boundary}\r\nContent-Disposition: form-data; name=\"subfolder\"\r\n\r\n{folder}\r\n\
+         --{boundary}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"{filename}\"\r\nContent-Type: {mime}\r\n\r\n"
+    ).into_bytes();
+    body.extend(image);
+    body.extend(format!("\r\n--{boundary}--\r\n").as_bytes());
+    let mut response = agent().post(&format!("{}/upload/image", comfy::base(address)))
+        .header("Content-Type", format!("multipart/form-data; boundary={boundary}"))
+        .send(body.as_slice()).map_err(|e| unreachable(address, e))?;
+    if !response.status().is_success() {
+        return Err(format!("ComfyUI could not accept the selected image (HTTP {}).", response.status().as_u16()));
+    }
+    let reply: Value = serde_json::from_str(&response.body_mut().read_to_string().unwrap_or_default())
+        .map_err(|_| "ComfyUI gave no image name for the uploaded page.")?;
+    let name = reply["name"].as_str().filter(|name| {
+        !name.is_empty() && !name.contains(['/', '\\', ':']) && *name != "." && *name != ".."
+    });
+    if let Some(name) = name.filter(|_| reply["type"] == "input" && reply["subfolder"] == folder) {
+        Ok(format!("{folder}/{name}"))
+    } else {
+        Err("ComfyUI gave an unexpected path for the uploaded page.".into())
+    }
+}
+
 fn fetch_shot(address: &str, image: &comfy::Image, prompt: &str, seed: u64) -> Option<Shot> {
     let mut r = agent().get(&comfy::view_url(address, image)).call().ok()?;
     if r.status() != 200 {
@@ -137,6 +194,29 @@ fn save_settings(mut ui: Ui) {
     }
 }
 
+pub(crate) fn set_seed(mut ui: Ui, value: &str) {
+    if let Ok(seed) = value.trim().parse::<u64>() {
+        ui.gen.write().settings.seed = SeedMode::Hold.next(seed, 0);
+        save_settings(ui);
+    } else {
+        ui.gen.write();
+    }
+}
+
+pub(crate) fn set_seed_mode(mut ui: Ui, mode: SeedMode) {
+    ui.gen.write().settings.seed_mode = mode;
+    save_settings(ui);
+}
+
+pub(crate) fn reuse_seed(mut ui: Ui, seed: u64) {
+    {
+        let mut g = ui.gen.write();
+        g.settings.seed = seed;
+        g.settings.seed_mode = SeedMode::Hold;
+    }
+    save_settings(ui);
+}
+
 /// Take the workflow ComfyUI last ran as the one to generate with.
 fn use_last_run(ui: Ui) {
     let address = ui.gen.peek().settings.address.clone();
@@ -150,12 +230,12 @@ fn use_last_run(ui: Ui) {
             Ok(None) => return say(ui, "ComfyUI has no finished run yet. Run your workflow once in ComfyUI, then try again.", true),
             Err(e) => return say(ui, e, true),
         };
-        adopt(ui, workflow);
+        adopt(ui, workflow, None);
     });
 }
 
 /// Keep `workflow` as the one to generate with.
-fn adopt(mut ui: Ui, workflow: serde_json::Map<String, Value>) {
+fn adopt(mut ui: Ui, workflow: serde_json::Map<String, Value>, name: Option<String>) {
     let data = ui.data.peek().clone();
     if let Err(e) = comfy::save_workflow(&data, &workflow) {
         return say(ui, format!("Could not save the workflow: {e}"), true);
@@ -164,11 +244,41 @@ fn adopt(mut ui: Ui, workflow: serde_json::Map<String, Value>) {
     {
         let mut g = ui.gen.write();
         g.workflow = Some(workflow);
+        g.settings.workflow_name = name;
         // A new workflow has its own nodes: the old choice may not fit.
         g.settings.target = None;
     }
     save_settings(ui);
     say(ui, format!("Workflow loaded: {nodes} nodes."), false);
+}
+
+fn set_lettering_workflow(mut ui: Ui, workflow: LetteringWorkflow) -> bool {
+    let result = comfy::save_lettering_workflow(&ui.data.peek(), &workflow);
+    match result {
+        Ok(()) => {
+            ui.gen.write().lettering = Some(workflow);
+            true
+        }
+        Err(error) => {
+            say(ui, format!("Could not save the lettering workflow: {error}"), true);
+            false
+        }
+    }
+}
+
+fn adopt_lettering(ui: Ui, nodes: Map<String, Value>, name: Option<String>) {
+    if comfy::image_targets(&nodes).is_empty() {
+        return say(ui, "The lettering workflow needs a Load Image node for the comic page.", true);
+    }
+    let workflow = LetteringWorkflow::new(nodes, name);
+    if workflow.prompt_target().is_none() {
+        return say(ui, "The lettering workflow needs a text input for its edit prompt.", true);
+    }
+    let choose_image = workflow.image_target().is_none();
+    if set_lettering_workflow(ui, workflow) {
+        say(ui, if choose_image { "Lettering workflow loaded. Choose the node that takes the comic page." }
+            else { "Lettering workflow loaded." }, false);
+    }
 }
 
 thread_local! {
@@ -187,14 +297,20 @@ window.__pwApi = null;
     const app = window.app || (window.comfyAPI && window.comfyAPI.app && window.comfyAPI.app.app);
     if (!app || !app.graphToPrompt) { window.__pwApi = 'error: ComfyUI has not finished loading'; return; }
     const p = await app.graphToPrompt();
-    window.__pwApi = JSON.stringify(p.output || {});
+    const active = app.extensionManager?.workflow?.activeWorkflow;
+    const name = active?.filename;
+    window.__pwApi = JSON.stringify({nodes: p.output || {}, name: typeof name === 'string' ? name.trim() || null : null});
   } catch (e) { window.__pwApi = 'error: ' + (e && e.message || e); }
 })();
 "#;
 
 /// Take the workflow open in the Workflow view's editor, without running
 /// it: nothing has to be in ComfyUI's history.
-fn use_open_workflow(mut ui: Ui) {
+#[derive(Clone, Copy)]
+enum WorkflowUse { Generate, Lettering }
+
+fn use_open_workflow(mut ui: Ui, purpose: WorkflowUse) {
+    ui.gen.write().open = true;
     let editor = || EDITOR.with(|e| e.borrow().clone()).filter(|e| e.borrow().is_some());
     if editor().is_none() {
         // The editor is made the first time the Workflow view shows.
@@ -235,62 +351,148 @@ fn use_open_workflow(mut ui: Ui) {
                 }
                 return say(ui, format!("The workflow editor could not give its workflow: {why}"), true);
             }
-            match serde_json::from_str::<serde_json::Map<String, Value>>(&text) {
-                Ok(w) if comfy::is_workflow(&w) => return adopt(ui, w),
-                // Empty while the page is still putting its graph back.
-                _ if attempt < 20 => continue,
-                _ => return say(ui, "The editor has no workflow open. Load one in the Workflow view, then try again.", true),
+            if let Ok(graph) = serde_json::from_str::<Value>(&text) {
+                if let Some(nodes) = graph["nodes"].as_object().filter(|nodes| comfy::is_workflow(nodes)) {
+                    let name = graph["name"].as_str().map(str::to_owned);
+                    return match purpose {
+                        WorkflowUse::Generate => adopt(ui, nodes.clone(), name),
+                        WorkflowUse::Lettering => adopt_lettering(ui, nodes.clone(), name),
+                    };
+                }
+            }
+            // Empty while the page is still putting its graph back.
+            if attempt >= 20 {
+                return say(ui, "The editor has no workflow open. Load one in the Workflow view, then try again.", true);
             }
         }
         say(ui, "The workflow editor did not answer. Is ComfyUI running at this address?", true);
     });
 }
 
-/// Queue the board's prompt and wait for its pictures.
-fn generate(mut ui: Ui) {
+/// Queue the active board's prompt through the shared Generate workflow.
+fn generate_board(ui: Ui) {
+    queue_prompt(ui, || crate::board::compiled_text(ui), "The board has no prompt yet. Add a snippet to it first.", None);
+}
+
+/// Send the same output the Comic view shows and copies.
+pub fn generate_comic(mut ui: Ui, data: std::path::PathBuf, page: String, output: Output, prompt: String, art_pass: ArtPass) {
+    if ui.gen.peek().target().is_none() {
+        ui.gen.write().open = true;
+    }
+    queue_prompt(ui, || prompt, "Choose a comic output with a prompt first.", Some(ComicRun {
+        data, page, output, art_pass: Some(art_pass), input_render: None,
+    }));
+}
+
+pub(crate) fn letter_comic(ui: Ui, data: std::path::PathBuf, page: String, render: String, prompt: String) {
+    queue_prompt(ui, || prompt, "There is no lettering to add to this render.", Some(ComicRun {
+        data, page, output: Output::LetteringEdit, art_pass: None, input_render: Some(render),
+    }));
+}
+
+pub(crate) fn clean_comic_art(ui: Ui, data: std::path::PathBuf, page: String, render: String, art_pass: ArtPass) {
+    let prompt = "Restore an unlettered comic art plate. Remove every speech balloon, thought bubble, caption box, floating text, and lettered sound effect, including their outlines and tails. Reconstruct the illustration behind each removed item using the neighboring art. Remove readable lettering from signs and screens while retaining their shapes, lighting and pictograms. Keep the panel borders, gutters, exact framing, character faces and poses, palette and all other artwork in place. Do not add any writing, balloons, borders or panels.";
+    queue_prompt(ui, || prompt.into(), "Choose a comic art render to clean.", Some(ComicRun {
+        data, page, output: Output::CleanArt, art_pass: Some(art_pass), input_render: Some(render),
+    }));
+}
+
+struct ComicRun {
+    data: std::path::PathBuf,
+    page: String,
+    output: Output,
+    art_pass: Option<ArtPass>,
+    input_render: Option<String>,
+}
+
+fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic: Option<ComicRun>) {
     let g = ui.gen.peek().clone();
-    if g.running.is_some() {
+    if g.busy() {
         return;
     }
-    let (Some(workflow), Some(target)) = (g.workflow.clone(), g.target()) else {
-        return say(ui, "Load a workflow first: run it once in ComfyUI, then choose Use ComfyUI's last run.", true);
+    ui.gen.write().comic_page = comic.as_ref().map(|run| run.page.clone());
+    let source = comic.as_ref().and_then(|run| run.input_render.as_deref().map(|id| (run, id)));
+    let (workflow, target, upload, workflow_name) = if let Some((run, id)) = source {
+        let Some(edit) = &g.lettering else {
+            ui.gen.write().open = true;
+            return say(ui, "Open an image-edit graph in Workflow and choose Use for Lettering.", true);
+        };
+        let (Some(prompt), Some(input)) = (edit.prompt_target(), edit.image_target()) else {
+            ui.gen.write().open = true;
+            return say(ui, "Choose the page image and prompt inputs for the lettering workflow.", true);
+        };
+        let Some((file, mime)) = pw_core::comic::render_image(&run.data, &run.page, id) else {
+            return say(ui, "The selected render is missing from the library.", true);
+        };
+        let extension = file.extension().and_then(|e| e.to_str()).unwrap_or("png");
+        let filename = format!("{}-{id}.{extension}", run.page);
+        (&edit.nodes, prompt, Some((input.node, file, mime, filename)), edit.name.clone())
+    } else {
+        let (Some(workflow), Some(target)) = (g.workflow.as_ref(), g.target()) else {
+            return say(ui, "Load a workflow first. Use the one open in Workflow or the one ComfyUI last ran.", true);
+        };
+        (workflow, target, None, g.workflow_label())
     };
-    let prompt = crate::board::compiled_text(ui);
+    let prompt = prompt();
     if prompt.trim().is_empty() {
-        return say(ui, "The board has no prompt yet. Add a snippet to it first.", true);
+        return say(ui, empty, true);
     }
     let seed = g.settings.seed;
-    let Some(prepared) = comfy::prepare(&workflow, &target, &prompt, Some(seed)) else {
+    let Some(mut prepared) = comfy::prepare(workflow, &target, &prompt, Some(seed)) else {
         return say(ui, "The workflow no longer has the node the prompt goes to. Pick another.", true);
     };
     // This run has its seed; the field moves on to the next run's.
-    ui.gen.write().settings.seed = g.settings.seed_mode.next(seed, random_seed());
+    {
+        let mut state = ui.gen.write();
+        state.submitting = true;
+        state.settings.seed = g.settings.seed_mode.next(seed, random_seed());
+    }
     save_settings(ui);
     let address = g.settings.address.clone();
-    say(ui, "Sending to ComfyUI…", false);
-    // Not tied to the panel: closing it must not lose a run under way.
-    dioxus::core::spawn_forever(async move {
-        let body = json!({"prompt": prepared, "client_id": "promptwaffle"});
+    say(ui, if upload.is_some() { "Uploading page to ComfyUI…" } else { "Sending to ComfyUI…" }, false);
+    // Run for the lifetime of the owning app state, even if the view closes.
+    dioxus::core::Runtime::current().spawn(ui.gen.origin_scope(), async move {
         let a = address.clone();
-        let sent = tokio::task::spawn_blocking(move || post_json(&a, "/prompt", &body))
+        let sent = tokio::task::spawn_blocking(move || {
+            if let Some((node, file, mime, filename)) = upload {
+                let image = upload_page(&a, &file, mime, &filename)?;
+                if !comfy::put_input_image(&mut prepared, &node, &image) {
+                    return Err("The page image input is missing from the lettering workflow.".into());
+                }
+            }
+            post_json(&a, "/prompt", &json!({"prompt": prepared, "client_id": "promptwaffle"}))
+        })
             .await
             .unwrap_or_else(|e| Err(e.to_string()));
-        let id = match sent {
+        let queued = match sent {
             Ok((200, answer)) => match answer["prompt_id"].as_str() {
                 // Queued, but with nodes ComfyUI found wrong: it would run
                 // without the outputs that depend on them. Taken back.
                 Some(id) if answer["node_errors"].as_object().is_some_and(|n| !n.is_empty()) => {
                     let (a, body) = (address.clone(), json!({"delete": [id]}));
                     let _ = tokio::task::spawn_blocking(move || post_json(&a, "/queue", &body)).await;
-                    return say(ui, comfy::refusal(&answer), true);
+                    Err(comfy::refusal(&answer))
                 }
-                Some(id) => id.to_string(),
-                None => return say(ui, "ComfyUI took the workflow but gave no run id.", true),
+                Some(id) => Ok(id.to_string()),
+                None => Err("ComfyUI took the workflow but gave no run id.".into()),
             },
-            Ok((_, answer)) => return say(ui, comfy::refusal(&answer), true),
-            Err(e) => return say(ui, e, true),
+            Ok((_, answer)) => Err(comfy::refusal(&answer)),
+            Err(e) => Err(e),
         };
-        ui.gen.write().running = Some(id.clone());
+        let id = {
+            let mut state = ui.gen.write();
+            state.submitting = false;
+            match queued {
+                Ok(id) => {
+                    state.running = Some(id.clone());
+                    id
+                }
+                Err(error) => {
+                    drop(state);
+                    return say(ui, error, true);
+                }
+            }
+        };
         let started = std::time::Instant::now();
         let outcome = loop {
             say(ui, format!("Generating… {} s", started.elapsed().as_secs()), false);
@@ -309,6 +511,10 @@ fn generate(mut ui: Ui) {
                 Err(e) => break Err(e.to_string()),
             }
         };
+        // A cancellation may have arrived while the history request was out.
+        if ui.gen.peek().running.as_deref() != Some(&id) {
+            return;
+        }
         ui.gen.write().running = None;
         let images = match outcome {
             Ok(Run::Done(images)) => images,
@@ -319,11 +525,27 @@ fn generate(mut ui: Ui) {
         if images.is_empty() {
             return say(ui, "The run finished but made no picture. The workflow needs a Save Image or Preview Image node.", true);
         }
-        let shots = tokio::task::spawn_blocking(move || {
-            images.iter().filter_map(|i| fetch_shot(&address, i, &prompt, seed)).collect::<Vec<_>>()
+        ui.gen.write().submitting = true;
+        say(ui, "Receiving images…", false);
+        let (shots, saved, save_error) = tokio::task::spawn_blocking(move || {
+            let shots: Vec<_> = images.iter().filter_map(|i| fetch_shot(&address, i, &prompt, seed)).collect();
+            let mut saved = None;
+            let mut save_error = None;
+            if let Some(run) = comic {
+                for shot in &shots {
+                    let stored = shot_bytes(shot).ok_or_else(|| std::io::Error::other("The picture could not be read"))
+                        .and_then(|bytes| pw_core::comic::save_render_with_workflow(&run.data, &run.page, run.output, &prompt, seed, run.art_pass.clone(), workflow_name.clone(), &bytes));
+                    match stored {
+                        Ok(render) => saved = Some((run.page.clone(), render.id)),
+                        Err(error) => save_error = Some(error.to_string()),
+                    }
+                }
+            }
+            (shots, saved, save_error)
         })
         .await
         .unwrap_or_default();
+        ui.gen.write().submitting = false;
         if shots.is_empty() {
             return say(ui, "The run finished but its picture could not be read from ComfyUI.", true);
         }
@@ -332,13 +554,22 @@ fn generate(mut ui: Ui) {
             let mut g = ui.gen.write();
             g.shots.splice(0..0, shots);
             g.shots.truncate(KEEP);
+            if let Some(saved) = saved {
+                g.last_comic_render = Some(saved);
+            }
+            if save_error.is_some() {
+                g.open = true;
+            }
+        }
+        if let Some(error) = save_error {
+            return say(ui, format!("Could not keep every image on the comic page. The images are in Generate. {error}"), true);
         }
         say(ui, format!("Done in {} s: {n} {}.", started.elapsed().as_secs(), if n == 1 { "picture" } else { "pictures" }), false);
     });
 }
 
 /// Stop waiting, and tell ComfyUI to drop the run (queued or running).
-fn cancel(mut ui: Ui) {
+pub(crate) fn cancel(mut ui: Ui) {
     let Some(id) = ui.gen.write().running.take() else {
         return;
     };
@@ -396,7 +627,8 @@ pub fn GeneratePanel() -> Element {
     }
     let targets = g.workflow.as_ref().map(comfy::targets).unwrap_or_default();
     let chosen = g.target();
-    let running = g.running.is_some();
+    let busy = g.busy();
+    let comic = *ui.comic_view.read();
     let nodes = g.workflow.as_ref().map_or(0, Map::len);
     rsx! {
         aside { id: "generatePanel", class: "generate-panel", aria_label: "Generate with ComfyUI",
@@ -437,7 +669,7 @@ pub fn GeneratePanel() -> Element {
                 button {
                     id: "generateUseLastBtn",
                     class: "generate-btn",
-                    disabled: running,
+                    disabled: busy,
                     onclick: move |_| use_last_run(ui),
                     Icon { name: "download" }
                     " Use ComfyUI's last run"
@@ -445,9 +677,9 @@ pub fn GeneratePanel() -> Element {
                 button {
                     id: "generateUseOpenBtn",
                     class: "generate-btn",
-                    disabled: running,
+                    disabled: busy,
                     title: "Take the workflow open in the Workflow view. It does not have to be run first.",
-                    onclick: move |_| use_open_workflow(ui),
+                    onclick: move |_| use_open_workflow(ui, WorkflowUse::Generate),
                     Icon { name: "share-2" }
                     " Use the open workflow"
                 }
@@ -457,7 +689,7 @@ pub fn GeneratePanel() -> Element {
                     span { "Prompt goes to" }
                     select {
                         id: "generateTarget",
-                        disabled: running,
+                        disabled: busy,
                         onchange: move |e| {
                             let v = e.value();
                             if let Some((node, input)) = v.split_once('|') {
@@ -483,15 +715,7 @@ pub fn GeneratePanel() -> Element {
                             min: "0",
                             max: "4294967295",
                             value: "{g.settings.seed}",
-                            onchange: move |e| {
-                                // Not a number: the field goes back to the seed it had.
-                                if let Ok(seed) = e.value().trim().parse::<u64>() {
-                                    ui.gen.write().settings.seed = SeedMode::Hold.next(seed, 0);
-                                    save_settings(ui);
-                                } else {
-                                    ui.gen.write();
-                                }
-                            },
+                            onchange: move |e| set_seed(ui, &e.value()),
                         }
                     }
                     label { class: "generate-field",
@@ -501,8 +725,7 @@ pub fn GeneratePanel() -> Element {
                             title: "Random draws a new seed, Hold keeps it, Forward adds 1, Back takes 1 away",
                             onchange: move |e| {
                                 if let Some(mode) = SeedMode::from_name(&e.value()) {
-                                    ui.gen.write().settings.seed_mode = mode;
-                                    save_settings(ui);
+                                    set_seed_mode(ui, mode);
                                 }
                             },
                             for mode in SeedMode::ALL {
@@ -512,17 +735,20 @@ pub fn GeneratePanel() -> Element {
                     }
                 }
             }
-            if running {
+            if comic || *ui.workflow_view.read() {
+                LetteringSettings {}
+            }
+            if g.running.is_some() {
                 button { id: "generateCancelBtn", class: "generate-btn", onclick: move |_| cancel(ui),
                     Icon { name: "square" }
                     " Cancel"
                 }
-            } else {
+            } else if !comic {
                 button {
                     id: "generateBtn",
                     class: "generate-btn primary",
-                    disabled: nodes == 0,
-                    onclick: move |_| generate(ui),
+                    disabled: nodes == 0 || busy,
+                    onclick: move |_| generate_board(ui),
                     Icon { name: "play" }
                     " Generate"
                 }
@@ -595,14 +821,7 @@ pub fn GeneratePanel() -> Element {
                                 button {
                                     class: "generate-shot-act",
                                     title: "Seed {seed}: use it for the next run and hold it",
-                                    onclick: move |_| {
-                                        {
-                                            let mut g = ui.gen.write();
-                                            g.settings.seed = seed;
-                                            g.settings.seed_mode = SeedMode::Hold;
-                                        }
-                                        save_settings(ui);
-                                    },
+                                    onclick: move |_| reuse_seed(ui, seed),
                                     Icon { name: "hash" }
                                     "{seed}"
                                 }
@@ -622,6 +841,81 @@ pub fn GeneratePanel() -> Element {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+#[component]
+fn LetteringSettings() -> Element {
+    let ui = use_context::<Ui>();
+    let state = ui.gen.read();
+    let busy = state.busy();
+    let edit = state.lettering.as_ref();
+    let edit_name = edit.and_then(|edit| edit.name.as_deref()).unwrap_or("Unnamed edit workflow");
+    let selected_image = edit.and_then(LetteringWorkflow::image_target);
+    let selected_prompt = edit.and_then(LetteringWorkflow::prompt_target);
+    rsx! {
+        section { class: "generate-field", aria_label: "Lettering workflow settings",
+            span { "Lettering workflow" }
+            if let Some(edit) = edit {
+                p { class: "generate-note", "{edit_name}" }
+                label { class: "generate-field",
+                    span { "Page image input" }
+                    select {
+                        id: "letteringImageInput",
+                        disabled: busy,
+                        onchange: move |e: FormEvent| {
+                            let mut edit = ui.gen.peek().lettering.clone();
+                            if let Some(edit) = &mut edit {
+                                edit.image_node = Some(e.value());
+                            }
+                            if let Some(edit) = edit { set_lettering_workflow(ui, edit); }
+                        },
+                        option { value: "", disabled: true, selected: selected_image.is_none(), "Choose Load Image node" }
+                        for image in comfy::image_targets(&edit.nodes) {
+                            option {
+                                key: "{image.node}", value: "{image.node}",
+                                selected: selected_image.as_ref().is_some_and(|selected| selected.node == image.node),
+                                "{image.label}"
+                            }
+                        }
+                    }
+                }
+                label { class: "generate-field",
+                    span { "Lettering prompt input" }
+                    select {
+                        id: "letteringPromptInput",
+                        disabled: busy,
+                        onchange: move |e: FormEvent| {
+                            let value = e.value();
+                            if let Some((node, input)) = value.rsplit_once(':') {
+                                let edit = ui.gen.peek().lettering.clone();
+                                if let Some(mut edit) = edit {
+                                    edit.target = Some((node.to_string(), input.to_string()));
+                                    set_lettering_workflow(ui, edit);
+                                }
+                            }
+                        },
+                        for target in comfy::targets(&edit.nodes) {
+                            option {
+                                key: "{target.node}:{target.input}", value: "{target.node}:{target.input}",
+                                selected: selected_prompt.as_ref() == Some(&target),
+                                "{target.label} · {target.input}"
+                            }
+                        }
+                    }
+                }
+            } else {
+                p { class: "generate-note", "Open an image-edit graph in Workflow, then choose Use for Lettering." }
+            }
+            button {
+                id: "generateUseLetteringBtn",
+                class: "generate-btn",
+                disabled: busy,
+                onclick: move |_| use_open_workflow(ui, WorkflowUse::Lettering),
+                Icon { name: "edit-3" }
+                " Use the open workflow for lettering"
             }
         }
     }
@@ -789,6 +1083,7 @@ pub fn WorkflowFrame() -> Element {
     use dioxus::desktop::wry::{dpi, Rect};
     let ui = use_context::<Ui>();
     let showing = *ui.workflow_view.read();
+    let busy = ui.gen.read().busy();
     let editor = use_hook(|| {
         let made = std::rc::Rc::new(std::cell::RefCell::new(None::<Editor>));
         EDITOR.with(|e| *e.borrow_mut() = Some(made.clone()));
@@ -856,6 +1151,24 @@ pub fn WorkflowFrame() -> Element {
                     span { "ComfyUI at {address}" }
                 } else {
                     span { role: "alert", "{problem}" }
+                }
+                button {
+                    id: "workflowUseForGenerateBtn",
+                    class: "workflow-reload",
+                    title: "Use the workflow open here when sending a prompt to ComfyUI",
+                    disabled: busy,
+                    onclick: move |_| use_open_workflow(ui, WorkflowUse::Generate),
+                    Icon { name: "play" }
+                    " Use for Generate"
+                }
+                button {
+                    id: "workflowUseForLetteringBtn",
+                    class: "workflow-reload",
+                    title: "Use this image-edit graph for the comic's lettering pass",
+                    disabled: busy,
+                    onclick: move |_| use_open_workflow(ui, WorkflowUse::Lettering),
+                    Icon { name: "edit-3" }
+                    " Use for Lettering"
                 }
                 button {
                     id: "workflowReloadBtn",

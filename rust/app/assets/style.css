@@ -8441,8 +8441,22 @@ mark.search-hit {
 }
 
 /* ---- Comic view: a page's panels in the board's place ---- */
-.board-layout.comic-view > *:not(.comic-pane) {
+.board-layout.comic-view > *:not(.comic-pane):not(.generate-panel) {
   display: none !important;
+}
+.main-content.in-comic .board-container {
+  min-height: 0;
+  padding: 0;
+}
+.board-layout.comic-view {
+  position: relative;
+}
+.board-layout.comic-view > .generate-panel {
+  position: absolute;
+  inset: 8px 8px 8px auto;
+  width: min(325px, calc(100% - 16px));
+  z-index: 3;
+  box-shadow: 0 10px 30px #0008;
 }
 .main-content.in-comic .board-only,
 .main-content.in-comic .board-tags-display,
@@ -8451,29 +8465,64 @@ mark.search-hit {
   display: none !important;
 }
 .comic-pane {
+  --comic-preview-width: clamp(294px, calc((100dvh - 294px) * 2 / 3 + 24px), 474px);
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
-  display: flex;
-  gap: 20px;
-  padding: 20px;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / clamp(122px, 12%, 164px) var(--comic-preview-width) minmax(0, 1fr);
   background: var(--bg-app);
+}
+.comic-run-toolbar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px 16px;
+  min-width: 0;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+}
+.comic-run-workflow,
+.comic-run-field {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.comic-run-workflow {
+  max-width: min(500px, 48%);
+}
+.comic-run-workflow .control-btn {
+  min-width: 0;
+}
+.comic-run-workflow .control-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.comic-run-label {
+  flex: none;
+  color: var(--text-secondary);
+  font-size: 0.76rem;
+}
+.comic-run-field .comic-input,
+.comic-run-field .comic-select {
+  flex: none;
+  width: 116px;
+  height: 32px;
+}
+.comic-run-field .comic-input {
+  font-variant-numeric: tabular-nums;
 }
 .comic-pane.dragging {
   user-select: none;
 }
-.comic-sheet-wrap {
-  flex: 0 1 auto;
-  min-height: 0;
-  height: 100%;
-  display: flex;
-}
-/* The sheet is as tall as the view allows; its width follows the page's
-   proportions (set inline). */
 .comic-sheet {
   position: relative;
-  height: 100%;
-  max-width: 100%;
+  width: min(100cqw, calc(100cqh * var(--comic-ratio)));
+  aspect-ratio: var(--comic-ratio);
   background: #f4f1ea;
   border-radius: 2px;
   box-shadow: 0 0 0 1px var(--border-medium);
@@ -8521,24 +8570,6 @@ mark.search-hit {
 .comic-handle.e, .comic-handle.ne, .comic-handle.se { right: -6px; }
 .comic-handle.nw, .comic-handle.se { cursor: nwse-resize; }
 .comic-handle.ne, .comic-handle.sw { cursor: nesw-resize; }
-/* Two columns beside the sheet (page and layout; panel text and prompt),
-   one under the other when there is no room for both. */
-.comic-side {
-  flex: 1 1 320px;
-  min-width: 280px;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-  gap: 12px;
-  align-content: start;
-  overflow-y: auto;
-}
-.comic-col {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-  max-width: 720px;
-}
 .comic-text {
   display: block;
   width: 100%;
@@ -8559,24 +8590,6 @@ mark.search-hit {
 }
 .comic-card > .comic-text + .comic-hint {
   margin-top: 8px;
-}
-.comic-panel-text {
-  display: block;
-  margin-bottom: 10px;
-  padding-left: 8px;
-  border-left: 3px solid transparent;
-}
-.comic-panel-text.selected {
-  border-left-color: var(--accent-primary);
-}
-.comic-panel-label {
-  display: block;
-  margin-bottom: 4px;
-  font-size: 0.8rem;
-  color: var(--text-secondary);
-}
-.comic-panel-text.selected .comic-panel-label {
-  color: var(--text-primary);
 }
 .comic-prompt-head {
   display: flex;
@@ -8607,6 +8620,10 @@ mark.search-hit {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
+}
+.comic-prompt.moss {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.8rem;
 }
 .comic-card {
   background: var(--bg-panel);
@@ -8673,4 +8690,884 @@ mark.search-hit {
   font-size: 0.8rem;
   line-height: 1.5;
   color: var(--text-secondary);
+}
+
+.comic-cast {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.comic-cast-portrait {
+  flex: 0 0 48px;
+  width: 48px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+}
+.comic-cast-portrait.none {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+}
+.comic-cast-portrait.none svg {
+  width: 20px;
+  height: 20px;
+}
+.comic-cast-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.comic-cast-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.comic-cast-name {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.comic-cast-look {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+.comic-cast-body .comic-input,
+.comic-input.wide {
+  flex: 0 0 auto;
+  width: 100%;
+}
+.comic-input.wide {
+  margin-bottom: 8px;
+}
+
+.comic-lettering {
+  margin: 6px 0 14px;
+  font-size: 0.8rem;
+}
+.comic-lettering h4 {
+  margin: 0 0 8px;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.comic-lettering-row {
+  margin: 6px 0 8px;
+  padding: 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+.comic-lettering-row > .comic-input {
+  width: 100%;
+  margin-top: 8px;
+}
+.comic-add-lettering {
+  margin-top: 4px;
+}
+.comic-art-options {
+  display: flex;
+  gap: 16px;
+  margin: 0 0 10px;
+  padding: 6px 10px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+.comic-art-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.comic-art-options input {
+  margin: 0;
+  accent-color: var(--accent-primary);
+}
+
+.comic-pages,
+.comic-inspector {
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg-panel);
+}
+.comic-pages {
+  display: flex;
+  flex-direction: column;
+  padding: 14px 10px;
+  border-right: 1px solid var(--border-subtle);
+}
+.comic-pages-head,
+.comic-workspace-head,
+.comic-inspector-tabs,
+.comic-generate-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.comic-pages-head {
+  justify-content: space-between;
+  margin: 0 2px 10px;
+}
+.comic-page-actions,
+.comic-field-head,
+.comic-field-actions,
+.comic-panel-buttons {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.comic-field-head {
+  justify-content: space-between;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+.comic-field-head .comic-field-actions,
+.comic-panel-buttons {
+  flex-wrap: wrap;
+}
+.comic-field-actions .control-btn {
+  min-height: 26px;
+  padding: 3px 6px;
+  font-size: 0.72rem;
+}
+.comic-field-actions svg {
+  width: 12px;
+  height: 12px;
+}
+.comic-page-style {
+  margin-top: 10px;
+}
+.comic-page-style > summary {
+  color: var(--text-primary);
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+.comic-page-style > .comic-edit-field {
+  margin-top: 8px;
+}
+.comic-art-cast-heading {
+  margin: 14px 0 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.comic-cast-picker {
+  flex-wrap: wrap;
+}
+.comic-cast-picker .comic-select {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+.comic-cast-picker .control-btn {
+  flex: none;
+}
+.comic-panel-picker-label {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+.comic-panel-buttons {
+  margin: 6px 0 2px;
+}
+.comic-panel-buttons .control-btn {
+  min-width: 34px;
+  justify-content: center;
+}
+.comic-panel-buttons .control-btn[aria-pressed="true"] {
+  background: var(--bg-input);
+  border-color: var(--accent-primary);
+  color: var(--text-primary);
+}
+#comicLetteringLayer.aiming-tail {
+  pointer-events: auto;
+  cursor: crosshair;
+}
+#comicLetteringLayer.aiming-tail .comic-proof-handle {
+  cursor: crosshair;
+}
+.comic-pages-head h2,
+.comic-renders h3 {
+  margin: 0;
+  flex: none;
+  font-size: 0.82rem;
+  font-weight: 620;
+  color: var(--text-primary);
+}
+.comic-pages-head .control-btn,
+.comic-workspace-head .control-btn,
+.comic-inspector-tabs .control-btn,
+.comic-generate .control-btn {
+  min-width: 0;
+}
+.comic-page-list {
+  display: grid;
+  gap: 5px;
+  align-content: start;
+  overflow-y: auto;
+}
+#comicPreferRender,
+#comicApproveRender {
+  flex: none;
+  white-space: nowrap;
+}
+.comic-page-picker {
+  display: none;
+}
+.comic-page-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 7px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.80rem;
+  text-align: left;
+}
+.comic-page-entry > span:last-child,
+.comic-page-entry > .comic-page-label {
+  min-width: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+button.comic-page-entry:hover,
+.comic-render-take:hover {
+  background: var(--bg-input);
+}
+.comic-page-entry.selected,
+.comic-render-take[aria-pressed="true"],
+.comic-view-toggle .control-btn[aria-pressed="true"] {
+  background: var(--bg-input);
+  border-color: var(--accent-primary);
+  color: var(--text-primary);
+}
+.comic-page-thumb {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 42px;
+  object-fit: contain;
+  display: grid;
+  place-items: center;
+  background: var(--bg-app);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+}
+.comic-page-thumb svg {
+  width: 15px;
+  height: 15px;
+}
+.comic-workspace {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+}
+.comic-workspace-head {
+  min-width: 0;
+  min-height: 52px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+}
+.comic-workspace-head h2 {
+  min-width: 0;
+  margin: 0 auto 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 1rem;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+.comic-view-toggle {
+  display: flex;
+  flex: none;
+  gap: 3px;
+}
+.comic-stage {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: var(--bg-app);
+}
+.comic-stage-fit {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 12px;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  container-type: size;
+}
+.comic-stage-fit #comicRenderImage {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  min-width: 0;
+  min-height: 0;
+  object-fit: contain;
+  box-shadow: 0 6px 24px #0006;
+}
+.comic-stage.actual-size .comic-stage-fit {
+  display: block;
+  container-type: normal;
+  width: max-content;
+  height: auto;
+  min-width: 100%;
+}
+.comic-stage.actual-size #comicRenderImage {
+  max-width: none;
+  max-height: none;
+  margin: 0 auto;
+}
+#comicLetteringLayer {
+  position: absolute;
+  pointer-events: none;
+}
+#comicLetteringLayer canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.comic-proof-handle {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  min-width: 12px;
+  min-height: 12px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+}
+.comic-proof-handle:active {
+  cursor: grabbing;
+}
+.comic-proof-handle:hover,
+.comic-proof-handle:active,
+.comic-proof-handle:focus {
+  transform: translate(-50%, -50%);
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.comic-proof-handle:hover,
+.comic-proof-handle:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+.comic-proof-handle.tip,
+.comic-proof-handle.tip:hover,
+.comic-proof-handle.tip:focus {
+  width: 10px;
+  height: 10px;
+  min-width: 10px;
+  min-height: 10px;
+  border-radius: 50%;
+  border-color: var(--text-primary);
+  background: var(--accent-primary);
+  z-index: 1;
+}
+.comic-proof-handle.origin,
+.comic-proof-handle.origin:hover,
+.comic-proof-handle.origin:focus {
+  width: 10px;
+  height: 10px;
+  min-width: 10px;
+  min-height: 10px;
+  border-radius: 2px;
+  border-color: var(--accent-primary);
+  background: var(--text-primary);
+  z-index: 1;
+}
+.comic-proof-status:not(:empty) {
+  position: absolute;
+  inset: 8px 8px auto;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  font-size: 0.8rem;
+}
+.comic-empty {
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  text-align: center;
+}
+.comic-renders {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 76px;
+  padding: 7px 12px;
+  overflow-x: auto;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+}
+.comic-renders h3 {
+  margin-right: 3px;
+}
+.comic-render-take {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 8px 4px 4px;
+  background: transparent;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.77rem;
+  text-align: left;
+  white-space: nowrap;
+}
+.comic-render-take img {
+  display: block;
+  width: 29px;
+  height: 44px;
+  object-fit: contain;
+  border-radius: 3px;
+}
+.comic-render-take strong,
+.comic-render-take small {
+  display: block;
+}
+.comic-render-take small {
+  color: var(--text-secondary);
+  font-size: 0.76rem;
+}
+.comic-render-seed {
+  font-variant-numeric: tabular-nums;
+}
+.comic-run-toolbar .comic-reuse-seed {
+  flex: none;
+  min-width: 0;
+  white-space: nowrap;
+}
+.comic-inspector {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  border-left: 1px solid var(--border-subtle);
+  container-type: inline-size;
+}
+.comic-inspector-tabs {
+  padding: 0 14px;
+  min-height: 52px;
+  align-items: stretch;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.comic-inspector-tabs .control-btn {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-secondary);
+}
+.comic-inspector-tabs .control-btn[aria-pressed="true"] {
+  box-shadow: inset 0 -2px var(--accent-primary);
+  color: var(--text-primary);
+}
+.comic-inspector-body {
+  overflow-y: auto;
+  min-height: 0;
+  padding: 3px 0;
+}
+.comic-inspector-body:not(.page-active) .comic-layout-controls {
+  display: none;
+}
+.comic-layout-controls > .comic-card,
+.comic-inspector-detail > .comic-card {
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 0;
+}
+.comic-layout-controls .comic-row > .comic-input {
+  flex-basis: 112px;
+}
+.comic-layout-controls > .comic-card + .comic-card,
+.comic-inspector-detail > .comic-card + .comic-card,
+.comic-panel-editor .comic-lettering {
+  border-top: 1px solid var(--border-subtle);
+}
+@container (min-width: 580px) {
+  .comic-inspector-body {
+    display: grid;
+    grid-template-columns: clamp(215px, 35%, 274px) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    overflow: hidden;
+    padding: 0;
+  }
+  .comic-inspector-body:not(.page-active) .comic-layout-controls {
+    display: block;
+  }
+  .comic-layout-controls,
+  .comic-inspector-detail {
+    min-width: 0;
+    overflow-y: auto;
+  }
+  .comic-layout-controls {
+    border-right: 1px solid var(--border-subtle);
+  }
+}
+.comic-edit-field {
+  display: grid;
+  gap: 6px;
+  font-size: 0.82rem;
+  font-weight: 560;
+  color: var(--text-primary);
+}
+.comic-edit-field + .comic-edit-field {
+  margin-top: 14px;
+}
+.comic-edit-field .comic-text {
+  font-weight: 400;
+}
+.comic-lettering-row .comic-text {
+  min-height: 54px;
+}
+.comic-panel-editor .comic-lettering {
+  margin-top: 16px;
+  padding-top: 12px;
+}
+.comic-generate {
+  padding: 10px 14px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+}
+.comic-generate-row .comic-select {
+  flex-basis: 115px;
+}
+.comic-lettering-run {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+.comic-lettering-run > div {
+  min-width: 0;
+}
+.comic-lettering-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.comic-speaker-controls {
+  align-items: end;
+}
+.comic-project-controls {
+  display: grid;
+  gap: 6px;
+  padding: 0 0 12px;
+}
+.comic-project-controls .comic-select,
+.comic-project-controls .comic-input {
+  width: 100%;
+  min-width: 0;
+}
+.comic-project-controls .comic-row {
+  flex-wrap: wrap;
+}
+.comic-project-controls .control-btn {
+  padding-inline: 8px;
+}
+#comicApprovalCount {
+  color: var(--text-secondary);
+  font-size: 0.69rem;
+  line-height: 1.2;
+  margin: 0 2px 8px;
+}
+.comic-project-create {
+  display: grid;
+  gap: 6px;
+}
+.comic-page-entry > .comic-page-label {
+  flex: 1;
+}
+.comic-page-approved,
+#comicApproveRender[aria-pressed="true"] {
+  color: var(--accent-success);
+}
+.comic-page-approved svg {
+  width: 14px;
+  height: 14px;
+}
+.comic-presets {
+  display: grid;
+  gap: 6px;
+  padding: 4px 0 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: 8px;
+}
+.comic-presets .comic-select,
+.comic-presets .comic-input {
+  flex: 1;
+  min-width: 0;
+}
+.comic-preset-match {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+.comic-import-dialog {
+  box-sizing: border-box;
+  width: min(880px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  padding: 0;
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+}
+.comic-import-dialog::backdrop {
+  background: rgb(0 0 0 / 55%);
+}
+.comic-import-dialog .dialog-header {
+  margin: 0;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.comic-import-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.83fr);
+  min-height: 0;
+}
+.comic-import-editor,
+.comic-import-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 16px;
+}
+.comic-import-editor .comic-text {
+  box-sizing: border-box;
+  min-height: 220px;
+  height: min(47vh, 430px);
+  width: 100%;
+  resize: vertical;
+}
+.comic-import-editor label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  margin-right: auto;
+}
+.comic-import-preview {
+  overflow-y: auto;
+  max-height: 57vh;
+  background: var(--bg-sidebar);
+  border-left: 1px solid var(--border-subtle);
+}
+.comic-import-preview :is(h4, p, ol),
+.comic-import-editor p {
+  margin: 0;
+}
+.comic-import-dialog .comic-note {
+  color: var(--text-secondary);
+}
+.comic-script-sheet {
+  position: relative;
+  align-self: center;
+  flex: none;
+  width: 105px;
+  aspect-ratio: 2 / 3;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-medium);
+}
+.comic-script-sheet span {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  border: 1px solid var(--border-medium);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-size: 0.7rem;
+}
+.comic-script-panels {
+  padding-left: 20px;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.comic-script-panels li {
+  padding: 5px 0 10px 5px;
+}
+.comic-script-panels li + li {
+  border-top: 1px solid var(--border-subtle);
+}
+.comic-script-line {
+  display: grid;
+  gap: 2px;
+  margin-top: 6px;
+}
+.comic-script-line strong {
+  font-size: 0.71rem;
+  color: var(--text-secondary);
+}
+.comic-script-line span {
+  white-space: pre-line;
+}
+.comic-import-error {
+  font-size: 0.8rem;
+  color: color-mix(in srgb, var(--accent-danger) 65%, var(--text-primary));
+}
+.comic-import-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border-subtle);
+}
+@media (max-width: 680px) {
+  .comic-import-content {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .comic-import-preview {
+    max-height: 34vh;
+    border-left: 0;
+    border-top: 1px solid var(--border-subtle);
+  }
+  .comic-import-editor .comic-text {
+    min-height: 120px;
+    height: 28vh;
+  }
+}
+.comic-lettering-head {
+  justify-content: space-between;
+}
+.comic-lettering-row.proof-selected {
+  border-color: var(--accent-primary);
+}
+.comic-speaker-controls > .comic-edit-field {
+  min-width: 0;
+  margin: 0;
+}
+.comic-speaker-controls > .comic-edit-field:first-child {
+  flex: 1;
+}
+.comic-lettering-appearance > summary {
+  padding: 4px 0;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.comic-lettering-appearance[open] > summary {
+  margin-bottom: 8px;
+}
+.comic-appearance-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 138px), 1fr));
+  gap: 8px;
+}
+.comic-appearance-fields > .comic-edit-field {
+  min-width: 0;
+  margin: 0;
+}
+.comic-appearance-fields :is(.comic-select, .comic-input, .comic-color) {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.comic-appearance-fields .comic-color {
+  height: 34px;
+  padding: 4px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--bg-panel);
+}
+.comic-lettering-appearance > .control-btn {
+  margin-top: 8px;
+}
+.comic-lettering-run strong {
+  display: block;
+  color: var(--text-primary);
+  font-size: 0.8rem;
+  font-weight: 580;
+  overflow-wrap: anywhere;
+}
+.comic-prompt-details {
+  margin-bottom: 8px;
+}
+.comic-prompt-details summary {
+  padding: 4px 0;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+.comic-prompt-details .control-btn {
+  margin: 4px 0 6px;
+}
+.comic-generate .comic-generate-primary {
+  background: var(--accent-primary);
+  border-color: var(--accent-primary);
+  color: white;
+}
+.comic-generate .comic-generate-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+.comic-run-note {
+  margin: 7px 0 0;
+  color: var(--text-secondary);
+  font-size: 0.76rem;
+}
+.comic-run-note.changed,
+.comic-run-note.error {
+  color: var(--accent-warning);
+}
+@media (max-width: 1100px) {
+  .comic-pane {
+    grid-template-columns: 130px var(--comic-preview-width) minmax(0, 1fr);
+  }
+  .comic-page-thumb { flex-basis: 23px; width: 23px; height: 35px; }
+}
+@media (max-width: 870px) {
+  .comic-pane {
+    grid-template: auto auto minmax(0, 1fr) / minmax(0, .92fr) minmax(0, 1fr);
+  }
+  .comic-pages {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border-right: 0;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .comic-pages-head { gap: 8px; margin: 0; }
+  .comic-project-controls { padding: 0; }
+  .comic-page-picker { display: block; }
+  .comic-page-list { display: none; }
+}
+@media (max-width: 640px) {
+  .comic-pane {
+    grid-template: auto auto minmax(390px, 65dvh) minmax(410px, auto) / minmax(0, 1fr);
+    overflow-y: auto;
+  }
+  .comic-run-workflow { max-width: 100%; }
+  .comic-inspector { border-left: 0; }
+  .comic-inspector-body { max-height: 62dvh; }
 }
