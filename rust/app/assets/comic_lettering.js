@@ -50,7 +50,9 @@ function fitComicLabel(ctx, row, style, width, height, scale, size, fixedWidth, 
   const usable = width * inset - 2 * padding;
   const weight = style.treatment?.includes("bold") ? 800 : style.treatment ? 400 : effect ? 800 : 600;
   const italic = style.treatment?.includes("italic") ? "italic " : "";
-  const font = italic + weight + " " + size + "px Inter, 'Segoe UI', sans-serif";
+  // A chosen family is one installed on the computer; a missing one falls back.
+  const family = /^[\w -]{1,60}$/.test(style.font ?? "") ? `"${style.font}", ` : "";
+  const font = italic + weight + " " + size + "px " + family + "Inter, 'Segoe UI', sans-serif";
   ctx.font = font;
   const lineHeight = Math.ceil(size * 1.16);
   const vInset = style.shape === "oval" || style.shape === "burst" ? .78 : 1;
@@ -161,6 +163,8 @@ function comicLabels(ctx, rows, panel, scale, number, page) {
         };
         result = { ...label, x, y: available, tip, autoTip: tip !== null && !row.tip,
           free: Boolean(row.position), text: row.text, fixedWidth: Boolean(style.width),
+          // Only a piece with no tail turns: a tail has to keep pointing at its speaker.
+          rotation: tip ? 0 : (row.rotation || 0),
           tailOrigin: row.tail_origin, tailStyle: style.tail_style,
           tailWidth: comicClamp(style.tail_width || 12, 2, 80) * scale, row: row.index ?? index };
         break;
@@ -292,6 +296,11 @@ function paintComicTail(ctx, label, base, scale, coverSeam) {
 function paintComicLabel(ctx, label, scale) {
   const { x, y, w, h, shape, tip, padding, font, lines, lineHeight, align, ink, fill, inset, outline, outlineColor } = label;
   ctx.save();
+  if (label.rotation) {
+    ctx.translate(x+w/2, y+h/2);
+    ctx.rotate(label.rotation * Math.PI / 180);
+    ctx.translate(-x-w/2, -y-h/2);
+  }
   ctx.lineWidth = 2.3 * scale;
   ctx.lineJoin = "round";
   ctx.strokeStyle = "#231e22";
@@ -499,19 +508,19 @@ async function previewComicLettering(layer, plan) {
       box.focus({preventScroll:true});
       box.select();
     };
-    const drop = (kind, x, y) => {
+    const drop = (kind, x, y, shape) => {
       const frame = frameAt(x, y);
       if (!frame) return;
       openEditor(x, y, "", text => {
         layer.selectedLetter = frame.panel + "-new";
-        sendEvent({kind:"add", lettering:kind, panel:frame.panel, text,
+        sendEvent({kind:"add", lettering:kind, shape, panel:frame.panel, text,
           x:(x-frame.x)/frame.w, y:(y-frame.y)/frame.h});
       });
     };
     // A tool is dragged onto the page, or clicked and then the page is clicked.
     layer.startTool = (tool, event) => {
       if (event.button !== 0) return;
-      const kind = tool.dataset.letterKind;
+      const kind = tool.dataset.letterKind, shape = tool.dataset.letterShape;
       const ghost = document.createElement("div");
       ghost.className = "comic-letter-ghost";
       ghost.textContent = tool.textContent.trim();
@@ -532,9 +541,9 @@ async function previewComicLettering(layer, plan) {
         if (!far(at)) {
           tool.setAttribute("aria-pressed", "true");
           pickPoint("Click on the page where it goes. Esc cancels.", null,
-            (x, y) => drop(kind, x, y), () => tool.setAttribute("aria-pressed", "false"));
+            (x, y) => drop(kind, x, y, shape), () => tool.setAttribute("aria-pressed", "false"));
         } else if (at.clientX >= box.left && at.clientX <= box.right && at.clientY >= box.top && at.clientY <= box.bottom) {
-          drop(kind, ...toPage(at));
+          drop(kind, ...toPage(at), shape);
         }
       }, options);
       window.addEventListener("pointercancel", () => { drag.abort(); ghost.remove(); }, options);
@@ -576,7 +585,10 @@ async function previewComicLettering(layer, plan) {
       const place = (x, y, w, h) => Object.assign(box.style, {left: x/width*100+"%", top: y/height*100+"%",
         width: w/width*100+"%", height: h/height*100+"%"});
       place(label.x, label.y, label.w, label.h);
+      const turn = degrees => { box.style.transform = degrees ? `rotate(${degrees}deg)` : ""; };
+      turn(label.rotation);
       const cx = label.x + label.w/2, cy = label.y + label.h/2;
+      const lean = label.rotation * Math.PI / 180;
       const size = parseInt(/(\d+)px/.exec(label.font)?.[1] ?? "0", 10) / scale;
       const ctx = canvas.getContext("2d");
       ctx.font = label.font;
@@ -606,7 +618,7 @@ async function previewComicLettering(layer, plan) {
               next = {factor};
               place(cx-label.w*factor/2, cy-label.h*factor/2, label.w*factor, label.h*factor);
             } else {
-              const w = comicClamp(2*Math.abs(x-cx), narrowest, width - 8*scale);
+              const w = comicClamp(2*Math.abs((x-cx)*Math.cos(lean) + (y-cy)*Math.sin(lean)), narrowest, width - 8*scale);
               next = {w};
               place(cx-w/2, label.y, w, label.h);
             }
@@ -624,6 +636,33 @@ async function previewComicLettering(layer, plan) {
             drag.abort();
             place(label.x, label.y, label.w, label.h);
           }, options);
+        });
+        box.append(grip);
+      }
+      if (!label.tip) {
+        const grip = document.createElement("button");
+        grip.type = "button";
+        grip.className = "comic-letter-grip rotate";
+        grip.title = "Drag to turn it. It settles level near 0 degrees.";
+        grip.setAttribute("aria-label", grip.title);
+        grip.addEventListener("pointerdown", event => {
+          if (event.button !== 0) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const drag = new AbortController();
+          const options = {signal:drag.signal, capture:true};
+          let degrees;
+          window.addEventListener("pointermove", at => {
+            const [x, y] = toPage(at);
+            degrees = Math.round(Math.atan2(cx-x, y-cy) * 180 / Math.PI);
+            if (Math.abs(degrees) < 4) degrees = 0;
+            turn(degrees);
+          }, options);
+          window.addEventListener("pointerup", () => {
+            drag.abort();
+            if (degrees !== undefined) sendEvent({kind:"rotate", panel:panel.panel, row:label.row, x:degrees});
+          }, options);
+          window.addEventListener("pointercancel", () => { drag.abort(); turn(label.rotation); }, options);
         });
         box.append(grip);
       }

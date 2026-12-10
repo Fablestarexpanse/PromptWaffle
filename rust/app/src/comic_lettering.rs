@@ -50,6 +50,7 @@ enum Handle {
     Add,
     Text,
     Delete,
+    Rotate,
 }
 
 #[derive(Deserialize)]
@@ -69,6 +70,9 @@ struct Placement {
     lettering: Option<LetteringKind>,
     #[serde(default)]
     text: String,
+    /// The balloon shape `Add` starts with, for a tool such as Shout.
+    #[serde(default)]
+    shape: String,
 }
 
 /// The lettering of the open render, drawn over it and edited on it: tools
@@ -91,18 +95,20 @@ pub fn LetteringPreview(
         (plan.editable, plan.text_in_art, plan.sfx_in_art)
     };
     let tools = [
-        ("balloon", "message-circle", "Speech", text_in_art),
-        ("thought", "cloud", "Thought", text_in_art),
-        ("caption", "square", "Narration", text_in_art),
-        ("sfx", "zap", "SFX", sfx_in_art),
+        ("balloon", "", "message-circle", "Speech", text_in_art),
+        ("balloon", "burst", "alert-octagon", "Shout", text_in_art),
+        ("thought", "", "cloud", "Thought", text_in_art),
+        ("caption", "", "square", "Narration", text_in_art),
+        ("sfx", "", "zap", "SFX", sfx_in_art),
     ];
     rsx! {
         if editable {
             div { class: "comic-letter-tools", role: "toolbar", aria_label: "Add lettering",
-                for (kind, icon, name, in_art) in tools {
+                for (kind, shape, icon, name, in_art) in tools {
                     button {
-                        key: "{kind}",
+                        key: "{name}",
                         r#type: "button", class: "comic-letter-tool", "data-letter-kind": kind,
+                        "data-letter-shape": shape,
                         aria_pressed: "false", disabled: in_art,
                         title: if in_art { "This picture was rendered with these drawn into the art" }
                             else { "Drag onto the page, or click here and then click the page" },
@@ -140,7 +146,11 @@ pub fn LetteringPreview(
                             let Some(kind) = update.lettering.filter(|_| !words.is_empty()) else { return };
                             let mut index = 0;
                             page.write().edit_lettering(update.panel, |rows| {
-                                rows.push(pw_core::comic::Lettering { kind, text: words, position: point, ..Default::default() });
+                                let style = LetteringStyle {
+                                    shape: if update.shape == "burst" { update.shape.clone() } else { String::new() },
+                                    ..Default::default()
+                                };
+                                rows.push(pw_core::comic::Lettering { kind, text: words, position: point, style, ..Default::default() });
                                 index = rows.len() - 1;
                             });
                             save.call(());
@@ -178,6 +188,7 @@ pub fn LetteringPreview(
                                     }
                                 }
                                 Handle::Width => row.style.width = width(update.x),
+                                Handle::Rotate => row.rotation = update.x.clamp(-180.0, 180.0).round(),
                                 Handle::Text if !words.is_empty() => row.text = words,
                                 _ => {}
                             }
@@ -224,6 +235,18 @@ pub fn LetteringAppearance(
         ("italic", "Italic"),
         ("bold_italic", "Bold italic"),
     ];
+    // Families that come with Windows; one that is missing falls back to the app's own.
+    let font: &'static [(&str, &str)] = &[
+        ("", "Auto"),
+        ("Comic Sans MS", "Comic Sans MS"),
+        ("Ink Free", "Ink Free"),
+        ("Segoe Print", "Segoe Print"),
+        ("Segoe Script", "Segoe Script"),
+        ("Impact", "Impact"),
+        ("Arial Black", "Arial Black"),
+        ("Georgia", "Georgia"),
+        ("Courier New", "Courier New"),
+    ];
     let tail_style: &'static [(&str, &str)] = &[
         ("", "Auto"),
         ("straight", "Straight"),
@@ -263,6 +286,7 @@ pub fn LetteringAppearance(
         ),
     ];
     let options = [
+        ("font", "Font", style.font.as_str(), font, true),
         ("shape", "Shape", style.shape.as_str(), shape, true),
         (
             "align",
@@ -331,6 +355,7 @@ pub fn LetteringAppearance(
                                     let value = event.value();
                                     if !choices.iter().any(|(key, _)| *key == value) { return }
                                     edit(&|style| match property {
+                                        "font" => style.font.clone_from(&value),
                                         "shape" => style.shape.clone_from(&value),
                                         "align" => style.align.clone_from(&value),
                                         "treatment" => style.treatment.clone_from(&value),

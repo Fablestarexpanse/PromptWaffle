@@ -10085,3 +10085,14 @@ button.comic-page-entry:hover,
   color: #fff;
   transform: none;
 }
+.comic-letter-box {
+  transform-origin: center;
+}
+.comic-letter-grip.rotate,
+.comic-letter-grip.rotate:hover,
+.comic-letter-grip.rotate:focus {
+  left: 50%;
+  top: calc(100% + 18px);
+  border-radius: 50%;
+  cursor: grab;
+}

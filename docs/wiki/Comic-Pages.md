@@ -119,11 +119,13 @@ In **Render**, choose **Approve page** (step 3 under the inspector) for the exac
 
 ### Lettering on the page
 
-In **Render**, open **Proof** (or **Place** in step 2). A strip of tools appears beside the picture: **Speech**, **Thought**, **Narration** and **SFX**.
+In **Render**, open **Proof** (or **Place** in step 2). A strip of tools appears beside the picture: **Speech**, **Shout** (a spiky balloon), **Thought**, **Narration** and **SFX**.
 
 - **Add:** drag a tool onto the art, or click it and then click the page. Type the words in the box that opens and press Enter (Shift+Enter for a new line, Esc to cancel). This works on a picture with no lettering yet.
 - **Move:** drag the piece. It can sit anywhere on the page, across a border or in a gutter.
 - **Resize:** click a piece to choose it. The side grips change its width and the words rewrap; the corner grips make it larger or smaller.
+- **Turn:** a piece with no tail (a sound effect, narration) has a round grip under its box. Drag it to turn the piece; it settles level near 0 degrees.
+- **Font:** in the **Panel** tab, open the piece's **Appearance** and pick a **Font**. The list holds faces that come with Windows; **Auto** is the app's own.
 - **Reword:** double-click it, or choose it and press **Edit words**.
 - **Remove:** choose it and press **Delete** on the bar or the Delete key. Ctrl+Z brings it back.
 

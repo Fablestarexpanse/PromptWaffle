@@ -104,11 +104,21 @@ pub struct Lettering {
     pub tail_origin: Option<LetteringPoint>,
     #[serde(default, skip_serializing_if = "LetteringStyle::is_auto")]
     pub style: LetteringStyle,
+    /// Degrees clockwise, for a piece with no tail (a sound effect, a caption).
+    #[serde(default, skip_serializing_if = "is_level")]
+    pub rotation: f64,
+}
+
+fn is_level(degrees: &f64) -> bool {
+    *degrees == 0.0
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LetteringStyle {
+    /// A font family installed on the computer; empty is the app's own.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub font: String,
     pub shape: String,
     pub font_size: Option<u16>,
     pub width: Option<u16>,
