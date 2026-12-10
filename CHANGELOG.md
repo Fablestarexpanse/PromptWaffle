@@ -37,7 +37,7 @@ All notable changes to PromptWaffle will be documented in this file.
 - Comic lettering: choose a font per piece, turn sound effects and narration with a rotate grip, and a Shout tool for burst balloons.
 - Comic lettering: an "On this page" list in the Panel tab shows every piece; click a row to choose it on the picture, or delete it there.
 - Comic lettering: the top-bar "Proof" and step 2 "Place" buttons are both named "Place lettering".
-- Comic lettering: Comic Neue and Bangers are bundled with the app (SIL Open Font License) and lead the Font list.
+- Comic lettering: Comic Neue and Bangers are bundled with the app (SIL Open Font License) and lead the Font list. Lettering left on Auto now uses them (Bangers for sound effects) in place of Inter.
 - Fixed: dragging a tail tip could be cancelled part-way.
 - Fixed: in a narrow window the lettering tool strip covered the corner of the picture; Proof pressed during a comparison showed no tools.
 - Comic lettering: scroll the mouse wheel over a piece of lettering in **Place** to resize it.

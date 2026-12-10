@@ -48,11 +48,14 @@ function fitComicLabel(ctx, row, style, width, height, scale, size, fixedWidth, 
   const padding = Math.max((style.shape === "plain" ? 5 : 9) * scale, outline/2+scale);
   const inset = ({oval:.75, cloud:.86, burst:.70})[style.shape] ?? 1;
   const usable = width * inset - 2 * padding;
-  const weight = style.treatment?.includes("bold") ? 800 : style.treatment ? 400 : effect ? 800 : 600;
+  // Left on Auto, a piece is lettered in the bundled comic faces. A chosen
+  // family is one installed on the computer; a missing one falls back.
+  const chosen = /^[\w -]{1,60}$/.test(style.font ?? "") ? style.font : comicAutoFont(row.kind);
+  // Bangers has one weight; asking for more makes the browser smear a fake bold.
+  const weight = chosen === "Bangers" ? 400
+    : style.treatment?.includes("bold") ? 800 : style.treatment ? 400 : effect ? 800 : 600;
   const italic = style.treatment?.includes("italic") ? "italic " : "";
-  // A chosen family is one installed on the computer; a missing one falls back.
-  const family = /^[\w -]{1,60}$/.test(style.font ?? "") ? `"${style.font}", ` : "";
-  const font = italic + weight + " " + size + "px " + family + "Inter, 'Segoe UI', sans-serif";
+  const font = italic + weight + " " + size + `px "${chosen}", Inter, 'Segoe UI', sans-serif`;
   ctx.font = font;
   const lineHeight = Math.ceil(size * 1.16);
   const vInset = style.shape === "oval" || style.shape === "burst" ? .78 : 1;
@@ -85,8 +88,12 @@ function comicPanelMargin(panel, scale) {
 
 // A canvas draws with a fallback face until the chosen one has loaded, so
 // every face the page uses is loaded before the first stroke.
+function comicAutoFont(kind) {
+  return kind === "sfx" ? "Bangers" : "Comic Neue";
+}
+
 function comicFonts(plan) {
-  const families = new Set(["Inter"]);
+  const families = new Set(["Inter", "Comic Neue", "Bangers"]);
   for (const panel of plan.panels ?? []) for (const row of panel.rows ?? []) {
     if (/^[\w -]{1,60}$/.test(row.style?.font ?? "")) families.add(row.style.font);
   }
@@ -94,7 +101,9 @@ function comicFonts(plan) {
     .map(face => document.fonts.load(`${face} 27px "${family}"`).catch(() => {}))));
 }
 
-function comicLabels(ctx, rows, panel, scale, number, page) {
+// `page` is the whole page's size; without one the panel's own far corner
+// stands in, so a placed piece is held to the panel.
+function comicLabels(ctx, rows, panel, scale, number, page = {w: panel.x + panel.w, h: panel.y + panel.h}) {
   const gap = 7 * scale;
   const margin = comicPanelMargin(panel, scale);
   const left = panel.x + margin, right = panel.x + panel.w - margin;
