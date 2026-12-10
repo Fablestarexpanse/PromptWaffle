@@ -86,6 +86,7 @@ fn take_label(render: &comic::Render, number: usize) -> String {
         Output::LetteringOverlay => "Lettered",
         Output::CleanArt => "Cleaned art",
         Output::Moss => "Moss art",
+        Output::Imported => "Imported",
         _ => "Prose art",
     };
     format!("{kind} {number}")
@@ -180,6 +181,12 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let mut lettering_preview = use_signal(|| false);
     // The take held on the left while another is looked at beside it.
     let mut compare = use_signal(|| None::<String>);
+    // Undo for the open page: what it was before each saved change. Changes
+    // that follow each other within a moment (typing) are one step.
+    let mut undo = use_signal(Vec::<Page>::new);
+    let mut redo = use_signal(Vec::<Page>::new);
+    let mut last_saved = use_signal(|| page.peek().clone());
+    let mut last_push = use_signal(|| None::<std::time::Instant>);
     let mut proof_row = use_signal(|| None::<(usize, usize)>);
     let custom_styles = use_signal(|| match comic_styles::custom(&scope.peek()) {
         Ok(styles) => styles,
@@ -240,12 +247,53 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
         if had_approval && page.peek().approved_render().is_none() {
             page.write().clear_approval();
         }
+        if *page.peek() != *last_saved.peek() {
+            let now = std::time::Instant::now();
+            let fresh = last_push.peek().is_none_or(|at| now.duration_since(at).as_millis() > 900);
+            if fresh {
+                let before = last_saved.peek().clone();
+                undo.with_mut(|steps| {
+                    steps.push(before);
+                    if steps.len() > 50 {
+                        steps.remove(0);
+                    }
+                });
+            }
+            last_push.set(Some(now));
+            if !redo.peek().is_empty() {
+                redo.write().clear();
+            }
+            let current = page.peek().clone();
+            last_saved.set(current);
+        }
         let result = comic::save_page(&scope.peek(), &page.peek());
         if let Err(e) = result {
             ui.toast("error", format!("The page could not be saved: {e}"));
         } else if had_approval {
             rail_version.with_mut(|version| *version = version.wrapping_add(1));
         }
+    };
+    // One step back (or forward again). The page keeps its present name: a
+    // rename moved its file, and undo must not write the old one back.
+    let mut step = move |back: bool| {
+        let (mut from, mut to) = if back { (undo, redo) } else { (redo, undo) };
+        let taken = from.write().pop();
+        let Some(mut restored) = taken else { return };
+        restored.name = page.peek().name.clone();
+        let current = page.peek().clone();
+        to.write().push(current);
+        if let Err(e) = comic::save_page(&scope.peek(), &restored) {
+            ui.toast("error", format!("The page could not be saved: {e}"));
+        }
+        name.set(restored.layout.name.clone());
+        if selected.peek().is_some_and(|panel| panel >= restored.layout.panels.len()) {
+            selected.set(None);
+        }
+        proof_row.set(None);
+        last_saved.set(restored.clone());
+        last_push.set(None);
+        page.set(restored);
+        rail_version.with_mut(|version| *version = version.wrapping_add(1));
     };
     // A change to the page: `f` gets it and says whether it changed.
     let mut change = move |f: &dyn Fn(&mut Page) -> bool| {
@@ -293,8 +341,31 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
         lettering_preview.set(false);
         proof_row.set(None);
         inspector.set(Inspector::Page);
+        undo.write().clear();
+        redo.write().clear();
+        last_saved.set(p.clone());
+        last_push.set(None);
         page.set(p);
         names.set(page_names());
+    };
+    // The open page one place earlier or later in the comic.
+    let mut move_page = move |earlier: bool| {
+        let data = scope.peek().clone();
+        if page.peek().id().is_empty() {
+            page.write().ensure_id();
+        }
+        let moved = comic::save_page(&data, &page.peek())
+            .and_then(|()| comic::moved_order(&data, &page.peek().name, earlier));
+        match moved {
+            Ok(Some(order)) => {
+                shared.write().order = order;
+                save_shared();
+                names.set(page_names());
+                rail_version.with_mut(|version| *version = version.wrapping_add(1));
+            }
+            Ok(None) => {}
+            Err(e) => ui.toast("error", format!("The page was not moved: {e}")),
+        }
     };
     let mut choose_page = move |chosen: &str| {
         if page.peek().name != chosen {
@@ -419,6 +490,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let current = page.read().name.clone();
     let unsaved_page = !names.read().iter().any(|(name, _)| name == &current);
     let total_pages = names.read().len();
+    let page_at = names.read().iter().position(|(name, _)| name == &current);
     let approved_pages = page_rail.read().iter().filter(|(_, _, approved)| *approved).count();
     let all_approved = total_pages > 0 && approved_pages == total_pages;
     let workflow_text = workflow.as_deref().unwrap_or("Choose workflow");
@@ -451,7 +523,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let edit_label = lettering_workflow.as_deref().unwrap_or("Choose an edit workflow");
     let proof = edit.as_ref().and_then(|(_, _, _, plan)| plan.as_ref()).filter(|plan| !plan.panels.is_empty());
     let changed_since_render = chosen.is_some_and(|render| {
-        !matches!(render.output, Output::LetteringEdit | Output::LetteringOverlay | Output::CleanArt) &&
+        !matches!(render.output, Output::LetteringEdit | Output::LetteringOverlay | Output::CleanArt | Output::Imported) &&
             page.read().prompt(render.output, &shared.read().style, &people.read()).as_deref() != Ok(render.prompt.as_str())
     });
     let active_panel = panel_texts.iter().find(|p| Some(p.0) == sel).cloned();
@@ -527,6 +599,37 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                 button { id: "comicImportScript", role: "menuitem",
                                     onclick: move |_| { menu.set(false); importing.set(true); },
                                     "Import script…" }
+                                button { id: "comicImportImages", role: "menuitem",
+                                    title: "Add finished pictures as pages of this comic, in file-name order",
+                                    onclick: move |_| {
+                                        menu.set(false);
+                                        spawn(async move {
+                                            let picked = rfd::AsyncFileDialog::new()
+                                                .set_title("Import finished pages")
+                                                .add_filter("Images", &["png", "jpg", "jpeg", "webp", "gif", "bmp"])
+                                                .pick_files().await;
+                                            let Some(picked) = picked else { return };
+                                            let files: Vec<_> = picked.iter().map(|file| file.path().to_path_buf()).collect();
+                                            let data = scope.peek().clone();
+                                            // The open page first, so a page not yet on disk keeps its place.
+                                            let result = comic::save_page(&data, &page.peek())
+                                                .and_then(|()| comic::import_images(&data, &files));
+                                            match result {
+                                                Ok((made, skipped)) => {
+                                                    shared.set(comic::load_comic(&data));
+                                                    let first = made.first().and_then(|name| comic::pages(&data).into_iter().find(|page| &page.name == name));
+                                                    if let Some(first) = first {
+                                                        open(first);
+                                                    }
+                                                    rail_version.with_mut(|version| *version = version.wrapping_add(1));
+                                                    let left_out = skipped.first().map(|(name, why)| format!(" {} left out ({name}: {why}).", skipped.len())).unwrap_or_default();
+                                                    ui.toast(if made.is_empty() { "error" } else { "success" }, format!("{} pages imported.{left_out}", made.len()));
+                                                }
+                                                Err(e) => ui.toast("error", format!("The images were not imported: {e}")),
+                                            }
+                                        });
+                                    },
+                                    "Import images…" }
                                 button { id: "comicRenameProject", role: "menuitem", disabled: original,
                                     title: if original { "The original comic keeps its name" } else { "Change this comic's title" },
                                     onclick: {
@@ -640,6 +743,20 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                             Icon { name: "plus" }
                         }
                         button {
+                            id: "comicPageEarlier", class: "control-btn comic-icon-btn",
+                            title: "Move page earlier", aria_label: "Move page earlier",
+                            disabled: unsaved_page || page_at == Some(0),
+                            onclick: move |_| move_page(true),
+                            Icon { name: "arrow-up" }
+                        }
+                        button {
+                            id: "comicPageLater", class: "control-btn comic-icon-btn",
+                            title: "Move page later", aria_label: "Move page later",
+                            disabled: unsaved_page || page_at.is_none_or(|at| at + 1 >= total_pages),
+                            onclick: move |_| move_page(false),
+                            Icon { name: "arrow-down" }
+                        }
+                        button {
                             id: "comicDeletePageBtn", class: "control-btn comic-icon-btn",
                             title: "Delete selected page", aria_label: "Delete selected page",
                             disabled: unsaved_page,
@@ -694,6 +811,20 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
             section { class: "comic-workspace", aria_label: "Comic canvas",
                 header { class: "comic-workspace-head",
                     h2 { "{current}" }
+                    button {
+                        id: "comicUndoBtn", class: "control-btn comic-icon-btn",
+                        title: "Undo the last change to this page (Ctrl+Z)", aria_label: "Undo",
+                        disabled: undo.read().is_empty(),
+                        onclick: move |_| step(true),
+                        Icon { name: "rotate-ccw" }
+                    }
+                    button {
+                        id: "comicRedoBtn", class: "control-btn comic-icon-btn",
+                        title: "Redo (Ctrl+Y)", aria_label: "Redo",
+                        disabled: redo.read().is_empty(),
+                        onclick: move |_| step(false),
+                        Icon { name: "rotate-cw" }
+                    }
                     div { class: "comic-view-toggle", role: "group", aria_label: "Canvas view",
                         button { id: "comicLayoutViewBtn", class: "control-btn", aria_pressed: "{!show_render}",
                             onclick: move |_| render_view.set(Some(false)), "Layout" }
@@ -1010,7 +1141,9 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                     span {
                                         strong { "{label}" }
                                         if preferred { small { class: "comic-render-seed", "Preferred" } }
-                                        small { class: "comic-render-seed", "Seed {render.seed}" }
+                                        if render.output != Output::Imported {
+                                            small { class: "comic-render-seed", "Seed {render.seed}" }
+                                        }
                                     }
                                 }
                             }

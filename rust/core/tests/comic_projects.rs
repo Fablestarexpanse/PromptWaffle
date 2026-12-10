@@ -118,3 +118,68 @@ fn a_render_is_deleted_and_the_rest_stay() {
     let third = comic::save_render(&scope, page.id(), comic::Output::Art, "c", 3, None, &png).unwrap();
     assert!(third.id > second.id);
 }
+
+#[test]
+fn a_page_is_moved_and_the_order_is_kept() {
+    let library = tempfile::tempdir().unwrap();
+    let id = projects::create(library.path(), "Order").unwrap();
+    let scope = projects::data_for(library.path(), &id).unwrap();
+    let first = comic::load_page(&scope);
+    comic::save_page(&scope, &first).unwrap();
+    let second = comic::new_page(&scope, &first).unwrap();
+    let third = comic::new_page(&scope, &second).unwrap();
+    let names = |scope: &std::path::Path| comic::pages(scope).into_iter().map(|p| p.name).collect::<Vec<_>>();
+    assert_eq!(names(&scope), ["Page 1", "Page 2", "Page 3"]);
+    // Nothing to do at either end, or for a page that does not exist.
+    assert!(comic::moved_order(&scope, "Page 1", true).unwrap().is_none());
+    assert!(comic::moved_order(&scope, "Page 3", false).unwrap().is_none());
+    assert!(comic::moved_order(&scope, "Page 9", true).unwrap().is_none());
+    let mut shared = comic::load_comic(&scope);
+    shared.order = comic::moved_order(&scope, "Page 3", true).unwrap().unwrap();
+    comic::save_comic(&scope, &shared).unwrap();
+    assert_eq!(names(&scope), ["Page 1", "Page 3", "Page 2"]);
+    // A page added later goes to the end; a renamed page keeps its place.
+    let fourth = comic::new_page(&scope, &third).unwrap();
+    let mut moved = comic::pages(&scope).remove(1);
+    comic::rename_page(&scope, &mut moved, "Aardvark").unwrap();
+    assert_eq!(names(&scope), ["Page 1", "Aardvark", "Page 2", fourth.name.as_str()]);
+}
+
+#[test]
+fn finished_images_become_pages_after_the_ones_already_there() {
+    let library = tempfile::tempdir().unwrap();
+    let id = projects::create(library.path(), "Scans").unwrap();
+    let scope = projects::data_for(library.path(), &id).unwrap();
+    let first = comic::load_page(&scope);
+    comic::save_page(&scope, &first).unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    // A PNG header saying 800 x 600, and a JPEG whose frame header says 500 x 1000.
+    let mut png = vec![137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, b'I', b'H', b'D', b'R'];
+    png.extend([0, 0, 3, 32, 0, 0, 2, 88, 8, 6, 0, 0, 0]);
+    let jpeg = [0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, 3, 232, 1, 244, 3];
+    let file = |name: &str, bytes: &[u8]| {
+        let path = folder.path().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        path
+    };
+    let files = [file("scan 10.png", &png), file("scan 2.jpg", &jpeg), file("notes.txt", b"hello"), file("Page 1.png", &png)];
+    let (made, skipped) = comic::import_images(&scope, &files).unwrap();
+    // File-name order, "2" before "10"; a name already taken gets a number.
+    assert_eq!(made, ["Page 1 2", "scan 2", "scan 10"]);
+    assert_eq!(skipped.len(), 1);
+    assert_eq!(skipped[0].0, "notes.txt");
+    let pages = comic::pages(&scope);
+    assert_eq!(pages.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Page 1", "Page 1 2", "scan 2", "scan 10"]);
+    // One panel shaped like the picture, and the picture is the preferred render.
+    let tall = &pages[2];
+    assert_eq!((tall.layout.width, tall.layout.height, tall.layout.panels.len()), (1024.0, 2048.0, 1));
+    assert_eq!(pages[3].layout.height, 768.0);
+    let renders = comic::renders(&scope, tall.id());
+    assert_eq!(renders.len(), 1);
+    assert_eq!(renders[0].output, comic::Output::Imported);
+    assert_eq!(tall.preferred_render.as_ref(), Some(&renders[0].id));
+    assert_eq!(std::fs::read(comic::render_image(&scope, tall.id(), &renders[0].id).unwrap().0).unwrap(), jpeg);
+    // Nothing usable: no pages, no order written.
+    let (made, skipped) = comic::import_images(&scope, &[folder.path().join("missing.png")]).unwrap();
+    assert!(made.is_empty() && skipped.len() == 1);
+}

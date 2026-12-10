@@ -181,6 +181,8 @@ pub enum Output {
     LetteringOverlay,
     CleanArt,
     Moss,
+    /// A finished picture brought in from a file.
+    Imported,
 }
 
 const OMIT_TEXT: &str = "Draw no speech balloons, captions, or dialogue text. Keep speaking characters' mouths closed.";
@@ -260,6 +262,10 @@ pub struct Comic {
     /// The page that was open last.
     #[serde(default)]
     pub page: String,
+    /// Page ids in reading order, once the user has moved a page. Pages not
+    /// listed follow, by name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub order: Vec<String>,
 }
 
 impl Page {
@@ -1066,11 +1072,126 @@ fn natural(name: &str) -> String {
     out
 }
 
-/// Every page, "Page 2" before "Page 10".
+/// Every page in reading order: the order the user set, then the rest by
+/// name, "Page 2" before "Page 10".
 pub fn pages(data: &Path) -> Vec<Page> {
+    let order = load_comic(data).order;
     let mut all: Vec<Page> = read_all(&dir(data, "pages"));
-    all.sort_by_key(|p| natural(&p.name));
+    all.sort_by_key(|p| {
+        let at = order.iter().position(|id| !id.is_empty() && id == p.id()).unwrap_or(usize::MAX);
+        (at, natural(&p.name))
+    });
     all
+}
+
+/// The page order with `name` moved one place earlier or later, for
+/// `Comic::order`. `None` at either end or for a page that is not saved. A
+/// page from before pages had ids is given one, since the order lists ids.
+pub fn moved_order(data: &Path, name: &str, earlier: bool) -> std::io::Result<Option<Vec<String>>> {
+    let mut all = pages(data);
+    let Some(at) = all.iter().position(|p| p.name == name) else { return Ok(None) };
+    let to = if earlier { at.checked_sub(1) } else { Some(at + 1).filter(|&to| to < all.len()) };
+    let Some(to) = to else { return Ok(None) };
+    all.swap(at, to);
+    Ok(Some(ids(data, all)?))
+}
+
+/// The ids of `pages`, in that order. A page from before pages had ids is
+/// given one, since `Comic::order` lists ids.
+fn ids(data: &Path, pages: Vec<Page>) -> io::Result<Vec<String>> {
+    pages.into_iter().map(|mut page| {
+        if page.id.is_empty() {
+            page.ensure_id();
+            save_page(data, &page)?;
+        }
+        Ok(page.id)
+    }).collect()
+}
+
+/// Width and height of a PNG or JPEG, read from its header.
+fn image_size(bytes: &[u8]) -> Option<(f64, f64)> {
+    let be = |at: usize, len: usize| bytes.get(at..at + len).map(|b| b.iter().fold(0u32, |n, &b| n << 8 | b as u32));
+    let (width, height) = match RenderImage::of(bytes)? {
+        RenderImage::Png => (be(16, 4)?, be(20, 4)?),
+        RenderImage::Jpeg => {
+            // Walk the segments to the frame header (SOF0..SOF15, less the
+            // three markers in that range that are not frame headers).
+            let mut at = 2;
+            loop {
+                let marker = *bytes.get(at + 1)?;
+                if bytes[at] != 0xff {
+                    return None;
+                }
+                if (0xc0..=0xcf).contains(&marker) && ![0xc4, 0xc8, 0xcc].contains(&marker) {
+                    break (be(at + 7, 2)?, be(at + 5, 2)?);
+                }
+                at += 2 + be(at + 2, 2)? as usize;
+            }
+        }
+        _ => return None,
+    };
+    (width > 0 && height > 0).then_some((width as f64, height as f64))
+}
+
+pub const MAX_IMPORT_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Finished pictures as pages of the comic: one page per file, named after
+/// the file, in file-name order ("2" before "10"), after the pages already there. Each page is
+/// one panel shaped like its picture, and the picture is its preferred
+/// render. Returns the names of the pages made and, for each file left out,
+/// its name and why. Nothing already in the comic is changed.
+pub fn import_images(data: &Path, files: &[PathBuf]) -> io::Result<(Vec<String>, Vec<(String, String)>)> {
+    let existing = pages(data);
+    let mut taken: Vec<String> = existing.iter().map(|p| file_name(&p.name).to_lowercase()).collect();
+    let mut order = ids(data, existing)?;
+    let (mut made, mut skipped) = (Vec::new(), Vec::new());
+    let mut files = files.to_vec();
+    files.sort_by_key(|file| natural(&file.file_name().unwrap_or_default().to_string_lossy()));
+    for file in &files {
+        let shown = file.file_name().and_then(|n| n.to_str()).unwrap_or("file").to_string();
+        let bytes = match fs::metadata(file) {
+            Ok(meta) if meta.len() > MAX_IMPORT_BYTES => Err("larger than 64 MiB".to_string()),
+            _ => fs::read(file).map_err(|e| e.to_string()),
+        };
+        let bytes = match bytes {
+            Ok(bytes) if RenderImage::of(&bytes).is_some() => bytes,
+            Ok(_) => { skipped.push((shown, "not a PNG, JPEG, WebP, GIF or BMP image".into())); continue }
+            Err(why) => { skipped.push((shown, why)); continue }
+        };
+        let stem = file.file_stem().and_then(|n| n.to_str()).map(str::trim).filter(|n| !n.is_empty()).unwrap_or("Page");
+        let stem: String = stem.chars().filter(|c| !c.is_control()).take(100).collect();
+        let name = (1..).map(|n| if n == 1 { stem.clone() } else { format!("{stem} {n}") })
+            .find(|name| !taken.contains(&file_name(name).to_lowercase())).expect("a free name exists");
+        // Page width as usual; height follows the picture, in steps of 16.
+        let height = image_size(&bytes)
+            .map_or(HEIGHT, |(w, h)| ((WIDTH * h / w / 16.0).round() * 16.0).clamp(256.0, 8192.0));
+        let layout = Layout {
+            name: "Imported image".into(),
+            width: WIDTH,
+            height,
+            panels: vec![Rect { x: MARGIN, y: MARGIN, w: WIDTH - MARGIN * 2.0, h: height - MARGIN * 2.0 }],
+        };
+        let mut page = Page::new(&name, layout);
+        save_page(data, &page)?;
+        let render = match save_render(data, page.id(), Output::Imported, "", 0, None, &bytes) {
+            Ok(render) => render,
+            Err(e) => {
+                let _ = delete_page(data, &name);
+                return Err(e);
+            }
+        };
+        page.preferred_render = Some(render.id);
+        save_page(data, &page)?;
+        taken.push(file_name(&name).to_lowercase());
+        order.push(page.id);
+        made.push(name);
+    }
+    if !made.is_empty() {
+        let mut comic = load_comic(data);
+        comic.order = order;
+        save_comic(data, &comic)?;
+    }
+    Ok((made, skipped))
 }
 
 /// The page to open: the one named in `comic.json`, else the first, else a
