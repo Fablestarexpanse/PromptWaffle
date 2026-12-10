@@ -32,7 +32,7 @@ The **Pages** list on the left shows a render for each page. **New page** copies
 
 ### Import a script
 
-Choose **Import** under the comic picker. Paste text, open a UTF-8 text or Markdown file, or load the example. Choose **Preview script** to check the page layouts, shot descriptions, and lettering before you create a separate comic.
+Open the **Comic** menu under the comic picker and choose **Import script**. Paste text, open a UTF-8 text or Markdown file, or load the example. Choose **Preview script** to check the page layouts, shot descriptions, and lettering before you create a separate comic.
 
 ```text
 Issue: A signal in the dark
@@ -93,13 +93,13 @@ The **Output** inspector shows the generated page prompt:
 3. the layout in a sentence ("Five panels in three tiers: one wide panel in the top tier, ...")
 4. each panel with shot text or lettering, in reading order
 
-**Text** controls speech balloons, thoughts and captions. **SFX** controls lettered sound effects. Uncheck both beside **Generate page** to generate the artwork without lettering. Both the prose **Art pass** and **Moss layout** use these switches. The art prompt asks for closed mouths and leaves room for deferred speech balloons. **Full prompt reference** is available for copying in **Output**.
+**Text** controls speech balloons, thoughts and captions. **SFX** controls lettered sound effects. Uncheck both under **Draw in the art** to generate the artwork without lettering. Both **Prose** and **Moss layout** use these switches. The art prompt asks for closed mouths and leaves room for deferred speech balloons. **Full prompt reference** is available for copying in **Output**.
 
 ## Moss layout and Generate
 
 Choose **Moss layout** for a compact JSON prompt with one box per panel. A one-panel splash uses Moss’s single-image canvas. The Text and SFX switches control whether lettering boxes are sent with the art. Balloons and captions share the top third of their panel, ordered left to right. SFX go near the lower right. Placement notes describe where the lettering belongs within the shot. Use the displayed canvas dimensions in your ComfyUI workflow so the boxes line up with the image.
 
-Open **Workflow**, choose your art graph in the embedded ComfyUI editor, and press **Use for Generate**. Check the chosen prompt input in the Generate panel. Return to **Comic**, choose **Art pass** or **Moss layout**, and press **Generate page**. Press **Use for Generate** again after changing the art graph in the editor.
+Open **Workflow**, choose your art graph in the embedded ComfyUI editor, and press **Use for Generate**. Check the chosen prompt input in the Generate panel. Return to **Comic**, choose **Prose** or **Moss layout** in step 1, and press **Generate page**. Press **Use for Generate** again after changing the art graph in the editor.
 
 The top of the Comic view shows the loaded workflow and the seed that will be sent next. **Fixed** keeps that number, **Incremental** adds one after each submission, and **Random** draws the next seed after each submission.
 
@@ -107,9 +107,9 @@ The top of the Comic view shows the loaded workflow and the seed that will be se
 
 The finished image appears under **Render**. Use **Fit** to switch between the full page and actual pixels. Earlier versions stay under **Renders** for this page, including after reopening the app. Each version shows the seed it used. Select a version and choose **Use render seed** at the top to copy that seed into the next run and switch to Fixed. The current image remains visible during a new run. When a prompt edit changes what you would send, the inspector shows that the page has changed since the displayed render.
 
-Choose **Prefer render** to use that take when you return to the page and when you export it. The render tooltip includes the workflow when it was recorded. **Export draft** creates a CBZ in page order, using the preferred render or the latest render for each page. Export stops if any page lacks an image or a preferred image is missing. Choose a new destination filename when a CBZ with that name already exists.
+Choose **Prefer render** to use that take when you return to the page and when you export it. The render tooltip includes the workflow when it was recorded. **Export draft** in the **Comic** menu creates a CBZ in page order, using the preferred render or the latest render for each page. Export stops if any page lacks an image or a preferred image is missing. Choose a new destination filename when a CBZ with that name already exists.
 
-In **Render**, choose **Approve page** for the exact image you reviewed. That image becomes preferred and the Pages list shows the approval. A newer alternate render preserves the approval. Editing the page’s content, changing its preferred render, or choosing **Reopen review** clears it. **Export approved** becomes available when every page has its approved image.
+In **Render**, choose **Approve page** (step 3 under the inspector) for the exact image you reviewed. That image becomes preferred and the Pages list shows the approval. A newer alternate render preserves the approval. Editing the page’s content, changing its preferred render, or choosing **Reopen review** clears it. **Export approved** becomes available when every page has its approved image.
 
 ## Add lettering in a second pass
 
@@ -136,3 +136,9 @@ Use **Lettering prompt for selected render** under **Output** to inspect or copy
 In your library's `comics` folder: pages in `comics/pages`, saved layouts in `comics/layouts`, page images and their prompt and seed in `comics/renders`, and the comic style in `comics/comic.json`. Everything saves itself as you type or render.
 
 Backups hold the `comics` folder too, except the page images in `renders`: they are large, so copy that folder yourself if you want them kept. Exporting a CBZ over an existing file replaces it once you confirm in the save dialog.
+
+## The Comic menu and the three steps
+
+The **Comic** menu under the comic picker holds **New comic**, **Import script**, **Rename**, **Export draft**, **Export approved** and **Delete comic**. Deleting a comic takes its pages and renders with it and asks first. The original comic cannot be renamed or deleted.
+
+Under the inspector the work is laid out as three steps that stay in place: **1 Art** (Prose or Moss layout, **Generate page**, and what to draw in the art), **2 Lettering** (**Apply lettering**, **Run image edit**, **Clean art**) and **3 Review** (**Approve page**). A step that cannot run yet is greyed out; hold the mouse over it to read why.

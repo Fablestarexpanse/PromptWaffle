@@ -75,3 +75,25 @@ fn projects_keep_legacy_pages_and_export_preferred_takes_in_page_order() {
         assert_eq!(bytes, expected);
     }
 }
+
+#[test]
+fn a_comic_is_renamed_and_deleted_but_not_the_original() {
+    let library = tempfile::tempdir().unwrap();
+    let library = library.path();
+    let a = projects::create(library, "First").unwrap();
+    let b = projects::create(library, "Second").unwrap();
+    // Its own title in another case is fine; another comic's is refused.
+    projects::rename(library, &a, "FIRST").unwrap();
+    assert!(projects::rename(library, &a, "second").is_err());
+    assert!(projects::rename(library, &a, "  ").is_err());
+    projects::rename(library, &a, "Opening").unwrap();
+    let titles: Vec<_> = projects::list(library).into_iter().map(|(_, t)| t).collect();
+    assert_eq!(titles, ["Original comic", "Opening", "Second"]);
+    projects::set_active(library, &b).unwrap();
+    projects::delete(library, &b).unwrap();
+    assert!(projects::data_for(library, &b).is_none());
+    assert_eq!(projects::active(library), projects::DEFAULT);
+    assert!(projects::rename(library, projects::DEFAULT, "Mine").is_err());
+    assert!(projects::delete(library, projects::DEFAULT).is_err());
+    assert!(library.join("comics").exists());
+}

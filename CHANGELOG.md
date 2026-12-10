@@ -25,6 +25,7 @@ All notable changes to PromptWaffle will be documented in this file.
 - Import a plain-text comic script with a preview of page layouts and lettering. Save named lettering styles for a comic and apply them to matching rows.
 - Approve a specific page render and export an approved issue as a CBZ once every page has been reviewed. Draft export remains available during production.
 - Comic view: the page takes the free width of the window, the inspector is a narrow column on the right, and the panel tools sit over the canvas in Layout view.
+- Comic view: a **Comic** menu (new, import script, rename, export, delete) and a fixed bar of three steps, Art, Lettering and Review, whose buttons stay in place and say why when they cannot run.
 - Backups leave out comic page images (`comics/renders`) and are written straight to disk, so a library with many renders still backs up quickly.
 - Select comic panels with numbered buttons linked to the layout, copy or clear writing fields, and delete the current page from the Pages list.
 - One-panel Moss splashes use the single-image canvas. Proof can aim tails with a click, and art with unwanted lettering can be sent to an image-edit workflow for cleanup.

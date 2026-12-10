@@ -49,22 +49,7 @@ pub fn create_with_pages(
     style: &str,
     pages: &[comic::Page],
 ) -> io::Result<String> {
-    let title = title.trim();
-    if title.is_empty() || title.chars().count() > 120 || title.contains(['\r', '\n']) {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Enter a comic title from 1 to 120 characters",
-        ));
-    }
-    if list(library)
-        .iter()
-        .any(|(_, existing)| existing.eq_ignore_ascii_case(title))
-    {
-        return Err(io::Error::new(
-            io::ErrorKind::AlreadyExists,
-            "A comic already has that title",
-        ));
-    }
+    let title = free_title(library, title, None)?;
     let first = pages.first().ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -95,6 +80,57 @@ pub fn create_with_pages(
     }
     result?;
     Ok(id)
+}
+
+/// The title trimmed, or why it cannot be used: empty, too long, or taken
+/// by a comic other than `own`.
+fn free_title<'a>(library: &Path, title: &'a str, own: Option<&str>) -> io::Result<&'a str> {
+    let title = title.trim();
+    if title.is_empty() || title.chars().count() > 120 || title.contains(['\r', '\n']) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Enter a comic title from 1 to 120 characters",
+        ));
+    }
+    if list(library)
+        .iter()
+        .any(|(id, existing)| Some(id.as_str()) != own && existing.eq_ignore_ascii_case(title))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "A comic already has that title",
+        ));
+    }
+    Ok(title)
+}
+
+/// The original comic is the library's own `comics` folder: it has no title
+/// file to change and is not a folder that can be taken away.
+fn project_dir(library: &Path, id: &str) -> io::Result<PathBuf> {
+    if id == DEFAULT {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "The original comic cannot be renamed or deleted",
+        ));
+    }
+    data_for(library, id).ok_or_else(|| {
+        io::Error::new(io::ErrorKind::NotFound, "This comic is missing from the library")
+    })
+}
+
+pub fn rename(library: &Path, id: &str, title: &str) -> io::Result<()> {
+    let path = project_dir(library, id)?;
+    let title = free_title(library, title, Some(id))?;
+    fs::write(path.join("title.txt"), title)
+}
+
+/// Delete a comic with its pages and renders. The title file goes first, so
+/// a folder the filesystem will not fully remove is no longer listed.
+pub fn delete(library: &Path, id: &str) -> io::Result<()> {
+    let path = project_dir(library, id)?;
+    fs::remove_file(path.join("title.txt"))?;
+    let _ = fs::remove_dir_all(&path);
+    Ok(())
 }
 
 pub fn active(library: &Path) -> String {

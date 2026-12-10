@@ -9583,3 +9583,115 @@ button.comic-page-entry:hover,
   .comic-inspector { border-left: 0; }
   .comic-inspector-body { max-height: 62dvh; }
 }
+
+/* Comic: the Comic menu and the three fixed steps under the inspector. */
+.comic-menu {
+  position: relative;
+}
+.comic-menu > .control-btn {
+  width: 100%;
+  justify-content: space-between;
+}
+.comic-menu-list {
+  position: absolute;
+  z-index: 4;
+  top: 100%;
+  left: 0;
+  min-width: 190px;
+  display: grid;
+  padding: 4px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+  box-shadow: 0 10px 30px #0008;
+}
+.comic-menu-list button {
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--radius-sm, 4px);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.82rem;
+  text-align: left;
+  cursor: pointer;
+}
+.comic-menu-list button:hover:not(:disabled) {
+  background: var(--bg-hover, #ffffff14);
+}
+.comic-menu-list button:disabled {
+  color: var(--text-secondary);
+  opacity: 0.6;
+  cursor: default;
+}
+.comic-menu-list button.danger:not(:disabled) {
+  color: var(--accent-danger, #f87171);
+}
+.comic-step {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.comic-step + .comic-step,
+.comic-step-hint + .comic-step,
+.comic-step-options + .comic-step {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+.comic-step-number {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--bg-hover, #ffffff14);
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+}
+.comic-step-name {
+  min-width: 62px;
+  font-size: 0.82rem;
+  font-weight: 580;
+  color: var(--text-primary);
+}
+.comic-step .comic-step-main {
+  margin-left: auto;
+}
+.comic-step-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 6px 0 0 26px;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+.comic-step-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.comic-step-options input {
+  margin: 0;
+  accent-color: var(--accent-primary);
+}
+.comic-step-hint {
+  margin: 4px 0 0 26px;
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}
+.comic-step-options .comic-step-hint {
+  margin: 0;
+}
+
+.comic-step .control-btn {
+  padding-inline: 8px;
+}
+.comic-step-name {
+  min-width: 54px;
+}
