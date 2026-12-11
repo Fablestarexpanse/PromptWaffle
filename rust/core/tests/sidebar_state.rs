@@ -165,13 +165,13 @@ fn settings_dialog_choices_are_kept_and_change_a_new_comics_first_page() {
     use pw_core::state::{load_app_settings, save_app_settings, AppSettings};
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path();
-    // Nothing saved: updates are checked, the page is the usual one.
-    assert_eq!(load_app_settings(data), AppSettings { check_updates: true, page_format: String::new() });
+    // Nothing saved: the page is the usual one.
+    assert_eq!(load_app_settings(data), AppSettings { page_format: String::new() });
     let usual = pw_core::comic::first_layout(data);
     assert_eq!((usual.width, usual.height), (pw_core::comic::FORMATS[0].1, pw_core::comic::FORMATS[0].2));
     std::fs::create_dir_all(data.join("boards")).unwrap();
     std::fs::write(data.join("boards/app-state.json"), r#"{"settings":{"sortConfig":{"field":"name","direction":"desc"}},"tutorial":{"tutorialShown":true}}"#).unwrap();
-    let chosen = AppSettings { check_updates: false, page_format: "Square".into() };
+    let chosen = AppSettings { page_format: "Square".into() };
     save_app_settings(data, &chosen).unwrap();
     assert_eq!(load_app_settings(data), chosen);
     // The rest of the file is as it was.
@@ -182,6 +182,6 @@ fn settings_dialog_choices_are_kept_and_change_a_new_comics_first_page() {
     assert_eq!((square.width, square.height), (1024.0, 1024.0));
     assert_eq!(pw_core::comic::load_page(data).layout.width, 1024.0);
     // A name that is no format falls back to the usual page.
-    save_app_settings(data, &AppSettings { check_updates: true, page_format: "Poster".into() }).unwrap();
+    save_app_settings(data, &AppSettings { page_format: "Poster".into() }).unwrap();
     assert_eq!(pw_core::comic::first_layout(data).width, usual.width);
 }
