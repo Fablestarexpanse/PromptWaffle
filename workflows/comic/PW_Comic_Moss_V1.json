@@ -1,0 +1,1634 @@
+{
+  "last_node_id": 150,
+  "last_link_id": 23,
+  "nodes": [
+    {
+      "id": 5,
+      "type": "PromptWafflePrompt",
+      "pos": [
+        38,
+        135
+      ],
+      "size": [
+        415,
+        208
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "text",
+          "name": "text",
+          "type": "STRING",
+          "widget": {
+            "name": "text"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "prompt",
+          "name": "prompt",
+          "type": "STRING",
+          "slot_index": 0,
+          "links": [
+            13
+          ]
+        }
+      ],
+      "title": "PW INPUT - PromptWaffle prompt",
+      "properties": {
+        "Node name for S&R": "PromptWafflePrompt",
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "version": "8.0.1",
+          "input_ue_unconnectable": {}
+        }
+      },
+      "widgets_values": [
+        "One continuous science fiction illustration: a weathered orbital station above a pale gas giant, amber docking lights, ink linework and watercolor washes. Artwork only, no writing."
+      ]
+    },
+    {
+      "id": 1,
+      "type": "UNETLoader",
+      "pos": [
+        482,
+        135
+      ],
+      "size": [
+        292,
+        104
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "UNETLoader",
+        "models": [
+          {
+            "name": "ideogram_4.6_int8_convrot.safetensors",
+            "url": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy/resolve/main/diffusion_models/ideogram_4.6_int8_convrot.safetensors",
+            "directory": "diffusion_models"
+          }
+        ]
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "slot_index": 0,
+          "links": [
+            9
+          ]
+        }
+      ],
+      "widgets_values": [
+        "moss\\moss_image_sft_int8_convrot.safetensors",
+        "default"
+      ],
+      "title": "Diffusion model"
+    },
+    {
+      "id": 2,
+      "type": "CLIPLoader",
+      "pos": [
+        482,
+        260
+      ],
+      "size": [
+        292,
+        108
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "CLIPLoader",
+        "models": [
+          {
+            "name": "qwen3vl_8b_int8_convrot.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/Qwen3-VL/resolve/main/text_encoders/qwen3vl_8b_int8_convrot.safetensors",
+            "directory": "text_encoders"
+          }
+        ]
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "CLIP",
+          "type": "CLIP",
+          "slot_index": 0,
+          "links": [
+            10
+          ]
+        }
+      ],
+      "widgets_values": [
+        "qwen35ForMossImage_v10_int8.safetensors",
+        "moss_image",
+        "default"
+      ],
+      "title": "Text encoder"
+    },
+    {
+      "id": 3,
+      "type": "VAELoader",
+      "pos": [
+        785,
+        135
+      ],
+      "size": [
+        251,
+        70
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "VAELoader",
+        "models": [
+          {
+            "name": "flux2-vae.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/flux2-dev/resolve/main/split_files/vae/flux2-vae.safetensors",
+            "directory": "vae"
+          }
+        ]
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "slot_index": 0,
+          "links": [
+            22
+          ]
+        }
+      ],
+      "widgets_values": [
+        "flux2-vae_small.safetensors"
+      ],
+      "title": "VAE"
+    },
+    {
+      "id": 101,
+      "type": "Lora Stacker (LoraManager)",
+      "pos": [
+        37,
+        526
+      ],
+      "size": [
+        300,
+        154
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "Lora Stacker (LoraManager)",
+        "ue_properties": {
+          "widget_ue_connectable": {
+            "text": true,
+            "loras": true
+          },
+          "version": "7.8",
+          "input_ue_unconnectable": {}
+        },
+        "__lm_widget_ids": [
+          "__lm_autocomplete_meta_text",
+          "text",
+          "loras"
+        ]
+      },
+      "inputs": [
+        {
+          "localized_name": "text",
+          "name": "text",
+          "type": "AUTOCOMPLETE_TEXT_LORAS",
+          "widget": {
+            "name": "text"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "loras",
+          "name": "loras",
+          "type": "LORAS",
+          "widget": {
+            "name": "loras"
+          },
+          "link": null
+        },
+        {
+          "name": "lora_stack",
+          "shape": 7,
+          "type": "LORA_STACK",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "LORA_STACK",
+          "name": "LORA_STACK",
+          "type": "LORA_STACK",
+          "slot_index": 0,
+          "links": [
+            1
+          ]
+        },
+        {
+          "localized_name": "trigger_words",
+          "name": "trigger_words",
+          "type": "STRING",
+          "slot_index": 1,
+          "links": null
+        },
+        {
+          "localized_name": "active_loras",
+          "name": "active_loras",
+          "type": "STRING",
+          "slot_index": 2,
+          "links": null
+        }
+      ],
+      "title": "Style LoRAs",
+      "widgets_values": [
+        {
+          "version": 1,
+          "textWidgetName": "text"
+        },
+        "",
+        []
+      ]
+    },
+    {
+      "id": 102,
+      "type": "Lora Stacker (LoraManager)",
+      "pos": [
+        37,
+        704
+      ],
+      "size": [
+        300,
+        154
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "Lora Stacker (LoraManager)",
+        "ue_properties": {
+          "widget_ue_connectable": {
+            "text": true,
+            "loras": true
+          },
+          "version": "7.8",
+          "input_ue_unconnectable": {}
+        },
+        "__lm_widget_ids": [
+          "__lm_autocomplete_meta_text",
+          "text",
+          "loras"
+        ]
+      },
+      "inputs": [
+        {
+          "localized_name": "text",
+          "name": "text",
+          "type": "AUTOCOMPLETE_TEXT_LORAS",
+          "widget": {
+            "name": "text"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "loras",
+          "name": "loras",
+          "type": "LORAS",
+          "widget": {
+            "name": "loras"
+          },
+          "link": null
+        },
+        {
+          "name": "lora_stack",
+          "shape": 7,
+          "type": "LORA_STACK",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "LORA_STACK",
+          "name": "LORA_STACK",
+          "type": "LORA_STACK",
+          "slot_index": 0,
+          "links": [
+            2
+          ]
+        },
+        {
+          "localized_name": "trigger_words",
+          "name": "trigger_words",
+          "type": "STRING",
+          "slot_index": 1,
+          "links": null
+        },
+        {
+          "localized_name": "active_loras",
+          "name": "active_loras",
+          "type": "STRING",
+          "slot_index": 2,
+          "links": null
+        }
+      ],
+      "title": "Detail LoRAs",
+      "widgets_values": [
+        {
+          "version": 1,
+          "textWidgetName": "text"
+        },
+        "",
+        []
+      ]
+    },
+    {
+      "id": 103,
+      "type": "Lora Stacker (LoraManager)",
+      "pos": [
+        365,
+        526
+      ],
+      "size": [
+        300,
+        154
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "Lora Stacker (LoraManager)",
+        "ue_properties": {
+          "widget_ue_connectable": {
+            "text": true,
+            "loras": true
+          },
+          "version": "7.8",
+          "input_ue_unconnectable": {}
+        },
+        "__lm_widget_ids": [
+          "__lm_autocomplete_meta_text",
+          "text",
+          "loras"
+        ]
+      },
+      "inputs": [
+        {
+          "localized_name": "text",
+          "name": "text",
+          "type": "AUTOCOMPLETE_TEXT_LORAS",
+          "widget": {
+            "name": "text"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "loras",
+          "name": "loras",
+          "type": "LORAS",
+          "widget": {
+            "name": "loras"
+          },
+          "link": null
+        },
+        {
+          "name": "lora_stack",
+          "shape": 7,
+          "type": "LORA_STACK",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "LORA_STACK",
+          "name": "LORA_STACK",
+          "type": "LORA_STACK",
+          "slot_index": 0,
+          "links": [
+            3
+          ]
+        },
+        {
+          "localized_name": "trigger_words",
+          "name": "trigger_words",
+          "type": "STRING",
+          "slot_index": 1,
+          "links": null
+        },
+        {
+          "localized_name": "active_loras",
+          "name": "active_loras",
+          "type": "STRING",
+          "slot_index": 2,
+          "links": null
+        }
+      ],
+      "title": "Character LoRAs",
+      "widgets_values": [
+        {
+          "version": 1,
+          "textWidgetName": "text"
+        },
+        "",
+        []
+      ]
+    },
+    {
+      "id": 104,
+      "type": "Lora Stacker (LoraManager)",
+      "pos": [
+        365,
+        704
+      ],
+      "size": [
+        300,
+        154
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "Lora Stacker (LoraManager)",
+        "ue_properties": {
+          "widget_ue_connectable": {
+            "text": true,
+            "loras": true
+          },
+          "version": "7.8",
+          "input_ue_unconnectable": {}
+        },
+        "__lm_widget_ids": [
+          "__lm_autocomplete_meta_text",
+          "text",
+          "loras"
+        ]
+      },
+      "inputs": [
+        {
+          "localized_name": "text",
+          "name": "text",
+          "type": "AUTOCOMPLETE_TEXT_LORAS",
+          "widget": {
+            "name": "text"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "loras",
+          "name": "loras",
+          "type": "LORAS",
+          "widget": {
+            "name": "loras"
+          },
+          "link": null
+        },
+        {
+          "name": "lora_stack",
+          "shape": 7,
+          "type": "LORA_STACK",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "LORA_STACK",
+          "name": "LORA_STACK",
+          "type": "LORA_STACK",
+          "slot_index": 0,
+          "links": [
+            4
+          ]
+        },
+        {
+          "localized_name": "trigger_words",
+          "name": "trigger_words",
+          "type": "STRING",
+          "slot_index": 1,
+          "links": null
+        },
+        {
+          "localized_name": "active_loras",
+          "name": "active_loras",
+          "type": "STRING",
+          "slot_index": 2,
+          "links": null
+        }
+      ],
+      "title": "System LoRAs",
+      "widgets_values": [
+        {
+          "version": 1,
+          "textWidgetName": "text"
+        },
+        "",
+        []
+      ]
+    },
+    {
+      "id": 106,
+      "type": "PrimitiveStringMultiline",
+      "pos": [
+        37,
+        887
+      ],
+      "size": [
+        300,
+        105
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "PrimitiveStringMultiline",
+        "ue_properties": {
+          "widget_ue_connectable": {
+            "value": true
+          },
+          "version": "7.8",
+          "input_ue_unconnectable": {}
+        }
+      },
+      "inputs": [
+        {
+          "localized_name": "value",
+          "name": "value",
+          "type": "STRING",
+          "widget": {
+            "name": "value"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "STRING",
+          "name": "STRING",
+          "type": "STRING",
+          "slot_index": 0,
+          "links": [
+            8
+          ]
+        }
+      ],
+      "title": "Optional inline LoRA syntax",
+      "widgets_values": [
+        ""
+      ]
+    },
+    {
+      "id": 107,
+      "type": "Lora Stack Combiner (LoraManager)",
+      "pos": [
+        690,
+        528
+      ],
+      "size": [
+        342,
+        98
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "Lora Stack Combiner (LoraManager)",
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "version": "7.8",
+          "input_ue_unconnectable": {}
+        }
+      },
+      "inputs": [
+        {
+          "localized_name": "lora_stack1",
+          "name": "lora_stack1",
+          "shape": 7,
+          "type": "LORA_STACK",
+          "link": 1
+        },
+        {
+          "localized_name": "lora_stack2",
+          "name": "lora_stack2",
+          "shape": 7,
+          "type": "LORA_STACK",
+          "link": 2
+        },
+        {
+          "name": "lora_stack3",
+          "type": "LORA_STACK",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "LORA_STACK",
+          "name": "LORA_STACK",
+          "type": "LORA_STACK",
+          "slot_index": 0,
+          "links": [
+            5
+          ]
+        }
+      ],
+      "title": "Combine style and detail"
+    },
+    {
+      "id": 108,
+      "type": "Lora Stack Combiner (LoraManager)",
+      "pos": [
+        690,
+        640
+      ],
+      "size": [
+        342,
+        98
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "Lora Stack Combiner (LoraManager)",
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "version": "7.8",
+          "input_ue_unconnectable": {}
+        }
+      },
+      "inputs": [
+        {
+          "localized_name": "lora_stack1",
+          "name": "lora_stack1",
+          "shape": 7,
+          "type": "LORA_STACK",
+          "link": 3
+        },
+        {
+          "localized_name": "lora_stack2",
+          "name": "lora_stack2",
+          "shape": 7,
+          "type": "LORA_STACK",
+          "link": 4
+        },
+        {
+          "name": "lora_stack3",
+          "type": "LORA_STACK",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "LORA_STACK",
+          "name": "LORA_STACK",
+          "type": "LORA_STACK",
+          "slot_index": 0,
+          "links": [
+            6
+          ]
+        }
+      ],
+      "title": "Combine character and system"
+    },
+    {
+      "id": 109,
+      "type": "Lora Stack Combiner (LoraManager)",
+      "pos": [
+        690,
+        752
+      ],
+      "size": [
+        342,
+        98
+      ],
+      "flags": {},
+      "order": 11,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "Lora Stack Combiner (LoraManager)",
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "version": "7.8",
+          "input_ue_unconnectable": {}
+        }
+      },
+      "inputs": [
+        {
+          "localized_name": "lora_stack1",
+          "name": "lora_stack1",
+          "shape": 7,
+          "type": "LORA_STACK",
+          "link": 5
+        },
+        {
+          "localized_name": "lora_stack2",
+          "name": "lora_stack2",
+          "shape": 7,
+          "type": "LORA_STACK",
+          "link": 6
+        },
+        {
+          "name": "lora_stack3",
+          "type": "LORA_STACK",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "LORA_STACK",
+          "name": "LORA_STACK",
+          "type": "LORA_STACK",
+          "slot_index": 0,
+          "links": [
+            7
+          ]
+        }
+      ],
+      "title": "Combine all stacks"
+    },
+    {
+      "id": 110,
+      "type": "LoRA Text Loader (LoraManager)",
+      "pos": [
+        690,
+        867
+      ],
+      "size": [
+        342,
+        126
+      ],
+      "flags": {},
+      "order": 12,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "LoRA Text Loader (LoraManager)",
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "version": "7.8",
+          "input_ue_unconnectable": {}
+        }
+      },
+      "inputs": [
+        {
+          "localized_name": "model",
+          "name": "model",
+          "type": "MODEL",
+          "link": 9
+        },
+        {
+          "localized_name": "lora_syntax",
+          "name": "lora_syntax",
+          "type": "STRING",
+          "link": 8
+        },
+        {
+          "localized_name": "clip",
+          "name": "clip",
+          "shape": 7,
+          "type": "CLIP",
+          "link": 10
+        },
+        {
+          "localized_name": "lora_stack",
+          "name": "lora_stack",
+          "shape": 7,
+          "type": "LORA_STACK",
+          "link": 7
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "MODEL",
+          "name": "MODEL",
+          "type": "MODEL",
+          "slot_index": 0,
+          "links": [
+            16
+          ]
+        },
+        {
+          "localized_name": "CLIP",
+          "name": "CLIP",
+          "type": "CLIP",
+          "slot_index": 1,
+          "links": [
+            14,
+            15
+          ]
+        },
+        {
+          "localized_name": "trigger_words",
+          "name": "trigger_words",
+          "type": "STRING",
+          "slot_index": 2,
+          "links": null
+        },
+        {
+          "localized_name": "loaded_loras",
+          "name": "loaded_loras",
+          "type": "STRING",
+          "slot_index": 3,
+          "links": null
+        }
+      ],
+      "title": "Apply LoRAs to model and encoder"
+    },
+    {
+      "id": 4,
+      "type": "EmptyFlux2LatentImage",
+      "pos": [
+        1140,
+        259
+      ],
+      "size": [
+        218,
+        112
+      ],
+      "flags": {},
+      "order": 13,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "EmptyFlux2LatentImage",
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "version": "8.0.1",
+          "input_ue_unconnectable": {}
+        }
+      },
+      "inputs": [
+        {
+          "localized_name": "width",
+          "name": "width",
+          "type": "INT",
+          "widget": {
+            "name": "width"
+          },
+          "link": 11
+        },
+        {
+          "localized_name": "height",
+          "name": "height",
+          "type": "INT",
+          "widget": {
+            "name": "height"
+          },
+          "link": 12
+        },
+        {
+          "localized_name": "batch_size",
+          "name": "batch_size",
+          "type": "INT",
+          "widget": {
+            "name": "batch_size"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "LATENT",
+          "name": "LATENT",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            20
+          ]
+        }
+      ],
+      "widgets_values": [
+        1024,
+        1536,
+        1
+      ],
+      "color": "#323",
+      "bgcolor": "#535",
+      "title": "Page canvas"
+    },
+    {
+      "id": 6,
+      "type": "CLIPTextEncode",
+      "pos": [
+        1140,
+        397
+      ],
+      "size": [
+        365,
+        116
+      ],
+      "flags": {},
+      "order": 14,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "CLIPTextEncode",
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "version": "8.0.1",
+          "input_ue_unconnectable": {}
+        }
+      },
+      "inputs": [
+        {
+          "localized_name": "text",
+          "name": "text",
+          "type": "STRING",
+          "widget": {
+            "name": "text"
+          },
+          "link": 13
+        },
+        {
+          "localized_name": "clip",
+          "name": "clip",
+          "type": "CLIP",
+          "link": 14
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "CONDITIONING",
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "slot_index": 0,
+          "links": [
+            18
+          ]
+        }
+      ],
+      "title": "Positive prompt / Moss layout JSON",
+      "widgets_values": [
+        ""
+      ],
+      "color": "#232",
+      "bgcolor": "#353"
+    },
+    {
+      "id": 7,
+      "type": "CLIPTextEncode",
+      "pos": [
+        1140,
+        542
+      ],
+      "size": [
+        365,
+        128
+      ],
+      "flags": {},
+      "order": 15,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "CLIPTextEncode",
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "version": "8.0.1",
+          "input_ue_unconnectable": {}
+        }
+      },
+      "inputs": [
+        {
+          "localized_name": "text",
+          "name": "text",
+          "type": "STRING",
+          "widget": {
+            "name": "text"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "clip",
+          "name": "clip",
+          "type": "CLIP",
+          "link": 15
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "CONDITIONING",
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "slot_index": 0,
+          "links": [
+            19
+          ]
+        }
+      ],
+      "title": "Negative prompt",
+      "widgets_values": [
+        ""
+      ],
+      "color": "#223",
+      "bgcolor": "#335"
+    },
+    {
+      "id": 8,
+      "type": "KSampler",
+      "pos": [
+        1585,
+        258
+      ],
+      "size": [
+        300,
+        315
+      ],
+      "flags": {},
+      "order": 16,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "KSampler",
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "version": "8.0.1",
+          "input_ue_unconnectable": {}
+        }
+      },
+      "inputs": [
+        {
+          "localized_name": "model",
+          "name": "model",
+          "type": "MODEL",
+          "link": 17
+        },
+        {
+          "localized_name": "seed",
+          "name": "seed",
+          "type": "INT",
+          "widget": {
+            "name": "seed"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "steps",
+          "name": "steps",
+          "type": "INT",
+          "widget": {
+            "name": "steps"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "cfg",
+          "name": "cfg",
+          "type": "FLOAT",
+          "widget": {
+            "name": "cfg"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "sampler_name",
+          "name": "sampler_name",
+          "type": "COMBO",
+          "widget": {
+            "name": "sampler_name"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "scheduler",
+          "name": "scheduler",
+          "type": "COMBO",
+          "widget": {
+            "name": "scheduler"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "positive",
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 18
+        },
+        {
+          "localized_name": "negative",
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 19
+        },
+        {
+          "localized_name": "latent_image",
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 20
+        },
+        {
+          "localized_name": "denoise",
+          "name": "denoise",
+          "type": "FLOAT",
+          "widget": {
+            "name": "denoise"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "LATENT",
+          "name": "LATENT",
+          "type": "LATENT",
+          "slot_index": 0,
+          "links": [
+            21
+          ]
+        }
+      ],
+      "widgets_values": [
+        42,
+        "fixed",
+        30,
+        3,
+        "euler",
+        "simple",
+        1
+      ],
+      "title": "Sampler - Moss SFT recipe"
+    },
+    {
+      "id": 9,
+      "type": "VAEDecode",
+      "pos": [
+        1926,
+        258
+      ],
+      "size": [
+        220,
+        66
+      ],
+      "flags": {},
+      "order": 17,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "VAEDecode",
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "version": "8.0.1",
+          "input_ue_unconnectable": {}
+        }
+      },
+      "inputs": [
+        {
+          "localized_name": "samples",
+          "name": "samples",
+          "type": "LATENT",
+          "link": 21
+        },
+        {
+          "localized_name": "vae",
+          "name": "vae",
+          "type": "VAE",
+          "link": 22
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "IMAGE",
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            23
+          ]
+        }
+      ],
+      "title": "Decode"
+    },
+    {
+      "type": "ModelSamplingAuraFlow",
+      "properties": {
+        "Node name for S&R": "ModelSamplingAuraFlow"
+      },
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 16
+        },
+        {
+          "name": "shift",
+          "type": "FLOAT",
+          "link": null,
+          "widget": {
+            "name": "shift"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            17
+          ]
+        }
+      ],
+      "id": 10,
+      "title": "Moss flow shift",
+      "pos": [
+        1585,
+        130
+      ],
+      "size": [
+        248,
+        88
+      ],
+      "order": 18,
+      "mode": 0,
+      "flags": {},
+      "widgets_values": [
+        5
+      ]
+    },
+    {
+      "id": 18,
+      "type": "SaveImage",
+      "pos": [
+        1926,
+        360
+      ],
+      "size": [
+        270,
+        330
+      ],
+      "flags": {},
+      "order": 19,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 23
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "PW_Comic/Moss"
+      ],
+      "title": "Save comic art"
+    },
+    {
+      "type": "PrimitiveInt",
+      "properties": {
+        "Node name for S&R": "PrimitiveInt"
+      },
+      "inputs": [
+        {
+          "name": "value",
+          "type": "INT",
+          "link": null,
+          "widget": {
+            "name": "value"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "INT",
+          "type": "INT",
+          "links": [
+            11
+          ]
+        }
+      ],
+      "id": 30,
+      "title": "Page width",
+      "pos": [
+        1140,
+        130
+      ],
+      "size": [
+        205,
+        88
+      ],
+      "order": 20,
+      "mode": 0,
+      "flags": {},
+      "widgets_values": [
+        1024,
+        "fixed"
+      ]
+    },
+    {
+      "type": "PrimitiveInt",
+      "properties": {
+        "Node name for S&R": "PrimitiveInt"
+      },
+      "inputs": [
+        {
+          "name": "value",
+          "type": "INT",
+          "link": null,
+          "widget": {
+            "name": "value"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "INT",
+          "type": "INT",
+          "links": [
+            12
+          ]
+        }
+      ],
+      "id": 31,
+      "title": "Page height",
+      "pos": [
+        1355,
+        130
+      ],
+      "size": [
+        205,
+        88
+      ],
+      "order": 21,
+      "mode": 0,
+      "flags": {},
+      "widgets_values": [
+        1536,
+        "fixed"
+      ]
+    },
+    {
+      "type": "Note",
+      "properties": {
+        "Node name for S&R": "Note"
+      },
+      "inputs": [],
+      "outputs": [],
+      "id": 150,
+      "title": "Workflow guide",
+      "pos": [
+        1140,
+        750
+      ],
+      "size": [
+        530,
+        140
+      ],
+      "order": 22,
+      "mode": 0,
+      "flags": {},
+      "widgets_values": [
+        "Use for Generate in PromptWaffle. Choose Moss layout for panel boxes, or Prose for plain text. Boards can send plain prompts too. Match width and height to the page. Put LoRA trigger words inside the shot description; do not append text to a Moss JSON prompt."
+      ]
+    }
+  ],
+  "links": [
+    [
+      1,
+      101,
+      0,
+      107,
+      0,
+      "LORA_STACK"
+    ],
+    [
+      2,
+      102,
+      0,
+      107,
+      1,
+      "LORA_STACK"
+    ],
+    [
+      3,
+      103,
+      0,
+      108,
+      0,
+      "LORA_STACK"
+    ],
+    [
+      4,
+      104,
+      0,
+      108,
+      1,
+      "LORA_STACK"
+    ],
+    [
+      5,
+      107,
+      0,
+      109,
+      0,
+      "LORA_STACK"
+    ],
+    [
+      6,
+      108,
+      0,
+      109,
+      1,
+      "LORA_STACK"
+    ],
+    [
+      7,
+      109,
+      0,
+      110,
+      3,
+      "LORA_STACK"
+    ],
+    [
+      8,
+      106,
+      0,
+      110,
+      1,
+      "STRING"
+    ],
+    [
+      9,
+      1,
+      0,
+      110,
+      0,
+      "MODEL"
+    ],
+    [
+      10,
+      2,
+      0,
+      110,
+      2,
+      "CLIP"
+    ],
+    [
+      11,
+      30,
+      0,
+      4,
+      0,
+      "INT"
+    ],
+    [
+      12,
+      31,
+      0,
+      4,
+      1,
+      "INT"
+    ],
+    [
+      13,
+      5,
+      0,
+      6,
+      0,
+      "STRING"
+    ],
+    [
+      14,
+      110,
+      1,
+      6,
+      1,
+      "CLIP"
+    ],
+    [
+      15,
+      110,
+      1,
+      7,
+      1,
+      "CLIP"
+    ],
+    [
+      16,
+      110,
+      0,
+      10,
+      0,
+      "MODEL"
+    ],
+    [
+      17,
+      10,
+      0,
+      8,
+      0,
+      "MODEL"
+    ],
+    [
+      18,
+      6,
+      0,
+      8,
+      6,
+      "CONDITIONING"
+    ],
+    [
+      19,
+      7,
+      0,
+      8,
+      7,
+      "CONDITIONING"
+    ],
+    [
+      20,
+      4,
+      0,
+      8,
+      8,
+      "LATENT"
+    ],
+    [
+      21,
+      8,
+      0,
+      9,
+      0,
+      "LATENT"
+    ],
+    [
+      22,
+      3,
+      0,
+      9,
+      1,
+      "VAE"
+    ],
+    [
+      23,
+      9,
+      0,
+      18,
+      0,
+      "IMAGE"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "Inputs and model",
+      "bounding": [
+        18,
+        64,
+        1052,
+        384
+      ],
+      "color": "#3b4f62",
+      "font_size": 22,
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "LoRA Manager - empty by default",
+      "bounding": [
+        18,
+        474,
+        1052,
+        550
+      ],
+      "color": "#3f5354",
+      "font_size": 22,
+      "flags": {}
+    },
+    {
+      "id": 3,
+      "title": "Moss - panel layout or plain prompt",
+      "bounding": [
+        1112,
+        64,
+        1140,
+        930
+      ],
+      "color": "#4b5367",
+      "font_size": 22,
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.7,
+      "offset": [
+        50,
+        35
+      ]
+    }
+  },
+  "version": 0.4
+}

@@ -312,3 +312,45 @@ fn a_page_is_dropped_into_any_place_in_the_order() {
     assert!(comic::placed_order(&scope, "Page 3", 0).unwrap().is_none());
     assert!(comic::placed_order(&scope, "Page 3", 9).unwrap().is_none());
 }
+
+#[test]
+fn a_page_is_duplicated_without_its_renders_or_approval() {
+    let library = tempfile::tempdir().unwrap();
+    let data = library.path();
+    let mut first = comic::load_page(data);
+    first.set_text(0, "A cat beside a mug".into());
+    first.note = "check the tail".into();
+    comic::save_page(data, &first).unwrap();
+    let render = comic::save_render(data, first.id(), comic::Output::Art, "p", 1, None, &[137, 80, 78, 71, 13, 10, 26, 10, 0]).unwrap();
+    first.preferred_render = Some(render.id.clone());
+    first.approve_render(data, &render.id).unwrap();
+    comic::save_page(data, &first).unwrap();
+
+    let copy = comic::duplicate_page(data, &first).unwrap();
+    assert_eq!(copy.name, format!("{} copy", first.name));
+    assert_ne!(copy.id(), first.id());
+    assert_eq!(copy.text(0), "A cat beside a mug");
+    assert_eq!(copy.layout, first.layout);
+    assert!(copy.preferred_render.is_none() && copy.approved_render().is_none() && copy.note.is_empty());
+    assert!(comic::renders(data, copy.id()).is_empty());
+    // A second copy takes the next free name; the first page keeps its render.
+    assert_eq!(comic::duplicate_page(data, &first).unwrap().name, format!("{} copy 2", first.name));
+    assert_eq!(comic::renders(data, first.id()).len(), 1);
+}
+
+#[test]
+fn a_damaged_comic_file_is_kept_when_the_comic_is_saved_again() {
+    let library = tempfile::tempdir().unwrap();
+    let data = library.path();
+    std::fs::create_dir_all(data.join("comics")).unwrap();
+    std::fs::write(data.join("comics/comic.json"), "{\"style\": \"ink wash\", \"order\": [").unwrap();
+    let loaded = comic::load_comic(data);
+    assert!(loaded.style.is_empty());
+    comic::save_comic(data, &loaded).unwrap();
+    let kept = std::fs::read_to_string(data.join("comics/comic.damaged.json")).unwrap();
+    assert!(kept.contains("ink wash"));
+    // A readable file is not copied aside.
+    std::fs::remove_file(data.join("comics/comic.damaged.json")).unwrap();
+    comic::save_comic(data, &loaded).unwrap();
+    assert!(!data.join("comics/comic.damaged.json").exists());
+}

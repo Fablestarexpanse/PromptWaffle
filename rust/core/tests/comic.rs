@@ -7,6 +7,49 @@ use pw_core::comic::{
 };
 
 #[test]
+fn a_dual_character_swap_tracks_the_render_cast_and_reference_order() {
+    use pw_core::{characters, comic};
+
+    let mut people = ["Ivo", "Lena", "Kade", "Mira"].map(|name| {
+        let mut character = characters::new_character();
+        character.data.insert("name".into(), serde_json::json!(name));
+        character
+    });
+    people[0].data.insert("hair".into(), serde_json::json!("black hair"));
+    let mut page = Page::new("Test", tiers("test", &[1]));
+    page.cast = people[..2].iter().map(|person| comic::Cast {
+        id: person.id().into(), note: "Keep this role".into(),
+    }).collect();
+    let draft = [
+        comic::CharacterReplacement { from: people[0].id().into(), to: people[2].id().into(), cue: "left".into() },
+        comic::CharacterReplacement { from: people[1].id().into(), to: people[3].id().into(), cue: "right".into() },
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    save_page(dir.path(), &page).unwrap();
+    let png = b"\x89PNG\r\n\x1a\nfixture";
+    let original = comic::save_render(dir.path(), page.id(), Output::Art, "original", 1, Some(page.art_pass()), png).unwrap();
+    let patch = page.swap_art_pass(&original, &draft, true).unwrap();
+    let prompt = comic::character_swap_prompt(&draft, &people).unwrap();
+    assert!(prompt.contains("Kade") && prompt.contains("image 2") && prompt.contains("Mira") && prompt.contains("image 3"));
+    assert!(prompt.find("image 2").unwrap() < prompt.find("image 3").unwrap());
+    let edit = comic::save_render(dir.path(), page.id(), Output::CharacterSwap, &prompt, 2, Some(patch), png).unwrap();
+    let cast = edit.cast_snapshot().unwrap();
+    assert_eq!(cast.iter().map(|member| member.id.as_str()).collect::<Vec<_>>(), [people[2].id(), people[3].id()]);
+    assert_eq!(cast[0].note, page.cast[0].note);
+    assert_eq!(edit.character_replacements(), draft);
+    assert!(edit.can_apply_replacement_cast());
+    let partial = page.swap_art_pass(&original, &draft, false).unwrap();
+    let partial = comic::save_render(dir.path(), page.id(), Output::CharacterSwap, &prompt, 3, Some(partial), png).unwrap();
+    assert_eq!(partial.cast_snapshot().unwrap().len(), 4);
+    assert!(!partial.can_apply_replacement_cast());
+    assert_eq!(page.cast[0].id, people[0].id());
+    assert!(comic::swapped_cast(&page.cast, &[draft[0].clone(), draft[0].clone()]).is_err());
+    assert!(comic::swapped_cast(&page.cast, &[
+        comic::CharacterReplacement { from: people[0].id().into(), to: people[1].id().into(), cue: String::new() }
+    ]).is_err());
+}
+
+#[test]
 fn comic_renders_keep_their_source_page_after_a_rename_and_reopen() {
     use pw_core::comic::{render_image, renders, save_render};
     let dir = tempfile::tempdir().unwrap();
@@ -446,7 +489,7 @@ fn pages_are_listed_in_order_renamed_and_the_last_open_one_comes_back() {
     assert_eq!(new_page(data, &Page::new("x", presets().remove(0))).unwrap().name, "Page 12");
     delete_page(data, "Page 12").unwrap();
 
-    save_comic(data, &Comic { style: "Bright.".into(), page: "Page 2: kitchen".into() }).unwrap();
+    save_comic(data, &Comic { style: "Bright.".into(), page: "Page 2: kitchen".into(), ..Comic::default() }).unwrap();
     assert_eq!(load_comic(data).style, "Bright.");
     assert_eq!(load_page(data), page);
     // The named page is gone: the first one opens.

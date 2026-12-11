@@ -59,6 +59,7 @@ pub struct Settings {
     pub target: Option<(String, String)>,
     /// Display name supplied by the editor that exported the current graph.
     pub workflow_name: Option<String>,
+    pub board_size: Option<CanvasSize>,
     /// The seed the next run is sent with.
     pub seed: u64,
     /// What happens to `seed` once a run is sent.
@@ -88,6 +89,16 @@ impl SeedMode {
         }
     }
 
+    /// The word shown for it, the same in the Generate panel and the Comic view.
+    pub fn label(self) -> &'static str {
+        match self {
+            SeedMode::Random => "Random",
+            SeedMode::Hold => "Fixed",
+            SeedMode::Forward => "Incremental",
+            SeedMode::Back => "Decremental",
+        }
+    }
+
     pub fn from_name(name: &str) -> Option<SeedMode> {
         SeedMode::ALL.into_iter().find(|m| m.name() == name)
     }
@@ -111,6 +122,7 @@ impl Default for Settings {
             address: DEFAULT_ADDRESS.into(),
             target: None,
             workflow_name: None,
+            board_size: None,
             seed: 0,
             seed_mode: SeedMode::Random,
         }
@@ -133,6 +145,9 @@ impl Settings {
                 .zip(text("targetInput"))
                 .map(|(n, i)| (n.to_string(), i.to_string())),
             workflow_name: text("workflowName").map(str::to_owned),
+            board_size: m.get("boardSize").cloned()
+                .and_then(|value| serde_json::from_value::<CanvasSize>(value).ok())
+                .filter(|size| size.valid()),
             seed: m.get("seed").and_then(Value::as_u64).unwrap_or(0) % SEED_LIMIT,
             // "newSeed": false is the older file's way of saying Hold.
             seed_mode: text("seedMode").and_then(SeedMode::from_name).unwrap_or(
@@ -151,6 +166,7 @@ impl Settings {
                 "targetNode": node,
                 "targetInput": input,
                 "workflowName": self.workflow_name,
+                "boardSize": self.board_size,
                 "seed": self.seed,
                 "seedMode": self.seed_mode.name(),
             }),
@@ -171,6 +187,110 @@ pub fn save_workflow(data: &Path, workflow: &Map<String, Value>) -> std::io::Res
         &dir(data).join("workflow.json"),
         &Value::Object(workflow.clone()),
     )
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CanvasSize {
+    pub width: u32,
+    pub height: u32,
+}
+
+impl CanvasSize {
+    pub const MIN: u32 = 16;
+    pub const MAX: u32 = 16_384;
+    pub const ASPECT_PRESETS: [(u32, u32); 7] = [(16, 9), (3, 2), (4, 3), (1, 1), (4, 5), (3, 4), (2, 3)];
+    pub const MEGAPIXEL_PRESETS: [u32; 6] = [1, 2, 3, 4, 5, 6];
+    // The standard one-megapixel model canvas is 1024 × 1024.
+    const PIXELS_PER_PRESET_MEGAPIXEL: f64 = 1024.0 * 1024.0;
+
+    fn valid(self) -> bool {
+        [self.width, self.height].into_iter().all(|size| (Self::MIN..=Self::MAX).contains(&size))
+    }
+
+    pub fn for_preset((x, y): (u32, u32), megapixels: u32) -> Option<Self> {
+        if x == 0 || y == 0 || !Self::MEGAPIXEL_PRESETS.contains(&megapixels) {
+            return None;
+        }
+        let (x, y) = (f64::from(x), f64::from(y));
+        let scale = (f64::from(megapixels) * Self::PIXELS_PER_PRESET_MEGAPIXEL / (x * y)).sqrt();
+        let snap = |side: f64| ((side * scale / 16.0).round() * 16.0) as u32;
+        let size = Self { width: snap(x), height: snap(y) };
+        size.valid().then_some(size)
+    }
+
+    pub fn preset_aspect(self) -> Option<(u32, u32)> {
+        let ratio = f64::from(self.width) / f64::from(self.height);
+        Self::ASPECT_PRESETS.into_iter().find(|&(x, y)| {
+            let aspect = f64::from(x) / f64::from(y);
+            (ratio / aspect - 1.0).abs() <= 0.0175
+        })
+    }
+
+    pub fn preset_megapixels(self) -> Option<u32> {
+        let units = f64::from(self.width) * f64::from(self.height) / Self::PIXELS_PER_PRESET_MEGAPIXEL;
+        Self::MEGAPIXEL_PRESETS.into_iter().find(|&mp| (units / f64::from(mp) - 1.0).abs() <= 0.025)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct SizeInput<'a> {
+    node: &'a str,
+    field: &'a str,
+}
+
+/// Follow an empty canvas to its editable size, including the common
+/// resolution node and linked integers. Require one independent pair.
+fn canvas_inputs(workflow: &Map<String, Value>) -> Option<[SizeInput<'_>; 2]> {
+    fn source<'a>(workflow: &'a Map<String, Value>, node: &'a str, field: &'static str, output: u64) -> Option<SizeInput<'a>> {
+        let value = &workflow[node]["inputs"][field];
+        if value.is_u64() {
+            return Some(SizeInput { node, field });
+        }
+        let source = value.get(0)?.as_str()?;
+        let slot = value.get(1)?.as_u64()?;
+        let graph_node = workflow.get(source)?;
+        let inputs = &graph_node["inputs"];
+        let field = match graph_node["class_type"].as_str()? {
+            "ResolutionMaster" if slot == output && inputs["auto_detect"] != true => field,
+            "PrimitiveInt" if slot == 0 => "value",
+            _ => return None,
+        };
+        inputs[field].is_u64().then_some(SizeInput { node: source, field })
+    }
+
+    let mut pair = None;
+    for (id, node) in workflow {
+        let class = node["class_type"].as_str().unwrap_or_default();
+        if !(class.starts_with("Empty") && class.ends_with("LatentImage")) {
+            continue;
+        }
+        let inputs = [
+            source(workflow, id, "width", 0)?,
+            source(workflow, id, "height", 1)?,
+        ];
+        if inputs[0] == inputs[1] || pair.is_some_and(|previous| previous != inputs) {
+            return None;
+        }
+        pair = Some(inputs);
+    }
+    pair
+}
+
+pub fn canvas_size(workflow: &Map<String, Value>) -> Option<CanvasSize> {
+    let [width, height] = canvas_inputs(workflow)?;
+    let value = |input: SizeInput<'_>| workflow[input.node]["inputs"][input.field].as_u64()?.try_into().ok();
+    let size = CanvasSize { width: value(width)?, height: value(height)? };
+    size.valid().then_some(size)
+}
+
+pub fn put_canvas_size(workflow: &mut Map<String, Value>, size: CanvasSize) -> Option<()> {
+    if !size.valid() {
+        return None;
+    }
+    let [width, height] = canvas_inputs(workflow)?.map(|input| (input.node.to_owned(), input.field.to_owned()));
+    workflow[&width.0]["inputs"][&width.1] = json!(size.width);
+    workflow[&height.0]["inputs"][&height.1] = json!(size.height);
+    Some(())
 }
 
 /// A separate graph for editing an already generated comic page.
@@ -333,6 +453,44 @@ pub fn default_target(workflow: &Map<String, Value>) -> Option<Target> {
     all.into_iter().next()
 }
 
+/// A single writable prompt feeding a negative conditioning input. Ignore
+/// loader branches and any text shared with positive conditioning.
+pub fn negative_target(workflow: &Map<String, Value>, positive: &Target) -> Option<Target> {
+    use std::collections::HashSet;
+
+    fn branch<'a>(workflow: &'a Map<String, Value>, mut nodes: Vec<&'a str>) -> HashSet<&'a str> {
+        let mut seen = HashSet::new();
+        while let Some(id) = nodes.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            if let Some(inputs) = workflow.get(id).and_then(|node| node["inputs"].as_object()) {
+                nodes.extend(inputs.iter().filter_map(|(name, input)| {
+                    if matches!(name.as_str(), "model" | "clip" | "vae") {
+                        return None;
+                    }
+                    input.get(0).and_then(Value::as_str)
+                }));
+            }
+        }
+        seen
+    }
+
+    let conditioning = workflow.values().filter_map(|node| node["inputs"].as_object())
+        .filter(|inputs| inputs.contains_key("positive"));
+    let positive_nodes = branch(workflow, conditioning.clone()
+        .filter_map(|inputs| inputs["positive"].get(0).and_then(Value::as_str)).collect());
+    let negative_nodes = branch(workflow, conditioning
+        .filter_map(|inputs| inputs.get("negative")?.get(0)?.as_str()).collect());
+    let mut candidates = targets(workflow).into_iter().filter(|target| {
+        target.node != positive.node
+            && negative_nodes.contains(target.node.as_str())
+            && !positive_nodes.contains(target.node.as_str())
+    });
+    let target = candidates.next()?;
+    candidates.next().is_none().then_some(target)
+}
+
 /// A link to another node's output: `[node id, output index]`.
 fn is_link(v: &Value, workflow: &Map<String, Value>) -> bool {
     v.as_array().is_some_and(|a| {
@@ -351,19 +509,7 @@ pub fn prepare(
     seed: Option<u64>,
 ) -> Option<Map<String, Value>> {
     let mut out = workflow.clone();
-    let slot = out
-        .get_mut(&target.node)?
-        .get_mut("inputs")?
-        .get_mut(&target.input)
-        .filter(|v| v.is_string())?;
-    *slot = json!(prompt);
-    // A wildcard node (Impact) runs on its `populated_text`, which the
-    // editor fills from `wildcard_text`; with no editor, both get the prompt.
-    if target.input == "wildcard_text" {
-        if let Some(populated) = out[&target.node]["inputs"].get_mut("populated_text").filter(|v| v.is_string()) {
-            *populated = json!(prompt);
-        }
-    }
+    put_prompt(&mut out, target, prompt)?;
     for node in out.values_mut() {
         let Some(inputs) = node["inputs"].as_object_mut() else {
             continue;
@@ -385,6 +531,19 @@ pub fn prepare(
         }
     }
     Some(out)
+}
+
+pub fn put_prompt(workflow: &mut Map<String, Value>, target: &Target, prompt: &str) -> Option<()> {
+    let inputs = workflow.get_mut(&target.node)?.get_mut("inputs")?;
+    let slot = inputs.get_mut(&target.input).filter(|value| value.is_string())?;
+    *slot = json!(prompt);
+    // Impact's wildcard node consumes the populated value.
+    if target.input == "wildcard_text" {
+        if let Some(populated) = inputs.get_mut("populated_text").filter(|v| v.is_string()) {
+            *populated = json!(prompt);
+        }
+    }
+    Some(())
 }
 
 /// A picture ComfyUI made, as `/view` wants it named.

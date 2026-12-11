@@ -38,6 +38,33 @@ impl Character {
         self.get("id")
     }
 
+    /// An empty project id puts the character in the shared library.
+    pub fn project_id(&self) -> &str {
+        self.get("projectId")
+    }
+
+    pub fn set_project_id(&mut self, id: &str) {
+        if id.is_empty() {
+            self.data.remove("projectId");
+        } else {
+            self.data.insert("projectId".into(), json!(id));
+        }
+    }
+
+    pub fn display_image_path(&self) -> &str {
+        self.get("imagePath1")
+    }
+
+    pub fn reference_sheet_path(&self) -> &str {
+        self.get("imagePath2")
+    }
+
+    /// The full-resolution reference sheet for this character.
+    pub fn reference_sheet_file(&self, library: &Path) -> Option<std::path::PathBuf> {
+        let path = self.reference_sheet_path();
+        (!path.is_empty()).then(|| image_file(library, path)).flatten().filter(|file| file.is_file())
+    }
+
     /// generateCharacterDescription: gender, age, style.
     pub fn description(&self) -> String {
         let parts: Vec<&str> = ["gender", "age", "style"]
@@ -204,6 +231,61 @@ fn safe_name(name: &str) -> String {
 pub struct Picked {
     pub bytes: Vec<u8>,
     pub name: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ImageRole {
+    Display,
+    ReferenceSheet,
+}
+
+impl ImageRole {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Display => "Display image",
+            Self::ReferenceSheet => "Reference sheet",
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Display => "imagePath1",
+            Self::ReferenceSheet => "imagePath2",
+        }
+    }
+
+    pub fn path(self, character: &Character) -> &str {
+        character.get(self.key())
+    }
+}
+
+/// Assign a generated image to a saved character without changing the other
+/// slot. A new filename keeps the old image available until the save succeeds.
+pub fn assign_image(data: &Path, character: &Character, role: ImageRole, image: &Picked) -> Result<Character> {
+    use std::io::Write;
+
+    let ext = image.name.rsplit_once('.').map(|(_, ext)| ext).unwrap_or_default();
+    if character.get("filePath").is_empty() || image.bytes.is_empty()
+        || ext.is_empty() || ext.len() > 8 || !ext.bytes().all(|b| b.is_ascii_alphanumeric())
+    {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "A saved character and a valid image are required."));
+    }
+    let rel = format!("snippets/characters/images/assigned_{}.{ext}", random_suffix());
+    let file = data.join(&rel);
+    std::fs::create_dir_all(data.join("snippets/characters/images"))?;
+    let mut output = std::fs::OpenOptions::new().create_new(true).write(true).open(&file)?;
+    let written = output.write_all(&image.bytes);
+    drop(output);
+    let result = written.and_then(|()| {
+        let mut updated = character.clone();
+        updated.data.insert(role.key().into(), json!(rel));
+        save(data, &mut updated, &character.form(), &[None, None])?;
+        Ok(updated)
+    });
+    if result.is_err() {
+        let _ = std::fs::remove_file(file);
+    }
+    result
 }
 
 /// `file.name.split('.').pop()`.

@@ -89,6 +89,28 @@ fn prepare_writes_the_prompt_and_a_new_seed() {
 }
 
 #[test]
+fn negative_prompt_requires_its_own_writable_branch() {
+    use pw_core::comfy::{negative_target, put_prompt};
+
+    let mut w = workflow();
+    let positive = default_target(&w).unwrap();
+    let negative = negative_target(&w, &positive).unwrap();
+    assert_eq!(negative.node, "7");
+    let mut sent = prepare(&w, &positive, "New art", Some(42)).unwrap();
+    put_prompt(&mut sent, &negative, "lettering").unwrap();
+    assert_eq!(sent["7"]["inputs"]["text"], "lettering");
+    assert_eq!(sent["6"]["inputs"]["value"], "New art");
+    assert_eq!(w["7"]["inputs"]["text"], "blurry");
+    put_prompt(&mut sent, &negative, "").unwrap();
+    assert_eq!(sent["7"]["inputs"]["text"], "");
+
+    w["7"]["inputs"]["text"] = json!(["6", 0]);
+    assert!(negative_target(&w, &positive).is_none());
+    w["3"]["inputs"].as_object_mut().unwrap().remove("negative");
+    assert!(negative_target(&w, &positive).is_none());
+}
+
+#[test]
 fn prepare_refuses_a_target_the_workflow_does_not_have() {
     let w = workflow();
     let mut t = default_target(&w).unwrap();
@@ -98,6 +120,50 @@ fn prepare_refuses_a_target_the_workflow_does_not_have() {
     t.node = "11".into();
     t.input = "text".into();
     assert_eq!(prepare(&w, &t, "x", None), None);
+}
+
+#[test]
+fn canvas_size_follows_a_shared_resolution_source_without_breaking_links() {
+    use pw_core::comfy::{CanvasSize, canvas_size, put_canvas_size};
+
+    let mut w = workflow();
+    w.insert("22".into(), json!({"class_type":"ResolutionMaster","inputs":{"width":1155,"height":1732,"auto_detect":false}}));
+    w.insert("23".into(), json!({"class_type":"EmptyLatentImage","inputs":{"width":["22",0],"height":["22",1]}}));
+    w.insert("47".into(), json!({"class_type":"MOSSImageLayoutPrompt","inputs":{"width":["22",0],"height":["22",1]}}));
+    assert_eq!(canvas_size(&w), Some(CanvasSize { width: 1155, height: 1732 }));
+    let size = CanvasSize { width: 512, height: 768 };
+    put_canvas_size(&mut w, size).unwrap();
+    assert_eq!(canvas_size(&w), Some(size));
+    assert_eq!(w["23"]["inputs"]["height"], json!(["22",1]));
+    assert_eq!(w["47"]["inputs"]["width"], json!(["22",0]));
+
+    w["22"]["inputs"]["auto_detect"] = json!(true);
+    assert!(put_canvas_size(&mut w, size).is_none());
+    w["23"]["inputs"] = json!({"width":640,"height":896});
+    assert_eq!(canvas_size(&w), Some(CanvasSize { width: 640, height: 896 }));
+    w.insert("24".into(), json!({"class_type":"EmptyFlux2LatentImage","inputs":{"width":640,"height":896}}));
+    assert!(canvas_size(&w).is_none());
+}
+
+#[test]
+fn common_aspect_presets_scale_in_megapixel_steps() {
+    use pw_core::comfy::CanvasSize;
+
+    let standard = CanvasSize::for_preset((1, 1), 1).unwrap();
+    assert_eq!(standard, CanvasSize { width: 1024, height: 1024 });
+    for ratio in CanvasSize::ASPECT_PRESETS {
+        let mut previous_area = 0;
+        for mp in CanvasSize::MEGAPIXEL_PRESETS {
+            let size = CanvasSize::for_preset(ratio, mp).unwrap();
+            assert_eq!(size.preset_aspect(), Some(ratio));
+            assert_eq!(size.preset_megapixels(), Some(mp));
+            assert_eq!((size.width % 16, size.height % 16), (0, 0));
+            assert!(size.width * size.height > previous_area);
+            previous_area = size.width * size.height;
+        }
+    }
+    assert_eq!(CanvasSize::for_preset((2, 3), 1).unwrap(), CanvasSize { width: 832, height: 1248 });
+    assert!(CanvasSize::for_preset((16, 16384), 1).is_none());
 }
 
 #[test]
@@ -168,6 +234,7 @@ fn settings_round_trip_and_default_when_missing() {
         address: "http://box:9000".into(),
         target: Some(("6".into(), "value".into())),
         workflow_name: Some("Last Ferry Moss".into()),
+        board_size: Some(pw_core::comfy::CanvasSize { width: 768, height: 1024 }),
         seed: 77,
         seed_mode: SeedMode::Back,
     };

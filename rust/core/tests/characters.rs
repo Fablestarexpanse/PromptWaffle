@@ -219,6 +219,55 @@ fn images_saved_duplicated_deleted() {
 }
 
 #[test]
+fn moving_a_character_keeps_its_identity_and_distinct_images() {
+    let directory = tempfile::tempdir().unwrap();
+    let library = directory.path();
+    let mut character = characters::new_character();
+    let form = form(&["Lan"]);
+    let images = [
+        Some(characters::Picked { bytes: vec![1, 2], name: "avatar.png".into() }),
+        Some(characters::Picked { bytes: vec![3, 4, 5], name: "reference.png".into() }),
+    ];
+    let path = characters::save(library, &mut character, &form, &images).unwrap();
+    let mut saved = characters::load(library).remove(0);
+    assert_eq!(saved.project_id(), "");
+    let display = saved.display_image_path().to_owned();
+    let sheet = saved.reference_sheet_path().to_owned();
+    saved.set_project_id("0123456789abcdef");
+    assert_eq!(characters::save(library, &mut saved, &form, &[None, None]).unwrap(), path);
+    let mut moved = characters::load(library).remove(0);
+    assert_eq!(moved.id(), character.id());
+    assert_eq!(moved.project_id(), "0123456789abcdef");
+    assert_eq!(moved.display_image_path(), display);
+    assert_eq!(moved.reference_sheet_path(), sheet);
+    assert_eq!(fs::read(moved.reference_sheet_file(library).unwrap()).unwrap(), [3, 4, 5]);
+    moved.set_project_id("");
+    characters::save(library, &mut moved, &form, &[None, None]).unwrap();
+    assert_eq!(characters::load(library)[0].project_id(), "");
+}
+
+#[test]
+fn attaching_a_render_replaces_only_the_chosen_character_slot() {
+    let directory = tempfile::tempdir().unwrap();
+    let library = directory.path();
+    let mut character = characters::new_character();
+    character.set_project_id("0123456789abcdef");
+    let render = |bytes: Vec<u8>| characters::Picked { bytes, name: "render.png".into() };
+    characters::save(library, &mut character, &form(&["Vexa"]), &[Some(render(vec![1])), None]).unwrap();
+    let avatar = character.display_image_path().to_owned();
+    let sheet = characters::assign_image(library, &character, characters::ImageRole::ReferenceSheet, &render(vec![2])).unwrap();
+    let updated = characters::assign_image(library, &sheet, characters::ImageRole::Display, &render(vec![3])).unwrap();
+    assert_eq!(updated.id(), character.id());
+    assert_eq!(updated.project_id(), character.project_id());
+    assert_eq!(updated.reference_sheet_path(), sheet.reference_sheet_path());
+    assert_ne!(updated.display_image_path(), avatar);
+    assert_eq!(fs::read(library.join(updated.display_image_path())).unwrap(), [3]);
+    assert_eq!(fs::read(updated.reference_sheet_file(library).unwrap()).unwrap(), [2]);
+    assert_eq!(characters::load(library)[0].display_image_path(), updated.display_image_path());
+    assert!(characters::assign_image(library, &updated, characters::ImageRole::Display, &render(vec![])).is_err());
+}
+
+#[test]
 fn markdown_export() {
     let md = characters::markdown(
         &form(&["", "f", "", "", "", "", "", "", "", "a, b"]),

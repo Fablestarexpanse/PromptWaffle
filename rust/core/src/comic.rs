@@ -74,6 +74,9 @@ pub struct Page {
     pub art_text: bool,
     #[serde(default)]
     pub art_sfx: bool,
+    /// This page's override of the generation workflow's negative prompt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub negative_prompt: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preferred_render: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -193,6 +196,7 @@ pub enum Output {
     LetteringEdit,
     LetteringOverlay,
     CleanArt,
+    CharacterSwap,
     Moss,
     /// A finished picture brought in from a file.
     Imported,
@@ -210,6 +214,12 @@ pub struct ArtPass {
     skipped: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     rows: Option<Vec<Vec<Lettering>>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cast: Option<Vec<Cast>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    replacements: Vec<CharacterReplacement>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    partial_replacement: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -259,6 +269,64 @@ pub struct Cast {
     /// What holds on this page only: outfit, mood, what they carry.
     #[serde(default)]
     pub note: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CharacterReplacement {
+    pub from: String,
+    pub to: String,
+    pub cue: String,
+}
+
+#[derive(Clone, Copy)]
+pub struct EditRegion {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+pub fn swapped_cast(cast: &[Cast], replacements: &[CharacterReplacement]) -> Result<Vec<Cast>, String> {
+    if !(1..=2).contains(&replacements.len()) {
+        return Err("Choose one or two character replacements.".into());
+    }
+    let mut sources = std::collections::HashSet::new();
+    let mut targets = std::collections::HashSet::new();
+    for swap in replacements {
+        if swap.to.is_empty() || !cast.iter().any(|member| member.id == swap.from) {
+            return Err("Choose a character from the source render and a replacement with a reference sheet.".into());
+        }
+        if !sources.insert(swap.from.as_str()) || !targets.insert(swap.to.as_str()) {
+            return Err("Choose a different original and reference for each replacement.".into());
+        }
+        if cast.iter().any(|member| member.id == swap.to) {
+            return Err("Choose replacements who are not already in the source cast.".into());
+        }
+    }
+    let mut updated = cast.to_vec();
+    for member in &mut updated {
+        if let Some(swap) = replacements.iter().find(|swap| swap.from == member.id) {
+            member.id.clone_from(&swap.to);
+        }
+    }
+    Ok(updated)
+}
+
+pub fn character_swap_prompt(replacements: &[CharacterReplacement], people: &[Character]) -> Result<String, String> {
+    let mut text = String::from(
+        "Edit image 1, the original comic page. Replace only the people listed below, in every panel where they appear. Preserve the original panel borders, exact framing, backgrounds, props, lighting, ink style, poses, expressions, gaze, and hand positions. Leave all other people and any existing lettering unchanged. The reference images are identity and outfit guides only. Do not reproduce their backgrounds, layout, poses or any writing, and do not insert any new people or words.",
+    );
+    for (i, swap) in replacements.iter().enumerate() {
+        let from = people.iter().find(|person| person.id() == swap.from).ok_or("The original character is missing from the library.")?;
+        let to = people.iter().find(|person| person.id() == swap.to).ok_or("The replacement character is missing from the library.")?;
+        let cue = swap.cue.trim();
+        text.push_str(&format!(
+            "\n\nReplace {} ({}){} with {} ({}), using image {} as the only reference for this person. Preserve the original person's role, location and action in each panel.",
+            from.get("name"), look(from), if cue.is_empty() { String::new() } else { format!(" — {cue}") },
+            to.get("name"), look(to), i + 2,
+        ));
+    }
+    Ok(text)
 }
 
 /// How a character looks, for a page prompt: the Character Builder's
@@ -325,6 +393,7 @@ impl Page {
             lettering: Vec::new(),
             art_text: false,
             art_sfx: false,
+            negative_prompt: None,
             preferred_render: None,
             approval: None,
             note: String::new(),
@@ -348,6 +417,10 @@ impl Page {
         if direction != ("", "") {
             digest.update([0]);
             digest.update(serde_json::to_vec(&direction).expect("art direction is serializable"));
+        }
+        if let Some(negative) = &self.negative_prompt {
+            digest.update([1]);
+            digest.update(negative.as_bytes());
         }
         URL_SAFE_NO_PAD.encode(digest.finalize())
     }
@@ -540,7 +613,28 @@ impl Page {
             layout: self.layout.clone(),
             skipped: self.prose_prompt(Output::LetteringEdit, "", &[]),
             rows: Some(self.lettering.clone()),
+            cast: Some(self.cast.clone()),
+            replacements: Vec::new(),
+            partial_replacement: false,
         }
+    }
+
+    pub fn swap_art_pass(&self, source: &Render, replacements: &[CharacterReplacement], complete: bool) -> Result<ArtPass, String> {
+        let mut pass = source.art_pass.clone().unwrap_or_else(|| self.art_pass());
+        let cast = pass.cast.as_deref().unwrap_or(&self.cast);
+        let mut next = swapped_cast(cast, replacements)?;
+        if !complete {
+            next.extend(cast.iter().filter(|member| replacements.iter().any(|swap| swap.from == member.id)).cloned());
+        }
+        pass.cast = Some(next);
+        pass.replacements = replacements.to_vec();
+        pass.partial_replacement = !complete;
+        if matches!(source.output, Output::LetteringEdit | Output::LetteringOverlay) {
+            pass.text = true;
+            pass.sfx = true;
+            pass.skipped.clear();
+        }
+        Ok(pass)
     }
 
     /// Use the selected image's switches. Revised lettering can go on that
@@ -1098,7 +1192,15 @@ pub fn load_comic(data: &Path) -> Comic {
 
 pub fn save_comic(data: &Path, comic: &Comic) -> std::io::Result<()> {
     std::fs::create_dir_all(data.join("comics"))?;
-    Store::write_json(&data.join("comics/comic.json"), &serde_json::to_value(comic)?)
+    let file = data.join("comics/comic.json");
+    // A file that cannot be read loaded as an empty comic. Keep it beside
+    // the new one, so its style, page order and book details can be recovered.
+    if let Ok(text) = std::fs::read_to_string(&file) {
+        if serde_json::from_str::<Comic>(&text).is_err() {
+            std::fs::copy(&file, data.join("comics/comic.damaged.json"))?;
+        }
+    }
+    Store::write_json(&file, &serde_json::to_value(comic)?)
 }
 
 /// `name` with each run of digits padded, so "Page 2" sorts before "Page 10".
@@ -1291,6 +1393,23 @@ pub fn new_page(data: &Path, from: &Page) -> std::io::Result<Page> {
     Ok(page)
 }
 
+/// A copy of `from` as a new page: its layout, shots, lettering, cast and
+/// art direction, under "<name> copy". It has no renders and no approval.
+pub fn duplicate_page(data: &Path, from: &Page) -> std::io::Result<Page> {
+    let taken: Vec<String> = pages(data).into_iter().map(|p| file_name(&p.name).to_lowercase()).collect();
+    let stem = format!("{} copy", from.name);
+    let name = (1..).map(|n| if n == 1 { stem.clone() } else { format!("{stem} {n}") })
+        .find(|name| !taken.contains(&file_name(name).to_lowercase())).expect("a free name exists");
+    let mut page = from.clone();
+    page.name = name;
+    page.id = page_id();
+    page.preferred_render = None;
+    page.approval = None;
+    page.note = String::new();
+    save_page(data, &page)?;
+    Ok(page)
+}
+
 /// The page under another name: its file is written under the new name and
 /// the old one removed. Refused without a name, or when another page has it.
 pub fn rename_page(data: &Path, page: &mut Page, name: &str) -> std::io::Result<()> {
@@ -1407,11 +1526,49 @@ pub struct Render {
 }
 
 impl Render {
+    pub fn cast_snapshot(&self) -> Option<&[Cast]> {
+        self.art_pass.as_ref()?.cast.as_deref()
+    }
+
+    pub fn character_replacements(&self) -> &[CharacterReplacement] {
+        self.art_pass.as_ref().map_or(&[], |pass| pass.replacements.as_slice())
+    }
+
+    pub fn can_apply_replacement_cast(&self) -> bool {
+        self.art_pass.as_ref().is_some_and(|pass| !pass.replacements.is_empty() && !pass.partial_replacement)
+    }
+
+    pub fn swap_layout<'a>(&'a self, page: &'a Page) -> &'a Layout {
+        self.art_pass.as_ref().map_or(&page.layout, |pass| &pass.layout)
+    }
+
     pub fn cleanup_pass(&self) -> Option<&ArtPass> {
         self.art_pass.as_ref().filter(|pass| {
             matches!(self.output, Output::Art | Output::Moss | Output::CleanArt) && !pass.text && !pass.sfx
         })
     }
+}
+
+/// Convert a render's saved panel boxes into pixel regions of its actual art.
+pub fn edit_regions(layout: &Layout, file: &Path, selected: &[usize]) -> Result<Vec<EditRegion>, String> {
+    let (width, height) = image::image_dimensions(file).map_err(|error| format!("Could not read the source image size: {error}"))?;
+    let edges = |origin: f64, size: f64, unit: f64, pixels: u32| {
+        let position = |axis: f64| (axis / unit * f64::from(pixels)).round().clamp(0.0, f64::from(pixels)) as u32;
+        (position(origin), position(origin + size))
+    };
+    let regions = layout.reading_order().into_iter().filter(|index| selected.contains(index)).map(|index| {
+        let rect = layout.panels[index];
+        let (x, right) = edges(rect.x, rect.w, layout.width, width);
+        let (y, bottom) = edges(rect.y, rect.h, layout.height, height);
+        let w = right.saturating_sub(x);
+        let h = bottom.saturating_sub(y);
+        (w >= 32 && h >= 32).then_some(EditRegion { x, y, width: w, height: h })
+            .ok_or_else(|| format!("Panel {} is too small to edit at this render size.", index + 1))
+    }).collect::<Result<Vec<_>, _>>()?;
+    if regions.is_empty() {
+        return Err("Select at least one panel to edit.".into());
+    }
+    Ok(regions)
 }
 
 // A page deletion and a returning render from the same process must agree

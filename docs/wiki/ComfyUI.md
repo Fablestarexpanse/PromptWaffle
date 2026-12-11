@@ -24,7 +24,7 @@ By hand: copy `comfyui-node\promptwaffle` into ComfyUI's `custom_nodes` folder a
    - **Use ComfyUI's last run** takes the workflow ComfyUI last ran.
 2. PromptWaffle says how many nodes it loaded. The workflow is kept until you load another, so do this again after changing it in ComfyUI.
 3. **Prompt goes to**: the text input that will receive the board's prompt. The PromptWaffle Prompt node is picked if the workflow has one; otherwise the text the sampler's positive input leads to. Pick another if that is wrong.
-4. **Seed for the next run** is the seed the next picture is made with; type one to choose it. **After each run** says what it does next: **Random** draws a new one, **Hold** keeps it, **Forward** adds 1, **Back** takes 1 away.
+4. **Seed for the next run** is the seed the next picture is made with; type one to choose it. **After each run** says what it does next: **Random** draws a new one, **Fixed** keeps it, **Incremental** adds 1, **Decremental** takes 1 away. Under the board **Width** and **Height**, seven aspect ratios and 1 to 6 megapixels set the size of the next render.
 5. **Generate**. The panel shows the time while it runs and the pictures when it is done. Each picture is shown whole, whatever its shape; click it to see it full size.
 
 Under each picture:
