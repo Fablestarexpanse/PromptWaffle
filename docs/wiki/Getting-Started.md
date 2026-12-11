@@ -2,20 +2,20 @@
 
 ## Install
 
-There is no installer for 2.x yet; it runs from source. Install Rust from https://rustup.rs, then:
+There is no installer for 2.x yet; it runs from source. Install Rust from https://rustup.rs and Git from https://git-scm.com, then:
 
 ```
 git clone https://github.com/Fablestarexpanse/PromptWaffle.git
 ```
 
-Double-click `launch.bat` in the PromptWaffle folder. The first run builds the app, which takes a few minutes. `update.bat` pulls the latest source and rebuilds.
+Double-click `launch.bat` in the PromptWaffle folder. The first run builds the app, which takes a few minutes. To update later, close PromptWaffle and double-click `update.bat`: it pulls the latest source and rebuilds. PromptWaffle never looks for a new version or installs one by itself.
 
 Your data is kept outside that folder: see [Data and Backup](Data-and-Backup).
 
 ## The window
 
 - **Library** (left): search box, tag chips, your boards, then your snippets in folders. Snippets outside any folder are listed under "Not in a folder".
-- **Toolbar** (top): Prompts / Comic / Workflow switch, New board, the board picker, Clear, Characters, Wildcards, Add image, Watch folder, Generate, View.
+- **Toolbar** (top): Prompts / Comic / Workflow switch, New board, the board picker, Clear, Characters, Wildcards, Add image, Watch folder, Generate, Assistant, View.
 - **Board** (middle): the cards of the board you have open.
 - **Prompt** (bottom): the text the board makes, with Copy.
 
@@ -28,6 +28,6 @@ Your data is kept outside that folder: see [Data and Backup](Data-and-Backup).
 
 A new library starts with examples to take apart: about thirty snippets in six folders (Subjects, Places, Lighting, Camera, Style, Finishing), four boards built from them (Night portrait, Forest landscape, Storybook fox, Food photo), four characters in the Character Builder and filled-in wildcard lists. They are ordinary files: edit, rename or delete any of them. A library from before the examples can get them with **Add example library** in the app menu (the ⋯ beside the PromptWaffle name); nothing already in the library is changed.
 
-**Settings…** in the app menu (⋯ at the top of the library) gathers the choices in one place: the ComfyUI address, the Assistant and its model server (each with a light that is green when it answers), the page format a new comic starts on, where your data is kept, backups, and whether to look for updates at start.
+**Settings…** in the app menu (⋯ at the top of the library) gathers the choices in one place: the ComfyUI address, the Assistant and its model server (each with a light that is green when it answers), the page format a new comic starts on, where your data is kept, backups, and the version you are running.
 
 The first start offers a short tour. **Restart tour** in the app menu (⋯ at the top of the library) runs it again. The Comic view has its own tour: see [Comic Pages](Comic-Pages).
