@@ -121,7 +121,7 @@ The first version with the Comic view, the Assistant and Settings. 2.0.0 was the
 
 ### Removed
 
-- **The updater.** PromptWaffle no longer looks for a new version, downloads one or runs an installer: no check at start, no **Check for updates**, no Ctrl+Shift+U, no update boxes. An app that fetches and runs an installer by itself is a way in for anyone who can tamper with a release, so getting a new version is now something you do yourself. **⋯ ▸ Get the latest version** and **Settings ▸ Releases page** open the releases page in your browser; from source, `update.bat` gets the newest code. The app now contacts nothing but your own ComfyUI and the model server you point the Assistant at.
+- **The updater.** PromptWaffle no longer looks for a new version, downloads one or runs an installer: no check at start, no **Check for updates**, no Ctrl+Shift+U, no update boxes. An app that fetches and runs an installer by itself is a way in for anyone who can tamper with a release, so getting a new version is now something you do yourself. **⋯ ▸ Get the latest version** and **Settings ▸ Releases page** open the releases page in your browser; from source, `update.bat` gets the newest code. The release has no `latest.yml` either, so a 1.x install will not offer or install 2.x by itself. The app now contacts nothing but your own ComfyUI and the model server you point the Assistant at.
 - The **Support on Ko-fi** item in the app menu.
 - The Active character panel in the toolbar: a character's card now carries its picture.
 - **Send to ComfyUI** (the text-file method). Use the node or the Generate panel.

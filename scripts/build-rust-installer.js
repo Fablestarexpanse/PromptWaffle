@@ -2,19 +2,19 @@
 // Build the Rust app's Windows installer with electron-builder's own NSIS
 // template (--prepackaged), so it matches the Electron 1.x installer: same
 // appId (com.promptwaffle.app), install folder, uninstaller, shortcuts and
-// artifact name, and a latest.yml the 1.x (Electron) updater reads. The Rust
-// app has no updater since 2.1.0. Installing it over 1.x replaces 1.x in
-// place; user data in
+// artifact name. Installing it over 1.x replaces 1.x in place; user data in
 // %APPDATA%\promptwaffle stays.
 //
 // node scripts/build-rust-installer.js
 //
-// Output: dist-rust\PromptWaffle-Setup-<version>.exe and latest.yml (also
-// for a pre-release version). A 1.x install finds the release through
-// GitHub's /releases/latest and offers it when latest.yml is among the
-// release's files: leave latest.yml out of the release to stop that. That
-// address skips releases marked pre-release: mark an alpha or beta as
-// pre-release on GitHub, or 1.x installs will update to it.
+// Output: dist-rust\PromptWaffle-Setup-<version>.exe, and nothing else to
+// publish. There is deliberately no latest.yml (owner, 2026-12-11): that
+// file is what a 1.x (Electron) install's updater reads, and with it in a
+// release every 1.x install would download this installer and run it by
+// itself. The app has had no updater since 2.1.0, and 1.x is not to be
+// given one through the back door: people download the installer
+// themselves. "publish": null in package.json stops electron-builder
+// writing the file; the check below fails the build if one appears anyway.
 
 const fs = require('fs');
 const path = require('path');
@@ -68,4 +68,9 @@ execFileSync(
   { cwd: ROOT, stdio: 'inherit' }
 );
 
-for (const f of fs.readdirSync(OUT)) if (/\.(exe|yml|blockmap)$/.test(f)) console.log(`  ${path.join(OUT, f)}`);
+const feed = fs.readdirSync(OUT).filter((f) => /\.(yml|yaml|blockmap)$/.test(f) && !/^builder-/.test(f));
+if (feed.length) {
+  console.error(`Update-feed files were written and must not be published: ${feed.join(', ')}`);
+  process.exit(1);
+}
+for (const f of fs.readdirSync(OUT)) if (/\.exe$/.test(f)) console.log(`  ${path.join(OUT, f)}`);
