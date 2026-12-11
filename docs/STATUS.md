@@ -5,7 +5,7 @@ Where the project stands, for someone picking it up. Written 2026-12-11. Keep th
 ## Released
 
 - **Nothing from the Rust rewrite has been published.** The newest release on GitHub is 1.5.1 (Electron).
-- `main` and `redesign` hold the same code (through PR #40). Work happens on `redesign` and reaches `main` by pull request.
+- `main` and `redesign` hold the same code (through PR #41). Work happens on `redesign` and reaches `main` by pull request.
 - `CHANGELOG.md` has a `[2.0.0] - 2026-12-04` heading that was never shipped, and everything since (Comic view, Assistant, Final proof) under `[Unreleased]`.
 
 **Decision needed from the owner:** is the first Rust release 2.0.0 with everything in it, or 2.1.0? Then: rebuild the installer (`npm install`, `npm run build`, output in `dist-rust/`), create the GitHub release with the `.exe` and `latest.yml`, tag it. A published (not pre-release) release makes every 1.x install offer the update. The release steps are not written down anywhere else yet.
@@ -25,6 +25,7 @@ Each of these passes its unit tests, or was read, but nobody has done it by hand
 - Assistant: a real vision model; a hosted API with a key; "unload before Generate".
 - The embedded ComfyUI editor stepping aside for native dialogs (changed 2026-12-11).
 - Character swap (committed unfinished).
+- From 2026-12-11: the "Page size not applied" notice; Escape with a lettering row picked; Escape on "Update ready"; the Comic tour over the folded Page tab. The rest of that day's interface work was driven in the running app with `rust/app/tests/drive.mjs` (see the log), not by a person at the screen.
 
 ## Known problems
 
@@ -39,7 +40,7 @@ Each of these passes its unit tests, or was read, but nobody has done it by hand
 
 In rough order of value (details in the audit, sections 2.3 and 3):
 
-- (A Settings dialog was built 2026-12-11; its controls have not been clicked by hand. Still missing from it: theme, font size, timeouts, moving the data folder.)
+- (A Settings dialog was built 2026-12-11; its controls were driven with `rust/app/tests/drive.mjs` the same day, except Open folder, Back up, Restore, Verify and Check now. Still missing from it: theme, font size, timeouts, moving the data folder.)
 - Simplify the Comic view's Page tab; an empty-page hint; one export path.
 - Redo a single panel.
 - Character reference pictures used for page art.
