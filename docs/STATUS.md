@@ -51,8 +51,8 @@ In rough order of value (details in the audit, sections 2.3 and 3):
 
 ## Housekeeping the owner should decide
 
-- Untracked and not ignored: `.agents/`, `.claude/`, `.codex/`, `.impeccable/`, `PRODUCT.md`, `promptwaffle-demo.mp4`.
-- `dist/` (a 360 MB Electron 1.5.2 build) and `CLEANUP_AUDIT.md` are leftovers.
+- `PRODUCT.md` is untracked and out of date (it says "web"): the owner's to update and commit, or ignore.
+- (Cleaned up 2026-12-11: `dist/` and `CLEANUP_AUDIT.md` went to the Recycle Bin; the agent tool folders and `*.mp4` are ignored.)
 - The GitHub wiki is meant to mirror `docs/wiki/` and has not been published yet.
 - There is no CI.
 

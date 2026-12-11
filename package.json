@@ -36,7 +36,7 @@
     "productName": "PromptWaffle",
     "publish": null,
     "directories": {
-      "output": "dist",
+      "output": "dist-rust",
       "buildResources": "rust/app/assets"
     },
     "win": {
