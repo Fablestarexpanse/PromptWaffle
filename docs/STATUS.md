@@ -4,12 +4,12 @@ Where the project stands, for someone picking it up. Written 2026-12-11. Keep th
 
 ## Released
 
-- **Nothing from the Rust rewrite has been published.** The newest release on GitHub is 1.5.1 (Electron).
-- `main` and `redesign` hold the same code (through PR #53). Work happens on `redesign` and reaches `main` by pull request.
+- **2.1.0 is published** (2026-12-11, on the owner's word): tag `v2.1.0` on main at `d97539b`, release text from `docs/RELEASE_NOTES_2.1.0.md`, no installer attached. It is the first release of the Rust rewrite; the one before it is 1.5.1 (Electron). Work after that tag is unreleased and goes under `[Unreleased]` in `CHANGELOG.md`.
+- `main` and `redesign` hold the same code (through PR #54). Work happens on `redesign` and reaches `main` by pull request.
 - The version is **2.1.0** (owner, 2026-12-11: "update the release number"). `[2.0.0] - 2026-12-04` in `CHANGELOG.md` is the Rust rewrite as run from source, never published; everything since is `[2.1.0]`.
 - **There is no updater** (owner, 2026-12-11: removed for security; people download a new version themselves). The app opens the releases page and does nothing else.
 
-**No exe installer for now** (owner, 2026-12-05 and again 2026-12-11: "a .bat will suffice until we are ready"). 2.x is run from source with `launch.bat` and updated with `update.bat`. Do not build or propose the installer until he asks; `scripts/build-rust-installer.js` stays for that day and writes no `latest.yml`. **To publish 2.1.0** (the owner does this): tag `v2.1.0` and create a GitHub release with `docs/RELEASE_NOTES_2.1.0.md` as its text and no installer attached. Until a 2.x release exists, the app's **What's new** link and the releases page show 1.5.1.
+**No exe installer for now** (owner, 2026-12-05 and again 2026-12-11: "a .bat will suffice until we are ready"). 2.x is run from source with `launch.bat` and updated with `update.bat`. Do not build or propose the installer until he asks; `scripts/build-rust-installer.js` stays for that day and writes no `latest.yml`. The app's **What's new** link opens the newest release, now 2.1.0.
 
 ## Built but not tried in the running app
 
