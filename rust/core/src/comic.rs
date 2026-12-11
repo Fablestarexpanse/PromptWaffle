@@ -1271,6 +1271,40 @@ fn read_all<T: for<'a> Deserialize<'a>>(folder: &Path) -> Vec<T> {
         .collect()
 }
 
+/// The page and layout files of this comic that are there but cannot be read,
+/// as "pages/Page 2.json". `pages` and `layouts` leave them out; this is how
+/// the user learns that a page did not vanish.
+pub fn unreadable(data: &Path) -> Vec<String> {
+    fn bad<T: for<'a> Deserialize<'a>>(data: &Path, kind: &str) -> Vec<String> {
+        let mut out: Vec<String> = std::fs::read_dir(dir(data, kind))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|e| e == "json"))
+            .filter(|p| std::fs::read_to_string(p).ok().and_then(|s| serde_json::from_str::<T>(&s).ok()).is_none())
+            .filter_map(|p| Some(format!("{kind}/{}", p.file_name()?.to_str()?)))
+            .collect();
+        out.sort();
+        out
+    }
+    let mut out = bad::<Page>(data, "pages");
+    out.extend(bad::<Layout>(data, "layouts"));
+    out
+}
+
+/// The names of the page files on disk, lower case, readable or not: a new
+/// page must not take the file of a page that could not be read.
+fn page_files(data: &Path) -> Vec<String> {
+    std::fs::read_dir(dir(data, "pages"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.file_name().to_str().map(str::to_lowercase))
+        .filter(|name| name.ends_with(".json"))
+        .collect()
+}
+
 /// The presets, then the saved layouts by file name; a saved layout takes
 /// the place of a preset with its name.
 pub fn layouts(data: &Path) -> Vec<Layout> {
@@ -1441,7 +1475,7 @@ pub const MAX_IMPORT_BYTES: u64 = 64 * 1024 * 1024;
 /// its name and why. Nothing already in the comic is changed.
 pub fn import_images(data: &Path, files: &[PathBuf]) -> io::Result<(Vec<String>, Vec<(String, String)>)> {
     let existing = pages(data);
-    let mut taken: Vec<String> = existing.iter().map(|p| file_name(&p.name).to_lowercase()).collect();
+    let mut taken = page_files(data);
     let mut order = ids(data, existing)?;
     let (mut made, mut skipped) = (Vec::new(), Vec::new());
     let mut files = files.to_vec();
@@ -1518,7 +1552,8 @@ pub fn load_page(data: &Path) -> Page {
 /// (the next page mostly has the same people); its panels are empty. It is
 /// written at once.
 pub fn new_page(data: &Path, from: &Page) -> std::io::Result<Page> {
-    let taken: Vec<String> = pages(data).into_iter().map(|p| p.name.to_lowercase()).collect();
+    // File names, so a page that cannot be read still holds its number.
+    let taken = page_files(data);
     // "Page 2: the kitchen" has taken 2 as well.
     let has = |n: usize| {
         let start = format!("page {n}");
@@ -1537,7 +1572,7 @@ pub fn new_page(data: &Path, from: &Page) -> std::io::Result<Page> {
 /// A copy of `from` as a new page: its layout, shots, lettering, cast and
 /// art direction, under "<name> copy". It has no renders and no approval.
 pub fn duplicate_page(data: &Path, from: &Page) -> std::io::Result<Page> {
-    let taken: Vec<String> = pages(data).into_iter().map(|p| file_name(&p.name).to_lowercase()).collect();
+    let taken = page_files(data);
     // A copy of a copy is another copy of the first: "Page 1 copy 3", not
     // "Page 1 copy copy copy".
     let mut base = from.name.trim_end();
@@ -1708,7 +1743,12 @@ pub fn save_page(data: &Path, page: &Page) -> std::io::Result<()> {
     if page.approved_render().is_none() {
         value.as_object_mut().expect("page is a JSON object").remove("approval");
     }
-    Store::write_json(&folder.join(file_name(&page.name)), &value)
+    let file = folder.join(file_name(&page.name));
+    // The file of a page that could not be read is kept beside the new one.
+    if std::fs::read_to_string(&file).is_ok_and(|s| serde_json::from_str::<Page>(&s).is_err()) {
+        Store::set_aside(&file)?;
+    }
+    Store::write_json(&file, &value)
 }
 
 fn page_id() -> String {

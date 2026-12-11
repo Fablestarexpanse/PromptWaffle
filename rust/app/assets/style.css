@@ -9205,6 +9205,16 @@ button.comic-page-entry:hover,
   line-height: 1.2;
   margin: 0 2px 8px;
 }
+.comic-unreadable {
+  margin: 0 2px 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--warning, #d97706);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-size: 0.69rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
 .comic-project-create {
   display: grid;
   gap: 6px;

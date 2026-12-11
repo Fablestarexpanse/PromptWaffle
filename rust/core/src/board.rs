@@ -605,6 +605,39 @@ fn truthy(v: &Value) -> bool {
     }
 }
 
+/// Which of `boards/app-state.json` and `boards/boards.json` are there but
+/// cannot be used: not JSON, or (app-state) not an object whose `settings`
+/// and `uiState` are objects. `Boards::load` reads such a file as absent;
+/// every writer of app-state.json refuses to write over it, so until it is
+/// moved (`set_aside_damaged`) no board, setting or tour flag can be saved.
+pub fn damaged_in(data: &Path) -> Vec<&'static str> {
+    let read = |name: &str| std::fs::read_to_string(data.join("boards").join(name)).ok().map(|s| serde_json::from_str::<Value>(&s).ok());
+    let mut out = Vec::new();
+    if let Some(state) = read("app-state.json") {
+        let sound = state.as_ref().and_then(Value::as_object).is_some_and(|m| ["settings", "uiState"].iter().all(|k| m.get(*k).is_none_or(Value::is_object)));
+        if !sound {
+            out.push("app-state.json");
+        }
+    }
+    if read("boards.json") == Some(None) {
+        out.push("boards.json");
+    }
+    out
+}
+
+/// Renames each file `damaged_in` names to `<name>.damaged.json` and returns
+/// the names. Called at start, before anything is loaded: the app then
+/// starts as it does with the file missing (boards from their own files,
+/// default settings) and can save again, and the old file is still there.
+pub fn set_aside_damaged(data: &Path) -> std::io::Result<Vec<&'static str>> {
+    let found = damaged_in(data);
+    for name in &found {
+        let file = data.join("boards").join(name);
+        std::fs::rename(&file, file.with_extension("damaged.json"))?;
+    }
+    Ok(found)
+}
+
 /// captureApplicationState's shape, for a data folder with no app-state.json.
 fn app_state_template() -> Map<String, Value> {
     let Value::Object(m) = json!({

@@ -25,6 +25,15 @@ Changes are saved as you make them. There is no Save button for boards.
 
 Deleting a snippet, folder or board is permanent. Back up first if you are unsure.
 
+## If a file is damaged
+
+A file can be cut short by a crash or a full disk. PromptWaffle does not write over a file it cannot read:
+
+- `boards\app-state.json` or `boards\boards.json`: at start the file is renamed (`app-state.damaged.json`) and a notice says so. Your boards are rebuilt from their own files; settings go back to their defaults.
+- A comic page or saved layout: the Comic view names the file under the page count. The file stays in the comic's folder, and no new page can take its place.
+
+The damaged file is plain text. Open it in a text editor to copy out what you need, or restore a backup.
+
 ## Backup
 
 In the app menu (⋯ at the top of the library), and also under **Settings…** there, which shows the data folder and opens it:

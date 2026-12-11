@@ -98,10 +98,17 @@ pub struct AppData {
     pub tree: Vec<Entry>,
     pub startup: StartupState,
     pub boards: pw_core::board::Boards,
+    /// `boards/` files that could not be read and were set aside at start.
+    pub damaged: Vec<&'static str>,
 }
 
 impl AppData {
     fn load(data: PathBuf) -> Self {
+        // First, so everything below starts as it does without the file.
+        let damaged = pw_core::board::set_aside_damaged(&data).unwrap_or_else(|e| {
+            eprintln!("[pw] could not set a damaged state file aside: {e}");
+            pw_core::board::damaged_in(&data)
+        });
         let mut errors = Vec::new();
         let tree = build_tree(&data.join("snippets"), &mut errors);
         for e in &errors {
@@ -116,6 +123,7 @@ impl AppData {
             );
         }
         AppData {
+            damaged,
             boards,
             startup: load_startup_state(&data),
             data,
@@ -229,7 +237,19 @@ fn Main(generation: u32) -> Element {
         0 => first,
         _ => AppData::load(first.data.clone()),
     });
+    let damaged = app.damaged.clone();
     let mut ui = use_context_provider(|| ui::Ui::new(app.data, app.tree, &app.startup, app.boards));
+    // A state file that could not be read was loaded as if it were not
+    // there. Say so once; an error notice stays until it is closed.
+    use_hook(move || {
+        for name in damaged {
+            let (lost, kept) = match name {
+                "app-state.json" => ("The board list was rebuilt from the board files, and settings are back to their defaults.", "app-state.damaged.json"),
+                _ => ("The board list was rebuilt from the board files.", "boards.damaged.json"),
+            };
+            ui.toast("error", format!("PromptWaffle found boards/{name} damaged and did not use it. {lost} The damaged file is now boards/{kept} in the data folder."));
+        }
+    });
     generate::use_status_lights(ui);
     // Write the sidebar fields of app-state.json whenever they change
     // (not on the first run: nothing has changed yet).
