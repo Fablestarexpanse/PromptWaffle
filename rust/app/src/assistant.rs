@@ -38,7 +38,14 @@ pub struct Reply {
     imported: bool,
     /// The id of the page this is a revision of; None for a new comic.
     page: Option<String>,
+    /// The answer of a task on the board's prompt: text for a card, not a script.
+    card: bool,
+    /// The id of the card that answer was written for and can replace.
+    target: Option<String>,
 }
+
+/// The `task` that revises the open page.
+const REVISE: &str = "revise page";
 
 #[derive(Clone, Default)]
 pub struct Assistant {
@@ -60,8 +67,12 @@ pub struct Assistant {
     look: String,
     /// The turn whose script is open in the import dialog.
     reviewing: Option<usize>,
-    /// The task is to revise the Comic view's open page, not to write a new comic.
-    revise: bool,
+    /// The card a prompt task works on and replaces, as (id, text); None
+    /// for the whole prompt.
+    card: Option<(String, String)>,
+    /// The chosen task: "" writes a new comic, `REVISE` revises the Comic
+    /// view's open page, anything else is the id of a task file.
+    task: String,
     /// The answer so far, while it is being written.
     partial: String,
     /// Set to end the running request: its connection is closed, which is
@@ -82,6 +93,9 @@ impl Assistant {
 
     pub fn load(data: &std::path::Path) -> Assistant {
         let settings = Settings::load(data);
+        if settings.enabled {
+            let _ = assistant::seed_tasks(data);
+        }
         Assistant { editing: settings.model.is_empty(), settings, ..Default::default() }
     }
 }
@@ -259,13 +273,28 @@ fn looks(library: &std::path::Path) -> Vec<(String, String, String)> {
 /// Send the conversation with `text` added, and show what comes back. A
 /// script the importer refuses goes back to the model with the reason.
 fn send(mut ui: Ui, text: String) {
-    let text = text.trim().to_string();
+    let chosen = ui.assistant.peek().task.clone();
+    let on_prompt = assistant::tasks(&ui.data.peek()).into_iter().find(|task| task.id == chosen);
+    let card = if on_prompt.is_some() { ui.assistant.peek().card.clone() } else { None };
+    let prompt = if let Some((_, text)) = &card {
+        text.clone()
+    } else {
+        let boards = ui.boards.peek();
+        boards.get(&ui.active_board_id.peek()).map(|b| pw_core::board::compiled_text(&boards.compiled(b))).unwrap_or_default()
+    };
+    let target = card.map(|(id, _)| id);
+    // A task on the prompt needs no words of the user's own.
+    let text = match text.trim() {
+        "" if on_prompt.is_some() => "Go ahead.".to_string(),
+        text => text.to_string(),
+    };
+    let rules = assistant::script_rules(&ui.data.peek());
     let cast: Vec<(String, String)> = chosen_cast(ui).into_iter().map(|(_, name, look)| (name, look)).collect();
     let look = {
         let id = ui.assistant.peek().look.clone();
         looks(&ui.data.peek()).into_iter().find(|(known, ..)| *known == id).map_or_else(String::new, |(.., look)| look)
     };
-    let revising = (ui.assistant.peek().revise && *ui.comic_view.peek()).then(|| open_page(&ui.data.peek())).flatten();
+    let revising = (chosen == REVISE && *ui.comic_view.peek()).then(|| open_page(&ui.data.peek())).flatten();
     let (address, model, mut messages, run) = {
         let mut a = ui.assistant.write();
         if text.is_empty() || a.busy || !a.settings.enabled {
@@ -283,7 +312,10 @@ fn send(mut ui: Ui, text: String) {
         a.partial.clear();
         a.status = "Writing…".into();
         a.failed = false;
-        let mut instructions = assistant::comic_script_instructions() + &assistant::library_note(&cast, &look);
+        let mut instructions = match &on_prompt {
+            Some(task) => assistant::task_instructions(task, &prompt),
+            None => rules + &assistant::library_note(&cast, &look),
+        };
         if let Some((_, panels, script)) = &revising {
             instructions.push_str(&assistant::revision_note(script, *panels));
         }
@@ -342,6 +374,10 @@ fn send(mut ui: Ui, text: String) {
                 Ok(Err(e)) => break Turn::Problem(e),
                 Err(e) => break Turn::Problem(e.to_string()),
             };
+            if on_prompt.is_some() {
+                let script = assistant::answer_text(&text);
+                break Turn::Reply(Reply { text, script, check: Ok(String::new()), retries: 0, layouts_dropped: 0, imported: false, page: None, card: true, target: target.clone() });
+            }
             let (script, layouts_dropped) = assistant::without_bad_layouts(&assistant::script_in(&text));
             let check = check(&script, revising.as_ref().map(|(_, panels, _)| *panels));
             if let (Err(problem), true) = (&check, retries < assistant::SCRIPT_RETRIES) {
@@ -351,7 +387,7 @@ fn send(mut ui: Ui, text: String) {
                 say(ui, format!("The importer refused the script ({problem}). Asking for a fix, try {retries} of {}…", assistant::SCRIPT_RETRIES), false);
                 continue;
             }
-            break Turn::Reply(Reply { text, script, check, retries, layouts_dropped, imported: false, page: revising.as_ref().map(|(id, ..)| id.clone()) });
+            break Turn::Reply(Reply { text, script, check, retries, layouts_dropped, imported: false, page: revising.as_ref().map(|(id, ..)| id.clone()), card: false, target: None });
         };
         let mut a = ui.assistant.write();
         a.failed = matches!(turn, Turn::Problem(_));
@@ -369,6 +405,67 @@ fn stop(mut ui: Ui) {
     a.halt();
     a.status = "Stopped.".into();
     a.failed = false;
+}
+
+/// A card's Assistant button: open the panel on a task for that card alone.
+pub(crate) fn ask_about_card(mut ui: Ui, id: &str, text: &str) {
+    let tasks = assistant::tasks(&ui.data.peek());
+    let Some(first) = tasks.first() else {
+        return ui.toast("info", "There are no tasks. Add one with “Open tasks folder” in the Assistant's settings.");
+    };
+    ui.gen.write().open = false;
+    let mut a = ui.assistant.write();
+    a.halt();
+    a.open = true;
+    a.card = Some((id.to_string(), text.to_string()));
+    if !tasks.iter().any(|task| task.id == a.task) {
+        a.task = first.id.clone();
+    }
+    a.turns.clear();
+    a.status = String::new();
+}
+
+/// Put the answer of turn `index` in place of the card it was written for.
+fn replace_card(mut ui: Ui, index: usize) {
+    let Some(Turn::Reply(reply)) = ui.assistant.peek().turns.get(index).cloned() else { return };
+    let Some(id) = reply.target else { return };
+    if crate::board::set_card_text(ui, &id, &reply.script) {
+        let mut a = ui.assistant.write();
+        if let Some(Turn::Reply(reply)) = a.turns.get_mut(index) {
+            reply.imported = true;
+        }
+        // The next answer starts from the card as it now reads.
+        if let Some(card) = a.card.as_mut().filter(|(card, _)| *card == id) {
+            card.1 = reply.script.clone();
+        }
+        drop(a);
+        ui.toast("success", "Card text replaced. Press Ctrl+Z to undo.");
+    }
+}
+
+/// Put the answer of turn `index` on the board: a new snippet in the
+/// "Assistant" folder, added as a card. The cards it was made from stay.
+fn add_card(mut ui: Ui, index: usize) {
+    let Some(Turn::Reply(reply)) = ui.assistant.peek().turns.get(index).cloned() else { return };
+    if let Some(snippet) = ui.try_write(|store| store.create_snippet("Assistant", &reply.script, "assistant")) {
+        crate::board::add_to_board(ui, &snippet);
+        if let Some(Turn::Reply(reply)) = ui.assistant.write().turns.get_mut(index) {
+            reply.imported = true;
+        }
+        ui.toast("success", "Added to the board as a card. Undo takes it off again.");
+    }
+}
+
+/// Show the tasks folder in the system's file manager.
+fn open_tasks_folder(mut ui: Ui) {
+    let data = ui.data.peek().clone();
+    if let Err(e) = assistant::seed_tasks(&data) {
+        return ui.toast("error", format!("The tasks folder could not be made: {e}"));
+    }
+    let program = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    if let Err(e) = std::process::Command::new(program).arg(assistant::tasks_dir(&data)).spawn() {
+        ui.toast("error", format!("The tasks folder could not be opened: {e}"));
+    }
 }
 
 /// Hand the revision of turn `index` to the Comic view, which puts it on its
@@ -479,9 +576,12 @@ pub fn AssistantPanel() -> Element {
     let a = ui.assistant.read().clone();
     let shown = a.open && !ui.gen.read().open;
     let count = a.turns.len() + a.partial.len();
-    // Read again whenever the panel's state changes; both lists are short.
+    // The library's lists are read when the panel opens, not on every word
+    // of an answer.
+    let open = use_memo(move || ui.assistant.read().open);
+    let tasks = use_memo(move || if open() { assistant::tasks(&ui.data.read()) } else { Vec::new() });
     let people = use_memo(move || {
-        if !ui.assistant.read().open {
+        if !open() {
             return Vec::new();
         }
         pw_core::characters::load(&ui.data.read())
@@ -490,7 +590,7 @@ pub fn AssistantPanel() -> Element {
             .map(|c| (c.id().to_string(), c.get("name").trim().to_string()))
             .collect::<Vec<_>>()
     });
-    let comics = use_memo(move || if ui.assistant.read().open { looks(&ui.data.read()) } else { Vec::new() });
+    let comics = use_memo(move || if open() { looks(&ui.data.read()) } else { Vec::new() });
     use_effect(use_reactive!(|(count, shown)| {
         if shown && count > 0 {
             let _ = document::eval("requestAnimationFrame(() => { for (const id of ['assistantPartial', 'assistantTurns']) { const l = document.getElementById(id); if (l) l.scrollTop = l.scrollHeight; } })");
@@ -501,10 +601,12 @@ pub fn AssistantPanel() -> Element {
     }
     let on = a.settings.enabled;
     let in_comic = *ui.comic_view.read();
-    let revising = a.revise && in_comic;
+    let revising = a.task == REVISE && in_comic;
+    let on_prompt = tasks.read().iter().any(|task| task.id == a.task);
     let mut submit = move || {
         let text = draft.peek().clone();
-        if !text.trim().is_empty() && !ui.assistant.peek().busy {
+        let wordless = tasks.peek().iter().any(|task| task.id == ui.assistant.peek().task);
+        if (wordless || !text.trim().is_empty()) && !ui.assistant.peek().busy {
             draft.set(String::new());
             send(ui, text);
         }
@@ -556,6 +658,9 @@ pub fn AssistantPanel() -> Element {
                                 a.halt();
                                 a.status = String::new();
                             }
+                        }
+                        if e.checked() {
+                            let _ = assistant::seed_tasks(&ui.data.peek());
                         }
                         save_settings(ui);
                     },
@@ -626,6 +731,9 @@ pub fn AssistantPanel() -> Element {
                         }
                         span { "Let the model think first" }
                     }
+                    button { id: "assistantTasksBtn", class: "generate-btn", title: "Each text file in this folder is a task: edit them or add your own", onclick: move |_| open_tasks_folder(ui),
+                        "Open tasks folder"
+                    }
                     p { class: "generate-note", "Only matters for a reasoning model, which can think for half a minute before it writes. Off asks it to answer at once." }
                     button { id: "assistantTestBtn", class: "generate-btn", onclick: move |_| test_connection(ui),
                         "Test connection"
@@ -639,18 +747,42 @@ pub fn AssistantPanel() -> Element {
                         " at {pw_core::comfy::base(&a.settings.address)}"
                     }
                 }
-                if in_comic {
-                    label { class: "generate-field",
-                        span { "Task" }
-                        select {
-                            id: "assistantTask",
-                            onchange: move |e| ui.assistant.write().revise = e.value() == "revise",
-                            option { value: "new", selected: !a.revise, "Write a new comic" }
-                            option { value: "revise", selected: a.revise, "Revise the open page" }
+                label { class: "generate-field",
+                    span { "Task" }
+                    select {
+                        id: "assistantTask",
+                        onchange: move |e| {
+                            // Another task is another conversation.
+                            let mut a = ui.assistant.write();
+                            a.halt();
+                            a.task = e.value();
+                            if !tasks.peek().iter().any(|task| task.id == a.task) {
+                                a.card = None;
+                            }
+                            a.turns.clear();
+                            a.status = String::new();
+                        },
+                        option { value: "", selected: !revising && !on_prompt, "Write a new comic" }
+                        if in_comic {
+                            option { value: REVISE, selected: revising, "Revise the open page" }
+                        }
+                        for task in tasks.read().iter() {
+                            option { value: "{task.id}", selected: task.id == a.task, "{task.title}" }
                         }
                     }
                 }
-                if !people.read().is_empty() {
+                if let Some((_, text)) = a.card.as_ref().filter(|_| on_prompt) {
+                    p { id: "assistantCard", class: "assistant-card",
+                        span { "On one card: “{text}”" }
+                        button {
+                            class: "generate-btn",
+                            title: "Work on the board's whole prompt instead",
+                            onclick: move |_| { let mut a = ui.assistant.write(); a.card = None; a.turns.clear(); },
+                            "Whole prompt"
+                        }
+                    }
+                }
+                if !on_prompt && !people.read().is_empty() {
                     details { id: "assistantCast", class: "assistant-cast",
                         summary {
                             if a.cast.is_empty() { "Cast: none chosen" } else { "Cast: {a.cast.len()} chosen" }
@@ -676,7 +808,7 @@ pub fn AssistantPanel() -> Element {
                         }
                     }
                 }
-                if !comics.read().is_empty() {
+                if !on_prompt && !revising && !comics.read().is_empty() {
                     label { class: "generate-field",
                         span { "Look" }
                         select {
@@ -692,7 +824,15 @@ pub fn AssistantPanel() -> Element {
                 div { id: "assistantTurns", class: "assistant-turns", aria_live: "polite",
                     if a.turns.is_empty() {
                         p { class: "generate-note",
-                            "Describe a comic: who, where, what happens, how many pages. The script is checked by the importer; nothing is added to your library until you review it and press Create comic."
+                            if on_prompt && a.card.is_some() {
+                                "This task works on the one card named above. Press Send, or first say what you want from it. The card changes only when you press Replace card text, and Ctrl+Z puts it back."
+                            } else if on_prompt {
+                                "This task works on the prompt of the board that is open. Press Send, or first say what you want from it. The answer changes nothing until you press Add as card."
+                            } else if revising {
+                                "Say what should change on the open page. Its layout and the lettering you placed stay; the new words reach the page when you press Apply to page."
+                            } else {
+                                "Describe a comic: who, where, what happens, how many pages. The script is checked by the importer; nothing is added to your library until you review it and press Create comic."
+                            }
                         }
                     }
                     for (index, turn) in a.turns.iter().enumerate() {
@@ -709,6 +849,7 @@ pub fn AssistantPanel() -> Element {
                                     div { key: "{index}", class: "assistant-reply",
                                         pre { class: "assistant-script", tabindex: "0", "{reply.script}" }
                                         match &reply.check {
+                                            Ok(_) if reply.card => rsx! {},
                                             Ok(size) => rsx! {
                                                 p { class: "assistant-check",
                                                     if reply.page.is_some() { "Reads as a revision: {size}" } else { "Reads as a script: {size}" }
@@ -721,7 +862,23 @@ pub fn AssistantPanel() -> Element {
                                             },
                                         }
                                         div { class: "assistant-reply-actions",
-                                            if reply.check.is_ok() && reply.page.is_some() {
+                                            if reply.card && reply.target.is_some() {
+                                                button {
+                                                    class: "generate-btn primary",
+                                                    disabled: reply.imported,
+                                                    title: "Put this text in the card; its snippet file stays as it is, and Ctrl+Z puts the old text back",
+                                                    onclick: move |_| replace_card(ui, index),
+                                                    if reply.imported { "Replaced" } else { "Replace card text" }
+                                                }
+                                            } else if reply.card {
+                                                button {
+                                                    class: "generate-btn primary",
+                                                    disabled: reply.imported,
+                                                    title: "Make a new card on the open board from this text; your other cards stay",
+                                                    onclick: move |_| add_card(ui, index),
+                                                    if reply.imported { "Added" } else { "Add as card" }
+                                                }
+                                            } else if reply.check.is_ok() && reply.page.is_some() {
                                                 button {
                                                     class: "generate-btn primary",
                                                     disabled: reply.imported,
@@ -742,7 +899,7 @@ pub fn AssistantPanel() -> Element {
                                                 class: "generate-btn",
                                                 onclick: move |_| {
                                                     crate::board::write_clipboard(&script);
-                                                    ui.toast("success", "Script copied to clipboard");
+                                                    ui.toast("success", "Copied to clipboard");
                                                 },
                                                 "Copy"
                                             }
@@ -768,7 +925,7 @@ pub fn AssistantPanel() -> Element {
                     textarea {
                         id: "assistantDraft",
                         aria_label: "Message to the assistant",
-                        placeholder: if revising { "Make the dialogue in panel 2 shorter." } else { "Two witches lose their cat in a flooded library. 2 pages." },
+                        placeholder: if on_prompt { "Optional: keep it under 40 words." } else if revising { "Make the dialogue in panel 2 shorter." } else { "Two witches lose their cat in a flooded library. 2 pages." },
                         rows: "3",
                         value: "{draft}",
                         oninput: move |e| draft.set(e.value()),

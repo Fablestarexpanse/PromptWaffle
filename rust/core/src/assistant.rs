@@ -71,6 +71,116 @@ pub fn url(address: &str, path: &str) -> String {
     format!("{}/v1{path}", base.strip_suffix("/v1").unwrap_or(&base))
 }
 
+/// A task the user can run on the board's prompt: a text file in
+/// `assistant/tasks/`, theirs to edit, add to or delete.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Task {
+    /// The file's name without ".md".
+    pub id: String,
+    /// The first line, shown in the Task list.
+    pub title: String,
+    /// Everything under it: what the model is told.
+    pub instructions: String,
+}
+
+/// The file that, when present, replaces the built-in comic script rules.
+pub const SCRIPT_RULES: &str = "comic-script";
+
+/// The tasks written to a new library, as (file name, text).
+const STARTER_TASKS: [(&str, &str); 4] = [
+    ("improve-prompt.md", "# Improve the prompt\nYou improve prompts for image generation models. Rewrite the user's prompt so it is clearer and more vivid: name the subject first, then the setting, the light, the camera and the style. Keep every idea that is in it and add nothing that changes what the picture is of. Keep the form it is written in: comma-separated tags stay tags, sentences stay sentences. Answer with the new prompt only, on one line, with no quotation marks and no explanation.\n"),
+    ("shorten-prompt.md", "# Shorten the prompt\nYou edit prompts for image generation models. Cut the user's prompt to about half its length. Keep the subject, the setting and the style; drop repeats, filler and anything a model would do anyway. Answer with the new prompt only, on one line, with no quotation marks and no explanation.\n"),
+    ("tags-to-prose.md", "# Tags to sentences\nYou convert prompts for image generation models. The user's prompt is a list of tags. Write it as two or three plain sentences that describe the same picture, for a model that reads prose. Keep every detail and add none. Answer with the new prompt only, with no quotation marks and no explanation.\n"),
+    ("README.txt", "Each .md file in this folder is a task in PromptWaffle's Assistant panel.\n\nThe first line is the task's name, after a # sign. Everything under it is what the model is told. The prompt on your board is sent along with it, and so is anything you type in the panel. The answer can be added to the board as a card.\n\nEdit these files, copy one to make your own, or delete the ones you do not use. Changes show the next time the panel is opened. If you delete them all, the starter tasks are not written again while this folder exists.\n\nA file named comic-script.md, if you add one, replaces the built-in rules for writing a comic script. The built-in rules are the file skills/promptwaffle-comic-script/SKILL.md in PromptWaffle's source; start from a copy of that, because the importer only reads the format it describes.\n"),
+];
+
+pub fn tasks_dir(data: &Path) -> PathBuf {
+    data.join("assistant").join("tasks")
+}
+
+/// Write the starter tasks, once: only when the folder is not there yet, so
+/// a task the user deleted stays deleted.
+pub fn seed_tasks(data: &Path) -> std::io::Result<()> {
+    let dir = tasks_dir(data);
+    if dir.exists() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(&dir)?;
+    for (name, text) in STARTER_TASKS {
+        std::fs::write(dir.join(name), text)?;
+    }
+    Ok(())
+}
+
+/// A task file's text as a task: the first line that says anything is the
+/// title (a leading "#" dropped), the rest the instructions. None when
+/// either is missing.
+pub fn task(id: &str, text: &str) -> Option<Task> {
+    let text = text.trim_start_matches('\u{feff}').trim();
+    let (title, instructions) = text.split_once('\n').unwrap_or((text, ""));
+    let title = title.trim().trim_start_matches('#').trim();
+    let instructions = instructions.trim();
+    (!title.is_empty() && !instructions.is_empty()).then(|| Task { id: id.into(), title: title.into(), instructions: instructions.into() })
+}
+
+/// The user's tasks, by title. A file that cannot be read as one is skipped.
+pub fn tasks(data: &Path) -> Vec<Task> {
+    let Ok(files) = std::fs::read_dir(tasks_dir(data)) else {
+        return Vec::new();
+    };
+    let mut found: Vec<Task> = files
+        .flatten()
+        .filter_map(|file| {
+            let path = file.path();
+            let id = path.file_stem()?.to_str()?.to_string();
+            if path.extension()?.to_str()?.to_ascii_lowercase() != "md" || id == SCRIPT_RULES {
+                return None;
+            }
+            task(&id, &std::fs::read_to_string(&path).ok()?)
+        })
+        .collect();
+    found.sort_by_key(|task| task.title.to_lowercase());
+    found
+}
+
+/// The system prompt of a task on the board's prompt.
+pub fn task_instructions(task: &Task, prompt: &str) -> String {
+    let prompt = prompt.trim();
+    if prompt.is_empty() {
+        return format!("{}\n\nThe user has no prompt on the board yet; write one from what they ask for.", task.instructions);
+    }
+    format!("{}\n\nThe user's prompt:\n```\n{prompt}\n```", task.instructions)
+}
+
+/// A task's answer as text for a card: a fence or quotation marks around
+/// the whole of it are dropped.
+pub fn answer_text(answer: &str) -> String {
+    let text = answer.trim();
+    let text = match text.strip_prefix("```").and_then(|rest| rest.strip_suffix("```")) {
+        // The rest of the opening fence's line is its language tag.
+        Some(inside) => inside.split_once('\n').map_or(inside, |(_, body)| body).trim(),
+        None => text,
+    };
+    let quoted = [('"', '"'), ('“', '”')].iter().any(|(open, close)| text.len() > 1 && text.starts_with(*open) && text.ends_with(*close) && text.matches([*open, *close]).count() == 2);
+    if quoted {
+        let mut inner = text.chars();
+        inner.next();
+        inner.next_back();
+        return inner.as_str().trim().to_string();
+    }
+    text.to_string()
+}
+
+/// The comic script rules: the user's `comic-script.md` when there is one,
+/// else the built-in.
+pub fn script_rules(data: &Path) -> String {
+    std::fs::read_to_string(tasks_dir(data).join(format!("{SCRIPT_RULES}.md")))
+        .ok()
+        .map(|text| text.trim().to_string())
+        .filter(|text| !text.is_empty())
+        .unwrap_or_else(comic_script_instructions)
+}
+
 /// The system prompt of the "write a comic script" task.
 pub fn comic_script_instructions() -> String {
     // Drop the skill's front matter (name, description): it is for the
@@ -399,6 +509,41 @@ mod tests {
         // A layout the importer cannot read at all goes the same way.
         let (fixed, dropped) = without_bad_layouts("Issue: A\nPage 1\nLayout: one wide, then two\nPanel 1: One.");
         assert_eq!((dropped, crate::comic_script::parse(&fixed).is_ok()), (1, true));
+    }
+
+    #[test]
+    fn tasks_are_seeded_once_and_read_from_their_files() {
+        let dir = std::env::temp_dir().join(format!("pw-assistant-tasks-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(tasks(&dir).is_empty());
+        seed_tasks(&dir).unwrap();
+        let titles: Vec<String> = tasks(&dir).into_iter().map(|t| t.title).collect();
+        assert_eq!(titles, ["Improve the prompt", "Shorten the prompt", "Tags to sentences"]);
+        // A deleted task stays deleted; the user's own is listed; a file with no instructions is not.
+        std::fs::remove_file(tasks_dir(&dir).join("shorten-prompt.md")).unwrap();
+        std::fs::write(tasks_dir(&dir).join("mine.md"), "# A haiku\nTurn the prompt into a haiku.").unwrap();
+        std::fs::write(tasks_dir(&dir).join("empty.md"), "# Nothing").unwrap();
+        seed_tasks(&dir).unwrap();
+        let titles: Vec<String> = tasks(&dir).into_iter().map(|t| t.title).collect();
+        assert_eq!(titles, ["A haiku", "Improve the prompt", "Tags to sentences"]);
+        // The script rules are the built-in until the user writes their own.
+        assert_eq!(script_rules(&dir), comic_script_instructions());
+        std::fs::write(tasks_dir(&dir).join("comic-script.md"), "My rules.\n").unwrap();
+        assert_eq!(script_rules(&dir), "My rules.");
+        assert_eq!(tasks(&dir).len(), 3);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_task_sends_the_prompt_and_its_answer_is_cleaned() {
+        let t = task("x", "# Shorten\n\nCut it.\n").unwrap();
+        assert_eq!((t.title.as_str(), t.instructions.as_str()), ("Shorten", "Cut it."));
+        assert_eq!(task_instructions(&t, " a fox, snow "), "Cut it.\n\nThe user's prompt:\n```\na fox, snow\n```");
+        assert!(task_instructions(&t, " ").contains("no prompt on the board yet"));
+        assert_eq!(answer_text("```\na fox in snow\n```"), "a fox in snow");
+        assert_eq!(answer_text("\"a fox in snow\""), "a fox in snow");
+        assert_eq!(answer_text("a \"red\" fox"), "a \"red\" fox");
+        assert_eq!(answer_text("\"red\" fox, \"blue\" sky"), "\"red\" fox, \"blue\" sky");
     }
 
     #[test]
