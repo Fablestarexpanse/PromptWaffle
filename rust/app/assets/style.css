@@ -10527,3 +10527,24 @@ button.comic-page-entry:hover,
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Status lights: whether ComfyUI and the model server answer. */
+.status-light {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  vertical-align: middle;
+}
+.generate-note .status-light,
+.workflow-bar .status-light {
+  margin-left: 0;
+}
+.status-light.on {
+  background: var(--accent-success);
+}
+.status-light.off {
+  background: var(--accent-danger);
+}

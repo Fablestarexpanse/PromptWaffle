@@ -2,7 +2,7 @@
 //! queued, and what a run's history entry means.
 
 use pw_core::comfy::{
-    base, default_target, feed, is_workflow, prepare, refusal, run_state, targets, view_url,
+    base, default_target, feed, in_queue, is_workflow, prepare, refusal, run_state, targets, view_url,
     workflow_from_history, Image, Run, SeedMode, Settings,
 };
 
@@ -325,4 +325,17 @@ fn the_bundled_art_workflows_take_the_prompt_the_seed_and_the_page_size() {
     let moss: Map<String, Value> = serde_json::from_str(include_str!("../../app/assets/moss_art.json")).unwrap();
     let target = pw_core::comfy::default_target(&moss).unwrap();
     assert_eq!(pw_core::comfy::negative_target(&moss, &target).unwrap().node, "7");
+}
+
+#[test]
+fn a_run_is_found_in_the_queue_running_or_waiting() {
+    let queue = json!({
+        "queue_running": [[3, "run-a", {}, {}, []]],
+        "queue_pending": [[4, "run-b", {}, {}, []]],
+    });
+    assert!(in_queue(&queue, "run-a"));
+    assert!(in_queue(&queue, "run-b"));
+    assert!(!in_queue(&queue, "run-c"));
+    // After a restart the queue is empty.
+    assert!(!in_queue(&json!({"queue_running": [], "queue_pending": []}), "run-a"));
 }

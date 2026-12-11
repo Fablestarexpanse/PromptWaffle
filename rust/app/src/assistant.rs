@@ -55,6 +55,9 @@ const REVISE: &str = "revise page";
 #[derive(Clone, Default)]
 pub struct Assistant {
     pub open: bool,
+    /// Whether the model server answered the last check; None when the
+    /// Assistant is off or it has not been asked.
+    pub online: Option<bool>,
     pub settings: Settings,
     /// The connection fields are showing.
     editing: bool,
@@ -138,6 +141,42 @@ fn key_for(address: &str) -> Option<String> {
         return None;
     }
     key_entry(address).ok()?.get_password().ok().filter(|key| !key.is_empty())
+}
+
+/// One round of the Assistant's status light (see
+/// `generate::use_status_lights`). Off, no server is asked; a server on
+/// another machine is asked only while the panel is open.
+pub async fn check_online(mut ui: Ui) {
+    let (enabled, open, address) = {
+        let a = ui.assistant.peek();
+        (a.settings.enabled, a.open, a.settings.address.clone())
+    };
+    let here = assistant::key_allowed(&address) && !assistant::url(&address, "").starts_with("https://");
+    let online = if !enabled {
+        None
+    } else if here || open {
+        let asked = address.clone();
+        let answered = tokio::task::spawn_blocking(move || {
+            let agent: ureq::Agent = ureq::Agent::config_builder()
+                .timeout_global(Some(Duration::from_secs(3)))
+                .http_status_as_error(false)
+                .build()
+                .into();
+            let mut ask = agent.get(&assistant::url(&asked, "/models"));
+            if let Some(key) = key_for(&asked) {
+                ask = ask.header("Authorization", format!("Bearer {key}"));
+            }
+            read(&asked, ask.call()).is_ok()
+        })
+        .await
+        .unwrap_or(false);
+        Some(answered)
+    } else {
+        return;
+    };
+    if ui.assistant.peek().settings.address == address && ui.assistant.peek().online != online {
+        ui.assistant.write().online = online;
+    }
 }
 
 fn list_models(address: &str) -> Result<Vec<String>, String> {
@@ -711,11 +750,19 @@ fn imported(mut ui: Ui, index: usize, id: String) {
 pub fn AssistantButton() -> Element {
     let mut ui = use_context::<Ui>();
     let open = ui.assistant.read().open && !ui.gen.read().open;
+    let enabled = ui.assistant.read().settings.enabled;
+    let online = ui.assistant.read().online;
+    let at = pw_core::comfy::base(&ui.assistant.read().settings.address);
+    let title = match online {
+        Some(true) => format!("Write a comic script with a language model. The model server is answering at {at}."),
+        Some(false) => format!("Write a comic script with a language model. Nothing is answering at {at}: start the model server, or change the address in this panel."),
+        None => "Write a comic script with a local language model".to_string(),
+    };
     rsx! {
         button {
             id: "assistantToggleBtn",
             class: if open { "control-btn active" } else { "control-btn" },
-            title: "Write a comic script with a local language model",
+            title,
             aria_pressed: "{open}",
             onclick: move |_| {
                 ui.assistant.write().open = !open;
@@ -727,6 +774,10 @@ pub fn AssistantButton() -> Element {
             Icon { name: "message-square" }
             " "
             span { "Assistant" }
+            // Off, the Assistant asks no server, so it has no light.
+            if enabled {
+                {crate::generate::light(online)}
+            }
         }
     }
 }
@@ -1006,8 +1057,11 @@ pub fn AssistantPanel() -> Element {
                     }
                 } else {
                     p { id: "assistantConnection", class: "generate-note",
+                        {crate::generate::light(a.online)}
+                        " "
                         if a.settings.model.is_empty() { "No model chosen" } else { "{a.settings.model}" }
                         " at {pw_core::comfy::base(&a.settings.address)}"
+                        if a.online == Some(false) { ": not answering. Start the model server." }
                     }
                 }
                 label { class: "generate-field",

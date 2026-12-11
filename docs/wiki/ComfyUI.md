@@ -1,6 +1,6 @@
 # ComfyUI
 
-Three ways to use a board's prompt in ComfyUI. All of them expect ComfyUI to be running; its address is set in the Generate panel (default `http://127.0.0.1:8188`).
+Three ways to use a board's prompt in ComfyUI. All of them expect ComfyUI to be running; its address is set in the Generate panel (default `http://127.0.0.1:8188`). The light on the **Generate** button is green when ComfyUI answers at that address and red when nothing does; it is checked every ten seconds.
 
 ## The PromptWaffle Prompt node
 

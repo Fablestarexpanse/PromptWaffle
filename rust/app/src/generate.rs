@@ -34,6 +34,8 @@ fn random_seed() -> u64 {
 #[derive(Clone, PartialEq, Default)]
 pub struct Gen {
     pub open: bool,
+    /// Whether ComfyUI answered the last check; None before the first one.
+    pub online: Option<bool>,
     pub settings: Settings,
     pub workflow: Option<Map<String, Value>>,
     pub lettering: Option<LetteringWorkflow>,
@@ -114,6 +116,51 @@ fn agent() -> ureq::Agent {
         .http_status_as_error(false)
         .build()
         .into()
+}
+
+/// Whether ComfyUI answers at `address` right now (a few seconds at most).
+fn answers(address: &str) -> bool {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(3)))
+        .http_status_as_error(false)
+        .build()
+        .into();
+    agent
+        .get(&format!("{}/system_stats", comfy::base(address)))
+        .call()
+        .and_then(|mut r| r.body_mut().read_to_string())
+        .is_ok_and(|text| serde_json::from_str::<Value>(&text).is_ok_and(|v| v["system"].is_object()))
+}
+
+/// The status lights: every ten seconds ask ComfyUI, and the Assistant's
+/// model server when the Assistant is on, whether they answer, so the
+/// toolbar shows it before something fails. A server on another machine is
+/// only asked while the Assistant panel is open.
+pub fn use_status_lights(mut ui: Ui) {
+    use_future(move || async move {
+        loop {
+            let address = ui.gen.peek().settings.address.clone();
+            let asked = address.clone();
+            let online = tokio::task::spawn_blocking(move || answers(&asked)).await.unwrap_or(false);
+            // Written only on a change, so the views are not drawn again every time.
+            if ui.gen.peek().settings.address == address && ui.gen.peek().online != Some(online) {
+                ui.gen.write().online = Some(online);
+            }
+            crate::assistant::check_online(ui).await;
+            tokio::time::sleep(Duration::from_secs(10)).await;
+        }
+    });
+}
+
+/// A status light and what it says: green answers, red does not, grey not
+/// asked yet.
+pub fn light(online: Option<bool>) -> Element {
+    let (class, label) = match online {
+        Some(true) => ("status-light on", "online"),
+        Some(false) => ("status-light off", "not answering"),
+        None => ("status-light", "not checked yet"),
+    };
+    rsx! { span { class, role: "img", aria_label: label } }
 }
 
 /// "Could not reach ComfyUI at <address>" for a connection that failed.
@@ -821,6 +868,23 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
             let (a, path) = (address.clone(), format!("/history/{id}"));
             match tokio::task::spawn_blocking(move || get_json(&a, &path)).await {
                 Ok(Ok(history)) => match comfy::run_state(&history, &id) {
+                    // Every fifth second, see that ComfyUI still has the run.
+                    Run::Pending if started.elapsed().as_secs() % 5 == 4 => {
+                        let (a, i) = (address.clone(), id.clone());
+                        let lost = tokio::task::spawn_blocking(move || {
+                            let gone = |v: Result<Value, String>| v.is_ok_and(|queue| !comfy::in_queue(&queue, &i));
+                            // Asked twice with the history between: a run that
+                            // finished meanwhile is in neither queue answer.
+                            gone(get_json(&a, "/queue"))
+                                && get_json(&a, &format!("/history/{i}")).is_ok_and(|h| comfy::run_state(&h, &i) == Run::Pending)
+                                && gone(get_json(&a, "/queue"))
+                        })
+                        .await
+                        .unwrap_or(false);
+                        if lost {
+                            break Err("ComfyUI no longer has this run: it was restarted or its queue was cleared. Press Generate again.".to_string());
+                        }
+                    }
                     Run::Pending => {}
                     done => break Ok(done),
                 },
@@ -911,16 +975,24 @@ pub(crate) fn cancel(mut ui: Ui) {
 pub fn GenerateButton() -> Element {
     let mut ui = use_context::<Ui>();
     let open = ui.gen.read().open;
+    let online = ui.gen.read().online;
+    let at = comfy::base(&ui.gen.read().settings.address);
+    let title = match online {
+        Some(true) => format!("Generate images with ComfyUI. It is running at {at}."),
+        Some(false) => format!("Generate images with ComfyUI. Nothing is answering at {at}: start ComfyUI, or change the address in this panel."),
+        None => "Generate images from this board's prompt with ComfyUI".to_string(),
+    };
     rsx! {
         button {
             id: "generateToggleBtn",
             class: if open { "control-btn active" } else { "control-btn" },
-            title: "Generate images from this board's prompt with ComfyUI",
+            title,
             aria_pressed: "{open}",
             onclick: move |_| ui.gen.write().open = !open,
             Icon { name: "zap" }
             " "
             span { "Generate" }
+            {light(online)}
         }
     }
 }
@@ -977,8 +1049,17 @@ pub fn GeneratePanel() -> Element {
                     onchange: move |e| {
                         let v = e.value();
                         ui.gen.write().settings.address = if v.trim().is_empty() { comfy::DEFAULT_ADDRESS.into() } else { v.trim().to_string() };
+                        ui.gen.write().online = None;
                         save_settings(ui);
                     },
+                }
+                span { id: "generateOnline", class: "generate-note",
+                    {light(g.online)}
+                    match g.online {
+                        Some(true) => " ComfyUI is running",
+                        Some(false) => " ComfyUI is not answering here. Start it, or correct the address.",
+                        None => " Checking…",
+                    }
                 }
             }
             div { class: "generate-field",
@@ -1657,7 +1738,14 @@ pub fn WorkflowFrame() -> Element {
         div { id: "workflowFrame", class: "workflow-frame", hidden: !showing,
             div { class: "workflow-bar",
                 if problem().is_empty() {
-                    span { "ComfyUI at {address}" }
+                    span {
+                        {light(ui.gen.read().online)}
+                        if ui.gen.read().online == Some(false) {
+                            " ComfyUI is not answering at {address}. Start it, then press Reload."
+                        } else {
+                            " ComfyUI at {address}"
+                        }
+                    }
                 } else {
                     span { role: "alert", "{problem}" }
                 }
