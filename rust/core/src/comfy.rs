@@ -189,6 +189,134 @@ pub fn save_workflow(data: &Path, workflow: &Map<String, Value>) -> std::io::Res
     )
 }
 
+/// A comic's editable test setup or the setup captured for one result.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StyleSetup {
+    pub nodes: Map<String, Value>,
+    pub target: Option<(String, String)>,
+    pub name: Option<String>,
+    pub seed: u64,
+}
+
+impl StyleSetup {
+    pub fn load(file: &Path) -> Option<Self> {
+        let setup: Self = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
+        is_workflow(&setup.nodes).then_some(setup)
+    }
+
+    pub fn save(&self, file: &Path) -> std::io::Result<()> {
+        Store::write_json(file, &serde_json::to_value(self)?)
+    }
+
+    pub fn prompt_target(&self) -> Option<Target> {
+        self.target.as_ref().and_then(|(node, input)| {
+            targets(&self.nodes).into_iter().find(|t| &t.node == node && &t.input == input)
+        }).or_else(|| default_target(&self.nodes))
+    }
+
+    /// Standard nodes that supply MODEL, with or without a paired CLIP.
+    pub fn lora_sources(&self) -> Vec<String> {
+        self.nodes.iter().filter_map(|(id, node)| {
+            matches!(node["class_type"].as_str(), Some("CheckpointLoaderSimple" | "CheckpointLoader" | "LoraLoader" | "UNETLoader" | "LoraLoaderModelOnly"))
+                .then(|| id.clone())
+        }).collect()
+    }
+
+    /// Insert on the chosen MODEL/CLIP branch. Leave VAE and other outputs
+    /// alone, including the connections going into the loader itself.
+    pub fn add_lora(&mut self, source: &str, name: &str) -> bool {
+        if name.trim().is_empty() || !self.lora_sources().iter().any(|id| id == source) {
+            return false;
+        }
+        let model_only = matches!(self.nodes[source]["class_type"].as_str(), Some("UNETLoader" | "LoraLoaderModelOnly"));
+        let id = (1..).map(|n| n.to_string()).find(|id| !self.nodes.contains_key(id)).unwrap();
+        for node in self.nodes.values_mut() {
+            let Some(inputs) = node.get_mut("inputs").and_then(Value::as_object_mut) else { continue };
+            for value in inputs.values_mut() {
+                if value == &json!([source, 0]) {
+                    *value = json!([id, 0]);
+                } else if !model_only && value == &json!([source, 1]) {
+                    *value = json!([id, 1]);
+                }
+            }
+        }
+        let loader = if model_only {
+            json!({
+                "class_type": "LoraLoaderModelOnly",
+                "inputs": {"model": [source, 0], "lora_name": name, "strength_model": 1.0}
+            })
+        } else {
+            json!({
+                "class_type": "LoraLoader",
+                "inputs": {
+                    "model": [source, 0], "clip": [source, 1],
+                    "lora_name": name, "strength_model": 1.0, "strength_clip": 1.0
+                }
+            })
+        };
+        self.nodes.insert(id, loader);
+        true
+    }
+
+    /// Two adjacent compatible LoRAs can trade places on an unbranched chain.
+    pub fn earlier_lora(&self, id: &str) -> Option<&str> {
+        let node = self.nodes.get(id)?;
+        let class = node["class_type"].as_str()?;
+        let model_only = class == "LoraLoaderModelOnly";
+        if !model_only && class != "LoraLoader" {
+            return None;
+        }
+        let model = &node["inputs"]["model"];
+        let upstream = model.get(0)?.as_str()?;
+        if self.nodes.get(upstream)?["class_type"] != class || model[1] != 0
+            || (!model_only && node["inputs"]["clip"] != json!([upstream, 1])) {
+            return None;
+        }
+        let branches = self.nodes.iter().any(|(other, next)| {
+            other != id && next["inputs"].as_object().is_some_and(|inputs| inputs.values().any(|v| {
+                v == &json!([upstream, 0]) || (!model_only && v == &json!([upstream, 1]))
+            }))
+        });
+        (!branches).then_some(upstream)
+    }
+
+    pub fn move_lora_earlier(&mut self, id: &str) {
+        let Some(upstream) = self.earlier_lora(id).map(str::to_owned) else { return };
+        for key in ["lora_name", "strength_model", "strength_clip"] {
+            let first = self.nodes[&upstream]["inputs"].get(key).cloned();
+            let second = self.nodes[id]["inputs"].get(key).cloned();
+            if let (Some(first), Some(second)) = (first, second) {
+                self.nodes.get_mut(&upstream).unwrap()["inputs"][key] = second;
+                self.nodes.get_mut(id).unwrap()["inputs"][key] = first;
+            }
+        }
+    }
+
+    /// Bypass a standard LoRA loader whose required inputs are linked.
+    pub fn remove_lora(&mut self, id: &str) -> bool {
+        let Some(node) = self.nodes.get(id) else { return false };
+        let model = node["inputs"]["model"].clone();
+        let clip = node["inputs"]["clip"].clone();
+        let model_only = node["class_type"] == "LoraLoaderModelOnly";
+        if (!model_only && node["class_type"] != "LoraLoader")
+            || !is_link(&model, &self.nodes) || (!model_only && !is_link(&clip, &self.nodes)) {
+            return false;
+        }
+        self.nodes.remove(id);
+        for node in self.nodes.values_mut() {
+            let Some(inputs) = node.get_mut("inputs").and_then(Value::as_object_mut) else { continue };
+            for value in inputs.values_mut() {
+                if value == &json!([id, 0]) {
+                    *value = model.clone();
+                } else if !model_only && value == &json!([id, 1]) {
+                    *value = clip.clone();
+                }
+            }
+        }
+        true
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CanvasSize {
     pub width: u32,

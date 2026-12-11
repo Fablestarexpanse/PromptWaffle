@@ -137,6 +137,9 @@ pub struct LetteringStyle {
     pub font_size: Option<u16>,
     pub width: Option<u16>,
     pub height: Option<u16>,
+    /// Resize handles fit the type inside the box; a chosen type size is its ceiling.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub fit_to_box: bool,
     pub align: String,
     pub treatment: String,
     pub ink: String,

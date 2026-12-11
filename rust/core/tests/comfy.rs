@@ -356,3 +356,34 @@ fn a_moss_workflow_is_known_by_its_model_files() {
     });
     assert!(!loads_moss(other.as_object().unwrap()));
 }
+
+#[test]
+fn style_lab_loras_keep_workflow_connections() {
+    use pw_core::comfy::StyleSetup;
+    let graph = serde_json::json!({
+        "1": {"class_type": "CheckpointLoaderSimple", "inputs": {}},
+        "4": {"class_type": "KSampler", "inputs": {"model": ["1", 0], "steps": 20}},
+        "5": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["1", 1], "text": "look"}},
+        "6": {"class_type": "VAEDecode", "inputs": {"vae": ["1", 2]}},
+        "7": {"class_type": "UNETLoader", "inputs": {}},
+        "8": {"class_type": "KSampler", "inputs": {"model": ["7", 0], "steps": 20}}
+    });
+    let mut setup = StyleSetup { nodes: graph.as_object().unwrap().clone(), target: None, name: None, seed: 42 };
+    assert!(setup.add_lora("1", "A.safetensors"));
+    assert!(setup.add_lora("2", "B.safetensors"));
+    assert_eq!(setup.nodes["4"]["inputs"]["model"], serde_json::json!(["3", 0]));
+    assert_eq!(setup.nodes["5"]["inputs"]["clip"], serde_json::json!(["3", 1]));
+    assert_eq!(setup.nodes["6"]["inputs"]["vae"], serde_json::json!(["1", 2]));
+    setup.move_lora_earlier("3");
+    assert_eq!(setup.nodes["2"]["inputs"]["lora_name"], "B.safetensors");
+    assert_eq!(setup.nodes["3"]["inputs"]["lora_name"], "A.safetensors");
+    assert!(setup.remove_lora("2"));
+    assert!(setup.remove_lora("3"));
+    assert_eq!(setup.nodes, *graph.as_object().unwrap());
+
+    assert!(setup.add_lora("7", "model.safetensors"));
+    assert_eq!(setup.nodes["2"]["class_type"], "LoraLoaderModelOnly");
+    assert_eq!(setup.nodes["8"]["inputs"]["model"], serde_json::json!(["2", 0]));
+    assert!(setup.remove_lora("2"));
+    assert_eq!(setup.nodes, *graph.as_object().unwrap());
+}
