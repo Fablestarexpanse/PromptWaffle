@@ -102,6 +102,10 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ### Changed
 
+- Comic: a page with nothing written on it shows where to start ("Click a panel and say what it shows", or Import script).
+- Comic: **Generate page** on a page where no panel is described asks first, since the picture would be the model's guess.
+- Comic: duplicating a copy numbers it ("Page 1 copy 2", "Page 1 copy 3") instead of naming it "Page 1 copy copy".
+- Generate: with no workflow chosen, the message points to the workflows that come with PromptWaffle.
 - Comic: the **Page** tab is no longer one long list. It shows the page's name and four closed sections (**Layout and format**, **Look**, **Cast**, **Chapter**), each with its current value beside its name. Every control is still there, inside one of them.
 - Comic: step 1 shows the workflow and how many panels are described beside **Generate page**. Prose / Moss layout, the negative prompt, the seed and the **Draw in the art** ticks are together under **Prompt and run**. The **Art only** button is gone: unticking Text and SFX does the same.
 - Comic: **Moss layout** sent to a workflow that loads no Moss model is stopped once with the reason (another model would draw the layout's text as a picture); pressing Generate again sends it anyway. A model counts as Moss when a model file in the workflow has "moss" in its name.

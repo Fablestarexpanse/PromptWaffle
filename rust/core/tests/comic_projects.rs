@@ -509,3 +509,19 @@ fn a_book_says_what_language_it_is_in() {
         assert_eq!(book.language_tag(), written, "{typed}");
     }
 }
+
+#[test]
+fn a_copy_of_a_copy_is_numbered_not_named_copy_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path();
+    let first = comic::new_page(data, &comic::load_page(data)).unwrap();
+    let copy = comic::duplicate_page(data, &first).unwrap();
+    assert_eq!(copy.name, "Page 1 copy");
+    assert_eq!(comic::duplicate_page(data, &copy).unwrap().name, "Page 1 copy 2");
+    let third = comic::duplicate_page(data, &comic::duplicate_page(data, &copy).unwrap()).unwrap();
+    assert_eq!(third.name, "Page 1 copy 4");
+    // A page whose own name ends in a number or is just "copy" keeps it.
+    let mut named = first.clone();
+    comic::rename_page(data, &mut named, "Chapter 2").unwrap();
+    assert_eq!(comic::duplicate_page(data, &named).unwrap().name, "Chapter 2 copy");
+}
