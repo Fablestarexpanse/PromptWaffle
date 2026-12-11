@@ -44,6 +44,8 @@ pub struct ProofPage {
     pub render: Option<String>,
     pub approved: bool,
     pub note: String,
+    /// The chapter that starts on this page, if one does.
+    pub chapter: String,
 }
 
 /// Every page in reading order with the picture an export would use.
@@ -62,6 +64,7 @@ pub fn proof(data: &Path) -> Vec<ProofPage> {
                 approved: page.approved_render().is_some(),
                 id: page.id().to_owned(),
                 note: page.note.clone(),
+                chapter: page.chapter.trim().to_owned(),
                 name: page.name,
                 render,
             }
@@ -71,6 +74,7 @@ pub fn proof(data: &Path) -> Vec<ProofPage> {
 
 struct Art {
     name: String,
+    chapter: String,
     path: PathBuf,
     extension: String,
     width: u32,
@@ -94,7 +98,7 @@ fn art(data: &Path) -> io::Result<Vec<Art>> {
             let (width, height) = image::image_dimensions(&path)
                 .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, format!("{}: {error}", page.name)))?;
             let extension = path.extension().and_then(|ext| ext.to_str()).unwrap_or("png").to_owned();
-            Ok(Art { name: page.name, path, extension, width, height })
+            Ok(Art { name: page.name, chapter: page.chapter, path, extension, width, height })
         })
         .collect()
 }
@@ -215,6 +219,10 @@ fn epub(file: File, book: &Book, pages: &[Art]) -> io::Result<File> {
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<container version=\"1.0\" xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles><rootfile full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/></rootfiles></container>\n",
     )?;
     let (mut manifest, mut spine, mut toc) = (String::new(), String::new(), String::new());
+    // A book with chapters lists its chapters, each with its pages under it;
+    // one without lists its pages as before.
+    let chapters = pages.iter().any(|page| !page.chapter.is_empty());
+    let mut in_chapter = false;
     for (index, page) in pages.iter().enumerate() {
         let n = index + 1;
         // EPUB readers are not required to show BMP, so that one becomes PNG.
@@ -249,7 +257,18 @@ fn epub(file: File, book: &Book, pages: &[Art]) -> io::Result<File> {
             "<item id=\"p{n:04}\" href=\"p{n:04}.xhtml\" media-type=\"application/xhtml+xml\"/>\n<item id=\"i{n:04}\" href=\"i{n:04}.{extension}\" media-type=\"{mime}\"{cover}/>\n"
         ));
         spine.push_str(&format!("<itemref idref=\"p{n:04}\"/>\n"));
+        if chapters && (index == 0 || !page.chapter.is_empty()) {
+            if in_chapter {
+                toc.push_str("</ol></li>\n");
+            }
+            let chapter = if page.chapter.is_empty() { "Opening".to_string() } else { xml(&page.chapter) };
+            toc.push_str(&format!("<li><a href=\"p{n:04}.xhtml\">{chapter}</a><ol>\n"));
+            in_chapter = true;
+        }
         toc.push_str(&format!("<li><a href=\"p{n:04}.xhtml\">{name}</a></li>\n"));
+    }
+    if in_chapter {
+        toc.push_str("</ol></li>\n");
     }
     let title = xml(book.title.trim());
     entry(

@@ -61,6 +61,7 @@ struct PageDraft {
     /// The page's width and height, from the script's Format line.
     size: (f64, f64),
     rtl: bool,
+    chapter: String,
 }
 
 impl PageDraft {
@@ -101,6 +102,7 @@ impl PageDraft {
             page.set_text(panel, draft.shot);
             page.edit_lettering(panel, |rows| *rows = draft.lettering);
         }
+        page.chapter = self.chapter;
         Ok(page)
     }
 }
@@ -258,6 +260,8 @@ pub fn parse(input: &str) -> Result<Script, ScriptError> {
     let mut draft: Option<PageDraft> = None;
     let mut size: Option<(f64, f64)> = None;
     let mut rtl: Option<bool> = None;
+    // A Chapter line waits for the Page line after it.
+    let mut chapter: Option<(usize, String)> = None;
     let mut last_letter = false;
     for (index, raw) in input.trim_start_matches('\u{feff}').lines().enumerate() {
         let line = index + 1;
@@ -296,6 +300,7 @@ pub fn parse(input: &str) -> Result<Script, ScriptError> {
                 panels: Vec::new(),
                 size: size.unwrap_or((comic::WIDTH, comic::HEIGHT)),
                 rtl: rtl.unwrap_or(false),
+                chapter: chapter.take().map(|(_, title)| title).unwrap_or_default(),
             });
             last_letter = false;
             continue;
@@ -400,6 +405,16 @@ pub fn parse(input: &str) -> Result<Script, ScriptError> {
                 }
                 size = Some(comic::format_named(content).ok_or_else(|| error(line, "Use Format: page, strip, tall scroll, square, or landscape"))?);
             }
+            "chapter" => {
+                if chapter.is_some() {
+                    return Err(error(line, "Put a Page between two Chapter lines"));
+                }
+                if content.is_empty() || content.chars().count() > 100 {
+                    return Err(error(line, "Give the Chapter a title of 100 characters or fewer"));
+                }
+                chapter = Some((line, content.to_string()));
+                last_letter = false;
+            }
             "reading" => {
                 if draft.is_some() || rtl.is_some() {
                     return Err(error(line, "Put one Reading before Page 1"));
@@ -437,6 +452,9 @@ pub fn parse(input: &str) -> Result<Script, ScriptError> {
             "Start with an Issue title and at least one Page with panels",
         ));
     }
+    if let Some((line, _)) = chapter {
+        return Err(error(line, "Put the Chapter line just before the Page it starts on"));
+    }
     script.pages.push(draft.expect("a page exists").finish()?);
     Ok(script)
 }
@@ -457,6 +475,9 @@ pub fn write_page(title: &str, style: &str, page: &Page) -> String {
     }
     if page.layout.rtl {
         out.push_str("Reading: right to left\n");
+    }
+    if !page.chapter.trim().is_empty() {
+        out.push_str(&format!("Chapter: {}\n", one(page.chapter.trim())));
     }
     out.push_str("Page 1\n");
     for (number, panel) in page.layout.reading_order().into_iter().enumerate() {

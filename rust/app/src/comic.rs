@@ -245,7 +245,8 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                 history.iter().any(|entry| entry.id == render)
                     && comic::render_image(&data, id, render).is_some()
             });
-            (name.clone(), thumb, approved)
+            let chapter = record.map(|p| p.chapter.trim().to_owned()).unwrap_or_default();
+            (name.clone(), thumb, approved, chapter)
         }).collect::<Vec<_>>()
     });
     use_effect(move || {
@@ -565,7 +566,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     // A comic's first page is on screen before it is saved: it counts.
     let shown_pages = total_pages + usize::from(unsaved_page);
     let page_at = names.read().iter().position(|(name, _)| name == &current);
-    let approved_pages = page_rail.read().iter().filter(|(_, _, approved)| *approved).count();
+    let approved_pages = page_rail.read().iter().filter(|(_, _, approved, _)| *approved).count();
     let all_approved = total_pages > 0 && approved_pages == total_pages;
     let workflow_text = workflow.as_deref().unwrap_or("Choose workflow");
     let history = renders.read();
@@ -931,9 +932,11 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                             span { "{current}" }
                         }
                     }
-                    for (name, thumb, approved) in page_rail.read().iter() {
+                    for (name, thumb, approved, chapter) in page_rail.read().iter() {
+                        if !chapter.is_empty() {
+                            div { class: "comic-chapter-head", title: "Chapter: {chapter}", "{chapter}" }
+                        }
                         button {
-                            key: "{name}",
                             class: if *name == current { "comic-page-entry selected" } else { "comic-page-entry" },
                             aria_current: if *name == current { "page" } else { "false" },
                             title: if *approved { format!("{name} · Approved") } else if thumb.is_some() { format!("{name} · Needs review") } else { format!("{name} · No render") },
@@ -1624,6 +1627,27 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                                 page_name.set(page.peek().name.clone());
                                             }
                                         }
+                                    },
+                                }
+                            }
+                            div { class: "comic-row",
+                                input {
+                                    id: "comicPageChapter",
+                                    class: "comic-input",
+                                    r#type: "text",
+                                    maxlength: 100,
+                                    aria_label: "Chapter that starts on this page",
+                                    title: "Name a chapter to start it on this page. It shows in the page list and in the exported book's contents.",
+                                    placeholder: "Chapter starts here: its title",
+                                    value: "{page.read().chapter}",
+                                    onchange: move |e: FormEvent| {
+                                        let title = e.value().trim().to_string();
+                                        change(&|p| {
+                                            let changed = p.chapter != title;
+                                            p.chapter = title.clone();
+                                            changed
+                                        });
+                                        rail_version.with_mut(|version| *version = version.wrapping_add(1));
                                     },
                                 }
                             }

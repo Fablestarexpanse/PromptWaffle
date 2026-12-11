@@ -156,7 +156,10 @@ pub fn FinalProof(
                                 div { class: "comic-proof-blank", "No picture yet" }
                             }
                             div { class: "comic-proof-card-foot",
-                                span { class: "comic-proof-name", "{index + 1} · {entry.name}" }
+                                span { class: "comic-proof-name", title: if entry.chapter.is_empty() { String::new() } else { format!("Chapter: {}", entry.chapter) },
+                                    if !entry.chapter.is_empty() { strong { "{entry.chapter} · " } }
+                                    "{index + 1} · {entry.name}"
+                                }
                                 if !entry.note.trim().is_empty() {
                                     span { class: "comic-proof-noted", title: "Has a note", Icon { name: "message-square" } }
                                 }
