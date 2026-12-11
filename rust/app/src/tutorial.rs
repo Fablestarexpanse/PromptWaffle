@@ -85,6 +85,32 @@ window.__pwKeys = e => {
   } else if (!document.querySelector('.modal, .promptkit-modal, .character-builder-modal, .color-picker-modal, .image-viewer-modal, #tutorialOverlay')) {
     // Workflow shortcuts, only on the main window (a dialog keeps its keys).
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
+    // The Comic view's own keys: each presses the button that does it, so a
+    // disabled button means the key does nothing. The Generate and Assistant
+    // panels keep their own Enter.
+    if (document.querySelector('.comic-workspace') && !document.querySelector('dialog[open]') && !document.activeElement?.closest?.('.generate-panel')) {
+      const writing = typing || document.activeElement?.isContentEditable;
+      const plain = !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && !writing;
+      const turn = (by) => {
+        const pages = [...document.querySelectorAll('button.comic-page-entry')];
+        return pages[pages.findIndex(p => p.classList.contains('selected')) + by];
+      };
+      let hit;
+      if (e.ctrlKey && e.key === 'Enter') hit = document.getElementById(e.shiftKey ? 'comicApproveRender' : 'comicGenerateBtn');
+      else if (e.ctrlKey && e.shiftKey && (e.key === 'N' || e.key === 'n')) hit = document.getElementById('comicNewPageBtn');
+      else if (e.ctrlKey && !e.shiftKey && (e.key === 'd' || e.key === 'D') && !writing) hit = document.getElementById('comicDuplicatePageBtn');
+      else if (e.altKey && !writing && (e.key === 'PageUp' || e.key === 'PageDown')) hit = document.getElementById(e.key === 'PageUp' ? 'comicPageEarlier' : 'comicPageLater');
+      else if (plain && (e.key === 'PageUp' || e.key === 'PageDown')) hit = turn(e.key === 'PageUp' ? -1 : 1);
+      else if (plain && (e.key === 'l' || e.key === 'L')) hit = document.getElementById('comicLayoutViewBtn');
+      else if (plain && (e.key === 'r' || e.key === 'R')) hit = document.getElementById('comicRenderViewBtn');
+      else if (plain && (e.key === 'p' || e.key === 'P')) hit = document.getElementById('comicFinalProofBtn');
+      else if (plain && e.key === 'Delete') hit = document.getElementById('comicRemovePanelBtn');
+      if (hit) {
+        e.preventDefault();
+        if (!hit.disabled) hit.click();
+        return;
+      }
+    }
     let k = null;
     if (e.ctrlKey && e.shiftKey && (e.key === 'C' || e.key === 'c')) k = 'Copy';
     else if (e.ctrlKey && !e.shiftKey && (e.key === 'z' || e.key === 'Z') && !typing) k = 'Undo';
@@ -365,7 +391,7 @@ if (!window.__pwTourResize) {
 "#;
 
 /// (keys, what they do) for the Keyboard Shortcuts dialog.
-pub const SHORTCUTS: [(&str, &[(&str, &str)]); 4] = [
+pub const SHORTCUTS: [(&str, &[(&str, &str)]); 5] = [
     (
         "Anywhere",
         &[
@@ -396,6 +422,20 @@ pub const SHORTCUTS: [(&str, &[(&str, &str)]); 4] = [
             ("Enter", "Edit the focused card's snippet"),
             ("Shift+F10", "Open the focused card's menu"),
             ("Select text in a card", "Split the card in two"),
+        ],
+    ),
+    (
+        "Comic",
+        &[
+            ("Page Up or Page Down", "Go to the page before or after"),
+            ("Alt+Page Up or Alt+Page Down", "Move the page earlier or later"),
+            ("Ctrl+Shift+N", "New page"),
+            ("Ctrl+D", "Duplicate the page"),
+            ("L, R or P", "Show the layout, the render or the final proof"),
+            ("Delete", "Remove the selected panel (layout view)"),
+            ("Ctrl+Enter", "Generate the page"),
+            ("Ctrl+Shift+Enter", "Approve the page"),
+            ("Ctrl+Z or Ctrl+Y", "Undo or redo a change to the page"),
         ],
     ),
     (
