@@ -171,6 +171,13 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let mut names = use_signal(page_names);
     let mut page_name = use_signal(|| page.peek().name.clone());
     let mut layouts = use_signal(|| comic::layouts(&ui.data.peek()));
+    // The starting layouts follow the page's shape: rows for a strip, a
+    // stack for a tall scroll.
+    let page_size = use_memo(move || { let p = page.read(); (p.layout.width as u32, p.layout.height as u32) });
+    use_effect(move || {
+        let (width, height) = page_size();
+        layouts.set(comic::layouts_for(&ui.data.peek(), width as f64, height as f64));
+    });
     // The library's characters, read again whenever the library changes
     // (the Character Builder reloads the tree when it saves).
     let people = use_memo(move || {
@@ -1273,6 +1280,34 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                             h3 { "Page layout" }
                             div { class: "comic-row",
                                 select {
+                                    id: "comicPageFormat",
+                                    class: "comic-select",
+                                    aria_label: "Page format",
+                                    title: "The shape of this page. Its panels stretch to fit, and New page keeps the shape.",
+                                    onchange: move |e: FormEvent| {
+                                        if let Some((_, width, height)) = comic::FORMATS.into_iter().find(|format| format.0 == e.value()) {
+                                            selected.set(None);
+                                            change(&|p| {
+                                                p.layout = p.layout.on_page(width, height);
+                                                true
+                                            });
+                                            name.set(page.peek().layout.name.clone());
+                                        }
+                                    },
+                                    if comic::FORMATS.iter().all(|format| (format.1, format.2) != (layout.width, layout.height)) {
+                                        option { value: "", selected: true, "Own size · {layout.width} × {layout.height}" }
+                                    }
+                                    for (format, width, height) in comic::FORMATS {
+                                        option {
+                                            value: "{format}",
+                                            selected: (width, height) == (layout.width, layout.height),
+                                            "{format} · {width} × {height}"
+                                        }
+                                    }
+                                }
+                            }
+                            div { class: "comic-row",
+                                select {
                                     id: "comicLayoutSelect",
                                     class: "comic-select",
                                     aria_label: "Layout",
@@ -1325,7 +1360,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                         match result {
                                             Ok(()) => {
                                                 ui.toast("success", format!("Layout saved as {}", l.name));
-                                                layouts.set(comic::layouts(&ui.data.peek()));
+                                                layouts.set(comic::layouts_for(&ui.data.peek(), page.peek().layout.width, page.peek().layout.height));
                                                 change(&|p| {
                                                     p.layout.name = l.name.clone();
                                                     true
@@ -1355,7 +1390,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                                 match result {
                                                     Ok(()) => {
                                                         ui.toast("success", format!("Layout {n} deleted"));
-                                                        layouts.set(comic::layouts(&ui.data.peek()));
+                                                        layouts.set(comic::layouts_for(&ui.data.peek(), page.peek().layout.width, page.peek().layout.height));
                                                     }
                                                     Err(e) => ui.toast("error", format!("The layout was not deleted: {e}")),
                                                 }

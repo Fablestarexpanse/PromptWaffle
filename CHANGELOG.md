@@ -6,6 +6,7 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ### Added
 
+- Comic **page formats**: Comic page (1024 × 1536), Strip (1536 × 512), Tall scroll (768 × 2304), Square and Landscape page, chosen under **Page layout**. A strip starts with panels in a row and a tall scroll with a stack; **New page** keeps the shape; a script sets it with a `Format:` line. Page art is generated at the page's own size when the workflow has a size to set.
 - Two art workflows come with the app: **Use Ideogram 4.6** and **Use Moss**, in the Generate panel and on a comic page that has no picture yet. One click makes it the workflow to generate with; ComfyUI is checked for the models, and a missing one is named.
 - Comic: **Duplicate page** in the Pages row copies a page's layout, shots, lettering and cast, without its renders, and places the copy after it.
 - Comic: **Import script** adds library characters named on a page to that page's cast.

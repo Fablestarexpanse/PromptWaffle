@@ -359,7 +359,7 @@ function paintComicLettering(canvas, plan, width, height, image) {
   canvas.height = height;
   const ctx = canvas.getContext("2d");
   if (image) ctx.drawImage(image, 0, 0);
-  const scale = Math.min(width / 1024, height / 1536);
+  const scale = Math.sqrt(width * height / (1024 * 1536));
   const xf = width / plan.width;
   const yf = height / plan.height;
   const panels = plan.panels.map(({number, panel, bounds, rows}) => {
@@ -587,7 +587,7 @@ async function previewComicLettering(layer, plan) {
       layer.selectedLetter = null;
       layer.querySelectorAll(".comic-letter-box").forEach(node => node.remove());
     };
-    const scale = Math.min(width / 1024, height / 1536);
+    const scale = Math.sqrt(width * height / (1024 * 1536));
     const handles = new Map();
     const editWords = (panel, label) => openEditor(label.x+label.w/2, label.y+label.h/2, label.text,
       text => sendEvent({kind:"text", panel:panel.panel, row:label.row, text}));

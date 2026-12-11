@@ -688,6 +688,11 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
             comfy::put_prompt(&mut prepared, &negative_target, negative);
         }
     }
+    // New page art is made at the page's own size when the workflow has a
+    // size to set; an edit of a render keeps that render's size.
+    if let Some((width, height)) = comic.as_ref().filter(|run| run.input_render.is_none()).and_then(|run| run.art_pass.as_ref()).map(|pass| pass.size()) {
+        let _ = comfy::put_canvas_size(&mut prepared, comfy::CanvasSize { width: width as u32, height: height as u32 });
+    }
     if comic.is_none() {
         if let Some(size) = g.settings.board_size {
             if comfy::put_canvas_size(&mut prepared, size).is_none() {

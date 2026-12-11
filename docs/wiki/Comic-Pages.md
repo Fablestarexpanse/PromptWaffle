@@ -10,6 +10,12 @@ The page is 1024 × 1536, a 2:3 sheet. Each panel shows its number in reading or
 - Click a panel, then drag one of its eight handles to resize it.
 - Edges snap to the page margin, to other panels' edges and to one gutter away from them. Hold **Alt** to place a panel freely.
 
+## Page format
+
+The first list under **Page layout** is the page's shape: **Comic page** (1024 × 1536), **Strip** (1536 × 512), **Tall scroll** (768 × 2304, for vertical-scroll comics), **Square** (1024 × 1024) or **Landscape page** (1536 × 1024). Shots, lettering and cast stay. Between page, square and landscape the panels stretch with the page. A strip and a tall scroll have their own starting layouts (panels in a row, panels stacked), so moving to or from one takes the layout with the same number of panels. **New page** and **Duplicate page** keep the shape, so set it on the first page.
+
+**Generate page** makes the art at the page's size when the workflow has a size it can set; the two workflows that come with PromptWaffle do. In a script, a `Format:` line before Page 1 (`page`, `strip`, `tall scroll` or `webtoon`, `square`, `landscape`) sets the shape for every page.
+
 ## Panel tools
 
 Start with **Page Layout** under **Page** in the right inspector, and switch the canvas to **Layout**. The page takes the middle of the window; the panel tools below sit in a bar over it while Layout is showing.

@@ -58,6 +58,8 @@ struct PageDraft {
     name: String,
     layout: Option<(usize, Layout)>,
     panels: Vec<PanelDraft>,
+    /// The page's width and height, from the script's Format line.
+    size: (f64, f64),
 }
 
 impl PageDraft {
@@ -80,14 +82,14 @@ impl PageDraft {
                 ));
             }
             Some((_, layout)) => layout,
-            None => comic::presets()
+            None => comic::presets_for(self.size.0, self.size.1)
                 .into_iter()
                 .find(|preset| preset.panels.len() == count)
                 .unwrap_or_else(|| {
                     let rows: Vec<_> = (0..count.div_ceil(2))
                         .map(|index| (count - index * 2).min(2))
                         .collect();
-                    comic::tiers("Script layout", &rows)
+                    comic::tiers_on("Script layout", &rows, self.size.0, self.size.1)
                 }),
         };
         let order = layout.reading_order();
@@ -101,7 +103,7 @@ impl PageDraft {
 }
 
 /// Accepts panel counts per row, or relative height and width weights.
-fn parse_layout(text: &str) -> Option<Layout> {
+fn parse_layout(text: &str, (page_width, page_height): (f64, f64)) -> Option<Layout> {
     let number = |text: &str| {
         text.trim()
             .parse::<usize>()
@@ -129,14 +131,14 @@ fn parse_layout(text: &str) -> Option<Layout> {
     if rows.iter().map(|(_, widths)| widths.len()).sum::<usize>() > MAX_PANELS {
         return None;
     }
-    use comic::{GUTTER, HEIGHT, MARGIN, MIN, WIDTH};
-    let total_height = HEIGHT - MARGIN * 2.0 - GUTTER * (rows.len() - 1) as f64;
+    use comic::{GUTTER, MARGIN, MIN};
+    let total_height = page_height - MARGIN * 2.0 - GUTTER * (rows.len() - 1) as f64;
     let height_weights = rows.iter().map(|(height, _)| height).sum::<usize>() as f64;
     let mut panels = Vec::new();
     let mut y = MARGIN;
     for (height, widths) in rows {
         let h = total_height * height as f64 / height_weights;
-        let total_width = WIDTH - MARGIN * 2.0 - GUTTER * (widths.len() - 1) as f64;
+        let total_width = page_width - MARGIN * 2.0 - GUTTER * (widths.len() - 1) as f64;
         let width_weights = widths.iter().sum::<usize>() as f64;
         let mut x = MARGIN;
         for width in widths {
@@ -156,8 +158,8 @@ fn parse_layout(text: &str) -> Option<Layout> {
     }
     Some(Layout {
         name: "Script layout".into(),
-        width: WIDTH,
-        height: HEIGHT,
+        width: page_width,
+        height: page_height,
         panels,
     })
 }
@@ -250,6 +252,7 @@ pub fn parse(input: &str) -> Result<Script, ScriptError> {
     };
     let built_ins = comic_styles::built_ins();
     let mut draft: Option<PageDraft> = None;
+    let mut size: Option<(f64, f64)> = None;
     let mut last_letter = false;
     for (index, raw) in input.trim_start_matches('\u{feff}').lines().enumerate() {
         let line = index + 1;
@@ -286,6 +289,7 @@ pub fn parse(input: &str) -> Result<Script, ScriptError> {
                 name,
                 layout: None,
                 panels: Vec::new(),
+                size: size.unwrap_or((comic::WIDTH, comic::HEIGHT)),
             });
             last_letter = false;
             continue;
@@ -384,6 +388,12 @@ pub fn parse(input: &str) -> Result<Script, ScriptError> {
                 }
                 *target = content.into();
             }
+            "format" => {
+                if draft.is_some() || size.is_some() {
+                    return Err(error(line, "Put one Format before Page 1"));
+                }
+                size = Some(comic::format_named(content).ok_or_else(|| error(line, "Use Format: page, strip, tall scroll, square, or landscape"))?);
+            }
             "layout" => {
                 let page = draft
                     .as_mut()
@@ -391,7 +401,7 @@ pub fn parse(input: &str) -> Result<Script, ScriptError> {
                 if !page.panels.is_empty() || page.layout.is_some() {
                     return Err(error(line, "Put one Layout before the page’s first Panel"));
                 }
-                let layout = parse_layout(content).ok_or_else(|| error(line, "Use row counts such as 1 / 2 / 1, with panels large enough to fit the page"))?;
+                let layout = parse_layout(content, page.size).ok_or_else(|| error(line, "Use row counts such as 1 / 2 / 1, with panels large enough to fit the page"))?;
                 page.layout = Some((line, layout));
             }
             _ => {

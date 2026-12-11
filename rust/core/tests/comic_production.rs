@@ -176,3 +176,19 @@ fn every_script_in_the_writing_skill_imports() {
     assert_eq!(script::parse("Issue: T\nPage 1\nPanel 1: A\nLan:").unwrap_err().line, 4);
     assert_eq!(script::parse("Issue: T\nPage 1\nA note\nPanel 1: A").unwrap_err().line, 3);
 }
+
+#[test]
+fn a_script_names_its_page_format() {
+    let strip = pw_core::comic_script::parse("Issue: Mug Cat\nFormat: strip\nPage 1\nLayout: 4\nPanel 1: a\nPanel 2: b\nPanel 3: c\nPanel 4: d\nPage 2\nPanel 1: a\nPanel 2: b\nPanel 3: c\n").unwrap();
+    let first = &strip.pages[0].layout;
+    assert_eq!((first.width, first.height), (1536.0, 512.0));
+    assert!(first.panels.iter().all(|p| p.h == 480.0 && p.w > 300.0));
+    // A page with no Layout line takes the strip's own starting layout.
+    assert_eq!(strip.pages[1].layout.name, "3 panels, in a row");
+    let tall = pw_core::comic_script::parse("Issue: Scroll\nFormat: webtoon\nPage 1\nPanel 1: a\nPanel 2: b\n").unwrap();
+    assert_eq!((tall.pages[0].layout.width, tall.pages[0].layout.height), (768.0, 2304.0));
+    let wrong = pw_core::comic_script::parse("Issue: X\nFormat: poster\nPage 1\nPanel 1: a\n").unwrap_err();
+    assert_eq!(wrong.line, 2);
+    let late = pw_core::comic_script::parse("Issue: X\nPage 1\nFormat: strip\nPanel 1: a\n").unwrap_err();
+    assert_eq!(late.line, 3);
+}
