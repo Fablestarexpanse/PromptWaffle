@@ -5558,6 +5558,10 @@ button, input, select, textarea {
 }
 .control-group {
   padding: 0;
+  /* A group can hold two buttons (Generate and Assistant): side by side,
+     not stacked, so the toolbar stays one button high. */
+  flex-direction: row;
+  gap: 0.5rem;
 }
 .control-btn,
 .board-header .control-btn {
@@ -7835,7 +7839,10 @@ mark.search-hit {
 .main-content.in-workflow .board-tags-display {
   display: none !important;
 }
-@media (max-width: 1899px) {
+/* The widths below are what the row needs with Generate and Assistant in it:
+   full labels from 2260, short labels from 2110, icons for the board's own
+   tools from 1760, and under that Characters and Wildcards are icons too. */
+@media (max-width: 2259px) {
   #addImageBtn .label-long,
   #setFolderBtn .label-long,
   #openCharacterBuilderBtn .label-long,
@@ -7855,7 +7862,7 @@ mark.search-hit {
   }
 }
 /* Narrower still: Clear, Image and Watch keep their icon and title. */
-@media (max-width: 1549px) {
+@media (max-width: 1599px) {
   .sidebar:not(.rail):not(.sidebar-expanded) {
     width: 280px;
   }
@@ -7863,6 +7870,8 @@ mark.search-hit {
     padding-left: 1rem;
     padding-right: 1rem;
   }
+}
+@media (max-width: 2109px) {
   .board-header .header-container {
     column-gap: 0.5rem;
   }
@@ -7874,6 +7883,17 @@ mark.search-hit {
   #viewMenuBtn > span,
   #addImageBtn .label-short,
   #setFolderBtn .label-short {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+@media (max-width: 1759px) {
+  #openCharacterBuilderBtn .label-short,
+  #openWildcardStudioBtn .label-short {
     position: absolute;
     width: 1px;
     height: 1px;

@@ -88,6 +88,7 @@ The first version with the Comic view, the Assistant and Settings. 2.0.0 was the
 
 ### Fixed
 
+- The toolbar is one row again in a window 1500 wide or more. Assistant sat under Generate at every width, and the row had outgrown the widths at which its labels shorten.
 - Security: the JSON library (`serde_json`) is updated past three advisories under which a deliberately malformed file could crash the app.
 - Assistant: when no model server answers, the message says so in plain words instead of showing the Windows error number.
 - Comic: Escape closes the **Comic ▾** menu and its New / Rename box, and the arrow keys move through the menu.
