@@ -27,7 +27,7 @@ Deleting a snippet, folder or board is permanent. Back up first if you are unsur
 
 ## Backup
 
-In the app menu (⋯ at the top of the library):
+In the app menu (⋯ at the top of the library), and also under **Settings…** there, which shows the data folder and opens it:
 
 - **Back up…** writes everything to one ZIP file, except the comic page images ComfyUI made (`comics/renders`), which are large and can be generated again. Pictures brought in with **Import images** are in the backup, because nothing here can make them again. Lettering drawn onto a render is not: keep an exported book as your copy of finished pages.
 - **Restore backup…** reads a ZIP back in.

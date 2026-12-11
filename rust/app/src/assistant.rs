@@ -244,6 +244,64 @@ fn say(mut ui: Ui, status: impl Into<String>, failed: bool) {
     a.failed = failed;
 }
 
+impl Assistant {
+    /// Model names the server listed at the last test.
+    pub fn models(&self) -> &[String] {
+        &self.models
+    }
+
+    /// The status line and whether it is an error.
+    pub fn status(&self) -> (&str, bool) {
+        (&self.status, self.failed)
+    }
+}
+
+/// Turn the Assistant on or off (its panel and Settings). Off ends a
+/// request on its way; from then on no model server is contacted.
+pub fn set_enabled(mut ui: Ui, on: bool) {
+    {
+        let mut a = ui.assistant.write();
+        a.settings.enabled = on;
+        if !on {
+            a.halt();
+            a.status = String::new();
+            a.online = None;
+        }
+    }
+    if on {
+        let known = has_key(&ui.assistant.peek().settings.address);
+        ui.assistant.write().has_key = known;
+        let _ = assistant::seed_tasks(&ui.data.peek());
+    }
+    save_settings(ui);
+}
+
+/// Set and save the model server's address; empty is the default one.
+pub fn set_address(mut ui: Ui, typed: &str) {
+    {
+        let mut a = ui.assistant.write();
+        a.settings.address = if typed.trim().is_empty() { assistant::DEFAULT_ADDRESS.into() } else { typed.trim().to_string() };
+        a.models.clear();
+        a.online = None;
+        // A remembered server comes back with its model.
+        if let Some(model) = a.settings.model_at(&a.settings.address).map(str::to_owned) {
+            a.settings.model = model;
+        }
+        a.has_key = has_key(&a.settings.address);
+    }
+    save_settings(ui);
+}
+
+pub fn set_model(mut ui: Ui, name: &str) {
+    ui.assistant.write().settings.model = name.trim().to_string();
+    save_settings(ui);
+}
+
+pub fn set_unload(mut ui: Ui, on: bool) {
+    ui.assistant.write().settings.unload = on;
+    save_settings(ui);
+}
+
 fn save_settings(mut ui: Ui) {
     let saved = ui.assistant.peek().settings.save(&ui.data.peek());
     if let Err(e) = saved {
@@ -284,7 +342,7 @@ fn has_key(address: &str) -> bool {
 }
 
 /// Ask the server which models it has; the first is chosen when none is.
-fn test_connection(mut ui: Ui) {
+pub fn test_connection(mut ui: Ui) {
     let address = ui.assistant.peek().settings.address.clone();
     say(ui, "Asking the server for its models…", false);
     spawn(async move {
@@ -865,23 +923,7 @@ pub fn AssistantPanel() -> Element {
                     id: "assistantEnabled",
                     r#type: "checkbox",
                     checked: on,
-                    onchange: move |e| {
-                        {
-                            let mut a = ui.assistant.write();
-                            a.settings.enabled = e.checked();
-                            // Off ends a request on its way.
-                            if !a.settings.enabled {
-                                a.halt();
-                                a.status = String::new();
-                            }
-                        }
-                        if e.checked() {
-                            let known = has_key(&ui.assistant.peek().settings.address);
-                            ui.assistant.write().has_key = known;
-                            let _ = assistant::seed_tasks(&ui.data.peek());
-                        }
-                        save_settings(ui);
-                    },
+                    onchange: move |e| set_enabled(ui, e.checked()),
                 }
                 span { "LLM assist" }
             }
@@ -902,19 +944,8 @@ pub fn AssistantPanel() -> Element {
                             // Servers that answered before are offered as you type.
                             list: "assistantServers",
                             onchange: move |e| {
-                                let v = e.value();
-                                {
-                                    let mut a = ui.assistant.write();
-                                    a.settings.address = if v.trim().is_empty() { assistant::DEFAULT_ADDRESS.into() } else { v.trim().to_string() };
-                                    a.models.clear();
-                                    // A remembered server comes back with its model.
-                                    if let Some(model) = a.settings.model_at(&a.settings.address).map(str::to_owned) {
-                                        a.settings.model = model;
-                                    }
-                                    a.has_key = has_key(&a.settings.address);
-                                }
+                                set_address(ui, &e.value());
                                 key_draft.set(String::new());
-                                save_settings(ui);
                             },
                         }
                         datalist { id: "assistantServers",
@@ -947,18 +978,12 @@ pub fn AssistantPanel() -> Element {
                                 value: "{a.settings.model}",
                                 placeholder: "qwen2.5:14b",
                                 spellcheck: "false",
-                                onchange: move |e| {
-                                    ui.assistant.write().settings.model = e.value().trim().to_string();
-                                    save_settings(ui);
-                                },
+                                onchange: move |e| set_model(ui, &e.value()),
                             }
                         } else {
                             select {
                                 id: "assistantModel",
-                                onchange: move |e| {
-                                    ui.assistant.write().settings.model = e.value();
-                                    save_settings(ui);
-                                },
+                                onchange: move |e| set_model(ui, &e.value()),
                                 for name in a.models.iter() {
                                     option { value: "{name}", selected: *name == a.settings.model, "{name}" }
                                 }

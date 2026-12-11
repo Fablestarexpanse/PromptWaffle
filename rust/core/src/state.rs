@@ -117,14 +117,44 @@ pub fn save_comic_tutorial_shown(data: &Path) -> std::io::Result<()> {
     save_tutorial(data, &[("comicTutorialShown", json!(true))])
 }
 
+/// App-wide choices made in the Settings dialog, kept in app-state.json's
+/// `settings` object beside the sidebar's sort order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AppSettings {
+    /// `settings.checkForUpdates`: look for a newer release at start. On
+    /// unless turned off.
+    pub check_updates: bool,
+    /// `settings.comicPageFormat`: the name of the page format a new comic's
+    /// first page gets (see `comic::FORMATS`); empty is the usual page.
+    pub page_format: String,
+}
+
+pub fn load_app_settings(data: &Path) -> AppSettings {
+    let settings = Store::read_object(&app_state_path(data)).ok().and_then(|mut root| root.remove("settings")).unwrap_or(Value::Null);
+    AppSettings {
+        check_updates: settings["checkForUpdates"] != false,
+        page_format: settings["comicPageFormat"].as_str().unwrap_or_default().to_string(),
+    }
+}
+
+/// Write the two fields, leaving every other field of the file as it was.
+pub fn save_app_settings(data: &Path, s: &AppSettings) -> std::io::Result<()> {
+    save_fields(data, "settings", &[("checkForUpdates", json!(s.check_updates)), ("comicPageFormat", json!(s.page_format))])
+}
+
 fn save_tutorial(data: &Path, fields: &[(&str, Value)]) -> std::io::Result<()> {
+    save_fields(data, "tutorial", fields)
+}
+
+/// Set `fields` in the object `section` of app-state.json.
+fn save_fields(data: &Path, section: &str, fields: &[(&str, Value)]) -> std::io::Result<()> {
     let path = app_state_path(data);
     let mut root = match Store::read_object(&path) {
         Ok(map) => map,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Map::new(),
         Err(e) => return Err(e),
     };
-    let t = root.entry("tutorial").or_insert_with(|| json!({}));
+    let t = root.entry(section).or_insert_with(|| json!({}));
     if !t.is_object() {
         *t = json!({});
     }

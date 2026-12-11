@@ -6,6 +6,8 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ### Added
 
+- **Settings.** One dialog, from the app menu (⋯ ▸ Settings…), gathers what was spread over the panels and menus: the ComfyUI address and the Assistant's switch, model server, model and "unload when Generate is pressed", each with its status light; the data folder with **Open folder**; Back up, Restore and Verify; the update check; both tours and the keyboard shortcuts. The panels keep their own controls, and both change the same settings.
+- Two new settings there: **Check at start** turns the update check at launch off, and **A new comic starts on** picks the page format of a new comic's first page.
 - **Status lights.** The Generate and Assistant buttons carry a small light: green when ComfyUI or the model server answers, red when nothing does, checked every ten seconds. The Generate panel, the Assistant panel and the Workflow bar say the same in words. The Assistant has no light while it is off, and a model server on another machine is only asked while the Assistant panel is open.
 - Generate notices a lost run. If ComfyUI is restarted or its queue is cleared while a picture is being made, the status line says so instead of counting seconds until Cancel.
 - Comic **book language**: **Language** in the Final proof book details (a tag such as `en`, `ja` or `pt-BR`; empty means English) is written into the EPUB, the PDF and the CBZ's `ComicInfo.xml`. The EPUB used to say English whatever the book was.

@@ -981,6 +981,15 @@ pub fn tiers_on(name: &str, rows: &[usize], width: f64, height: f64) -> Layout {
     Layout { name: name.into(), width, height, panels, rtl: false }
 }
 
+/// The layout a new comic's first page gets: the first preset for the page
+/// format chosen in Settings (`library` is the data folder), else for the
+/// usual page.
+pub fn first_layout(library: &Path) -> Layout {
+    let chosen = crate::state::load_app_settings(library).page_format;
+    let (_, width, height) = FORMATS.into_iter().find(|format| format.0 == chosen).unwrap_or(FORMATS[0]);
+    presets_for(width, height).remove(0)
+}
+
 /// The layouts every library starts with. They are not files: a saved
 /// layout of the same name is listed in its place.
 pub fn presets() -> Vec<Layout> {
@@ -1496,7 +1505,9 @@ pub fn load_page(data: &Path) -> Page {
     let last = load_comic(data).page;
     let at = all.iter().position(|p| p.name == last).unwrap_or(0);
     if all.is_empty() {
-        Page::new("Page 1", presets().remove(0))
+        // A later comic's folder has no settings file: it got its first
+        // page, in the chosen format, when it was made.
+        Page::new("Page 1", first_layout(data))
     } else {
         all.swap_remove(at)
     }

@@ -296,6 +296,12 @@ fn AppMenu(menu: Menu) -> Element {
             id: "appMenu", aria_label: "App menu",
             class: "context-menu", role: "menu",
             style: "position: fixed; left: {menu.x}px; top: {menu.y}px; z-index: 999999;",
+            div { id: "settingsBtn", class: "context-menu-item", role: "menuitem", tabindex: "-1",
+                onclick: move |_| { ui.menu.set(None); ui.modal.set(Modal::Settings); },
+                Icon { name: "settings" }
+                "Settings…"
+            }
+            div { class: "context-menu-separator", role: "separator" }
             div { id: "checkForUpdatesBtn", class: "context-menu-item", role: "menuitem", tabindex: "-1", title: "Check for updates",
                 onclick: move |_| {
                     ui.menu.set(None);
