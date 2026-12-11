@@ -44,6 +44,10 @@ pub struct Layout {
     pub width: f64,
     pub height: f64,
     pub panels: Vec<Rect>,
+    /// The panels of a tier are read from the right, as in manga. Panel
+    /// numbers, the script and the prompts follow it; the boxes do not move.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rtl: bool,
 }
 
 /// A page: its panels and what each one shows. `texts` runs beside
@@ -542,7 +546,9 @@ impl Page {
 
     /// Shot text and lettering follow reading order into the new layout.
     /// When it has fewer panels, its last panel receives the extra content.
-    pub fn set_layout(&mut self, layout: Layout) {
+    pub fn set_layout(&mut self, mut layout: Layout) {
+        // The reading direction belongs to the page, not to the layout picked.
+        layout.rtl = self.layout.rtl;
         let order = layout.reading_order();
         let mut texts = vec![String::new(); layout.panels.len()];
         let mut lettering = vec![Vec::new(); layout.panels.len()];
@@ -726,6 +732,9 @@ impl Page {
             }
             if !self.layout.panels.is_empty() {
                 parts.push(self.layout.sentence());
+                if self.layout.rtl && self.layout.rows().iter().any(|row| row.len() > 1) {
+                    parts.push("The page reads right to left, as in manga: in each tier the rightmost panel comes first.".into());
+                }
             }
             if output == Output::Art {
                 parts.extend(self.art_instructions().map(str::to_string));
@@ -948,7 +957,7 @@ pub fn tiers_on(name: &str, rows: &[usize], width: f64, height: f64) -> Layout {
             });
         }
     }
-    Layout { name: name.into(), width, height, panels }
+    Layout { name: name.into(), width, height, panels, rtl: false }
 }
 
 /// The layouts every library starts with. They are not files: a saved
@@ -975,13 +984,19 @@ pub fn presets_for(width: f64, height: f64) -> Vec<Layout> {
 
 impl Layout {
     /// The panels' indexes as a reader meets them: tier by tier from the
-    /// top, left to right inside a tier. A panel is in the tier of the first
-    /// panel whose top half its own top falls in.
+    /// top, left to right inside a tier, or right to left on an `rtl` page.
+    /// A panel is in the tier of the first panel whose top half its own top
+    /// falls in.
     pub fn reading_order(&self) -> Vec<usize> {
-        self.rows().concat()
+        let mut rows = self.rows();
+        if self.rtl {
+            rows.iter_mut().for_each(|row| row.reverse());
+        }
+        rows.concat()
     }
 
-    /// The panels' indexes tier by tier (see `reading_order`).
+    /// The panels' indexes tier by tier, each tier from the left whatever
+    /// the reading direction: this is where panels are, not their order.
     pub fn rows(&self) -> Vec<Vec<usize>> {
         let mut by_top: Vec<usize> = (0..self.panels.len()).collect();
         by_top.sort_by(|&a, &b| self.panels[a].y.total_cmp(&self.panels[b].y));
@@ -1119,13 +1134,15 @@ impl Layout {
                 })
                 .collect();
             if panels.iter().all(|p| p.w >= MIN && p.h >= MIN) {
-                return Layout { name: self.name.clone(), width, height, panels };
+                return Layout { name: self.name.clone(), width, height, panels, rtl: self.rtl };
             }
         }
-        presets_for(width, height).into_iter().find(|preset| preset.panels.len() == n).unwrap_or_else(|| {
+        let mut fitted = presets_for(width, height).into_iter().find(|preset| preset.panels.len() == n).unwrap_or_else(|| {
             let rows = if kind(width, height) == 1 { vec![n] } else { vec![1; n] };
             tiers_on(&self.name, &rows, width, height)
-        })
+        });
+        fitted.rtl = self.rtl;
+        fitted
     }
 
     /// `r` at least `MIN` on each side and inside the page.
@@ -1422,6 +1439,7 @@ pub fn import_images(data: &Path, files: &[PathBuf]) -> io::Result<(Vec<String>,
             width: WIDTH,
             height,
             panels: vec![Rect { x: MARGIN, y: MARGIN, w: WIDTH - MARGIN * 2.0, h: height - MARGIN * 2.0 }],
+            rtl: false,
         };
         let mut page = Page::new(&name, layout);
         // A finished picture has no lettering of ours in it, so all of the

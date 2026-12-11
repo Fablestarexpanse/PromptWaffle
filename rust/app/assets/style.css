@@ -10500,3 +10500,6 @@ button.comic-page-entry:hover,
   padding: 2px 8px;
   font-size: 0.69rem;
 }
+
+/* The reading-direction switch sits between the two Page layout lists. */
+.comic-layout-controls .comic-proof-check { margin: 6px 2px; font-size: 0.74rem; align-items: center; }

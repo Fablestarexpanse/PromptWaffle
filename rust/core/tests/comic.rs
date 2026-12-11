@@ -625,3 +625,31 @@ fn a_page_takes_another_format_and_its_panels_stretch_with_it() {
     }
     assert!(on_strip.moss_prompt("ink", &[]).is_ok());
 }
+
+#[test]
+fn a_page_read_right_to_left_numbers_each_tier_from_the_right() {
+    let mut page = Page::new("Manga", tiers("x", &[1, 2, 3]));
+    let ltr = page.layout.reading_order();
+    for (n, &panel) in ltr.iter().enumerate() {
+        page.set_text(panel, format!("shot {}", n + 1));
+    }
+    let places = page.layout.places();
+    page.layout.rtl = true;
+    let rtl = page.layout.reading_order();
+    // Tiers still run top to bottom; inside a tier the right panel is first.
+    assert_eq!(rtl, [ltr[0], ltr[2], ltr[1], ltr[5], ltr[4], ltr[3]]);
+    // Where a panel is does not change, and neither does its text.
+    assert_eq!(page.layout.places(), places);
+    assert_eq!(page.text(ltr[2]), "shot 3");
+    let prompt = page.prompt(Output::Art, "ink", &[]).unwrap();
+    assert!(prompt.contains("Panel 2, middle-right: shot 3"), "{prompt}");
+    assert!(prompt.contains("reads right to left"));
+    // Another layout or another format keeps the direction, and the texts
+    // follow their numbers.
+    page.set_layout(tiers("y", &[2, 2, 2]));
+    assert!(page.layout.rtl);
+    assert_eq!(page.text(page.layout.reading_order()[1]), "shot 3");
+    assert!(page.layout.on_page(1536.0, 512.0).rtl && page.layout.on_page(1536.0, 1024.0).rtl);
+    // A left-to-right page is stored as before.
+    assert!(!serde_json::to_string(&tiers("x", &[2])).unwrap().contains("rtl"));
+}
