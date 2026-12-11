@@ -123,7 +123,7 @@ fn read(address: &str, sent: Result<ureq::http::Response<ureq::Body>, ureq::Erro
     let at = pw_core::comfy::base(address);
     let text = sent
         .and_then(|mut r| r.body_mut().read_to_string())
-        .map_err(|e| format!("Could not reach a model server at {at}: {e}"))?;
+        .map_err(|e| crate::ui::plain_error(format!("Could not reach a model server at {at}: {e}")))?;
     serde_json::from_str(&text).map_err(|_| format!("{at} did not answer as a model server does."))
 }
 
@@ -207,7 +207,7 @@ fn chat(address: &str, model: &str, think: bool, temperature: Option<f64>, messa
     }
     let mut response = ask
         .send(assistant::request(model, messages, think, temperature).to_string())
-        .map_err(|e| format!("Could not reach a model server at {at}: {e}"))?;
+        .map_err(|e| crate::ui::plain_error(format!("Could not reach a model server at {at}: {e}")))?;
     let (mut text, mut plain, mut streamed, mut thought) = (String::new(), String::new(), false, 0);
     for line in std::io::BufReader::new(response.body_mut().as_reader()).lines() {
         if cancel.load(Ordering::Relaxed) {

@@ -84,6 +84,7 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ### Fixed
 
+- Assistant: when no model server answers, the message says so in plain words instead of showing the Windows error number.
 - Updates: **Downloading update** has a **Cancel** button. It stops the download and removes what was saved so far.
 - Escape closes the three update boxes (as Skip for now, Cancel and Install Later do).
 - Comic: Escape closes the **Comic ▾** menu and its New / Rename box, and the arrow keys move through the menu.
