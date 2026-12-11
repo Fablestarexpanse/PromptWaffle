@@ -29,8 +29,10 @@ pub struct Reply {
     check: Result<String, String>,
     /// How many times the importer's refusal was sent back first.
     retries: usize,
-    /// The comic made from it, once imported.
+    /// The comic made from it, once imported; or the page revised with it.
     imported: bool,
+    /// The id of the page this is a revision of; None for a new comic.
+    page: Option<String>,
 }
 
 #[derive(Clone, Default)]
@@ -51,6 +53,10 @@ pub struct Assistant {
     cast: Vec<String>,
     /// The comic whose look the script is to keep; empty leaves it to the model.
     look: String,
+    /// The turn whose script is open in the import dialog.
+    reviewing: Option<usize>,
+    /// The task is to revise the Comic view's open page, not to write a new comic.
+    revise: bool,
 }
 
 impl Assistant {
@@ -136,11 +142,29 @@ fn test_connection(mut ui: Ui) {
     });
 }
 
+/// The Comic view's open page as the model is to see it: its id, its panel
+/// count, and the page written as a script.
+fn open_page(library: &std::path::Path) -> Option<(String, usize, String)> {
+    let id = comic_projects::active(library);
+    let data = comic_projects::data_for(library, &id)?;
+    let page = pw_core::comic::load_page(&data);
+    let title = comic_projects::list(library).into_iter().find(|(known, _)| *known == id).map_or_else(String::new, |(_, title)| title);
+    let script = comic_script::write_page(&title, &pw_core::comic::load_comic(&data).style, &page);
+    Some((page.id().to_string(), page.layout.panels.len(), script))
+}
+
 /// "2 pages · 7 panels" for a script the importer reads, else its refusal.
-fn check(script: &str) -> Result<String, String> {
+/// A revision must also be one page with `revising` panels.
+fn check(script: &str, revising: Option<usize>) -> Result<String, String> {
     let parsed = comic_script::parse(script).map_err(|e| e.to_string())?;
     let pages = parsed.pages.len();
     let panels: usize = parsed.pages.iter().map(|page| page.layout.panels.len()).sum();
+    if let Some(wanted) = revising {
+        if pages != 1 || panels != wanted {
+            return Err(format!("A revision of this page must be one page with {wanted} panel{}; this has {pages} page{} and {panels} panel{}", if wanted == 1 { "" } else { "s" }, if pages == 1 { "" } else { "s" }, if panels == 1 { "" } else { "s" }));
+        }
+        return Ok(format!("{panels} panel{}, same as the page", if panels == 1 { "" } else { "s" }));
+    }
     Ok(format!(
         "{pages} page{} · {panels} panel{}",
         if pages == 1 { "" } else { "s" },
@@ -181,6 +205,7 @@ fn send(mut ui: Ui, text: String) {
         let id = ui.assistant.peek().look.clone();
         looks(&ui.data.peek()).into_iter().find(|(known, ..)| *known == id).map_or_else(String::new, |(.., look)| look)
     };
+    let revising = (ui.assistant.peek().revise && *ui.comic_view.peek()).then(|| open_page(&ui.data.peek())).flatten();
     let (address, model, mut messages, run) = {
         let mut a = ui.assistant.write();
         if text.is_empty() || a.busy || !a.settings.enabled {
@@ -197,7 +222,10 @@ fn send(mut ui: Ui, text: String) {
         a.run += 1;
         a.status = "Writing…".into();
         a.failed = false;
-        let instructions = assistant::comic_script_instructions() + &assistant::library_note(&cast, &look);
+        let mut instructions = assistant::comic_script_instructions() + &assistant::library_note(&cast, &look);
+        if let Some((_, panels, script)) = &revising {
+            instructions.push_str(&assistant::revision_note(script, *panels));
+        }
         let mut messages = vec![Message { role: "system", content: instructions }];
         messages.extend(a.turns.iter().filter_map(|turn| match turn {
             Turn::User(text) => Some(Message { role: "user", content: text.clone() }),
@@ -221,7 +249,7 @@ fn send(mut ui: Ui, text: String) {
                 Err(e) => break Turn::Problem(e.to_string()),
             };
             let script = assistant::script_in(&text);
-            let check = check(&script);
+            let check = check(&script, revising.as_ref().map(|(_, panels, _)| *panels));
             if let (Err(problem), true) = (&check, retries < assistant::SCRIPT_RETRIES) {
                 retries += 1;
                 messages.push(Message { role: "assistant", content: text });
@@ -229,7 +257,7 @@ fn send(mut ui: Ui, text: String) {
                 say(ui, format!("The importer refused the script ({problem}). Asking for a fix, try {retries} of {}…", assistant::SCRIPT_RETRIES), false);
                 continue;
             }
-            break Turn::Reply(Reply { text, script, check, retries, imported: false });
+            break Turn::Reply(Reply { text, script, check, retries, imported: false, page: revising.as_ref().map(|(id, ..)| id.clone()) });
         };
         let mut a = ui.assistant.write();
         a.failed = matches!(turn, Turn::Problem(_));
@@ -248,16 +276,38 @@ fn stop(mut ui: Ui) {
     a.failed = false;
 }
 
-/// Make a comic from the script of turn `index` and open it.
-fn import(mut ui: Ui, index: usize) {
+/// Hand the revision of turn `index` to the Comic view, which puts it on its
+/// open page if that is still the page it was written for.
+fn apply(mut ui: Ui, index: usize) {
     let Some(Turn::Reply(reply)) = ui.assistant.peek().turns.get(index).cloned() else { return };
+    let Some(page) = reply.page else { return };
+    if !*ui.comic_view.peek() {
+        return ui.toast("error", "Open the Comic view on the page this revision was written for, then apply it.");
+    }
+    match comic_script::parse(&reply.script) {
+        Ok(mut script) if !script.pages.is_empty() => ui.page_revision.set(Some((page, script.pages.remove(0), index))),
+        Ok(_) => {}
+        Err(e) => ui.toast("error", e.to_string()),
+    }
+}
+
+/// The Comic view put the revision of turn `index` on its page.
+pub(crate) fn applied(mut ui: Ui, index: usize) {
+    if let Some(Turn::Reply(reply)) = ui.assistant.write().turns.get_mut(index) {
+        reply.imported = true;
+    }
+}
+
+/// A comic was made in the import dialog from the script of turn `index`:
+/// give its pages their cast, and open it.
+fn imported(mut ui: Ui, index: usize, id: String) {
     let library = ui.data.peek().clone();
     let cast = chosen_cast(ui);
-    let made = comic_script::parse(&reply.script).map_err(|e| e.to_string()).and_then(|mut script| {
-        // A chosen character named on a page joins that page's cast, so
-        // the page's prompt carries their appearance without more clicks.
-        let mut linked = std::collections::BTreeSet::new();
-        for page in &mut script.pages {
+    // A chosen character named on a page joins that page's cast, so the
+    // page's prompt carries their appearance without more clicks.
+    let mut linked = std::collections::BTreeSet::new();
+    if let Some(data) = comic_projects::data_for(&library, &id).filter(|_| !cast.is_empty()) {
+        for mut page in pw_core::comic::pages(&data) {
             let mut said = String::new();
             for panel in 0..page.layout.panels.len() {
                 said.push_str(page.text(panel));
@@ -266,34 +316,40 @@ fn import(mut ui: Ui, index: usize) {
                 }
                 said.push('\n');
             }
+            let mut changed = false;
             for (id, name, _) in &cast {
                 if assistant::named_in(&said, name) && page.cast_add(id) {
                     linked.insert(name.clone());
+                    changed = true;
+                }
+            }
+            if changed {
+                if let Err(e) = pw_core::comic::save_page(&data, &page) {
+                    ui.toast("error", format!("The cast of {} could not be saved: {e}", page.name));
                 }
             }
         }
-        let id = comic_projects::create_with_pages(&library, &script.title, &script.style, &script.pages)
-            .and_then(|id| comic_projects::set_active(&library, &id).map(|()| id))
-            .map_err(|e| e.to_string())?;
-        Ok((id, script.title, linked))
-    });
-    match made {
-        Ok((id, title, linked)) => {
-            let linked = if linked.is_empty() {
-                String::new()
-            } else {
-                format!(" In its cast: {}.", linked.into_iter().collect::<Vec<_>>().join(", "))
-            };
-            if let Some(Turn::Reply(reply)) = ui.assistant.write().turns.get_mut(index) {
-                reply.imported = true;
-            }
-            ui.open_comic.set(Some(id));
-            ui.workflow_view.set(false);
-            ui.comic_view.set(true);
-            ui.toast("success", format!("Comic “{title}” created.{linked} Delete it from the Comic menu if you do not want it."));
-        }
-        Err(e) => ui.toast("error", format!("Could not create the comic: {e}")),
     }
+    if let Err(e) = comic_projects::set_active(&library, &id) {
+        ui.toast("error", e.to_string());
+    }
+    let title = comic_projects::list(&library).into_iter().find(|(known, _)| *known == id).map_or_else(String::new, |(_, title)| title);
+    {
+        let mut a = ui.assistant.write();
+        a.reviewing = None;
+        if let Some(Turn::Reply(reply)) = a.turns.get_mut(index) {
+            reply.imported = true;
+        }
+    }
+    let linked = if linked.is_empty() {
+        String::new()
+    } else {
+        format!(" In its cast: {}.", linked.into_iter().collect::<Vec<_>>().join(", "))
+    };
+    ui.open_comic.set(Some(id));
+    ui.workflow_view.set(false);
+    ui.comic_view.set(true);
+    ui.toast("success", format!("Comic “{title}” created.{linked} Delete it from the Comic menu if you do not want it."));
 }
 
 /// The toolbar button that shows or hides the panel.
@@ -349,6 +405,8 @@ pub fn AssistantPanel() -> Element {
         return rsx! {};
     }
     let on = a.settings.enabled;
+    let in_comic = *ui.comic_view.read();
+    let revising = a.revise && in_comic;
     let mut submit = move || {
         let text = draft.peek().clone();
         if !text.trim().is_empty() && !ui.assistant.peek().busy {
@@ -358,6 +416,14 @@ pub fn AssistantPanel() -> Element {
     };
     rsx! {
         aside { id: "assistantPanel", class: "generate-panel assistant-panel", aria_label: "Assistant",
+            if let Some((index, script)) = a.reviewing.and_then(|i| match a.turns.get(i) { Some(Turn::Reply(reply)) => Some((i, reply.script.clone())), _ => None }) {
+                crate::comic_production::ImportScript {
+                    library: ui.data.peek().clone(),
+                    initial: script,
+                    cancel: move |_| ui.assistant.write().reviewing = None,
+                    imported: move |id| imported(ui, index, id),
+                }
+            }
             div { class: "generate-head",
                 h3 { "Assistant" }
                 div { class: "assistant-head-actions",
@@ -466,6 +532,17 @@ pub fn AssistantPanel() -> Element {
                         " at {pw_core::comfy::base(&a.settings.address)}"
                     }
                 }
+                if in_comic {
+                    label { class: "generate-field",
+                        span { "Task" }
+                        select {
+                            id: "assistantTask",
+                            onchange: move |e| ui.assistant.write().revise = e.value() == "revise",
+                            option { value: "new", selected: !a.revise, "Write a new comic" }
+                            option { value: "revise", selected: a.revise, "Revise the open page" }
+                        }
+                    }
+                }
                 if !people.read().is_empty() {
                     details { id: "assistantCast", class: "assistant-cast",
                         summary {
@@ -508,7 +585,7 @@ pub fn AssistantPanel() -> Element {
                 div { id: "assistantTurns", class: "assistant-turns", aria_live: "polite",
                     if a.turns.is_empty() {
                         p { class: "generate-note",
-                            "Describe a comic: who, where, what happens, how many pages. The script is checked by the importer; nothing is added to your library until you press Import."
+                            "Describe a comic: who, where, what happens, how many pages. The script is checked by the importer; nothing is added to your library until you review it and press Create comic."
                         }
                     }
                     for (index, turn) in a.turns.iter().enumerate() {
@@ -527,7 +604,7 @@ pub fn AssistantPanel() -> Element {
                                         match &reply.check {
                                             Ok(size) => rsx! {
                                                 p { class: "assistant-check",
-                                                    "Reads as a script: {size}"
+                                                    if reply.page.is_some() { "Reads as a revision: {size}" } else { "Reads as a script: {size}" }
                                                     if reply.retries > 0 { " (after {reply.retries} fix)" }
                                                 }
                                             },
@@ -536,12 +613,21 @@ pub fn AssistantPanel() -> Element {
                                             },
                                         }
                                         div { class: "assistant-reply-actions",
-                                            if reply.check.is_ok() {
+                                            if reply.check.is_ok() && reply.page.is_some() {
                                                 button {
                                                     class: "generate-btn primary",
                                                     disabled: reply.imported,
-                                                    onclick: move |_| import(ui, index),
-                                                    if reply.imported { "Imported" } else { "Import as new comic" }
+                                                    title: "Put these shots and lettering on the open page; its layout and placed lettering stay",
+                                                    onclick: move |_| apply(ui, index),
+                                                    if reply.imported { "Applied" } else { "Apply to page" }
+                                                }
+                                            } else if reply.check.is_ok() {
+                                                button {
+                                                    class: "generate-btn primary",
+                                                    disabled: reply.imported,
+                                                    title: "See the pages, change the script if you like, then create the comic",
+                                                    onclick: move |_| ui.assistant.write().reviewing = Some(index),
+                                                    if reply.imported { "Imported" } else { "Review and import" }
                                                 }
                                             }
                                             button {
@@ -569,7 +655,7 @@ pub fn AssistantPanel() -> Element {
                     textarea {
                         id: "assistantDraft",
                         aria_label: "Message to the assistant",
-                        placeholder: "Two witches lose their cat in a flooded library. 2 pages.",
+                        placeholder: if revising { "Make the dialogue in panel 2 shorter." } else { "Two witches lose their cat in a flooded library. 2 pages." },
                         rows: "3",
                         value: "{draft}",
                         oninput: move |e| draft.set(e.value()),

@@ -282,6 +282,24 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
             rail_version.with_mut(|version| *version = version.wrapping_add(1));
         }
     };
+    // A revision the Assistant wrote for this page: its words go on the page
+    // through the same save as a hand edit, so Undo takes it back.
+    use_effect(move || {
+        let Some((id, revised, turn)) = ui.page_revision.cloned() else { return };
+        ui.page_revision.set(None);
+        if page.peek().id() != id {
+            return ui.toast("error", "Open the page this revision was written for, then apply it again.");
+        }
+        let result = pw_core::comic_script::revise(&mut page.write(), &revised);
+        match result {
+            Ok(()) => {
+                save_page();
+                crate::assistant::applied(ui, turn);
+                ui.toast("success", "Page revised. Undo puts it back.");
+            }
+            Err(e) => ui.toast("error", e),
+        }
+    });
     // One step back (or forward again). The page keeps its present name: a
     // rename moved its file, and undo must not write the old one back.
     let mut step = move |back: bool| {

@@ -97,6 +97,12 @@ pub fn library_note(cast: &[(String, String)], look: &str) -> String {
     note
 }
 
+/// What the model is told when the task is to revise one page: the page as
+/// it is now, as a script, and the shape the answer must keep.
+pub fn revision_note(page_script: &str, panels: usize) -> String {
+    format!("\n\nThis time the user is not asking for a new comic. They are changing one page of a comic they already have. The page as it is now:\n```text\n{}\n```\nAnswer with that page as a one-page script: the Issue line, the Style line if there is one, Page 1, and exactly {panels} panel{}, no Layout line. Change only what the user asks for and copy every other line as it is.", page_script.trim(), if panels == 1 { "" } else { "s" })
+}
+
 /// `name` stands in `text` as a word of its own, whatever its case: "Lan"
 /// is named in "Lan [left]: Hi" and "LAN!", not in "Landing".
 pub fn named_in(text: &str, name: &str) -> bool {
@@ -262,6 +268,44 @@ mod tests {
         assert!(named_in("Wide shot of Mara Vey's desk", "Mara Vey"));
         assert!(!named_in("Landing on the plan", "Lan"));
         assert!(!named_in("anything", " "));
+    }
+
+    #[test]
+    fn a_page_written_as_a_script_reads_back_the_same() {
+        let script = crate::comic_script::parse(crate::comic_script::EXAMPLE).unwrap();
+        for page in &script.pages {
+            let written = crate::comic_script::write_page(&script.title, &script.style, page);
+            let back = crate::comic_script::parse(&written).unwrap_or_else(|e| panic!("{e}\n{written}"));
+            let mut copy = page.clone();
+            crate::comic_script::revise(&mut copy, &back.pages[0]).unwrap();
+            assert_eq!(&copy, page, "{written}");
+        }
+    }
+
+    #[test]
+    fn a_revision_changes_words_and_keeps_the_placement() {
+        use crate::comic::LetteringPoint;
+        let mut page = crate::comic_script::parse("Issue: A\nPage 1\nPanel 1: Lan at the console.\nLan [left]: Hello?\nSFX: KZZT").unwrap().pages.remove(0);
+        let place = LetteringPoint { x: 0.25, y: 0.5 };
+        page.edit_lettering(0, |rows| rows[0].position = Some(place));
+        let revised = crate::comic_script::parse("Issue: A\nPage 1\nPanel 1: Lan leans over the console, lit from below.\nLan: Is anyone there?\nCaption: No one was.").unwrap().pages.remove(0);
+        let layout = page.layout.clone();
+        crate::comic_script::revise(&mut page, &revised).unwrap();
+        assert_eq!(page.layout, layout);
+        assert_eq!(page.text(0), "Lan leans over the console, lit from below.");
+        let rows = page.lettering(0);
+        assert_eq!((rows[0].text.as_str(), rows[0].position, rows[0].tail), ("Is anyone there?", Some(place), crate::comic::TailSide::Left));
+        // The second row changed kind: it comes in as written, unplaced.
+        assert_eq!((rows[1].kind, rows[1].text.as_str(), rows[1].position), (crate::comic::LetteringKind::Caption, "No one was.", None));
+    }
+
+    #[test]
+    fn a_revision_with_another_panel_count_is_refused() {
+        let mut page = crate::comic_script::parse("Issue: A\nPage 1\nPanel 1: One.").unwrap().pages.remove(0);
+        let before = page.clone();
+        let revised = crate::comic_script::parse("Issue: A\nPage 1\nPanel 1: One.\nPanel 2: Two.").unwrap().pages.remove(0);
+        assert!(crate::comic_script::revise(&mut page, &revised).unwrap_err().contains("2 panels and the page has 1"));
+        assert_eq!(page, before);
     }
 
     #[test]

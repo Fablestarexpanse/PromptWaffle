@@ -3,7 +3,7 @@ use dioxus::prelude::*;
 use pw_core::{
     comic::Page,
     comic_projects,
-    comic_script::{self, Script},
+    comic_script,
     comic_styles::{self, Preset},
 };
 use std::{io::Read, path::PathBuf};
@@ -11,11 +11,14 @@ use std::{io::Read, path::PathBuf};
 #[component]
 pub fn ImportScript(
     library: PathBuf,
+    /// A script to open with (one the Assistant wrote); empty starts blank.
+    #[props(default)]
+    initial: String,
     cancel: EventHandler<()>,
     imported: EventHandler<String>,
 ) -> Element {
-    let mut source = use_signal(String::new);
-    let mut preview = use_signal(|| None::<Script>);
+    let mut preview = use_signal(|| comic_script::parse(&initial).ok());
+    let mut source = use_signal(|| initial);
     let mut selected = use_signal(|| 0usize);
     let mut error = use_signal(String::new);
     let mut reading = use_signal(|| false);
