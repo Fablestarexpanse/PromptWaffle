@@ -1299,6 +1299,21 @@ fn natural(name: &str) -> String {
 
 /// Every page in reading order: the order the user set, then the rest by
 /// name, "Page 2" before "Page 10".
+/// The pages still waiting for art, in page order, each with the prompt it
+/// would be generated from; and the pages left out, with the reason. A page
+/// with any render is not waiting, whatever that render is.
+pub fn art_queue(data: &Path, output: Output, style: &str, people: &[Character]) -> (Vec<(Page, String)>, Vec<(String, String)>) {
+    let (mut waiting, mut left_out) = (Vec::new(), Vec::new());
+    for page in pages(data).into_iter().filter(|page| renders(data, page.id()).is_empty()) {
+        match page.prompt(output, style, people) {
+            Ok(text) if text.trim().is_empty() => left_out.push((page.name.clone(), "it has nothing to draw yet".to_string())),
+            Ok(text) => waiting.push((page, text)),
+            Err(why) => left_out.push((page.name.clone(), why)),
+        }
+    }
+    (waiting, left_out)
+}
+
 pub fn pages(data: &Path) -> Vec<Page> {
     let order = load_comic(data).order;
     let mut all: Vec<Page> = read_all(&dir(data, "pages"));

@@ -10484,3 +10484,19 @@ button.comic-page-entry:hover,
   padding: 0;
   justify-content: center;
 }
+
+/* Generate all pages: where the run is, and the way to stop it. */
+.comic-batch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 0 2px 8px;
+  color: var(--text-secondary);
+  font-size: 0.69rem;
+  line-height: 1.2;
+}
+.comic-batch .control-btn {
+  padding: 2px 8px;
+  font-size: 0.69rem;
+}

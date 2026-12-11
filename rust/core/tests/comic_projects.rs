@@ -354,3 +354,25 @@ fn a_damaged_comic_file_is_kept_when_the_comic_is_saved_again() {
     comic::save_comic(data, &loaded).unwrap();
     assert!(!data.join("comics/comic.damaged.json").exists());
 }
+
+#[test]
+fn the_pages_waiting_for_art_are_those_with_no_render() {
+    let library = tempfile::tempdir().unwrap();
+    let data = library.path();
+    let mut first = comic::load_page(data);
+    first.name = "Page 1".into();
+    first.set_text(0, "A cat beside a mug".into());
+    comic::save_page(data, &first).unwrap();
+    let second = comic::duplicate_page(data, &first).unwrap();
+    let third = comic::duplicate_page(data, &first).unwrap();
+    comic::save_render(data, second.id(), comic::Output::Art, "p", 1, None, &[137, 80, 78, 71, 13, 10, 26, 10, 0]).unwrap();
+
+    let (waiting, left_out) = comic::art_queue(data, comic::Output::Art, "ink", &[]);
+    let names: Vec<&str> = waiting.iter().map(|(page, _)| page.name.as_str()).collect();
+    assert_eq!(names, ["Page 1", third.name.as_str()]);
+    assert!(waiting.iter().all(|(_, prompt)| prompt.contains("A cat beside a mug") && prompt.contains("ink")));
+    assert!(left_out.is_empty());
+    // Moss refuses a page it cannot lay out; that page is named, not sent.
+    let (moss, refused) = comic::art_queue(data, comic::Output::Moss, "ink", &[]);
+    assert_eq!(moss.len() + refused.len(), 2);
+}
