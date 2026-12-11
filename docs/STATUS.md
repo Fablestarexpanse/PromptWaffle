@@ -5,7 +5,7 @@ Where the project stands, for someone picking it up. Written 2026-12-11. Keep th
 ## Released
 
 - **Nothing from the Rust rewrite has been published.** The newest release on GitHub is 1.5.1 (Electron).
-- `main` and `redesign` hold the same code (through PR #33). Work happens on `redesign` and reaches `main` by pull request.
+- `main` and `redesign` hold the same code (through PR #34). Work happens on `redesign` and reaches `main` by pull request.
 - `CHANGELOG.md` has a `[2.0.0] - 2026-12-04` heading that was never shipped, and everything since (Comic view, Assistant, Final proof) under `[Unreleased]`.
 
 **Decision needed from the owner:** is the first Rust release 2.0.0 with everything in it, or 2.1.0? Then: rebuild the installer (`npm install`, `npm run build`, output in `dist-rust/`), create the GitHub release with the `.exe` and `latest.yml`, tag it. A published (not pre-release) release makes every 1.x install offer the update. The release steps are not written down anywhere else yet.
@@ -30,7 +30,7 @@ Each of these passes its unit tests, or was read, but nobody has done it by hand
 
 `docs/AUDIT_2026-12-11.md` lists them with file, line, fix and size. The ones to do before a release:
 
-1. Updater: the download times out on slow links; "Install later" may start the installer when any window closes; the installer is not signed (B2, B3, B4).
+1. Updater: the installer is not signed (B4). The slow-link timeout and "Install later" firing on any window were fixed 2026-12-11; "Install later" has not been tried by hand since.
 2. Damaged files are skipped or reset without telling the user (B5, B6).
 3. No online/offline indication for ComfyUI or the model server; a lost run counts forever (S1 to S4).
 4. Three `serde_json` advisories fixed by `cargo update -p serde_json -p serde` (B7).

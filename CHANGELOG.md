@@ -80,6 +80,9 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ### Fixed
 
+- Self-update on a slow connection: the installer download had 30 seconds in all and failed past that. It now has no overall limit, only a 30-second limit on a stalled connection, and is written to disk as it arrives instead of being held in memory.
+- Self-update, **Install Later**: the waiting installer ran when any window closed, including the floating picture viewer, while the app was still open. It now runs only when the main window closes.
+- Self-update: a download larger than the release states is stopped, and a file that fails its checksum is never left on disk. The `PW_UPDATE_BASE` test variable is ignored by release builds.
 - The installer no longer ships the builder's own `boards/app-state.json` in the starter library. With it, a new install was marked as having seen the first-run tour, so new users never did.
 - Removing a reference image from a board only deletes a file inside the library. A board restored from someone else's backup could name a file anywhere on the disk.
 - When ComfyUI or the model server is not running, the message says nothing is answering at that address and to check the program is running, instead of "check your internet connection".

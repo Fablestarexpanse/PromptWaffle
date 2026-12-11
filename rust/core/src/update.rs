@@ -149,6 +149,56 @@ pub fn sha512(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(Sha512::digest(bytes))
 }
 
+/// The largest installer accepted when latest.yml gives no size.
+const MAX_INSTALLER: u64 = 1 << 30;
+
+/// Save the installer read from `from` as `to`, checking it against
+/// latest.yml on the way: it is written to `<to>.part` piece by piece (so
+/// it is never held whole in memory), refused as soon as it grows past the
+/// size latest.yml states, and renamed to `to` only when its sha512
+/// matches. On any failure nothing is left at `to` or `<to>.part`.
+/// `progress` is told the bytes written so far.
+pub fn save_verified(
+    mut from: impl std::io::Read,
+    to: &std::path::Path,
+    latest: &Latest,
+    mut progress: impl FnMut(u64),
+) -> Result<(), String> {
+    let mut name = to.file_name().unwrap_or_default().to_owned();
+    name.push(".part");
+    let part = to.with_file_name(name);
+    let result = (|| {
+        use std::io::Write;
+        let mut file = std::fs::File::create(&part).map_err(|e| e.to_string())?;
+        let mut hash = Sha512::new();
+        let limit = latest.size.unwrap_or(MAX_INSTALLER);
+        let (mut written, mut buf) = (0u64, vec![0u8; 64 * 1024]);
+        loop {
+            let n = from.read(&mut buf).map_err(|e| e.to_string())?;
+            if n == 0 {
+                break;
+            }
+            written += n as u64;
+            if written > limit {
+                return Err("the download is larger than the release says".to_string());
+            }
+            hash.update(&buf[..n]);
+            file.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+            progress(written);
+        }
+        if base64::engine::general_purpose::STANDARD.encode(hash.finalize()) != latest.sha512 {
+            return Err("sha512 checksum mismatch".to_string());
+        }
+        file.sync_all().map_err(|e| e.to_string())?;
+        drop(file);
+        std::fs::rename(&part, to).map_err(|e| e.to_string())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    result
+}
+
 /// `tag_name` from the releases/latest JSON.
 pub fn tag_name(json: &str) -> Result<String, String> {
     let v: serde_json::Value =
