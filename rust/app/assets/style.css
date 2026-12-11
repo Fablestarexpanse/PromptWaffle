@@ -10175,6 +10175,21 @@ button.comic-page-entry:hover,
   display: flex;
   gap: 2px;
 }
+.assistant-cast summary {
+  cursor: pointer;
+  color: var(--text-secondary);
+}
+.assistant-cast[open] summary {
+  margin-bottom: 8px;
+}
+.assistant-cast-list {
+  max-height: 132px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  overflow-y: auto;
+}
 .assistant-turns {
   flex: 1 1 auto;
   min-height: 160px;

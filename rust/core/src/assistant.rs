@@ -79,6 +79,44 @@ pub fn comic_script_instructions() -> String {
     format!("You are the script writer inside PromptWaffle. The user gives an idea for a comic or asks for changes to the script you wrote. Answer every time with the whole script in one fenced text block, followed by at most one short sentence.\n\n{body}")
 }
 
+/// What the script task is told about the user's library, added after the
+/// instructions: the chosen characters as (name, look) and the look of a
+/// comic they already have. Empty when there is neither.
+pub fn library_note(cast: &[(String, String)], look: &str) -> String {
+    let mut note = String::new();
+    if !cast.is_empty() {
+        note.push_str("\n\nThe user's characters. When one of them is in the story, write the name exactly as given here, in shots and as the speaker. Do not describe how they look in the shots: the app adds each one's appearance. Invent other characters only if the story needs them.\n");
+        for (name, look) in cast {
+            note.push_str(&if look.is_empty() { format!("- {name}\n") } else { format!("- {name}: {look}\n") });
+        }
+    }
+    let look = look.trim();
+    if !look.is_empty() {
+        note.push_str(&format!("\n\nThe user's comics have this look. Use it as the Style line, word for word, unless they ask for another:\n{look}\n"));
+    }
+    note
+}
+
+/// `name` stands in `text` as a word of its own, whatever its case: "Lan"
+/// is named in "Lan [left]: Hi" and "LAN!", not in "Landing".
+pub fn named_in(text: &str, name: &str) -> bool {
+    let (text, name) = (text.to_lowercase(), name.trim().to_lowercase());
+    if name.is_empty() {
+        return false;
+    }
+    let mut from = 0;
+    while let Some(at) = text[from..].find(&name) {
+        let (start, end) = (from + at, from + at + name.len());
+        let before = text[..start].chars().next_back().is_some_and(char::is_alphanumeric);
+        let after = text[end..].chars().next().is_some_and(char::is_alphanumeric);
+        if !before && !after {
+            return true;
+        }
+        from = start + text[start..].chars().next().map_or(1, char::len_utf8);
+    }
+    false
+}
+
 /// One message of the conversation as the endpoint takes it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Message {
@@ -207,6 +245,23 @@ mod tests {
         assert_eq!(script_in("Sure.\n```text\nIssue: A\nPage 1\n```\nEnjoy."), "Issue: A\nPage 1");
         assert_eq!(script_in("```json\n{}\n```\n```\nIssue: B\n```"), "Issue: B");
         assert_eq!(script_in("Issue: C\nPage 1"), "Issue: C\nPage 1");
+    }
+
+    #[test]
+    fn library_note_names_the_cast_and_the_look() {
+        assert_eq!(library_note(&[], "  "), "");
+        let note = library_note(&[("Lan".into(), "male, 30s, short black hair".into()), ("Vexa".into(), String::new())], "Black ink, muted colours");
+        assert!(note.contains("- Lan: male, 30s, short black hair\n- Vexa\n"));
+        assert!(note.contains("Style line, word for word, unless they ask for another:\nBlack ink, muted colours"));
+    }
+
+    #[test]
+    fn a_name_is_found_only_as_a_word() {
+        assert!(named_in("Lan [left]: Are you hearing this?", "Lan"));
+        assert!(named_in("Close on LAN!", "lan"));
+        assert!(named_in("Wide shot of Mara Vey's desk", "Mara Vey"));
+        assert!(!named_in("Landing on the plan", "Lan"));
+        assert!(!named_in("anything", " "));
     }
 
     #[test]

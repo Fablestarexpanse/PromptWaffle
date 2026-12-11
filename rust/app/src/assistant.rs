@@ -47,6 +47,10 @@ pub struct Assistant {
     /// Counts requests; a reply to an older one (stopped, cleared) is dropped.
     run: u64,
     turns: Vec<Turn>,
+    /// Ids of the library characters the script is to be written for.
+    cast: Vec<String>,
+    /// The comic whose look the script is to keep; empty leaves it to the model.
+    look: String,
 }
 
 impl Assistant {
@@ -144,10 +148,39 @@ fn check(script: &str) -> Result<String, String> {
     ))
 }
 
+/// The chosen characters as (id, name, look), in the library's order.
+fn chosen_cast(ui: Ui) -> Vec<(String, String, String)> {
+    let chosen = ui.assistant.peek().cast.clone();
+    if chosen.is_empty() {
+        return Vec::new();
+    }
+    pw_core::characters::load(&ui.data.peek())
+        .iter()
+        .filter(|c| chosen.iter().any(|id| id == c.id()) && !c.get("name").trim().is_empty())
+        .map(|c| (c.id().to_string(), c.get("name").trim().to_string(), pw_core::comic::look(c)))
+        .collect()
+}
+
+/// The comics that have a look written, as (id, title, look).
+fn looks(library: &std::path::Path) -> Vec<(String, String, String)> {
+    comic_projects::list(library)
+        .into_iter()
+        .filter_map(|(id, title)| {
+            let look = pw_core::comic::load_comic(&comic_projects::data_for(library, &id)?).style;
+            (!look.trim().is_empty()).then_some((id, title, look))
+        })
+        .collect()
+}
+
 /// Send the conversation with `text` added, and show what comes back. A
 /// script the importer refuses goes back to the model with the reason.
 fn send(mut ui: Ui, text: String) {
     let text = text.trim().to_string();
+    let cast: Vec<(String, String)> = chosen_cast(ui).into_iter().map(|(_, name, look)| (name, look)).collect();
+    let look = {
+        let id = ui.assistant.peek().look.clone();
+        looks(&ui.data.peek()).into_iter().find(|(known, ..)| *known == id).map_or_else(String::new, |(.., look)| look)
+    };
     let (address, model, mut messages, run) = {
         let mut a = ui.assistant.write();
         if text.is_empty() || a.busy || !a.settings.enabled {
@@ -164,7 +197,8 @@ fn send(mut ui: Ui, text: String) {
         a.run += 1;
         a.status = "Writing…".into();
         a.failed = false;
-        let mut messages = vec![Message { role: "system", content: assistant::comic_script_instructions() }];
+        let instructions = assistant::comic_script_instructions() + &assistant::library_note(&cast, &look);
+        let mut messages = vec![Message { role: "system", content: instructions }];
         messages.extend(a.turns.iter().filter_map(|turn| match turn {
             Turn::User(text) => Some(Message { role: "user", content: text.clone() }),
             Turn::Reply(reply) => Some(Message { role: "assistant", content: reply.text.clone() }),
@@ -218,21 +252,45 @@ fn stop(mut ui: Ui) {
 fn import(mut ui: Ui, index: usize) {
     let Some(Turn::Reply(reply)) = ui.assistant.peek().turns.get(index).cloned() else { return };
     let library = ui.data.peek().clone();
-    let made = comic_script::parse(&reply.script).map_err(|e| e.to_string()).and_then(|script| {
+    let cast = chosen_cast(ui);
+    let made = comic_script::parse(&reply.script).map_err(|e| e.to_string()).and_then(|mut script| {
+        // A chosen character named on a page joins that page's cast, so
+        // the page's prompt carries their appearance without more clicks.
+        let mut linked = std::collections::BTreeSet::new();
+        for page in &mut script.pages {
+            let mut said = String::new();
+            for panel in 0..page.layout.panels.len() {
+                said.push_str(page.text(panel));
+                for item in page.lettering(panel) {
+                    said.push_str(&format!("\n{}\n{}\n", item.speaker, item.text));
+                }
+                said.push('\n');
+            }
+            for (id, name, _) in &cast {
+                if assistant::named_in(&said, name) && page.cast_add(id) {
+                    linked.insert(name.clone());
+                }
+            }
+        }
         let id = comic_projects::create_with_pages(&library, &script.title, &script.style, &script.pages)
             .and_then(|id| comic_projects::set_active(&library, &id).map(|()| id))
             .map_err(|e| e.to_string())?;
-        Ok((id, script.title))
+        Ok((id, script.title, linked))
     });
     match made {
-        Ok((id, title)) => {
+        Ok((id, title, linked)) => {
+            let linked = if linked.is_empty() {
+                String::new()
+            } else {
+                format!(" In its cast: {}.", linked.into_iter().collect::<Vec<_>>().join(", "))
+            };
             if let Some(Turn::Reply(reply)) = ui.assistant.write().turns.get_mut(index) {
                 reply.imported = true;
             }
             ui.open_comic.set(Some(id));
             ui.workflow_view.set(false);
             ui.comic_view.set(true);
-            ui.toast("success", format!("Comic “{title}” created. Delete it from the Comic menu if you do not want it."));
+            ui.toast("success", format!("Comic “{title}” created.{linked} Delete it from the Comic menu if you do not want it."));
         }
         Err(e) => ui.toast("error", format!("Could not create the comic: {e}")),
     }
@@ -270,6 +328,18 @@ pub fn AssistantPanel() -> Element {
     let a = ui.assistant.read().clone();
     let shown = a.open && !ui.gen.read().open;
     let count = a.turns.len();
+    // Read again whenever the panel's state changes; both lists are short.
+    let people = use_memo(move || {
+        if !ui.assistant.read().open {
+            return Vec::new();
+        }
+        pw_core::characters::load(&ui.data.read())
+            .iter()
+            .filter(|c| !c.get("name").trim().is_empty())
+            .map(|c| (c.id().to_string(), c.get("name").trim().to_string()))
+            .collect::<Vec<_>>()
+    });
+    let comics = use_memo(move || if ui.assistant.read().open { looks(&ui.data.read()) } else { Vec::new() });
     use_effect(use_reactive!(|(count, shown)| {
         if shown && count > 0 {
             let _ = document::eval("requestAnimationFrame(() => { const l = document.getElementById('assistantTurns'); if (l) l.scrollTop = l.scrollHeight; })");
@@ -394,6 +464,45 @@ pub fn AssistantPanel() -> Element {
                     p { id: "assistantConnection", class: "generate-note",
                         if a.settings.model.is_empty() { "No model chosen" } else { "{a.settings.model}" }
                         " at {pw_core::comfy::base(&a.settings.address)}"
+                    }
+                }
+                if !people.read().is_empty() {
+                    details { id: "assistantCast", class: "assistant-cast",
+                        summary {
+                            if a.cast.is_empty() { "Cast: none chosen" } else { "Cast: {a.cast.len()} chosen" }
+                        }
+                        p { class: "generate-note", "The script uses the names you tick, and each joins the cast of the pages that name them." }
+                        div { class: "assistant-cast-list",
+                            for (id, name) in people.read().iter().cloned() {
+                                label { key: "{id}", class: "generate-check",
+                                    input {
+                                        r#type: "checkbox",
+                                        checked: a.cast.contains(&id),
+                                        onchange: move |e| {
+                                            let mut a = ui.assistant.write();
+                                            a.cast.retain(|c| *c != id);
+                                            if e.checked() {
+                                                a.cast.push(id.clone());
+                                            }
+                                        },
+                                    }
+                                    span { "{name}" }
+                                }
+                            }
+                        }
+                    }
+                }
+                if !comics.read().is_empty() {
+                    label { class: "generate-field",
+                        span { "Look" }
+                        select {
+                            id: "assistantLook",
+                            onchange: move |e| ui.assistant.write().look = e.value(),
+                            option { value: "", selected: a.look.is_empty(), "The model's choice" }
+                            for (id, title, _) in comics.read().iter() {
+                                option { value: "{id}", selected: *id == a.look, "Same as {title}" }
+                            }
+                        }
                     }
                 }
                 div { id: "assistantTurns", class: "assistant-turns", aria_live: "polite",

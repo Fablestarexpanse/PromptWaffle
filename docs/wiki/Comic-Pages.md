@@ -56,7 +56,7 @@ Number pages starting at 1 and restart the panel numbers on each page. Each pane
 
 ### Write the script inside the app
 
-The **Assistant** button in the toolbar opens a panel that writes a script with a language model running on your own computer or another one on your network. Tick **LLM assist**, enter the address of a server that speaks the OpenAI chat format (Ollama, LM Studio and llama.cpp do), press **Test connection** and pick a model. Then describe the comic: who, where, what happens, how many pages. The script is checked by the importer, and a refused one is sent back to the model to fix. Nothing is added to your library until you press **Import as new comic**. No key is stored or sent, and with **LLM assist** off the app contacts no model.
+The **Assistant** button in the toolbar opens a panel that writes a script with a language model running on your own computer or another one on your network. Tick **LLM assist**, enter the address of a server that speaks the OpenAI chat format (Ollama, LM Studio and llama.cpp do), press **Test connection** and pick a model. Under **Cast**, tick the library characters the story is about: the script uses their names, and each one joins the cast of the pages that name them. **Look** keeps the style of a comic you already have. Then describe the comic: who, where, what happens, how many pages. The script is checked by the importer, and a refused one is sent back to the model to fix. Nothing is added to your library until you press **Import as new comic**. No key is stored or sent, and with **LLM assist** off the app contacts no model.
 
 ### Have an LLM write the script
 
