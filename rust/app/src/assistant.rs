@@ -290,14 +290,17 @@ fn open_page(library: &std::path::Path) -> Option<(String, usize, String)> {
 }
 
 /// The render the open page shows (the chosen one, else the newest), as a
-/// `data:` URL for a vision model.
-fn open_render(library: &std::path::Path) -> Option<String> {
+/// `data:` URL for a vision model, and whether it is lettered.
+fn open_render(library: &std::path::Path) -> Option<(String, bool)> {
     use base64::Engine;
     let data = comic_projects::data_for(library, &comic_projects::active(library))?;
     let page = pw_core::comic::load_page(&data);
-    let id = page.preferred_render.clone().or_else(|| pw_core::comic::renders(&data, page.id()).first().map(|render| render.id.clone()))?;
+    let renders = pw_core::comic::renders(&data, page.id());
+    let id = page.preferred_render.clone().or_else(|| renders.first().map(|render| render.id.clone()))?;
+    use pw_core::comic::Output;
+    let lettered = !renders.iter().any(|render| render.id == id && matches!(render.output, Output::Art | Output::CleanArt));
     let (file, mime) = pw_core::comic::render_image(&data, page.id(), &id)?;
-    Some(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(std::fs::read(file).ok()?)))
+    Some((format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(std::fs::read(file).ok()?)), lettered))
 }
 
 /// Ask the server to unload `model`, freeing its memory. LM Studio and
@@ -412,7 +415,10 @@ fn send(mut ui: Ui, text: String) {
     let target = card.map(|(id, _)| id);
     // A task on the prompt needs no words of the user's own.
     let checking = chosen == CHECK && *ui.comic_view.peek();
-    let picture = if checking { open_render(&ui.data.peek()) } else { None };
+    let (picture, lettered) = match if checking { open_render(&ui.data.peek()) } else { None } {
+        Some((picture, lettered)) => (Some(picture), lettered),
+        None => (None, true),
+    };
     if checking && picture.is_none() {
         return say(ui, "This page has no render to check. Generate or import one first.", true);
     }
@@ -447,7 +453,7 @@ fn send(mut ui: Ui, text: String) {
         a.status = "Writing…".into();
         a.failed = false;
         let mut instructions = match &on_prompt {
-            _ if checking => assistant::render_check_instructions(&page_script),
+            _ if checking => assistant::render_check_instructions(&page_script, lettered),
             Some(task) => assistant::task_instructions(task, &prompt),
             None => rules + &assistant::library_note(&cast, &look),
         };

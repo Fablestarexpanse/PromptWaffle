@@ -457,10 +457,18 @@ pub fn loaded_instances(listed: &Value, model: &str) -> Vec<String> {
 }
 
 /// The system prompt of "check the page's render": the page's script, and
-/// what to look for in the picture sent with it. The answer is a list for
-/// the user to read; nothing is changed.
-pub fn render_check_instructions(page_script: &str) -> String {
-    format!("You check a finished comic page against its script. The picture is the page; the script is below. Look for: a panel that is missing or extra; a character the script names in a panel who is not in it; lettering that is missing, misspelled or given to the wrong character; anything the script asks for that the picture plainly does not show. Answer with one line per problem, starting with the panel (\"Panel 2: ...\"). Report only what you can see. If you find nothing wrong, answer \"No problems found.\" Do not rewrite the script.\n\nThe script:\n```\n{}\n```", page_script.trim())
+/// what to look for in the picture sent with it. The model must describe
+/// each panel before it judges: asked only for problems, a real vision
+/// model answered "No problems found" on a page with two (2026-12-10).
+/// `lettered` is false for an art render, whose lettering is added later.
+/// The answer is a list for the user to read; nothing is changed.
+pub fn render_check_instructions(page_script: &str, lettered: bool) -> String {
+    let lettering = if lettered {
+        "The page is lettered: every caption, balloon and sound effect of the script should be in its panel, spelled as written and given to the right character."
+    } else {
+        "This is the art before lettering: the script's captions, balloons and sound effects are added later, so their absence is not a problem. Words drawn into the picture are a problem unless a shot asks for them (a sign, a logo, a screen)."
+    };
+    format!("You check a comic page against its script. The picture is the page; the script is below. {lettering}\n\nWrite one line for each panel of the picture, top to bottom, in this form:\nPanel N: shows <what is in the picture>; words: <every word written in it, or none>; <matches, or problem: what differs from the script>\n\nThen one last line: either the panels that are missing or extra compared with the script, or \"Panel count matches.\" Report only what you can see. Do not rewrite the script.\n\nThe script:\n```\n{}\n```", page_script.trim())
 }
 
 /// What the model is told when the importer refuses its script.
@@ -685,7 +693,9 @@ mod tests {
         assert_eq!(loaded_instances(&listed, "a"), ["a", "a:2"]);
         assert!(loaded_instances(&listed, "b").is_empty());
         assert!(loaded_instances(&json!({"data": []}), "a").is_empty());
-        assert!(render_check_instructions(" Page 1 ").contains("```\nPage 1\n```"));
+        assert!(render_check_instructions(" Page 1 ", true).contains("```\nPage 1\n```"));
+        assert!(render_check_instructions("", true).contains("The page is lettered"));
+        assert!(render_check_instructions("", false).contains("absence is not a problem"));
     }
 
     #[test]
