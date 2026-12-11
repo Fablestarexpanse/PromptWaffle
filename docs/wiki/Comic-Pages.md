@@ -26,7 +26,7 @@ Deleting a page, a render, a saved layout or a whole comic moves it to a trash; 
 
 ## Reading direction
 
-**Read right to left**, under **Page layout**, numbers the panels of each tier from the right, as in manga. Tiers still run top to bottom. Panel numbers, the exported script, the art prompt and the lettering order all follow. Nothing moves on the page: each box keeps its place and its text, so tick it before writing the shots, or check the numbers after. **New page** and **Duplicate page** keep the choice, and so does a change of layout or format.
+**Read right to left**, under **Page ▸ Layout and format**, numbers the panels of each tier from the right, as in manga. Tiers still run top to bottom. Panel numbers, the exported script, the art prompt and the lettering order all follow. Nothing moves on the page: each box keeps its place and its text, so tick it before writing the shots, or check the numbers after. **New page** and **Duplicate page** keep the choice, and so does a change of layout or format.
 
 In a script, `Reading: right to left` before Page 1 sets it for every page, so Panel 1 is the top-right panel. This is the order of panels on a page; **Pages turn right to left** in the Final proof view is the separate setting for which way an exported book turns.
 
@@ -38,7 +38,7 @@ While it runs, the page rail shows "Generating page 2 of 5" with **Stop**. Stop 
 
 ## Page format
 
-The first list under **Page layout** is the page's shape: **Comic page** (1024 × 1536), **Strip** (1536 × 512), **Tall scroll** (768 × 2304, for vertical-scroll comics), **Square** (1024 × 1024) or **Landscape page** (1536 × 1024). Shots, lettering and cast stay. Between page, square and landscape the panels stretch with the page. A strip and a tall scroll have their own starting layouts (panels in a row, panels stacked), so moving to or from one takes the layout with the same number of panels. **New page** and **Duplicate page** keep the shape, so set it on the first page.
+The first list under **Page ▸ Layout and format** is the page's shape: **Comic page** (1024 × 1536), **Strip** (1536 × 512), **Tall scroll** (768 × 2304, for vertical-scroll comics), **Square** (1024 × 1024) or **Landscape page** (1536 × 1024). Shots, lettering and cast stay. Between page, square and landscape the panels stretch with the page. A strip and a tall scroll have their own starting layouts (panels in a row, panels stacked), so moving to or from one takes the layout with the same number of panels. **New page** and **Duplicate page** keep the shape, so set it on the first page.
 
 **Generate page** makes the art at the page's size when the workflow has a size it can set; the two workflows that come with PromptWaffle do. In a script, a `Format:` line before Page 1 (`page`, `strip`, `tall scroll` or `webtoon`, `square`, `landscape`) sets the shape for every page.
 
@@ -98,11 +98,13 @@ The repository has a skill, [`skills/promptwaffle-comic-script/SKILL.md`](https:
 
 ## Comic style
 
-Set the shared medium, linework, colors and gutters in **Comic style**. Each page uses that style by default.
+The **Page** tab shows the page's name and four closed sections, each with its current value beside its name: **Layout and format**, **Look**, **Cast** and **Chapter**. Press one to open it; it stays open as you move between pages.
+
+Set the shared medium, linework, colors and gutters in **Page ▸ Look ▸ Comic style**. Each page uses that style by default.
 
 ## Page art direction
 
-Open **Page → Art direction** to describe the setting, mood and composition shared by this page’s panels. Keep the individual camera angles and actions in their panel shot descriptions.
+Open **Page ▸ Look** and use **Scene direction** to describe the setting, mood and composition shared by this page’s panels. Keep the individual camera angles and actions in their panel shot descriptions.
 
 Use **Page style override** when a page needs a different visual treatment or the shared style contains cast or scene notes that would be out of place on this page. Clear the override to inherit the comic style again. Switching pages preserves each page’s scene and override. A new page starts with both fields blank.
 
@@ -135,7 +137,7 @@ The **Output** inspector shows the generated page prompt:
 3. the layout in a sentence ("Five panels in three tiers: one wide panel in the top tier, ...")
 4. each panel with shot text or lettering, in reading order
 
-**Text** controls speech balloons, thoughts and captions. **SFX** controls lettered sound effects. Uncheck both under **Draw in the art** to generate the artwork without lettering; **Art only**, beside **Generate page**, does that in one click. When the workflow has a separate negative prompt input, a **Negative prompt** box for this page appears under the Art step. Both **Prose** and **Moss layout** use these switches. The art prompt asks for closed mouths and leaves room for deferred speech balloons. **Full prompt reference** is available for copying in **Output**.
+**Text** controls speech balloons, thoughts and captions. **SFX** controls lettered sound effects. Both are under **Prompt and run**, below **Generate page**, with the **Prose** / **Moss layout** choice, the seed and the workflow. Uncheck both under **Draw in the art** to generate the artwork without lettering. When the workflow has a separate negative prompt input, a **Negative prompt** box for this page appears there too. Both **Prose** and **Moss layout** use these switches. The art prompt asks for closed mouths and leaves room for deferred speech balloons. **Full prompt reference** is available for copying in **Output**.
 
 ## Moss layout and Generate
 
