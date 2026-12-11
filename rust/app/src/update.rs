@@ -9,6 +9,23 @@ use crate::ui::Ui;
 use dioxus::prelude::*;
 use pw_core::update::{self as up, Latest};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// The download now wanted. Cancel and every new download move it on, so a
+/// download nobody is waiting for stops at its next read.
+static WANTED: AtomicU64 = AtomicU64::new(0);
+
+/// The installer's bytes for as long as download `1` is the one wanted.
+struct WhileWanted<R>(R, u64);
+
+impl<R: std::io::Read> std::io::Read for WhileWanted<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if WANTED.load(Ordering::Relaxed) != self.1 {
+            return Err(std::io::Error::other("cancelled"));
+        }
+        self.0.read(buf)
+    }
+}
 
 #[derive(Clone, Default, PartialEq)]
 pub enum Stage {
@@ -137,10 +154,12 @@ fn pending_dir() -> PathBuf {
 }
 
 /// Download the installer, reporting percent done; it is kept only if it
-/// matches the release's sha512 and size (see `save_verified`).
+/// matches the release's sha512 and size (see `save_verified`). It stops,
+/// leaving nothing behind, once `run` is no longer the download wanted.
 fn download(
     tag: &str,
     latest: &Latest,
+    run: u64,
     progress: tokio::sync::mpsc::UnboundedSender<f64>,
 ) -> Result<PathBuf, String> {
     let url = up::download_url(&repo(), tag, &latest.file);
@@ -153,7 +172,7 @@ fn download(
     let dir = pending_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(&latest.file);
-    up::save_verified(reader, &path, latest, |written| {
+    up::save_verified(WhileWanted(reader, run), &path, latest, |written| {
         if total > 0 {
             let _ = progress.send((written as f64 / total as f64 * 100.0).min(100.0));
         }
@@ -166,14 +185,23 @@ fn start_download(mut ui: Ui) {
         return;
     };
     ui.updater.write().stage = Stage::Downloading(0.0);
+    let run = WANTED.fetch_add(1, Ordering::Relaxed) + 1;
+    let wanted = move || WANTED.load(Ordering::Relaxed) == run;
     spawn(async move {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let version = latest.version.clone();
-        let job = tokio::task::spawn_blocking(move || download(&tag, &latest, tx));
+        let job = tokio::task::spawn_blocking(move || download(&tag, &latest, run, tx));
         while let Some(p) = rx.recv().await {
-            ui.updater.write().stage = Stage::Downloading(p);
+            if wanted() {
+                ui.updater.write().stage = Stage::Downloading(p);
+            }
         }
-        match job.await.unwrap_or_else(|e| Err(e.to_string())) {
+        let result = job.await.unwrap_or_else(|e| Err(e.to_string()));
+        // Cancelled: its box is closed already, and there is nothing to report.
+        if !wanted() {
+            return;
+        }
+        match result {
             Ok(installer) => ui.updater.write().stage = Stage::Ready { version, installer },
             Err(e) => {
                 ui.toast("error", format!("Download failed: {e}"));
@@ -196,6 +224,25 @@ fn install(mut ui: Ui) {
         Ok(_) => std::process::exit(0),
         Err(e) => ui.toast("error", format!("Install failed: {e}")),
     }
+}
+
+/// Cancel on "Downloading update": the download stops at its next read and
+/// what it had saved is removed.
+fn cancel_download(mut ui: Ui) {
+    WANTED.fetch_add(1, Ordering::Relaxed);
+    ui.updater.write().stage = Stage::None;
+}
+
+/// Escape on an update box does what its Skip, Cancel or Install Later
+/// does. False when none is open.
+pub fn dismiss(ui: Ui) -> bool {
+    let stage = ui.updater.peek().stage.clone();
+    match stage {
+        Stage::None => return false,
+        Stage::Downloading(_) => cancel_download(ui),
+        _ => hide(ui),
+    }
+    true
 }
 
 fn hide(mut ui: Ui) {
@@ -294,6 +341,13 @@ pub fn UpdateModals() -> Element {
                                 p { id: "autoUpdateProgressText", "{text}" }
                             }
                         }
+                        " "
+                        div { class: "update-actions",
+                            button { id: "autoUpdateCancelBtn", class: "secondary-btn", onclick: move |_| cancel_download(ui),
+                                Icon { name: "x" }
+                                " Cancel "
+                            }
+                        }
                     }
                 }
             }
@@ -342,7 +396,8 @@ mod tests {
         let (tag, latest) = super::fetch().unwrap().expect("the feed has a latest.yml");
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let started = std::time::Instant::now();
-        let path = super::download(&tag, &latest, tx).unwrap();
+        let run = super::WANTED.load(std::sync::atomic::Ordering::Relaxed);
+        let path = super::download(&tag, &latest, run, tx).unwrap();
         let mut last = 0.0;
         while let Ok(percent) = rx.try_recv() {
             last = percent;
@@ -350,5 +405,20 @@ mod tests {
         println!("saved {} in {:?}, progress ended at {last}%", path.display(), started.elapsed());
         assert_eq!(std::fs::metadata(&path).unwrap().len(), latest.size.unwrap());
         assert_eq!(last, 100.0);
+    }
+
+    #[test]
+    fn a_cancelled_download_stops_and_leaves_no_file() {
+        use std::sync::atomic::Ordering;
+        let dir = std::env::temp_dir().join(format!("pw-cancel-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let to = dir.join("Setup.exe");
+        let latest = pw_core::update::Latest { version: "9.9.9".into(), file: "Setup.exe".into(), sha512: String::new(), size: None };
+        // Cancel moves WANTED on, so this download's number is no longer it.
+        let run = super::WANTED.fetch_add(1, Ordering::Relaxed);
+        let result = pw_core::update::save_verified(super::WhileWanted(&b"installer"[..], run), &to, &latest, |_| {});
+        assert_eq!(result.unwrap_err(), "cancelled");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

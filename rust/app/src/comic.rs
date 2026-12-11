@@ -234,6 +234,32 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let mut last_saved = use_signal(|| page.peek().clone());
     let mut last_push = use_signal(|| None::<std::time::Instant>);
     let mut proof_row = use_signal(|| None::<(usize, usize)>);
+    // Escape, when nothing else is on top (tutorial::close_top): the Comic
+    // menu or its name box closes; otherwise one step back out of Compare,
+    // Place lettering (the picked row first) or Final proof.
+    let back = use_callback(move |typing: bool| {
+        if *menu.peek() || *creating.peek() || *renaming.peek() {
+            menu.set(false);
+            creating.set(false);
+            renaming.set(false);
+            new_title.set(String::new());
+        } else if typing {
+            return false;
+        } else if compare.peek().is_some() {
+            compare.set(None);
+        } else if *lettering_preview.peek() {
+            if proof_row.peek().is_some() { proof_row.set(None) } else { lettering_preview.set(false) }
+        } else if *final_proof.peek() {
+            final_proof.set(false);
+        } else {
+            return false;
+        }
+        true
+    });
+    let mut escape = ui.comic_escape;
+    use_hook(|| escape.set(Some(back)));
+    // Another comic's view may have taken its place already.
+    use_drop(move || if *escape.peek() == Some(back) { escape.set(None) });
     let custom_styles = use_signal(|| match comic_styles::custom(&scope.peek()) {
         Ok(styles) => styles,
         Err(problem) => {

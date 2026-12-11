@@ -30,12 +30,15 @@ if (!window.__pwNoAutofill) {
 if (window.__pwKeys) document.removeEventListener('keydown', window.__pwKeys, true);
 window.__pwKeys = e => {
   // An open menu owns the arrows, Home/End, Tab, Enter and Space.
-  const menu = document.querySelector('.context-menu');
+  const menu = document.querySelector('.context-menu, .comic-menu-list');
   if (menu && ['ArrowDown', 'ArrowUp', 'Home', 'End', 'Tab', 'Enter', ' '].includes(e.key)) {
-    const items = [...menu.querySelectorAll('[role^=menuitem]')];
+    const items = [...menu.querySelectorAll('[role^=menuitem]:not(:disabled)')];
     const i = items.indexOf(document.activeElement);
     const n = items.length;
     if (!n) return;
+    // Enter or Space outside the list belongs to what has the focus (the
+    // button that opened it).
+    if ((e.key === 'Enter' || e.key === ' ') && i < 0) return;
     e.preventDefault();
     e.stopPropagation();
     if ((e.key === 'Enter' || e.key === ' ') && i >= 0) { items[i].click(); return; }
@@ -69,7 +72,13 @@ window.__pwKeys = e => {
     e.preventDefault();
     dioxus.send(e.key);
   } else if (e.key === 'Escape') {
-    dioxus.send('Close');
+    // Aiming a tail, words being typed on the page and the Comic view's two
+    // <dialog>s take their own Escape.
+    if (e.target.closest?.('.aiming-tail, .comic-letter-editor') || document.querySelector('dialog[open]')) return;
+    // Where it was pressed decides what it may close: see close_top.
+    const at = document.activeElement;
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(at?.tagName || '') || at?.isContentEditable;
+    dioxus.send(at?.closest?.('.generate-panel') ? 'ClosePanel' : typing ? 'CloseTyping' : 'Close');
   } else if (e.key === 'Tab') {
     // Keep Tab inside the topmost open dialog.
     const ds = [...document.querySelectorAll('[role=dialog]')].filter(d => d.offsetParent || getComputedStyle(d).position === 'fixed');
@@ -186,7 +195,7 @@ pub fn Tutorial(shown: bool) -> Element {
                     "ArrowLeft" => back(step),
                     "ArrowRight" | "Enter" => next(ui, step),
                     "Escape" => skip(step),
-                    "Close" => close_top(ui),
+                    "Close" | "ClosePanel" | "CloseTyping" => close_top(ui, key.as_str()),
                     "Copy" => crate::board::click("copyCompiledBtn"),
                     // In the Comic view the keys undo the open page, not the board.
                     "Undo" if *ui.comic_view.peek() => { document::eval("document.getElementById('comicUndoBtn')?.click()"); }
@@ -313,10 +322,21 @@ fn finish(mut ui: Ui, mut step: Signal<Option<usize>>) {
 /// Escape outside the tour closes the topmost thing open: a menu, the
 /// colour picker, an image viewer, a dialog, Character Builder, then
 /// Wildcard Studio (each as its Cancel or close does).
-fn close_top(mut ui: Ui) {
+///
+/// Below those, where Escape was pressed decides (`from`): inside the
+/// Generate or Assistant panel ("ClosePanel") it hides that panel first;
+/// in a text box elsewhere ("CloseTyping") it hides no panel and leaves no
+/// Comic view mode, since there it usually means "stop typing"; anywhere
+/// else ("Close") it steps back out of the Comic view's mode, then hides
+/// the panel.
+fn close_top(mut ui: Ui, from: &str) {
+    let typing = from == "CloseTyping";
+    let comic = *ui.comic_view.peek();
+    let comic_back = *ui.comic_escape.peek();
     if ui.menu.peek().is_some() || *ui.sort_menu_open.peek() {
         ui.menu.set(None);
         ui.sort_menu_open.set(false);
+    } else if crate::update::dismiss(ui) {
     } else if ui.picker.peek().is_some() {
         ui.picker.set(None);
     } else if ui.viewer.peek().is_some() {
@@ -327,10 +347,26 @@ fn close_top(mut ui: Ui) {
         crate::characters::close(ui);
     } else if ui.studio.peek().open {
         ui.studio.write().open = false;
+    } else if from == "ClosePanel" && close_panel(ui) {
+    } else if comic && comic_back.is_some_and(|back| back.call(typing)) {
+    } else if !typing && close_panel(ui) {
     } else if !ui.search.peek().is_empty() {
         // Nothing open: Escape empties the library search, as its x does.
         ui.search.set(String::new());
     }
+}
+
+/// Hide the Generate panel, or else the Assistant panel. False when
+/// neither is open.
+fn close_panel(mut ui: Ui) -> bool {
+    if ui.gen.peek().open {
+        ui.gen.write().open = false;
+    } else if ui.assistant.peek().open {
+        ui.assistant.write().open = false;
+    } else {
+        return false;
+    }
+    true
 }
 
 /// How many steps the open tour has.
@@ -462,7 +498,7 @@ pub const SHORTCUTS: [(&str, &[(&str, &str)]); 5] = [
             ("Ctrl+Z", "Undo the last change to the board"),
             ("Ctrl+Y", "Redo what Ctrl+Z undid"),
             ("F6 or Shift+F6", "Move between the library, toolbar, board and prompt"),
-            ("Escape", "Close the menu or dialog on top"),
+            ("Escape", "Close the menu, dialog or panel on top; in Comic, leave Compare, Place lettering or Final proof"),
         ],
     ),
     (
