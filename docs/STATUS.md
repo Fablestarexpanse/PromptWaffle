@@ -51,8 +51,7 @@ In rough order of value (details in the audit, sections 2.3 and 3):
 
 ## Housekeeping the owner should decide
 
-- `PRODUCT.md` is untracked and out of date (it says "web"): the owner's to update and commit, or ignore.
-- (Cleaned up 2026-12-11: `dist/` and `CLEANUP_AUDIT.md` went to the Recycle Bin; the agent tool folders and `*.mp4` are ignored.)
+- (Cleaned up 2026-12-11: `dist/` and `CLEANUP_AUDIT.md` went to the Recycle Bin; the agent tool folders, `*.mp4` and `PRODUCT.md` (a private brief, out of date) are ignored.)
 - The GitHub wiki is meant to mirror `docs/wiki/` and has not been published yet.
 - There is no CI.
 

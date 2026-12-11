@@ -52,6 +52,7 @@ exports/
 .eslintcache
 
 # Private notes and audits, kept out of the repo
+PRODUCT.md
 CLEANUP_AUDIT.md
 PROJECT_AUDIT_REPORT.md
 KNOWN_ISSUES.md
