@@ -88,6 +88,10 @@ pub struct Page {
     /// A proofing note to oneself. It is never drawn or exported.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub note: String,
+    /// The title of the chapter that starts on this page; empty when none
+    /// does. It moves with the page.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub chapter: String,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -408,6 +412,7 @@ impl Page {
             preferred_render: None,
             approval: None,
             note: String::new(),
+            chapter: String::new(),
         }
     }
 
@@ -1515,6 +1520,8 @@ pub fn duplicate_page(data: &Path, from: &Page) -> std::io::Result<Page> {
     page.preferred_render = None;
     page.approval = None;
     page.note = String::new();
+    // A copy does not start the chapter a second time.
+    page.chapter = String::new();
     save_page(data, &page)?;
     Ok(page)
 }

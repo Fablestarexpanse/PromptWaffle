@@ -10,6 +10,14 @@ The page is 1024 × 1536, a 2:3 sheet. Each panel shows its number in reading or
 - Click a panel, then drag one of its eight handles to resize it.
 - Edges snap to the page margin, to other panels' edges and to one gutter away from them. Hold **Alt** to place a panel freely.
 
+## Chapters
+
+A page can start a chapter. Select the page and type the title in **Chapter starts here**, under the page name on the **Page** tab. The title then heads that page in the pages list and on its card in the Final proof view. Clear the field to end the chapter there. The title belongs to the page: move the page and the chapter moves with it. **Duplicate page** and **New page** do not copy it.
+
+In a script, put `Chapter: title` on its own line just before the `Page` line it starts on. An exported script writes the same line.
+
+In an exported EPUB the contents list groups the pages under their chapters; pages before the first chapter come under **Opening**. A book with no chapters lists its pages as before. PDF, CBZ and the image folder do not carry chapters yet.
+
 ## Trash
 
 Deleting a page, a render, a saved layout or a whole comic moves it to a trash; nothing is removed yet. **Comic ▸ Trash…** lists what is there, newest first. **Put back** returns a thing to where it was: a page comes back with its renders and its place in the order. If something else has taken its name since, rename that first. A render can only go back to a page that exists, so put the page back before its render.

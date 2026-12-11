@@ -10512,3 +10512,18 @@ button.comic-page-entry:hover,
 .comic-trash-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .comic-trash-when { color: var(--text-secondary); font-size: 0.74rem; white-space: nowrap; }
 .comic-trash-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border-subtle); font-size: 0.84rem; }
+
+/* A chapter's title above the page it starts on, in the pages rail. */
+.comic-chapter-head {
+  margin: 8px 2px 2px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

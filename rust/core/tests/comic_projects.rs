@@ -450,3 +450,33 @@ fn deleted_pages_renders_layouts_and_comics_wait_in_the_trash() {
     assert!(comic::trash(data).is_empty());
     assert_eq!(comic::empty_trash(data).unwrap(), 0);
 }
+
+#[test]
+fn chapters_head_the_exported_books_contents() {
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_pixel(8, 12, image::Rgb([200, 30, 30])).write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let png = png.into_inner();
+    let library = tempfile::tempdir().unwrap();
+    let data = library.path();
+    let mut first = comic::load_page(data);
+    first.name = "Page 1".into();
+    first.set_text(0, "a".into());
+    comic::save_page(data, &first).unwrap();
+    let mut second = comic::new_page(data, &first).unwrap();
+    second.chapter = "The <reckoning>".into();
+    comic::save_page(data, &second).unwrap();
+    // A copy does not start the chapter again.
+    assert!(comic::duplicate_page(data, &second).unwrap().chapter.is_empty());
+    for page in comic::pages(data) {
+        comic::save_render(data, page.id(), comic::Output::Art, "p", 1, None, &png).unwrap();
+    }
+    assert_eq!(pw_core::comic_book::proof(data)[1].chapter, "The <reckoning>");
+    let out = library.path().join("book.epub");
+    pw_core::comic_book::export(data, "Book", &out, pw_core::comic_book::Format::Epub).unwrap();
+    let mut nav = String::new();
+    zip::ZipArchive::new(File::open(&out).unwrap()).unwrap().by_name("OEBPS/nav.xhtml").unwrap().read_to_string(&mut nav).unwrap();
+    // Pages before the first chapter sit under "Opening"; each chapter holds its pages.
+    assert!(nav.contains("<li><a href=\"p0001.xhtml\">Opening</a><ol>"), "{nav}");
+    assert!(nav.contains("<li><a href=\"p0002.xhtml\">The &lt;reckoning&gt;</a><ol>"));
+    assert_eq!(nav.matches("</ol></li>").count(), 2);
+}

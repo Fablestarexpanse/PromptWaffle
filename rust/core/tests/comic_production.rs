@@ -203,3 +203,14 @@ fn a_script_read_right_to_left_puts_panel_one_on_the_right() {
     assert_eq!(pw_core::comic_script::parse("Issue: X\nReading: sideways\nPage 1\nPanel 1: a\n").unwrap_err().line, 2);
     assert_eq!(pw_core::comic_script::parse("Issue: X\nPage 1\nReading: rtl\nPanel 1: a\n").unwrap_err().line, 3);
 }
+
+#[test]
+fn a_script_starts_chapters_on_pages() {
+    let script = pw_core::comic_script::parse("Issue: Long one\nChapter: The mug\nPage 1\nPanel 1: a\nPage 2\nPanel 1: b\nChapter: The reckoning\nPage 3\nPanel 1: c\n").unwrap();
+    let chapters: Vec<&str> = script.pages.iter().map(|page| page.chapter.as_str()).collect();
+    assert_eq!(chapters, ["The mug", "", "The reckoning"]);
+    // A chapter needs the page it starts on, and one page starts one chapter.
+    assert_eq!(pw_core::comic_script::parse("Issue: X\nPage 1\nPanel 1: a\nChapter: Lost\n").unwrap_err().line, 4);
+    assert_eq!(pw_core::comic_script::parse("Issue: X\nChapter: One\nChapter: Two\nPage 1\nPanel 1: a\n").unwrap_err().line, 3);
+    assert_eq!(pw_core::comic_script::parse("Issue: X\nChapter:\nPage 1\nPanel 1: a\n").unwrap_err().line, 2);
+}
