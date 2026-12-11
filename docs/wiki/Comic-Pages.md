@@ -10,6 +10,12 @@ The page is 1024 × 1536, a 2:3 sheet. Each panel shows its number in reading or
 - Click a panel, then drag one of its eight handles to resize it.
 - Edges snap to the page margin, to other panels' edges and to one gutter away from them. Hold **Alt** to place a panel freely.
 
+## Reading direction
+
+**Read right to left**, under **Page layout**, numbers the panels of each tier from the right, as in manga. Tiers still run top to bottom. Panel numbers, the exported script, the art prompt and the lettering order all follow. Nothing moves on the page: each box keeps its place and its text, so tick it before writing the shots, or check the numbers after. **New page** and **Duplicate page** keep the choice, and so does a change of layout or format.
+
+In a script, `Reading: right to left` before Page 1 sets it for every page, so Panel 1 is the top-right panel. This is the order of panels on a page; **Pages turn right to left** in the Final proof view is the separate setting for which way an exported book turns.
+
 ## Generate all pages
 
 **Comic ▸ Generate all pages…** makes art for every page that has no render yet, in page order, one run at a time. It uses the Art mode chosen on screen (Prose or Moss layout) and the loaded workflow, and asks first, saying how many runs that is. Pages that already have a render are left alone; make another take of those with **Generate page**. A page that cannot be sent (no shot text, or a layout Moss refuses) is named and left out.

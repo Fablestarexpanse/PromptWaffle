@@ -1348,6 +1348,18 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                     }
                                 }
                             }
+                            label { class: "comic-proof-check", title: "Panels in a tier are numbered and read from the right, as in manga. The boxes and their text stay where they are, and New page keeps the choice.",
+                                input { id: "comicPageRtl", r#type: "checkbox", checked: layout.rtl,
+                                    onchange: move |e: FormEvent| {
+                                        let rtl = e.checked();
+                                        selected.set(None);
+                                        change(&|p| {
+                                            p.layout.rtl = rtl;
+                                            true
+                                        });
+                                    } }
+                                "Read right to left"
+                            }
                             div { class: "comic-row",
                                 select {
                                     id: "comicLayoutSelect",

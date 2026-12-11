@@ -60,6 +60,7 @@ struct PageDraft {
     panels: Vec<PanelDraft>,
     /// The page's width and height, from the script's Format line.
     size: (f64, f64),
+    rtl: bool,
 }
 
 impl PageDraft {
@@ -92,6 +93,8 @@ impl PageDraft {
                     comic::tiers_on("Script layout", &rows, self.size.0, self.size.1)
                 }),
         };
+        let mut layout = layout;
+        layout.rtl = self.rtl;
         let order = layout.reading_order();
         let mut page = Page::new(&self.name, layout);
         for (panel, draft) in order.into_iter().zip(self.panels) {
@@ -161,6 +164,7 @@ fn parse_layout(text: &str, (page_width, page_height): (f64, f64)) -> Option<Lay
         width: page_width,
         height: page_height,
         panels,
+        rtl: false,
     })
 }
 
@@ -253,6 +257,7 @@ pub fn parse(input: &str) -> Result<Script, ScriptError> {
     let built_ins = comic_styles::built_ins();
     let mut draft: Option<PageDraft> = None;
     let mut size: Option<(f64, f64)> = None;
+    let mut rtl: Option<bool> = None;
     let mut last_letter = false;
     for (index, raw) in input.trim_start_matches('\u{feff}').lines().enumerate() {
         let line = index + 1;
@@ -290,6 +295,7 @@ pub fn parse(input: &str) -> Result<Script, ScriptError> {
                 layout: None,
                 panels: Vec::new(),
                 size: size.unwrap_or((comic::WIDTH, comic::HEIGHT)),
+                rtl: rtl.unwrap_or(false),
             });
             last_letter = false;
             continue;
@@ -394,6 +400,17 @@ pub fn parse(input: &str) -> Result<Script, ScriptError> {
                 }
                 size = Some(comic::format_named(content).ok_or_else(|| error(line, "Use Format: page, strip, tall scroll, square, or landscape"))?);
             }
+            "reading" => {
+                if draft.is_some() || rtl.is_some() {
+                    return Err(error(line, "Put one Reading before Page 1"));
+                }
+                let words = content.to_ascii_lowercase().replace('-', " ");
+                rtl = Some(match words.trim() {
+                    "right to left" | "rtl" | "manga" => true,
+                    "left to right" | "ltr" => false,
+                    _ => return Err(error(line, "Use Reading: right to left, or Reading: left to right")),
+                });
+            }
             "layout" => {
                 let page = draft
                     .as_mut()
@@ -437,6 +454,9 @@ pub fn write_page(title: &str, style: &str, page: &Page) -> String {
     let mut out = format!("Issue: {}\n", if title.trim().is_empty() { "Untitled".into() } else { one(title) });
     if !style.trim().is_empty() {
         out.push_str(&format!("Style: {}\n", one(style)));
+    }
+    if page.layout.rtl {
+        out.push_str("Reading: right to left\n");
     }
     out.push_str("Page 1\n");
     for (number, panel) in page.layout.reading_order().into_iter().enumerate() {

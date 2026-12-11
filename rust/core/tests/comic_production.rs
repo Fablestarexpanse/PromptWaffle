@@ -192,3 +192,14 @@ fn a_script_names_its_page_format() {
     let late = pw_core::comic_script::parse("Issue: X\nPage 1\nFormat: strip\nPanel 1: a\n").unwrap_err();
     assert_eq!(late.line, 3);
 }
+
+#[test]
+fn a_script_read_right_to_left_puts_panel_one_on_the_right() {
+    let script = pw_core::comic_script::parse("Issue: Manga\nReading: right to left\nPage 1\nLayout: 2\nPanel 1: first\nPanel 2: second\n").unwrap();
+    let page = &script.pages[0];
+    assert!(page.layout.rtl);
+    let right = if page.layout.panels[0].x > page.layout.panels[1].x { 0 } else { 1 };
+    assert_eq!(page.text(right), "first");
+    assert_eq!(pw_core::comic_script::parse("Issue: X\nReading: sideways\nPage 1\nPanel 1: a\n").unwrap_err().line, 2);
+    assert_eq!(pw_core::comic_script::parse("Issue: X\nPage 1\nReading: rtl\nPanel 1: a\n").unwrap_err().line, 3);
+}
