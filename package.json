@@ -34,12 +34,7 @@
   "build": {
     "appId": "com.promptwaffle.app",
     "productName": "PromptWaffle",
-    "publish": {
-      "provider": "github",
-      "owner": "Fablestarexpanse",
-      "repo": "PromptWaffle",
-      "private": false
-    },
+    "publish": null,
     "directories": {
       "output": "dist",
       "buildResources": "rust/app/assets"
@@ -49,7 +44,8 @@
       "signAndEditExecutable": false
     },
     "nsis": {
-      "artifactName": "${productName}-Setup-${version}.${ext}"
+      "artifactName": "${productName}-Setup-${version}.${ext}",
+      "differentialPackage": false
     },
     "icon": "rust/app/assets/icon.png"
   }

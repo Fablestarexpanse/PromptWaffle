@@ -5,11 +5,11 @@ Where the project stands, for someone picking it up. Written 2026-12-11. Keep th
 ## Released
 
 - **Nothing from the Rust rewrite has been published.** The newest release on GitHub is 1.5.1 (Electron).
-- `main` and `redesign` hold the same code (through PR #42). Work happens on `redesign` and reaches `main` by pull request.
+- `main` and `redesign` hold the same code (through PR #43). Work happens on `redesign` and reaches `main` by pull request.
 - The version is **2.1.0** (owner, 2026-12-11: "update the release number"). `[2.0.0] - 2026-12-04` in `CHANGELOG.md` is the Rust rewrite as run from source, never published; everything since is `[2.1.0]`.
 - **There is no updater** (owner, 2026-12-11: removed for security; people download a new version themselves). The app opens the releases page and does nothing else.
 
-**Decision needed from the owner:** should the 2.1.0 release carry `latest.yml`? The installer build still writes it. With it, every 1.x (Electron) install offers the update through its own old updater and runs the unsigned installer; without it, 1.x users hear nothing and must find 2.1.0 themselves. To publish: rebuild the installer (`npm install`, `npm run build`, output in `dist-rust/`), create the GitHub release with the `.exe`, tag it `v2.1.0`. The release steps are not written down anywhere else yet.
+**To publish 2.1.0** (the owner does this): `npm run build` writes `dist-rust/PromptWaffle-Setup-2.1.0.exe` and nothing else to upload; create the GitHub release with that `.exe` and tag it `v2.1.0`. There is no `latest.yml` on purpose (owner, 2026-12-11): 1.x installs are not told about the release and nothing installs itself, so say in the release notes and the README where to get it. The release steps are not written down anywhere else yet.
 
 ## Built but not tried in the running app
 
