@@ -149,6 +149,17 @@ pub fn ComicView() -> Element {
 fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let mut ui = use_context::<Ui>();
     use_drop(move || crate::characters::close_comic_editor(ui));
+    // The first time the Comic view is shown, its tour opens by itself.
+    use_hook(move || {
+        if !pw_core::state::load_startup_state(&ui.data.peek()).comic_tutorial_shown {
+            spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+                if ui.tour.peek().is_none() {
+                    crate::tutorial::start_comic(ui);
+                }
+            });
+        }
+    });
     let project_id = use_hook(|| project_id);
     let project = use_signal(|| project_id);
     let scope = use_memo(move || comic_projects::data_for(&ui.data.read(), &project.read()).unwrap_or_else(|| ui.data.peek().clone()));
@@ -800,6 +811,10 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                         }
                                     },
                                     if all_approved { "Export approved…" } else { "Export approved ({approved_pages}/{total_pages})" } }
+                                button { id: "comicTour", role: "menuitem",
+                                    title: "A short walk through the Comic view",
+                                    onclick: move |_| { menu.set(false); crate::tutorial::start_comic(ui); },
+                                    "Take the tour" }
                                 button { id: "comicTrash", role: "menuitem",
                                     title: "Deleted pages, renders, layouts and comics, to put back or remove for good",
                                     onclick: move |_| { menu.set(false); trash_open.set(true); },

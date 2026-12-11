@@ -6,6 +6,7 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ### Added
 
+- Comic **tour**: the first time the Comic view is shown, a nine-step tour points at the Comic menu, the pages list, the layout, the inspector, the three steps (art, lettering, approve), the renders strip and Final proof. **Comic ▸ Take the tour** shows it again, and so does **Restart tour** (Ctrl+Shift+T) while the Comic view is open.
 - Comic **chapters**: a page can start a chapter. Type the title in **Chapter starts here** on the Page card, or put `Chapter: title` just before a `Page` line in a script. The pages list and the Final proof view show the title above that page, an exported script keeps it, and an EPUB's contents list groups the pages under their chapters.
 - Comic **keyboard shortcuts**: Page Up / Page Down turn the page, Alt with them moves it, Ctrl+Shift+N and Ctrl+D make and duplicate a page, L / R / P show the layout, render and final proof, Delete removes the selected panel, Ctrl+Enter generates and Ctrl+Shift+Enter approves. They are listed in the Keyboard Shortcuts dialog.
 - Comic **Trash**: a deleted page (with its renders), render, saved layout or whole comic now goes to a trash instead of being removed. **Comic ▸ Trash…** lists them newest first with **Put back**, and **Empty trash…** removes them for good. Backups leave the trash out.

@@ -209,15 +209,22 @@ pub fn Tutorial(shown: bool) -> Element {
     // is the ring's shadow) and the card beside it. Re-placed on resize.
     use_effect(move || {
         if let Some(i) = step() {
-            let target = TARGETS.get(i).copied().unwrap_or("");
+            let targets: &[&str] = if (ui.tour_comic)() { &COMIC_TARGETS } else { &TARGETS };
+            let target = targets.get(i).copied().unwrap_or("");
             document::eval(&format!("window.__pwTourAt && window.__pwTourAt({target:?});"));
         }
     });
     let Some(i) = step() else {
         return rsx! {};
     };
-    let (title, description, image) = STEPS[i].clone();
-    let last = i + 1 == STEPS.len();
+    let count = steps(ui);
+    let (title, description, image) = if (ui.tour_comic)() {
+        let (title, description) = COMIC_STEPS[i];
+        (title.to_string(), description.to_string(), String::new())
+    } else {
+        STEPS[i].clone()
+    };
+    let last = i + 1 == count;
     rsx! {
         div { id: "tutorialOverlay", class: "tutorial-overlay", style: "display: flex;",
             role: "dialog", aria_modal: "true", aria_labelledby: "tutorialTitle",
@@ -248,7 +255,7 @@ pub fn Tutorial(shown: bool) -> Element {
                 }
                 div { class: "tutorial-footer",
                     div { class: "tutorial-progress",
-                        span { id: "tutorialProgress", "Step {i + 1} of {STEPS.len()}" }
+                        span { id: "tutorialProgress", "Step {i + 1} of {count}" }
                     }
                     div { class: "tutorial-buttons",
                         button {
@@ -280,7 +287,7 @@ fn back(mut step: Signal<Option<usize>>) {
 
 fn next(ui: Ui, mut step: Signal<Option<usize>>) {
     match step() {
-        Some(i) if i + 1 < STEPS.len() => step.set(Some(i + 1)),
+        Some(i) if i + 1 < steps(ui) => step.set(Some(i + 1)),
         Some(_) => finish(ui, step),
         None => {}
     }
@@ -295,7 +302,11 @@ fn skip(mut step: Signal<Option<usize>>) {
 fn finish(mut ui: Ui, mut step: Signal<Option<usize>>) {
     if step().is_some() {
         step.set(None);
-        ui.toast("success", "Tutorial completed! Welcome to PromptWaffle!");
+        if *ui.tour_comic.peek() {
+            ui.toast("success", "That is the Comic view. Comic ▸ Take the tour shows it again.");
+        } else {
+            ui.toast("success", "Tutorial completed! Welcome to PromptWaffle!");
+        }
     }
 }
 
@@ -322,11 +333,35 @@ fn close_top(mut ui: Ui) {
     }
 }
 
+/// How many steps the open tour has.
+fn steps(ui: Ui) -> usize {
+    if *ui.tour_comic.peek() { COMIC_STEPS.len() } else { STEPS.len() }
+}
+
+/// Open the Comic view's tour at step 1 and save that it has been shown: the
+/// first time the view is shown, from Comic > Take the tour, and on Restart
+/// tour while the Comic view is open. Its steps point at the Layout view and the Page tab, so it opens both.
+pub fn start_comic(ui: Ui) {
+    let (mut step, mut comic) = (ui.tour, ui.tour_comic);
+    document::eval("document.querySelector('.comic-inspector-tabs button')?.click(); document.getElementById('comicLayoutViewBtn')?.click();");
+    comic.set(true);
+    step.set(Some(0));
+    let data = ui.data.peek().clone();
+    if let Err(e) = pw_core::state::save_comic_tutorial_shown(&data) {
+        eprintln!("[pw] could not save the comic tour flag: {e}");
+    }
+}
+
 /// Open the tour at step 1 and save that it has been shown: at first run,
 /// from the app menu's Restart Tour, and on Ctrl+Shift+T (which in 1.x only
-/// cleared the flag and asked for a restart).
+/// cleared the flag and asked for a restart). In the Comic view it is that
+/// view's tour, since the first-run tour's targets are not on screen there.
 pub fn start(ui: Ui) {
-    let mut step = ui.tour;
+    if *ui.comic_view.peek() {
+        return start_comic(ui);
+    }
+    let (mut step, mut comic) = (ui.tour, ui.tour_comic);
+    comic.set(false);
     step.set(Some(0));
     let data = ui.data.peek().clone();
     if let Err(e) = pw_core::state::save_tutorial_shown(&data, true) {
@@ -353,6 +388,30 @@ const TARGETS: [&str; 13] = [
     "#appMenuBtn",
 ];
 
+/// The Comic view's tour: (title, description) and what each step points at.
+const COMIC_STEPS: [(&str, &str); 9] = [
+    ("A comic is a set of pages", "The list above this button switches between your comics. The Comic menu starts a new one, imports a script or finished pages, exports the book, and holds the trash."),
+    ("Pages", "These buttons add, duplicate, move and delete a page; the list under them opens one. Page Up and Page Down turn the page."),
+    ("Lay out the panels", "In Layout the page is its panels, numbered in reading order. Click a panel to select it and drag its edges to resize it; Add panel and the Split buttons are above. Ready-made layouts are on the right."),
+    ("Say what is on the page", "Page holds the format, the layout, the comic's style, the scene and the cast. Panel holds the selected panel's shot and its dialogue, captions and SFX. Output shows the prompt that will be sent."),
+    ("Step 1: the art", "Generate page sends the page to your ComfyUI and keeps the picture as a render. Prose describes the page in words; Moss layout sends the panel boxes too. Comic ▸ Generate all pages does every page that has no render yet."),
+    ("Every run is kept", "Each render of the page stays in this strip. Click one to look at it, and Compare puts two side by side."),
+    ("Step 2: the lettering", "Place lettering puts the balloons, captions and SFX on the render for you to move and style; Draw as placed makes them part of the picture. Letter with model has an image model redraw them as comic lettering."),
+    ("Step 3: approve", "Approve page marks the open render as the one that goes in the book. The count over the pages list says how many pages are approved."),
+    ("Read it as a book", "Final proof shows every page in order. Drag pages to reorder them, fill in the book details, and export an EPUB, CBZ, PDF or image folder."),
+];
+const COMIC_TARGETS: [&str; 9] = [
+    "#comicMenuBtn",
+    ".comic-pages-head",
+    "#comicCanvas",
+    ".comic-inspector-tabs",
+    "#comicGenerateBtn",
+    ".comic-renders",
+    "#comicPlaceLettering",
+    "#comicApproveRender",
+    "#comicFinalProofBtn",
+];
+
 /// Places the tour beside its target: the ring over the target, the card
 /// to its right if there is room, else left, below or above, kept inside
 /// the window. No target (or not on screen): the card stays centred.
@@ -363,6 +422,8 @@ window.__pwTourAt = (sel) => {
     const card = document.querySelector('#tutorialOverlay .tutorial-container');
     if (!spot || !card) return;
     const t = sel && document.querySelector(sel);
+    // A target further down a scrolling column (the Comic inspector) is brought into view first.
+    if (t) t.scrollIntoView({ block: 'nearest' });
     const r = t && t.getBoundingClientRect();
     if (!r || !r.width) { spot.hidden = true; card.style.cssText = ''; return; }
     const pad = 6, gap = 16, W = innerWidth, H = innerHeight;

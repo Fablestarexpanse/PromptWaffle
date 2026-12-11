@@ -140,6 +140,11 @@ fn tutorial_flag_round_trips_and_keeps_other_fields() {
     assert!(!load_startup_state(dir.path()).tutorial_shown);
     pw_core::state::save_tutorial_shown(dir.path(), true).unwrap();
     assert!(load_startup_state(dir.path()).tutorial_shown);
+    // The Comic view's tour has its own flag, and the first tour's flag stays.
+    assert!(!load_startup_state(dir.path()).comic_tutorial_shown);
+    pw_core::state::save_comic_tutorial_shown(dir.path()).unwrap();
+    let both = load_startup_state(dir.path());
+    assert!(both.comic_tutorial_shown && both.tutorial_shown);
 
     let path = dir.path().join("boards").join("app-state.json");
     fs::write(
