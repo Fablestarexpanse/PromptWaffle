@@ -8,7 +8,6 @@ use crate::icons::Icon;
 use crate::ui::Ui;
 use dioxus::prelude::*;
 use pw_core::update::{self as up, Latest};
-use std::io::Read;
 use std::path::PathBuf;
 
 #[derive(Clone, Default, PartialEq)]
@@ -32,15 +31,32 @@ pub struct Updater {
     pub on_quit: Option<PathBuf>,
 }
 
-/// The repository releases come from; `PW_UPDATE_BASE` points it elsewhere
-/// (the parity script's local server).
+/// The repository releases come from. In a debug build `PW_UPDATE_BASE`
+/// points it elsewhere (a local test server); a release build ignores the
+/// variable, so nothing set in the environment can feed it another installer.
 fn repo() -> String {
-    std::env::var("PW_UPDATE_BASE").unwrap_or_else(|_| up::REPO.to_string())
+    std::env::var("PW_UPDATE_BASE")
+        .ok()
+        .filter(|_| cfg!(debug_assertions))
+        .unwrap_or_else(|| up::REPO.to_string())
 }
 
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(std::time::Duration::from_secs(30)))
+        .user_agent("PromptWaffle-App")
+        .build()
+        .into()
+}
+
+/// For the installer: no limit on the whole download (a slow link may need
+/// minutes), but connecting, the response and each read must not stall.
+fn download_agent() -> ureq::Agent {
+    let stall = Some(std::time::Duration::from_secs(30));
+    ureq::Agent::config_builder()
+        .timeout_connect(stall)
+        .timeout_recv_response(stall)
+        .timeout_per_read(stall)
         .user_agent("PromptWaffle-App")
         .build()
         .into()
@@ -116,38 +132,28 @@ fn pending_dir() -> PathBuf {
         .join("pending")
 }
 
-/// Download the installer, reporting percent done, and check its sha512.
+/// Download the installer, reporting percent done; it is kept only if it
+/// matches the release's sha512 and size (see `save_verified`).
 fn download(
     tag: &str,
     latest: &Latest,
     progress: tokio::sync::mpsc::UnboundedSender<f64>,
 ) -> Result<PathBuf, String> {
     let url = up::download_url(&repo(), tag, &latest.file);
-    let mut resp = agent().get(&url).call().map_err(|e| e.to_string())?;
+    let mut resp = download_agent().get(&url).call().map_err(|e| e.to_string())?;
     let total = latest
         .size
         .or_else(|| resp.body().content_length())
         .unwrap_or(0);
-    let mut reader = resp.body_mut().with_config().limit(u64::MAX).reader();
-    let mut bytes = Vec::new();
-    let mut buf = [0u8; 64 * 1024];
-    loop {
-        let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
-        if n == 0 {
-            break;
-        }
-        bytes.extend_from_slice(&buf[..n]);
-        if total > 0 {
-            let _ = progress.send((bytes.len() as f64 / total as f64 * 100.0).min(100.0));
-        }
-    }
-    if up::sha512(&bytes) != latest.sha512 {
-        return Err("sha512 checksum mismatch".into());
-    }
+    let reader = resp.body_mut().with_config().limit(u64::MAX).reader();
     let dir = pending_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(&latest.file);
-    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    up::save_verified(reader, &path, latest, |written| {
+        if total > 0 {
+            let _ = progress.send((written as f64 / total as f64 * 100.0).min(100.0));
+        }
+    })?;
     Ok(path)
 }
 
@@ -201,17 +207,19 @@ fn hide(mut ui: Ui) {
 /// Runs a downloaded update left for later when the app quits.
 pub fn use_install_on_quit(mut ui: Ui) {
     use dioxus::desktop::tao::event::{Event, WindowEvent};
+    // Called from the main window's root: the floating picture viewer is a
+    // window too, and closing that one is not quitting.
+    let main = dioxus::desktop::window().id();
     dioxus::desktop::use_wry_event_handler(move |event, _| {
         // Closing the window ends the app before the loop reports its end,
         // so the close request is the moment to start it.
-        let quitting = matches!(
-            event,
-            Event::LoopDestroyed
-                | Event::WindowEvent {
-                    event: WindowEvent::CloseRequested | WindowEvent::Destroyed,
-                    ..
-                }
-        );
+        let quitting = match event {
+            Event::LoopDestroyed => true,
+            Event::WindowEvent { window_id, event: WindowEvent::CloseRequested | WindowEvent::Destroyed, .. } => {
+                *window_id == main
+            }
+            _ => false,
+        };
         if !quitting {
             return;
         }
@@ -315,5 +323,28 @@ pub fn UpdateModals() -> Element {
                 }
             }
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// The real download against a feed at `PW_UPDATE_BASE` (a local server
+    /// that sends the installer slowly), into `LOCALAPPDATA`. Run by hand,
+    /// with both set to test values:
+    /// `cargo test -p promptwaffle downloads_from_the_feed -- --ignored`.
+    #[test]
+    #[ignore = "needs a test feed at PW_UPDATE_BASE"]
+    fn downloads_from_the_feed() {
+        let (tag, latest) = super::fetch().unwrap().expect("the feed has a latest.yml");
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let started = std::time::Instant::now();
+        let path = super::download(&tag, &latest, tx).unwrap();
+        let mut last = 0.0;
+        while let Ok(percent) = rx.try_recv() {
+            last = percent;
+        }
+        println!("saved {} in {:?}, progress ended at {last}%", path.display(), started.elapsed());
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), latest.size.unwrap());
+        assert_eq!(last, 100.0);
     }
 }

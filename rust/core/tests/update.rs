@@ -69,3 +69,30 @@ fn tag_from_release_json() {
     assert!(tag_name(r#"{"tag_name":"../x"}"#).is_err());
     assert!(tag_name("<html>").is_err());
 }
+
+#[test]
+fn an_installer_is_kept_only_when_it_matches_the_release() {
+    use pw_core::update::{save_verified, Latest};
+    let dir = tempfile::tempdir().unwrap();
+    let to = dir.path().join("Setup.exe");
+    let part = dir.path().join("Setup.exe.part");
+    let bytes = vec![7u8; 200_000];
+    let latest = |sha512: String, size| Latest { version: "2.1.0".into(), file: "Setup.exe".into(), sha512, size };
+    // The right bytes are saved, and progress ends at the full size.
+    let mut seen = 0;
+    save_verified(&bytes[..], &to, &latest(sha512(&bytes), Some(200_000)), |n| seen = n).unwrap();
+    assert_eq!(std::fs::read(&to).unwrap(), bytes);
+    assert_eq!(seen, 200_000);
+    assert!(!part.exists());
+    std::fs::remove_file(&to).unwrap();
+    // Wrong bytes: refused, and nothing is left to run.
+    let error = save_verified(&bytes[..], &to, &latest(sha512(b"other"), Some(200_000)), |_| {}).unwrap_err();
+    assert!(error.contains("checksum"), "{error}");
+    assert!(!to.exists() && !part.exists());
+    // More bytes than the release states: stopped before the end.
+    let mut reads = 0;
+    let error = save_verified(&bytes[..], &to, &latest(sha512(&bytes), Some(1000)), |_| reads += 1).unwrap_err();
+    assert!(error.contains("larger"), "{error}");
+    assert_eq!(reads, 0, "nothing past the stated size is written");
+    assert!(!to.exists() && !part.exists());
+}
