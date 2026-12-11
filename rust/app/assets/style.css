@@ -6856,6 +6856,21 @@ textarea::placeholder {
 .character-side .character-image-preview img {
   height: 200px !important;
 }
+.character-side .character-image-preview .character-sheet-preview {
+  object-fit: contain;
+}
+.character-image-role {
+  align-self: stretch;
+  display: grid;
+  gap: 3px;
+  margin-bottom: 3px;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+}
+.character-image-role strong {
+  color: var(--text-primary);
+  font-size: 0.82rem;
+}
 /* F21: the slot's icon and words have room, in Text Fog. */
 .character-image-section .image-placeholder {
   display: flex;
@@ -6989,6 +7004,9 @@ body .notyf__icon--error {
 .character-library-header svg {
   width: 14px;
   height: 14px;
+}
+.character-library-folder {
+  margin-top: 10px;
 }
 /* F8: the name and description are a plain button for the keyboard. */
 .character-select {
@@ -8332,11 +8350,72 @@ mark.search-hit {
   width: 13px;
   height: 13px;
 }
+.generate-shot-assign,
+.generate-assignment {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.generate-assignment {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
 
 /* Generate panel: the seed and what it does after a run, side by side. */
 .generate-seed {
   display: grid;
   grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.generate-size-presets {
+  display: grid;
+  gap: 8px;
+}
+.generate-aspect-presets {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+.generate-ratio-btn {
+  display: grid;
+  place-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 5px 0;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.68rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.generate-ratio-btn:hover:not(:disabled),
+.generate-ratio-btn[aria-pressed="true"] {
+  border-color: var(--accent-primary);
+  color: var(--text-primary);
+}
+.generate-ratio-btn[aria-pressed="true"] {
+  background: var(--bg-hover);
+}
+.generate-ratio-icon {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+}
+.generate-ratio-icon span {
+  box-sizing: border-box;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+}
+.generate-megapixels {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
   gap: 8px;
 }
 
@@ -9660,6 +9739,63 @@ button.comic-page-entry:hover,
 .comic-step .comic-step-main {
   margin-left: auto;
 }
+.comic-art-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+.comic-art-actions .control-btn[aria-pressed="true"] {
+  background: var(--bg-hover);
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
+}
+.comic-negative-prompt {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0 0 26px;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+.comic-negative-prompt textarea {
+  width: 100%;
+  resize: vertical;
+}
+.comic-character-swap {
+  margin: 8px 0 8px 26px;
+  font-size: 0.78rem;
+}
+.comic-character-swap summary {
+  cursor: pointer;
+  color: var(--text-primary);
+}
+.comic-swap-panels {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+}
+.comic-swap-panels .control-btn[aria-pressed="true"] {
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
+}
+.comic-character-swap-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px;
+  margin: 8px 0;
+}
+.comic-character-swap-row label {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.comic-character-swap-row select {
+  width: 100%;
+}
+.comic-swap-cue {
+  grid-column: 1 / -1;
+}
 .comic-step-options {
   display: flex;
   align-items: center;
@@ -10336,3 +10472,15 @@ button.comic-page-entry:hover,
 .comic-proof-formats { display: flex; flex-direction: column; gap: 4px; }
 .comic-proof-warning { margin: 6px 0 0; font-size: 0.78rem; }
 .comic-proof-book > .control-btn.primary { margin-top: 8px; justify-content: center; }
+
+/* Five page buttons in the narrow pages rail: share its width evenly. */
+.comic-pages-head .comic-page-actions {
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 3px;
+}
+.comic-pages-head .comic-page-actions .comic-icon-btn {
+  flex: 1 1 0;
+  padding: 0;
+  justify-content: center;
+}

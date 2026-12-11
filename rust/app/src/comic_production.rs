@@ -179,7 +179,26 @@ pub fn ImportScript(
                         let result = {
                             let preview = preview.peek();
                             let Some(script) = preview.as_ref() else { return };
-                            comic_projects::create_with_pages(&library, &script.title, &script.style, &script.pages)
+                            // A library character named on a page joins its cast,
+                            // so the page prompt carries their look.
+                            let known = pw_core::characters::load(&library);
+                            let mut pages = script.pages.clone();
+                            for page in &mut pages {
+                                let mut said = String::new();
+                                for panel in 0..page.layout.panels.len() {
+                                    said.push_str(page.text(panel));
+                                    for item in page.lettering(panel) {
+                                        said.push_str(&format!("\n{}\n{}\n", item.speaker, item.text));
+                                    }
+                                    said.push('\n');
+                                }
+                                for character in known.iter() {
+                                    if pw_core::assistant::named_in(&said, character.get("name")) {
+                                        page.cast_add(character.id());
+                                    }
+                                }
+                            }
+                            comic_projects::create_with_pages(&library, &script.title, &script.style, &pages)
                         };
                         match result {
                             Ok(id) => imported.call(id),

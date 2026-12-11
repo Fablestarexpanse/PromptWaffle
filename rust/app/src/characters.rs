@@ -5,7 +5,7 @@
 use crate::icons::Icon;
 use crate::ui::Ui;
 use dioxus::prelude::*;
-use pw_core::characters::{self as ch, Character, Form, Picked};
+use pw_core::characters::{self as ch, Character, Form, ImageRole, Picked};
 use std::collections::HashMap;
 
 #[derive(Clone, Default, PartialEq)]
@@ -13,6 +13,9 @@ pub struct Builder {
     pub open: bool,
     pub characters: Vec<Character>,
     add_to_comic: Option<Callback<String, bool>>,
+    /// None shows the whole library; an empty id shows shared characters.
+    library_folder: Option<String>,
+    project_folder: String,
     /// The character being edited (currentCharacter).
     current: Character,
     form: Form,
@@ -24,15 +27,30 @@ pub struct Builder {
     cleared: [bool; 2],
     /// Each character image as a data: URL (None: no such file).
     urls: HashMap<String, Option<String>>,
+    sheet_url: Option<String>,
 }
 
 impl Builder {
     /// A fresh editor: nothing picked or removed.
     fn reset_editor(&mut self, current: Character) {
+        self.project_folder = current.project_id().to_owned();
         self.form = current.form();
         self.current = current;
         self.pending = Default::default();
         self.cleared = Default::default();
+        self.sheet_url = None;
+    }
+
+    fn new_in_folder(&mut self) {
+        let mut character = ch::new_character();
+        character.set_project_id(self.library_folder.as_deref().unwrap_or_default());
+        self.reset_editor(character);
+    }
+
+    fn refresh_sheet(&mut self, data: &std::path::Path) {
+        self.sheet_url = self.current.reference_sheet_file(data).and_then(|path| {
+            crate::images::file_data_url(&path, self.current.reference_sheet_path())
+        });
     }
 
     /// Re-read the image files the characters point at.
@@ -42,18 +60,14 @@ impl Builder {
             .characters
             .iter()
             .chain(std::iter::once(&self.current))
-            .flat_map(|c| {
-                [
-                    c.get("imagePath1").to_string(),
-                    c.get("imagePath2").to_string(),
-                ]
-            })
+            .map(|c| c.display_image_path().to_owned())
             .filter(|p| !p.is_empty())
             .collect();
         for p in paths {
             let url = ch::image_file(data, &p).and_then(|f| crate::images::file_data_url(&f, &p));
             self.urls.insert(p, url);
         }
+        self.refresh_sheet(data);
     }
 
     /// What slot `n` (1 or 2) shows: an image URL, or None.
@@ -68,8 +82,10 @@ impl Builder {
         if self.cleared[n - 1] {
             return None;
         }
-        let path = self.current.get(&format!("imagePath{n}"));
-        self.urls.get(path).cloned().flatten()
+        if n == 2 {
+            return self.sheet_url.clone();
+        }
+        self.urls.get(self.current.display_image_path()).cloned().flatten()
     }
 }
 
@@ -148,7 +164,7 @@ pub fn open(mut ui: Ui) {
         let mut b = ui.builder.write();
         b.characters = characters;
         if !dirty(&b) {
-            b.reset_editor(ch::new_character());
+            b.new_in_folder();
         }
         b.refresh_urls(&data);
         b.add_to_comic = None;
@@ -165,9 +181,14 @@ pub fn open(mut ui: Ui) {
     );
 }
 
-pub(crate) fn open_for_comic(mut ui: Ui, add: Callback<String, bool>) {
+pub(crate) fn open_for_comic(mut ui: Ui, project: String, add: Callback<String, bool>) {
     open(ui);
-    ui.builder.write().add_to_comic = Some(add);
+    let mut b = ui.builder.write();
+    b.library_folder = Some(project);
+    if !dirty(&b) {
+        b.new_in_folder();
+    }
+    b.add_to_comic = Some(add);
 }
 
 pub(crate) fn close_comic_editor(mut ui: Ui) {
@@ -187,9 +208,11 @@ pub(crate) fn close(mut ui: Ui) {
 }
 
 fn select(mut ui: Ui, i: usize) {
+    let data = ui.data.peek().clone();
     let mut b = ui.builder.write();
     if let Some(c) = b.characters.get(i).cloned() {
         b.reset_editor(c);
+        b.refresh_sheet(&data);
     }
 }
 
@@ -210,23 +233,25 @@ fn ask_clear(mut ui: Ui) {
 
 /// Edits not yet saved: fields, picked images, or cleared images.
 fn dirty(b: &Builder) -> bool {
-    b.form != b.current.form() || b.pending.iter().any(Option::is_some) || b.cleared.iter().any(|c| *c)
+    b.form != b.current.form() || b.project_folder != b.current.project_id()
+        || b.pending.iter().any(Option::is_some) || b.cleared.iter().any(|c| *c)
 }
 
 /// clearEditor: a new empty character.
 pub(crate) fn clear(mut ui: Ui) {
-    ui.builder.write().reset_editor(ch::new_character());
+    ui.builder.write().new_in_folder();
 }
 
 /// saveCharacter: write the file, put it in the library and the sidebar.
 fn save(mut ui: Ui) -> bool {
-    let (mut current, form, pending, refused) = {
+    let (mut current, form, pending, project, refused) = {
         let b = ui.builder.peek();
         let refused = ch::check_save(&b.form, b.current.id(), &b.characters).err();
         (
             b.current.clone(),
             b.form.clone(),
             b.pending.clone(),
+            b.project_folder.clone(),
             refused,
         )
     };
@@ -235,6 +260,8 @@ fn save(mut ui: Ui) -> bool {
         return false;
     }
     let data = ui.data.peek().clone();
+    let moved = current.project_id() != project;
+    current.set_project_id(&project);
     if let Err(e) = ch::save(&data, &mut current, &form, &pending) {
         eprintln!("Error saving character: {e}");
         ui.toast("error", format!("Could not save the character: {e}. Check that the data folder is writable, then try Save again."));
@@ -247,6 +274,9 @@ fn save(mut ui: Ui) -> bool {
             None => b.characters.push(current.clone()),
         }
         b.current = current;
+        if moved && b.library_folder.is_some() {
+            b.library_folder = Some(project);
+        }
         // The picked images are on disk now.
         for n in 0..2 {
             if b.pending[n].take().is_some() {
@@ -343,7 +373,7 @@ pub fn delete(mut ui: Ui, id: &str) {
         let mut b = ui.builder.write();
         b.characters.retain(|c| c.id() != id);
         if b.current.id() == id {
-            b.reset_editor(ch::new_character());
+            b.new_in_folder();
         }
     }
     ui.reload();
@@ -438,6 +468,33 @@ pub fn open_with_image(mut ui: Ui, name: String, bytes: Vec<u8>) -> bool {
     true
 }
 
+pub(crate) fn assign_generated_image(mut ui: Ui, id: &str, role: ImageRole, image: Picked) -> bool {
+    let data = ui.data.peek().clone();
+    let Some(character) = ch::load(&data).into_iter().find(|character| character.id() == id) else {
+        ui.toast("error", "This character is no longer in the library.");
+        return false;
+    };
+    let updated = match ch::assign_image(&data, &character, role, &image) {
+        Ok(updated) => updated,
+        Err(error) => {
+            ui.toast("error", format!("Could not assign the picture: {error}"));
+            return false;
+        }
+    };
+    {
+        let mut builder = ui.builder.write();
+        if builder.current.id() == id {
+            builder.current = updated.clone();
+        }
+        if let Some(character) = builder.characters.iter_mut().find(|character| character.id() == id) {
+            *character = updated;
+        }
+    }
+    ui.reload();
+    ui.toast("success", format!("{} saved for {}", role.label(), character.get("name")));
+    true
+}
+
 /// handleImageUpload's checks: an image type, 5 MB at most.
 fn accept(name: &str, size: u64) -> bool {
     let ext = name.rsplit('.').next().unwrap_or("").to_lowercase();
@@ -493,10 +550,11 @@ fn watch_input(ui: Ui, n: usize) {
 }
 
 fn ask_remove_image(mut ui: Ui, n: u8) {
+    let label = image_label(n).to_lowercase();
     ui.modal.set(crate::ui::Modal::Confirm {
         title: "Delete image".into(),
         message: format!(
-            "Are you sure you want to permanently delete Image {n}? This action cannot be undone."
+            "Permanently delete this character's {label}? This action cannot be undone."
         ),
         confirm: "Delete image".into(),
         action: crate::ui::Pending::RemoveCharacterImage(n),
@@ -604,7 +662,14 @@ pub fn CharacterBuilder() -> Element {
     let blank = ch::prompt(&b.form).trim().is_empty();
     let unchanged = !none_selected && !dirty(&b);
     let add_to_comic = b.add_to_comic;
-    let characters = b.characters.clone();
+    let folders = pw_core::comic_projects::list(&ui.data.read());
+    let library_folder = b.library_folder.as_deref().unwrap_or("all").to_owned();
+    let project_folder = b.project_folder.clone();
+    let project_available = folders.iter().any(|(id, _)| *id == project_folder);
+    let characters: Vec<_> = b.characters.iter().enumerate()
+        .filter(|(_, character)| b.library_folder.as_deref().is_none_or(|id| character.project_id() == id))
+        .map(|(i, character)| (i, character.clone()))
+        .collect();
     let form = b.form.clone();
     let content_style = b.closed_once.then_some("transform: translate(0px, 0px);");
     rsx! {
@@ -648,18 +713,41 @@ pub fn CharacterBuilder() -> Element {
                                     "New character"
                                 }
                             }
+                            div { class: "form-group character-library-folder",
+                                label { r#for: "characterLibraryFolder", "Library folder" }
+                                select {
+                                    id: "characterLibraryFolder",
+                                    value: "{library_folder}",
+                                    onchange: move |e| {
+                                        let folder = e.value();
+                                        let mut builder = ui.builder.write();
+                                        let fresh = builder.current.get("filePath").is_empty() && !dirty(&builder);
+                                        builder.library_folder = (folder != "all").then_some(folder);
+                                        if fresh {
+                                            builder.new_in_folder();
+                                        }
+                                    },
+                                    option { value: "all", selected: library_folder == "all", "All characters" }
+                                    option { value: "", selected: library_folder.is_empty(), "Shared characters" }
+                                    optgroup { label: "Comic projects",
+                                        for (id, title) in &folders {
+                                            option { key: "{id}", value: "{id}", selected: *id == library_folder, "{title}" }
+                                        }
+                                    }
+                                }
+                            }
                             div { id: "characterLibrary", class: "character-library",
                                 if characters.is_empty() {
                                     div { class: "character-item",
                                         div { class: "character-info",
-                                            div { class: "character-name", "No characters yet" }
+                                            div { class: "character-name", "No characters in this folder" }
                                             div { class: "character-description",
-                                                "Use the Character Editor to create your first character"
+                                                "Create a character here or browse another folder."
                                             }
                                         }
                                     }
                                 }
-                                for (i, c) in characters.into_iter().enumerate() {
+                                for (i, c) in characters {
                                     LibraryItem { key: "{c.id()}", i, selected: c.id() == current_id, character: c }
                                 }
                             }
@@ -684,6 +772,21 @@ pub fn CharacterBuilder() -> Element {
                                             }
                                         }
                                     }
+                                    div { class: "form-group",
+                                        label { r#for: "characterProjectFolder", "Project folder" }
+                                        select {
+                                            id: "characterProjectFolder",
+                                            value: "{project_folder}",
+                                            onchange: move |e| ui.builder.write().project_folder = e.value(),
+                                            option { value: "", selected: project_folder.is_empty(), "Shared characters" }
+                                            if !project_folder.is_empty() && !project_available {
+                                                option { value: "{project_folder}", selected: true, "Unavailable project" }
+                                            }
+                                            for (id, title) in &folders {
+                                                option { key: "{id}", value: "{id}", selected: *id == project_folder, "{title}" }
+                                            }
+                                        }
+                                    }
                                 }
                                 // Second column: the prompt being built stays in
                                 // view beside the fields, the images under it.
@@ -697,7 +800,7 @@ pub fn CharacterBuilder() -> Element {
                                         }
                                     }
                                     div { class: "form-group",
-                                        label { "Reference images" }
+                                        label { "Character images" }
                                         div { class: "character-image-sections",
                                             ImageSlot { n: 1 }
                                             ImageSlot { n: 2 }
@@ -796,7 +899,7 @@ fn LibraryItem(i: usize, selected: bool, character: Character) -> Element {
         "" => "Unnamed character".to_string(),
         n => n.to_string(),
     };
-    let image = character.get("imagePath1").to_string();
+    let image = character.display_image_path().to_string();
     // loadCharacterImage: shown once loaded, hidden if the file is gone.
     let url = ui.builder.read().urls.get(&image).cloned().flatten();
     let (src, shown) = match url {
@@ -868,7 +971,11 @@ fn LibraryItem(i: usize, selected: bool, character: Character) -> Element {
     }
 }
 
-/// One reference image slot (1 or 2).
+fn image_label(slot: u8) -> &'static str {
+    if slot == 1 { "Display image" } else { "Reference sheet" }
+}
+
+/// The display image and model reference sheet keep their original slot numbers.
 #[component]
 fn ImageSlot(n: u8) -> Element {
     let ui = use_context::<Ui>();
@@ -877,15 +984,21 @@ fn ImageSlot(n: u8) -> Element {
         (b.slot_url(usize::from(n)), b.cleared[usize::from(n) - 1])
     };
     let shown = url.is_some();
+    let label = image_label(n);
+    let purpose = if n == 1 { "Shown in the library and cast." } else { "Full character sheet for model edits." };
     rsx! {
         // No image yet: only the Choose button, in a small row.
         div { class: if shown { "character-image-section" } else { "character-image-section empty" },
+            div { class: "character-image-role",
+                strong { "{label}" }
+                span { "{purpose}" }
+            }
             div { class: "character-image-preview", id: "characterImagePreview{n}",
                 if let Some(src) = url {
                     img {
                         src: "{src}",
-                        alt: "Character preview {n}",
-                        style: "width: 100%; height: 300px; object-fit: cover; border-radius: 4px; border: 1px solid #555;",
+                        alt: "{label}",
+                        class: if n == 2 { "character-sheet-preview" } else { "character-display-preview" },
                     }
                 } else if !cleared {
                     // feather.replace() swaps the <i> for the <svg>.
@@ -908,15 +1021,17 @@ fn ImageSlot(n: u8) -> Element {
                     r#type: "button",
                     id: "characterImageBtn{n}",
                     class: "character-image-btn",
+                    aria_label: if shown { "Change {label}" } else { "Choose {label}" },
                     onclick: move |_| {
                         document::eval(&format!("document.getElementById('characterImage{n}').click()"));
                     },
-                    if shown { "Change image {n}" } else { "Choose image {n}" }
+                    if shown { "Change" } else { "Choose image" }
                 }
                 button {
                     r#type: "button",
                     id: "removeImageBtn{n}",
                     class: "character-image-remove",
+                    aria_label: "Remove {label}",
                     style: if shown { "display: inline-block;" } else { "display: none" },
                     onclick: move |_| ask_remove_image(ui, n),
                     "Remove"

@@ -28,7 +28,7 @@ To keep your own, type a name and press **Save layout**. It joins the list; savi
 
 The comic picker opens a separate set of pages and render histories for each project. Use **New comic** to create another one. Existing libraries appear under **Original comic**. The active project is remembered when the app closes.
 
-The **Pages** list on the left shows a render for each page. **New page** copies the layout, characters, their notes, the relationship line, and the art-pass switches. It starts with empty panel text and lettering. Rename the current page in the **Page** inspector. Use the trash button beside **New page** to delete the selected page. The confirmation names the page and explains that its saved renders will be removed. The next page opens after deletion, or the preceding page if you removed the last one.
+The **Pages** list on the left shows a render for each page. **New page** copies the layout, characters, their notes, the relationship line, and the art-pass switches. It starts with empty panel text and lettering. **Duplicate page**, beside it, copies everything on the page (layout, shots, lettering, cast and art direction) except its renders, approval and note, and places the copy straight after it. Rename the current page in the **Page** inspector. Use the trash button beside **New page** to delete the selected page. The confirmation names the page and explains that its saved renders will be removed. The next page opens after deletion, or the preceding page if you removed the last one.
 
 ### Import a script
 
@@ -103,7 +103,7 @@ The **Output** inspector shows the generated page prompt:
 3. the layout in a sentence ("Five panels in three tiers: one wide panel in the top tier, ...")
 4. each panel with shot text or lettering, in reading order
 
-**Text** controls speech balloons, thoughts and captions. **SFX** controls lettered sound effects. Uncheck both under **Draw in the art** to generate the artwork without lettering. Both **Prose** and **Moss layout** use these switches. The art prompt asks for closed mouths and leaves room for deferred speech balloons. **Full prompt reference** is available for copying in **Output**.
+**Text** controls speech balloons, thoughts and captions. **SFX** controls lettered sound effects. Uncheck both under **Draw in the art** to generate the artwork without lettering; **Art only**, beside **Generate page**, does that in one click. When the workflow has a separate negative prompt input, a **Negative prompt** box for this page appears under the Art step. Both **Prose** and **Moss layout** use these switches. The art prompt asks for closed mouths and leaves room for deferred speech balloons. **Full prompt reference** is available for copying in **Output**.
 
 ## Moss layout and Generate
 
@@ -112,6 +112,10 @@ Choose **Moss layout** for a compact JSON prompt with one box per panel. A one-p
 Open **Workflow**, choose your art graph in the embedded ComfyUI editor, and press **Use for Generate**. Check the chosen prompt input in the Generate panel. Return to **Comic**, choose **Prose** or **Moss layout** in step 1, and press **Generate page**. Press **Use for Generate** again after changing the art graph in the editor.
 
 The top of the Comic view shows the loaded workflow and the seed that will be sent next. **Fixed** keeps that number, **Incremental** adds one after each submission, and **Random** draws the next seed after each submission.
+
+## Replace characters
+
+Under the Art step, **Replace characters with Ideogram** redraws chosen panels of the shown render with one or two other characters. Pick the panels, who is replaced and by whom, then **Generate swap**. The replacement needs a **Reference sheet** in Character Builder. **Use replacement cast** puts the new characters on the page's cast. This is early: results vary by page.
 
 ## Review the result
 

@@ -6,6 +6,13 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ### Added
 
+- Comic: **Duplicate page** in the Pages row copies a page's layout, shots, lettering and cast, without its renders, and places the copy after it.
+- Comic: **Import script** adds library characters named on a page to that page's cast.
+- Comic: **Art only** beside **Generate page** turns both lettering switches off at once, and a page **Negative prompt** shows when the workflow has a separate negative input.
+- Comic: **Replace characters with Ideogram** redraws chosen panels of a render with one or two other characters, using their reference sheets. Early: results vary by page.
+- Generate: width and height for the next board render, with seven aspect ratios at 1 to 6 megapixels.
+- Character Builder: a character can belong to one comic or stay shared, and its two pictures are named **Display image** and **Reference sheet**.
+- `workflows/comic`: three ComfyUI workflows for comic pages (Moss, Ideogram 4.6 text to image, Ideogram 4.6 edit) to load in ComfyUI.
 - Comic **Final proof** view: every page at once to reorder, note and approve, book details (title, author, series, issue, summary, reading direction), and export as EPUB, CBZ with ComicInfo.xml, PDF or a folder of numbered pictures.
 - Quieter, prompt-first layout: one-row toolbar, prompt docked under the board.
 - Cards snap into chains; a chain is one phrase in the prompt and moves as one.
@@ -62,6 +69,8 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ### Fixed
 
+- Comic: a `comic.json` that cannot be read is kept as `comic.damaged.json` instead of being overwritten with an empty comic.
+- Comic: the page count no longer reads 0/0 while a new comic's first page is on screen.
 - A new snippet's card and a character added from Character Builder landed on top of cards already on the board; they now take the first free spot, as a click in the library does.
 - Boards with the same name shared cards; duplicate board and folder names are now refused.
 - Deleted or renamed starter snippets came back on the next start.
@@ -71,6 +80,8 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ### Changed
 
+- Seed choices read **Random**, **Fixed**, **Incremental** and **Decremental** in both the Generate panel and the Comic view.
+- Comic: deleting a page says it cannot be undone, and deleting a saved layout asks first.
 - License is now MIT (was AGPL-3.0). A `LICENSE` file is in the repository.
 
 ### Removed

@@ -95,6 +95,12 @@ impl Gen {
             .and_then(|(n, i)| comfy::targets(w).into_iter().find(|t| t.node == *n && t.input == *i))
             .or_else(|| comfy::default_target(w))
     }
+
+    pub(crate) fn workflow_negative_prompt(&self) -> Option<&str> {
+        let workflow = self.workflow.as_ref()?;
+        let target = comfy::negative_target(workflow, &self.target()?)?;
+        workflow[&target.node]["inputs"][&target.input].as_str()
+    }
 }
 
 /// ComfyUI answers refusals with a JSON body and a 4xx status, so statuses
@@ -194,6 +200,37 @@ fn save_settings(mut ui: Ui) {
     }
 }
 
+fn set_board_dimension(ui: Ui, width: bool, value: &str) {
+    let Some(value) = value.trim().parse::<u32>().ok().filter(|size| {
+        (comfy::CanvasSize::MIN..=comfy::CanvasSize::MAX).contains(size)
+    }) else {
+        return say(ui, "Enter a whole image dimension between 16 and 16384 pixels.", true);
+    };
+    let current = {
+        let g = ui.gen.peek();
+        g.settings.board_size.or_else(|| g.workflow.as_ref().and_then(comfy::canvas_size))
+    };
+    let Some(mut size) = current else { return };
+    if width {
+        size.width = value;
+    } else {
+        size.height = value;
+    }
+    set_board_size(ui, Some(size));
+}
+
+fn set_board_size(mut ui: Ui, size: Option<comfy::CanvasSize>) {
+    let Some(size) = size else {
+        return say(ui, "This preset is outside the supported image size range for the current aspect ratio.", true);
+    };
+    let mut g = ui.gen.write();
+    let Some(default_size) = g.workflow.as_ref().and_then(comfy::canvas_size) else { return };
+    g.settings.board_size = (size != default_size).then_some(size);
+    drop(g);
+    save_settings(ui);
+    say(ui, format!("Next board render size: {} × {} px.", size.width, size.height), false);
+}
+
 pub(crate) fn set_seed(mut ui: Ui, value: &str) {
     if let Ok(seed) = value.trim().parse::<u64>() {
         ui.gen.write().settings.seed = SeedMode::Hold.next(seed, 0);
@@ -247,6 +284,7 @@ fn adopt(mut ui: Ui, workflow: serde_json::Map<String, Value>, name: Option<Stri
         g.settings.workflow_name = name;
         // A new workflow has its own nodes: the old choice may not fit.
         g.settings.target = None;
+        g.settings.board_size = None;
     }
     save_settings(ui);
     say(ui, format!("Workflow loaded: {nodes} nodes."), false);
@@ -284,6 +322,81 @@ pub(crate) fn use_ideogram_lettering(ui: Ui) {
     if set_lettering_workflow(ui, workflow) {
         say(ui, "Ideogram 4.6 edit is the lettering workflow.", false);
     }
+}
+
+/// Reuse the local Ideogram recipe while editing each identity separately
+/// inside each selected panel. The original page is the composite base.
+fn character_swap_workflow(swap: &SwapRun) -> LetteringWorkflow {
+    let recipe: Map<String, Value> =
+        serde_json::from_str(include_str!("../assets/ideogram46_lettering.json")).expect("bundled Ideogram workflow");
+    let mut nodes = Map::new();
+    for id in ["1", "2", "3", "5", "10", "11", "18", "55"] {
+        nodes.insert(id.into(), recipe[id].clone());
+    }
+    nodes["18"]["inputs"]["filename_prefix"] = json!("promptwaffle_character_swap");
+    for i in 0..swap.references.len() {
+        let input = (201 + 2 * i).to_string();
+        nodes.insert(input.clone(), json!({"class_type":"LoadImage","inputs":{"image":""}}));
+        nodes.insert((202 + 2 * i).to_string(), align_edit_image(&input));
+    }
+    let stages = ["9", "12", "13", "14", "15", "59", "60", "61", "89", "90"];
+    let mut composite = "55".to_owned();
+    for (panel, region) in swap.regions.iter().enumerate() {
+        let panel_id = 10_000 + panel * 2;
+        let crop = panel_id.to_string();
+        nodes.insert(crop.clone(), json!({"class_type":"ImageCrop", "inputs":{
+            "image":["55",0],"x":region.x,"y":region.y,"width":region.width,"height":region.height
+        }}));
+        let mut current = crop;
+        for (character, prompt) in swap.prompts.iter().enumerate() {
+            let offset = 1000 + (panel * swap.prompts.len() + character) * 100;
+            let remap = |id: &str| (offset + id.parse::<usize>().expect("numeric edit node id")).to_string();
+            for id in stages {
+                let mut node = recipe[id].clone();
+                for input in node["inputs"].as_object_mut().expect("edit node inputs").values_mut() {
+                    if let Some(upstream) = input.get(0).and_then(Value::as_str).filter(|id| stages.contains(id)) {
+                        input[0] = json!(remap(upstream));
+                    }
+                }
+                nodes.insert(remap(id), node);
+            }
+            nodes.insert(remap("5"), json!({"class_type":"PrimitiveStringMultiline","inputs":{"value":prompt}}));
+            nodes.insert(remap("56"), align_edit_image(&current));
+            nodes[&remap("9")]["inputs"]["text"] = json!([remap("5"), 0]);
+            nodes[&remap("59")]["inputs"]["images.image0"] = json!([remap("56"), 0]);
+            nodes[&remap("59")]["inputs"]["images.image1"] = json!([(202 + 2 * character).to_string(), 0]);
+            nodes[&remap("60")]["inputs"]["image"] = json!([remap("56"), 0]);
+            nodes[&remap("89")]["inputs"]["image"] = json!([&current, 0]);
+            // Match the crop size before Snapback, so scaling does not change
+            // unaffected pixels after the restoration.
+            nodes[&remap("90")]["inputs"]["image"] = json!([remap("14"), 0]);
+            nodes[&remap("61")]["inputs"]["reference"] = json!([&current, 0]);
+            nodes[&remap("61")]["inputs"]["image"] = json!([remap("90"), 0]);
+            current = remap("61");
+        }
+        let merged = (panel_id + 1).to_string();
+        nodes.insert(merged.clone(), json!({"class_type":"ImageCompositeMasked","inputs":{
+            "destination":[composite,0],"source":[current,0],"x":region.x,"y":region.y,"resize_source":false
+        }}));
+        composite = merged;
+    }
+    nodes["18"]["inputs"]["images"] = json!([composite, 0]);
+    let mut workflow = LetteringWorkflow::new(nodes, Some("Ideogram 4.6 panel character swap".into()));
+    workflow.image_node = Some("55".into());
+    workflow.target = Some(("5".into(), "value".into()));
+    workflow
+}
+
+fn align_edit_image(input: &str) -> Value {
+    json!({
+        "class_type": "ResizeImageMaskNode",
+        "inputs": {
+            "resize_type": "stretch to multiple",
+            "resize_type.multiple": 32,
+            "scale_method": "lanczos",
+            "input": [input, 0]
+        }
+    })
 }
 
 /// What to ask an edit model for when the page already carries lettering
@@ -404,25 +517,64 @@ fn generate_board(ui: Ui) {
 }
 
 /// Send the same output the Comic view shows and copies.
-pub fn generate_comic(mut ui: Ui, data: std::path::PathBuf, page: String, output: Output, prompt: String, art_pass: ArtPass) {
+pub fn generate_comic(mut ui: Ui, data: std::path::PathBuf, page: String, output: Output, prompt: String, art_pass: ArtPass, negative_prompt: Option<String>) {
     if ui.gen.peek().target().is_none() {
         ui.gen.write().open = true;
     }
     queue_prompt(ui, || prompt, "Choose a comic output with a prompt first.", Some(ComicRun {
-        data, page, output, art_pass: Some(art_pass), input_render: None,
+        data, page, output, art_pass: Some(art_pass), input_render: None, negative_prompt, swap: None,
     }));
 }
 
 pub(crate) fn letter_comic(ui: Ui, data: std::path::PathBuf, page: String, render: String, prompt: String) {
     queue_prompt(ui, || prompt, "There is no lettering to add to this render.", Some(ComicRun {
-        data, page, output: Output::LetteringEdit, art_pass: None, input_render: Some(render),
+        data, page, output: Output::LetteringEdit, art_pass: None, input_render: Some(render), negative_prompt: None, swap: None,
     }));
 }
 
 pub(crate) fn clean_comic_art(ui: Ui, data: std::path::PathBuf, page: String, render: String, art_pass: ArtPass) {
     let prompt = "Restore an unlettered comic art plate. Remove every speech balloon, thought bubble, caption box, floating text, and lettered sound effect, including their outlines and tails. Reconstruct the illustration behind each removed item using the neighboring art. Remove readable lettering from signs and screens while retaining their shapes, lighting and pictograms. Keep the panel borders, gutters, exact framing, character faces and poses, palette and all other artwork in place. Do not add any writing, balloons, borders or panels.";
     queue_prompt(ui, || prompt.into(), "Choose a comic art render to clean.", Some(ComicRun {
-        data, page, output: Output::CleanArt, art_pass: Some(art_pass), input_render: Some(render),
+        data, page, output: Output::CleanArt, art_pass: Some(art_pass), input_render: Some(render), negative_prompt: None, swap: None,
+    }));
+}
+
+pub(crate) fn swap_comic_characters(
+    mut ui: Ui,
+    data: std::path::PathBuf,
+    page: &pw_core::comic::Page,
+    render: &pw_core::comic::Render,
+    replacements: &[pw_core::comic::CharacterReplacement],
+    panels: &[usize],
+) {
+    let result = (|| {
+        let layout = render.swap_layout(page);
+        let art_pass = page.swap_art_pass(render, replacements, panels.len() == layout.panels.len())?;
+        let library = ui.data.peek();
+        let people = pw_core::characters::load(&library);
+        let prompt = pw_core::comic::character_swap_prompt(replacements, &people)?;
+        let references = replacements.iter().map(|swap| {
+            let person = people.iter().find(|person| person.id() == swap.to).ok_or("The replacement character is missing.")?;
+            person.reference_sheet_file(&library).ok_or_else(|| format!("{} needs a saved reference sheet.", person.get("name")))
+        }).collect::<Result<Vec<_>, _>>()?;
+        let file = pw_core::comic::render_image(&data, page.id(), &render.id)
+            .ok_or("Could not find the source render.")?.0;
+        let regions = pw_core::comic::edit_regions(layout, &file, panels)?;
+        let prompts = replacements.iter().map(|replacement| {
+            let prompt = pw_core::comic::character_swap_prompt(std::slice::from_ref(replacement), &people)?;
+            Ok(format!(
+                "Image 1 is a single cropped comic panel. Trace the person's existing outline and keep the exact head angle, body angle, limb positions and gaze. Ignore the reference's pose and use it only to transfer the new identity and costume. If the specified person is absent, return image 1 unchanged.\n\n{prompt}"
+            ))
+        }).collect::<Result<Vec<_>, String>>()?;
+        Ok::<_, String>((art_pass, prompt, SwapRun { references, regions, prompts }))
+    })();
+    let (art_pass, prompt, swap) = match result {
+        Ok(run) => run,
+        Err(error) => return ui.toast("error", error),
+    };
+    queue_prompt(ui, || prompt, "Choose which characters to replace.", Some(ComicRun {
+        data, page: page.id().into(), output: Output::CharacterSwap, art_pass: Some(art_pass),
+        input_render: Some(render.id.clone()), negative_prompt: None, swap: Some(swap),
     }));
 }
 
@@ -432,6 +584,14 @@ struct ComicRun {
     output: Output,
     art_pass: Option<ArtPass>,
     input_render: Option<String>,
+    negative_prompt: Option<String>,
+    swap: Option<SwapRun>,
+}
+
+struct SwapRun {
+    references: Vec<std::path::PathBuf>,
+    regions: Vec<pw_core::comic::EditRegion>,
+    prompts: Vec<String>,
 }
 
 fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic: Option<ComicRun>) {
@@ -441,8 +601,9 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
     }
     ui.gen.write().comic_page = comic.as_ref().map(|run| run.page.clone());
     let source = comic.as_ref().and_then(|run| run.input_render.as_deref().map(|id| (run, id)));
+    let swap_workflow = comic.as_ref().and_then(|run| run.swap.as_ref()).map(character_swap_workflow);
     let (workflow, target, upload, workflow_name) = if let Some((run, id)) = source {
-        let Some(edit) = &g.lettering else {
+        let Some(edit) = swap_workflow.as_ref().or(g.lettering.as_ref()) else {
             ui.gen.write().open = true;
             return say(ui, "Open an image-edit graph in Workflow and choose Use for Lettering.", true);
         };
@@ -470,6 +631,18 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
     let Some(mut prepared) = comfy::prepare(workflow, &target, &prompt, Some(seed)) else {
         return say(ui, "The workflow no longer has the node the prompt goes to. Pick another.", true);
     };
+    if let Some(negative) = comic.as_ref().and_then(|run| run.negative_prompt.as_deref()) {
+        if let Some(negative_target) = comfy::negative_target(workflow, &target) {
+            comfy::put_prompt(&mut prepared, &negative_target, negative);
+        }
+    }
+    if comic.is_none() {
+        if let Some(size) = g.settings.board_size {
+            if comfy::put_canvas_size(&mut prepared, size).is_none() {
+                return say(ui, "This workflow no longer has an editable image size. Reload it from ComfyUI.", true);
+            }
+        }
+    }
     // This run has its seed; the field moves on to the next run's.
     {
         let mut state = ui.gen.write();
@@ -479,7 +652,9 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
     save_settings(ui);
     let address = g.settings.address.clone();
     let unload = crate::assistant::unload_before_generate(ui);
-    say(ui, if upload.is_some() { "Uploading page to ComfyUI…" } else { "Sending to ComfyUI…" }, false);
+    let references = comic.as_ref().and_then(|run| run.swap.as_ref()).map(|run| run.references.clone()).unwrap_or_default();
+    say(ui, if !references.is_empty() { "Uploading page and character sheets…" }
+        else if upload.is_some() { "Uploading page to ComfyUI…" } else { "Sending to ComfyUI…" }, false);
     // Run for the lifetime of the owning app state, even if the view closes.
     dioxus::core::Runtime::current().spawn(ui.gen.origin_scope(), async move {
         let a = address.clone();
@@ -493,6 +668,16 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
                 let image = upload_page(&a, &file, mime, &filename)?;
                 if !comfy::put_input_image(&mut prepared, &node, &image) {
                     return Err("The page image input is missing from the lettering workflow.".into());
+                }
+            }
+            for (i, file) in references.iter().enumerate() {
+                let extension = file.extension().and_then(|part| part.to_str())
+                    .filter(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+                    .ok_or("The character reference needs a valid image extension.")?;
+                let filename = format!("swap-character-{}.{extension}", i + 1);
+                let image = upload_page(&a, file, pw_core::images::mime_for(&filename), &filename)?;
+                if !comfy::put_input_image(&mut prepared, &(201 + i * 2).to_string(), &image) {
+                    return Err("The character reference input is missing from the edit workflow.".into());
                 }
             }
             post_json(&a, "/prompt", &json!({"prompt": prepared, "client_id": "promptwaffle"}))
@@ -665,6 +850,10 @@ pub fn GeneratePanel() -> Element {
     let busy = g.busy();
     let comic = *ui.comic_view.read();
     let nodes = g.workflow.as_ref().map_or(0, Map::len);
+    let size = (!comic).then(|| {
+        let default = comfy::canvas_size(g.workflow.as_ref()?)?;
+        Some(g.settings.board_size.unwrap_or(default))
+    }).flatten();
     rsx! {
         aside { id: "generatePanel", class: "generate-panel", aria_label: "Generate with ComfyUI",
             div { class: "generate-head",
@@ -757,16 +946,48 @@ pub fn GeneratePanel() -> Element {
                         span { "After each run" }
                         select {
                             id: "generateSeedMode",
-                            title: "Random draws a new seed, Hold keeps it, Forward adds 1, Back takes 1 away",
+                            title: "Random draws a new seed, Fixed keeps it, Incremental adds 1, Decremental takes 1 away",
                             onchange: move |e| {
                                 if let Some(mode) = SeedMode::from_name(&e.value()) {
                                     set_seed_mode(ui, mode);
                                 }
                             },
                             for mode in SeedMode::ALL {
-                                option { value: mode.name(), selected: g.settings.seed_mode == mode, "{mode.name()}" }
+                                option { value: mode.name(), selected: g.settings.seed_mode == mode, "{mode.label()}" }
                             }
                         }
+                    }
+                }
+            }
+            if let Some(size) = size {
+                div { class: "generate-seed", role: "group", aria_label: "Next render dimensions",
+                    label { class: "generate-field",
+                        span { "Width (px)" }
+                        input {
+                            id: "generateWidth", r#type: "number", min: "16", max: "16384", step: "1",
+                            value: "{size.width}", disabled: busy,
+                            onchange: move |e| set_board_dimension(ui, true, &e.value()),
+                        }
+                    }
+                    label { class: "generate-field",
+                        span { "Height (px)" }
+                        input {
+                            id: "generateHeight", r#type: "number", min: "16", max: "16384", step: "1",
+                            value: "{size.height}", disabled: busy,
+                            onchange: move |e| set_board_dimension(ui, false, &e.value()),
+                        }
+                    }
+                }
+                BoardSizePresets { size, busy }
+                if g.settings.board_size.is_some() {
+                    button {
+                        id: "generateResetDimensions", class: "generate-btn", disabled: busy,
+                        onclick: move |_| {
+                            ui.gen.write().settings.board_size = None;
+                            save_settings(ui);
+                            say(ui, "Using the workflow's image size.", false);
+                        },
+                        "Reset to workflow size"
                     }
                 }
             }
@@ -822,10 +1043,10 @@ pub fn GeneratePanel() -> Element {
                             }
                             button {
                                 class: "generate-shot-act",
-                                title: "Start a character with this picture as its reference image",
+                                title: "Start a new character with this picture",
                                 onclick: { let shot = shot.clone(); move |_| as_character(ui, &shot) },
                                 Icon { name: "user-plus" }
-                                "Character"
+                                "New character"
                             }
                             button {
                                 class: "generate-shot-act",
@@ -873,7 +1094,61 @@ pub fn GeneratePanel() -> Element {
                                 Icon { name: "trash-2" }
                                 "Remove"
                             }
+                            AssignShotImage { shot: shot.clone() }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn BoardSizePresets(size: comfy::CanvasSize, busy: bool) -> Element {
+    use comfy::CanvasSize;
+
+    let ui = use_context::<Ui>();
+    let selected_aspect = size.preset_aspect();
+    let selected_mp = size.preset_megapixels();
+    let ratio = selected_aspect.unwrap_or((size.width, size.height));
+    rsx! {
+        div { class: "generate-size-presets",
+            div { class: "generate-aspect-presets", role: "group", aria_label: "Aspect ratio presets",
+                for (x, y) in CanvasSize::ASPECT_PRESETS {
+                    {
+                        let label = format!("{x}:{y}");
+                        let longest = f64::from(x.max(y));
+                        let width = 16.0 * f64::from(x) / longest;
+                        let height = 16.0 * f64::from(y) / longest;
+                        rsx! {
+                            button {
+                                key: "{label}", class: "generate-ratio-btn", r#type: "button",
+                                aria_pressed: "{selected_aspect == Some((x, y))}",
+                                disabled: busy,
+                                onclick: move |_| set_board_size(ui, CanvasSize::for_preset((x, y), selected_mp.unwrap_or(1))),
+                                span { class: "generate-ratio-icon", aria_hidden: "true",
+                                    span { style: "width: {width}px; height: {height}px;" }
+                                }
+                                "{label}"
+                            }
+                        }
+                    }
+                }
+            }
+            label { class: "generate-field generate-megapixels",
+                span { "Megapixels" }
+                select {
+                    id: "generateMegapixels", disabled: busy,
+                    onchange: move |e| {
+                        if let Ok(mp) = e.value().parse() {
+                            set_board_size(ui, CanvasSize::for_preset(ratio, mp));
+                        }
+                    },
+                    if selected_mp.is_none() {
+                        option { value: "", selected: true, disabled: true, "Custom" }
+                    }
+                    for mp in CanvasSize::MEGAPIXEL_PRESETS {
+                        option { value: "{mp}", selected: selected_mp == Some(mp), "{mp} MP" }
                     }
                 }
             }
@@ -988,6 +1263,94 @@ fn as_character(mut ui: Ui, shot: &Shot) {
             crate::characters::open_with_image(ui, shot.name.clone(), bytes);
         }
         None => ui.toast("error", "The picture could not be read."),
+    }
+}
+
+#[component]
+fn AssignShotImage(shot: Shot) -> Element {
+    use pw_core::characters::{self as characters, ImageRole, Picked};
+
+    let mut ui = use_context::<Ui>();
+    let mut open = use_signal(|| false);
+    let mut selected = use_signal(String::new);
+    let mut role = use_signal(|| ImageRole::Display);
+    let visible = open();
+    let active_role = role();
+    let selected_id = selected();
+    let mut records = Vec::new();
+    if visible {
+        ui.tree.read();
+        let data = ui.data.read();
+        let projects = pw_core::comic_projects::list(&data);
+        for character in characters::load(&data) {
+            let folder = if character.project_id().is_empty() {
+                "Shared"
+            } else {
+                projects.iter().find(|(id, _)| id == character.project_id())
+                    .map(|(_, name)| name.as_str()).unwrap_or("Unavailable project")
+            };
+            let name = character.get("name");
+            records.push((
+                character.id().to_owned(),
+                format!("{name} · {folder}"),
+                !active_role.path(&character).is_empty(),
+            ));
+        }
+        records.sort_by_key(|(_, label, _)| label.to_lowercase());
+    }
+    let target = records.iter().find(|(id, _, _)| id == &selected_id);
+    let replaces = target.is_some_and(|(_, _, replaces)| *replaces);
+    let slot = active_role.label().to_lowercase();
+    rsx! {
+        button {
+            class: "generate-shot-act generate-shot-assign",
+            aria_expanded: "{visible}",
+            title: "Use this render as an existing character's display image or reference sheet",
+            onclick: move |_| open.toggle(),
+            Icon { name: "user" }
+            " Assign image"
+        }
+        if visible {
+            div { class: "generate-assignment", role: "group", aria_label: "Assign image to a character",
+                if records.is_empty() {
+                    p { class: "generate-note", "Create a character first, or use New character on this image." }
+                } else {
+                    label { class: "generate-field",
+                        span { "Character" }
+                        select {
+                            class: "generate-assign-character",
+                            onchange: move |e| selected.set(e.value()),
+                            option { value: "", selected: selected_id.is_empty(), "Choose a character…" }
+                            for (id, label, _) in &records {
+                                option { key: "{id}", value: "{id}", selected: *id == selected_id, "{label}" }
+                            }
+                        }
+                    }
+                    label { class: "generate-field",
+                        span { "Use as" }
+                        select {
+                            class: "generate-assign-role",
+                            onchange: move |e| role.set(if e.value() == "sheet" { ImageRole::ReferenceSheet } else { ImageRole::Display }),
+                            option { value: "display", selected: active_role == ImageRole::Display, "Display image" }
+                            option { value: "sheet", selected: active_role == ImageRole::ReferenceSheet, "Reference sheet" }
+                        }
+                    }
+                    button {
+                        class: "generate-btn generate-assign-save", disabled: target.is_none(),
+                        onclick: move |_| {
+                            let Some(bytes) = shot_bytes(&shot) else {
+                                return ui.toast("error", "The picture could not be read.");
+                            };
+                            let image = Picked { name: shot.name.clone(), bytes };
+                            if crate::characters::assign_generated_image(ui, &selected.peek(), *role.peek(), image) {
+                                open.set(false);
+                            }
+                        },
+                        if replaces { "Replace {slot}" } else { "Save {slot}" }
+                    }
+                }
+            }
+        }
     }
 }
 

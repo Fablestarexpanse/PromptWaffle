@@ -13,6 +13,9 @@ Paste that into File Explorer's address bar to open it. It is outside the Prompt
 - `snippets\`: your snippets, folders and board files (JSON)
 - `boards\`: which cards are on each board, and settings
 - `wildcards\`, `profiles\`: Wildcard Studio's lists and profiles
+- `comics\`: comic pages, saved layouts, lettering styles and renders; each comic after the first is under `comics\projects\`
+- `comfyui\`: the Generate panel's settings and its workflows
+- `assistant\`: the Assistant panel's settings
 
 Nothing is sent anywhere; there is no account and no telemetry. The only network use is the update check and, if you use it, your own ComfyUI.
 
@@ -26,7 +29,7 @@ Deleting a snippet, folder or board is permanent. Back up first if you are unsur
 
 In the app menu (⋯ at the top of the library):
 
-- **Back up…** writes everything to one ZIP file, except comic page images (`comics/renders`), which are large.
+- **Back up…** writes everything to one ZIP file, except comic page images (`comics/renders`), which are large. That includes pictures brought in with Import images, so keep your own copies of those.
 - **Restore backup…** reads a ZIP back in.
 - **Verify backup** checks a ZIP without restoring it.
 
