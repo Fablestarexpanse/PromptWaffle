@@ -2,7 +2,9 @@
 //   eval:<js>   print the value      key:<Key>   press a key      wait:<ms>
 const port = process.env.CDP_PORT || 9333;
 const pages = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
-const ws = new WebSocket(pages.find(p => p.type === 'page').webSocketDebuggerUrl);
+// The Workflow view adds ComfyUI's editor as a second page: take the app's own.
+const own = pages.filter(p => p.type === 'page');
+const ws = new WebSocket((own.find(p => p.url.includes('dioxus')) ?? own[0]).webSocketDebuggerUrl);
 await new Promise(r => ws.onopen = r);
 let id = 0; const waiting = new Map();
 ws.onmessage = m => { const d = JSON.parse(m.data); waiting.get(d.id)?.(d); };
