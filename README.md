@@ -12,7 +12,7 @@ PromptWaffle is a Windows desktop app for building AI image prompts out of reusa
 
 ## Install
 
-There is no installer for 2.x yet; it runs from source. Install [Rust](https://rustup.rs), clone this repository, and double-click `launch.bat`. The first run builds the app. `update.bat` pulls the latest source and rebuilds. PromptWaffle has no updater: it never looks for a new version or installs one by itself.
+There is no installer for 2.x yet; it runs from source. Install [Rust](https://rustup.rs) and [Git](https://git-scm.com), clone this repository, and double-click `launch.bat`. The first run builds the app. `update.bat` pulls the latest source and rebuilds. PromptWaffle has no updater: it never looks for a new version or installs one by itself.
 
 Your data lives in `%APPDATA%\promptwaffle\data\prompt-waffle`, the same folder 1.x used, so an existing library carries over.
 
@@ -34,6 +34,7 @@ The app opens with a short tour that points at each part of the window.
 - **Images**: reference images on the board, and a watched folder that shows the newest picture.
 - **Comic pages**: lay out panels, add library characters and lettering, then copy or generate with the page's prose prompt or Moss layout. Comics are kept as projects: import a script, keep and approve renders per page, letter them in the app or with an image-edit workflow, and export the book as an EPUB, CBZ, PDF or a folder of pictures. The **Assistant** panel writes the script with a local model (Ollama, LM Studio, llama.cpp), revises a page, and on the Prompts board rewrites the prompt or a single card with tasks you can edit as text files; it is off until you turn it on. Also, an outside LLM can write it with the skill in [`skills/promptwaffle-comic-script`](skills/promptwaffle-comic-script/SKILL.md).
 - **ComfyUI**: a node that always holds the open board's prompt, a Generate panel that runs your own workflow, and ComfyUI's editor inside the PromptWaffle window.
+- **Settings**: one dialog for the ComfyUI address, the Assistant, the page format of a new comic, the data folder and backups. Lights on the Generate and Assistant buttons show whether ComfyUI and the model server answer.
 - **Your data stays local**: plain JSON files, no account, no telemetry, backup to a ZIP.
 
 | Wildcard Studio | Character Builder |
@@ -68,9 +69,9 @@ cargo run --release --manifest-path rust/Cargo.toml -p promptwaffle   # run
 npm test                                                              # cargo test
 ```
 
-You need Rust (stable, MSVC toolchain with the Visual Studio C++ build tools) and the WebView2 runtime that Windows 11 already has. `update.bat` also needs Git. Node is needed only for `npm test` and for building the installer (`npm install`, then `npm run build`).
+You need Rust (stable, MSVC toolchain with the Visual Studio C++ build tools) and the WebView2 runtime that Windows 11 already has. `update.bat` also needs Git. Node is needed only for `npm test`.
 
-Windows only for now; macOS and Linux builds have not been tried. Release notes are in [CHANGELOG.md](CHANGELOG.md).
+Windows only for now; macOS and Linux builds have not been tried. What is new in 2.1.0 is in [docs/RELEASE_NOTES_2.1.0.md](docs/RELEASE_NOTES_2.1.0.md); every change is in [CHANGELOG.md](CHANGELOG.md).
 
 For developers: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) says what each crate and file is, [docs/STATUS.md](docs/STATUS.md) says what is unfinished, and [docs/AUDIT_2026-12-11.md](docs/AUDIT_2026-12-11.md) lists known problems.
 

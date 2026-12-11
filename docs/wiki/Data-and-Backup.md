@@ -17,7 +17,7 @@ Paste that into File Explorer's address bar to open it. It is outside the Prompt
 - `comfyui\`: the Generate panel's settings and its workflows
 - `assistant\`: the Assistant panel's settings
 
-Nothing is sent anywhere; there is no account and no telemetry. The only network use is your own ComfyUI and the model server you point the Assistant at, if you use them. PromptWaffle does not look for updates: **⋯ ▸ Get the latest version** opens the releases page in your browser, and `update.bat` gets the newest code when you run from source.
+Nothing is sent anywhere; there is no account and no telemetry. The only network use is your own ComfyUI and the model server you point the Assistant at, if you use them. PromptWaffle does not look for updates: **⋯ ▸ What's new** opens the releases page in your browser, and `update.bat` gets the newest code.
 
 ## Saving
 
@@ -35,6 +35,6 @@ In the app menu (⋯ at the top of the library), and also under **Settings…** 
 
 ## Updates
 
-Run `update.bat`: it pulls the latest source and rebuilds.
+Close PromptWaffle and run `update.bat` in its folder: it pulls the latest source and rebuilds. Your library is not touched.
 
-2.0 reads the same data folder as 1.x (Electron), so an existing library carries over.
+2.x reads the same data folder as 1.x (Electron), so an existing library carries over.

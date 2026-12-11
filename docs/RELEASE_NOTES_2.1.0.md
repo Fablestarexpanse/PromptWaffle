@@ -1,29 +1,30 @@
 # PromptWaffle 2.1.0
 
-PromptWaffle 2 is a rewrite. The app is now a small native Windows program instead of an Electron app, it opens at once, and the installer is under 6 MB. It reads the same library as 1.x, so your snippets, boards, characters and wildcards carry over.
+PromptWaffle 2 is a rewrite. The app is now a small native Windows program instead of an Electron app, and it opens at once. It reads the same library as 1.x, so your snippets, boards, characters and wildcards carry over.
 
 This is the first 2.x release. If you are on 1.5.1, everything below is new to you.
 
 ## Read this first if you are coming from 1.x
 
-- **PromptWaffle no longer updates itself.** It does not look for new versions, download them or run an installer. To get a new version, download it from this page and run it. In the app, **⋯ ▸ Get the latest version** opens this page in your browser.
-- **Your 1.x install will not offer this update.** That is on purpose: nothing installs itself any more. You are reading the only announcement.
-- **Your library is kept.** The installer replaces 1.x in place and uses the same data folder (`%APPDATA%\promptwaffle\data\prompt-waffle`). Make a backup first anyway: in 1.x, use **Export** in the sidebar, which writes all your data to one ZIP file.
-- **The installer is not signed.** Windows SmartScreen will warn that it does not recognise the app. Choose **More info**, then **Run anyway**, if the checksum below matches your download.
-- **Windows only.** macOS and Linux builds are not made for 2.x.
+- **There is no installer for 2.x yet.** It runs from its source folder: you get the code once, and a script builds and starts it. An installer will come when the app has settled.
+- **PromptWaffle no longer updates itself.** It does not look for new versions, download them or run anything by itself. You update it by running `update.bat`.
+- **Your 1.x install will not offer this version.** That is on purpose: nothing installs itself any more. You are reading the only announcement.
+- **Your library is kept.** 2.x uses the same data folder as 1.x (`%APPDATA%\promptwaffle\data\prompt-waffle`), wherever you put the program. Make a backup first anyway: in 1.x, use **Export** in the sidebar, which writes all your data to one ZIP file.
+- **1.x stays installed** until you remove it. Do not run both at once on the same library.
+- **Windows only.** macOS and Linux have not been tried.
 - **The license is now MIT.** Versions up to 1.5.2 were AGPL-3.0.
 
 ## Install
 
-1. Download `PromptWaffle-Setup-2.1.0.exe` below.
-2. Check it if you like: its SHA-256 is
-   `3915365e0eba35a2c80cc21c60c045c157ad258b03cf0d88370d533b7621a9ea`
-   (in PowerShell: `Get-FileHash PromptWaffle-Setup-2.1.0.exe`).
-3. Run it. It installs for your user account and starts the app.
+You need [Rust](https://rustup.rs) (with the Visual Studio C++ build tools it asks for) and [Git](https://git-scm.com). Windows 11 already has the WebView2 runtime the window uses.
 
-It needs the WebView2 runtime, which Windows 11 has. On Windows 10, install it from Microsoft if the window stays blank.
+1. Get the code:
+   ```
+   git clone https://github.com/Fablestarexpanse/PromptWaffle.git
+   ```
+2. Double-click `launch.bat` in the PromptWaffle folder. The first run builds the app, which takes a few minutes. After that it starts at once.
 
-You can also run it from source: install Rust, clone the repository and double-click `launch.bat`. `update.bat` gets the newest code.
+To update later, close PromptWaffle and double-click `update.bat`. It gets the newest code and rebuilds.
 
 ## What is new
 
@@ -85,12 +86,13 @@ One dialog (**⋯ ▸ Settings…**) for the ComfyUI address, the Assistant, the
 
 ## Known limits
 
+- No installer yet: it runs from source, as described above.
 - Backups include pictures you imported into a comic, but not the ones ComfyUI generated.
 - **Replace characters with Ideogram** in the Comic view is early; results vary by page.
 - Some comic features have been tested by script and unit test but not yet by long use: chaptered EPUBs in e-readers, right-to-left pages with model lettering, Moss layout on strip and tall pages.
 
 ## More
 
-- User guide: https://github.com/Fablestarexpanse/PromptWaffle/wiki
+- User guide: https://github.com/Fablestarexpanse/PromptWaffle#user-guide
 - Every change: [CHANGELOG.md](https://github.com/Fablestarexpanse/PromptWaffle/blob/main/CHANGELOG.md)
 - Problems: https://github.com/Fablestarexpanse/PromptWaffle/issues
