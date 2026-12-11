@@ -102,6 +102,8 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ### Changed
 
+- Comic: the **Page** tab is no longer one long list. It shows the page's name and four closed sections (**Layout and format**, **Look**, **Cast**, **Chapter**), each with its current value beside its name. Every control is still there, inside one of them.
+- Comic: step 1 shows the workflow and how many panels are described beside **Generate page**. Prose / Moss layout, the negative prompt, the seed and the **Draw in the art** ticks are together under **Prompt and run**. The **Art only** button is gone: unticking Text and SFX does the same.
 - Comic: **Moss layout** sent to a workflow that loads no Moss model is stopped once with the reason (another model would draw the layout's text as a picture); pressing Generate again sends it anyway. A model counts as Moss when a model file in the workflow has "moss" in its name.
 - Comic: when a workflow has no image size PromptWaffle can set, a notice says the page size was not applied, instead of the picture silently coming out in another shape.
 - Comic wording: the lettering tool and list say **Caption** (as the Panel tab and scripts do) where they said Narration; "take" is now "render" throughout; characters whose comic was deleted are listed under **From a deleted comic**.

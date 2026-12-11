@@ -290,9 +290,7 @@ impl Ui {
             data: Signal::new(data.clone()),
             tree: Signal::new(tree),
             expanded: Signal::new(startup.expanded_folders.iter().cloned().collect()),
-            // With `PW_TEST_SETTINGS` set the app starts with Settings open,
-            // so the dialog can be looked at without a click. As PW_TEST_SHOTS.
-            modal: Signal::new(if std::env::var_os("PW_TEST_SETTINGS").is_some() { Modal::Settings } else { Modal::None }),
+            modal: Signal::new(if test_open("settings") { Modal::Settings } else { Modal::None }),
             menu: Signal::new(None),
             toasts: Signal::new(Vec::new()),
             inline_folder: Signal::new(None),
@@ -331,7 +329,7 @@ impl Ui {
             open_comic: Signal::new(None),
             page_revision: Signal::new(None),
             workflow_view: Signal::new(false),
-            comic_view: Signal::new(false),
+            comic_view: Signal::new(test_open("comic") || test_open("comic-open")),
             history: Signal::new(Vec::new()),
             future: Signal::new(Vec::new()),
             baseline: Signal::new(None),
@@ -655,6 +653,15 @@ pub fn same_path(a: &str, b: &str) -> bool {
 /// "Could not save boards: Access is denied. (os error 5)" becomes
 /// "Could not save boards: Windows denied access. …": the part before the
 /// first ": " says what failed, the OS text after it is replaced.
+/// Whether `PW_TEST_OPEN` names `what`. The variable starts the app on a
+/// view that otherwise takes clicks to reach, so it can be looked at without
+/// any: "settings" (the Settings dialog), "comic" (the Comic view),
+/// "comic-open" (the Comic view with its Page tab's sections open). As
+/// PW_TEST_SHOTS.
+pub fn test_open(what: &str) -> bool {
+    std::env::var("PW_TEST_OPEN").is_ok_and(|named| named == what)
+}
+
 pub fn plain_error(message: String) -> String {
     let Some(at) = message.find("(os error ") else {
         return message;

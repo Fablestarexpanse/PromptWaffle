@@ -394,7 +394,7 @@ const COMIC_STEPS: [(&str, &str); 9] = [
     ("Pages", "These buttons add, duplicate, move and delete a page; the list under them opens one. Page Up and Page Down turn the page."),
     ("Lay out the panels", "In Layout the page is its panels, numbered in reading order. Click a panel to select it and drag its edges to resize it; Add panel and the Split buttons are above. Ready-made layouts are on the right."),
     ("Say what is on the page", "Page holds the format, the layout, the comic's style, the scene and the cast. Panel holds the selected panel's shot and its dialogue, captions and SFX. Output shows the prompt that will be sent."),
-    ("Step 1: the art", "Generate page sends the page to your ComfyUI and keeps the picture as a render. Prose describes the page in words; Moss layout sends the panel boxes too. Comic ▸ Generate all pages does every page that has no render yet."),
+    ("Step 1: the art", "Generate page sends the page to your ComfyUI and keeps the picture as a render. Under Prompt and run, Prose describes the page in words and Moss layout sends the panel boxes too. Comic ▸ Generate all pages does every page that has no render yet."),
     ("Every run is kept", "Each render of the page stays in this strip. Click one to look at it, and Compare puts two side by side."),
     ("Step 2: the lettering", "Place lettering puts the balloons, captions and SFX on the render for you to move and style; Draw as placed makes them part of the picture. Letter with model has an image model redraw them as comic lettering."),
     ("Step 3: approve", "Approve page marks the open render as the one that goes in the book. The count over the pages list says how many pages are approved."),

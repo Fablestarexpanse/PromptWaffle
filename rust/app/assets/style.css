@@ -10646,3 +10646,52 @@ button.comic-page-entry:hover,
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* Comic, Page tab: a folded section's heading, with its current value. */
+.comic-fold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 8px 4px;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.8rem;
+  text-align: left;
+  cursor: pointer;
+}
+.comic-fold:hover {
+  background: var(--bg-hover);
+}
+.comic-fold svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--text-secondary);
+}
+.comic-fold b {
+  flex: none;
+  font-weight: 600;
+}
+.comic-fold span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.comic-run-settings .comic-view-toggle,
+.comic-run-settings .comic-step-options {
+  margin-top: 8px;
+}
+.comic-run-settings + .comic-step,
+.comic-character-swap + .comic-step {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}

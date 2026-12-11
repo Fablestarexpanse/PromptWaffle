@@ -9,4 +9,4 @@
 
 From the builder you can also duplicate or delete a character, copy its prompt, and export it as Markdown.
 
-From **Comic → Page → Art direction**, **New character** opens the same builder. Choose **Save and add to page** to save the character and add them to that page’s cast.
+From **Comic → Page → Cast**, **New character** opens the same builder. Choose **Save and add to page** to save the character and add them to that page’s cast.
