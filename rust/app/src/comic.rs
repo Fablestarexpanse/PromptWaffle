@@ -1091,7 +1091,11 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                         li {
                                             "Choose the ComfyUI workflow that makes the art."
                                             if workflow.is_none() {
-                                                button { class: "control-btn", onclick: move |_| ui.gen.write().open = true, "Choose workflow" }
+                                                for (index, (name, what, _)) in crate::generate::ART_WORKFLOWS.into_iter().enumerate() {
+                                                    button { id: "comicUseBundled{index}", class: "control-btn", title: "{what}. Needs its models in ComfyUI.",
+                                                        onclick: move |_| crate::generate::use_bundled_art(ui, index), "Use {name}" }
+                                                }
+                                                button { class: "control-btn", onclick: move |_| ui.gen.write().open = true, "Choose another" }
                                             }
                                         }
                                         li { "Press " strong { "Generate page" } ". The picture appears here and is kept with the page." }
