@@ -39,13 +39,20 @@ boards/*
 comfyui/
 exports/
 
-# Local tooling
+# Recordings: too big for the repository; the README's pictures are in screenshots/
+*.mp4
+
+# Local tooling: each person's own agent and editor helpers
 /graft/
-.claude/worktrees/
+.agents/
+.claude/
+.codex/
+.impeccable/
 .ignore
 .eslintcache
 
 # Private notes and audits, kept out of the repo
+PRODUCT.md
 CLEANUP_AUDIT.md
 PROJECT_AUDIT_REPORT.md
 KNOWN_ISSUES.md
