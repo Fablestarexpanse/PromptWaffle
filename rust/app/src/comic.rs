@@ -507,10 +507,11 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
         let g = ui.gen.read();
         let comic_run = g.comic_page.as_deref().is_some_and(|id| id == page.read().id());
         let lettering = g.lettering.as_ref().map(|edit| edit.name.clone().unwrap_or_else(|| "Unnamed edit workflow".into()));
-        (g.busy(), g.workflow_label(), lettering, g.settings.seed, g.settings.seed_mode,
+        (g.busy() || g.batch.is_some(), g.workflow_label(), lettering, g.settings.seed, g.settings.seed_mode,
             comic_run, comic_run && g.running.is_some(), g.status.clone(), g.failed)
     };
     let generating = generating || applying();
+    let batch = ui.gen.read().batch;
     let words = prompt.as_ref().map_or(0, |text| text.split_whitespace().count());
     let empty = panel_texts.iter().filter(|p| p.3.trim().is_empty()).count();
     let prompt_meta = match (mode, empty) {
@@ -676,6 +677,41 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                 button { id: "comicImportScript", role: "menuitem",
                                     onclick: move |_| { menu.set(false); importing.set(true); },
                                     "Import script…" }
+                                button { id: "comicGenerateAll", role: "menuitem",
+                                    disabled: generating || names.read().is_empty(),
+                                    title: "Make art for every page that has no render yet, one page after another",
+                                    onclick: move |_| {
+                                        menu.set(false);
+                                        if page.peek().id().is_empty() {
+                                            page.write().ensure_id();
+                                        }
+                                        let data = scope.peek().clone();
+                                        if let Err(e) = comic::save_page(&data, &page.peek()) {
+                                            return ui.toast("error", format!("The page could not be saved: {e}"));
+                                        }
+                                        names.set(page_names());
+                                        let mode = if *output.peek() == Output::Moss { Output::Moss } else { Output::Art };
+                                        let (waiting, left_out) = comic::art_queue(&data, mode, &shared.peek().style, &people.peek());
+                                        let skipped = match left_out.as_slice() {
+                                            [] => String::new(),
+                                            [(name, why)] => format!(" {name} is left out: {why}."),
+                                            [(name, why), ..] => format!(" {} pages are left out ({name}: {why}).", left_out.len()),
+                                        };
+                                        if waiting.is_empty() {
+                                            return ui.toast("info", format!("No page is waiting for art.{skipped} Pages that have a render are generated one at a time."));
+                                        }
+                                        let workflow = ui.gen.peek().workflow_label().unwrap_or_else(|| "no workflow yet".into());
+                                        let kind = if mode == Output::Moss { "Moss layout" } else { "Prose" };
+                                        ui.modal.set(Modal::Confirm {
+                                            title: "Generate all pages".into(),
+                                            message: format!("Make {kind} art for {} {} with no render yet, one after another? Each is one run of {workflow}.{skipped}", waiting.len(), if waiting.len() == 1 { "page" } else { "pages" }),
+                                            confirm: "Generate".into(),
+                                            action: Pending::DeleteComicPage(EventHandler::new(move |_| {
+                                                crate::generate::generate_comic_pages(ui, data.clone(), mode, waiting.clone());
+                                            })),
+                                        });
+                                    },
+                                    "Generate all pages…" }
                                 button { id: "comicImportImages", role: "menuitem",
                                     title: "Add finished pictures as pages of this comic, in file-name order",
                                     onclick: move |_| {
@@ -851,6 +887,12 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                     }
                 }
                 span { id: "comicApprovalCount", "{approved_pages}/{shown_pages} approved" }
+                if let Some((at, of)) = batch {
+                    div { id: "comicBatch", class: "comic-batch", role: "status",
+                        span { "Generating page {at} of {of}" }
+                        button { class: "control-btn", title: "Stop after dropping the page being made", onclick: move |_| crate::generate::cancel(ui), "Stop" }
+                    }
+                }
                 select {
                     id: "comicPageSelect",
                     class: "comic-select comic-page-picker",

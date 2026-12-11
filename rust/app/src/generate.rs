@@ -41,6 +41,9 @@ pub struct Gen {
     submitting: bool,
     /// The id of the run being waited for.
     pub running: Option<String>,
+    /// A run of several comic pages one after another: the page it is on
+    /// (from 1) and how many there are. Cleared when it ends or is stopped.
+    pub batch: Option<(usize, usize)>,
     /// Origin of the current or most recently submitted comic run.
     pub comic_page: Option<String>,
     /// Page and render identifiers for the most recent image saved to a page.
@@ -578,6 +581,43 @@ pub fn generate_comic(mut ui: Ui, data: std::path::PathBuf, page: String, output
     }));
 }
 
+/// Generate art for each page in turn, one run at a time. It stops at the
+/// first run that fails, and when the user stops it.
+pub(crate) fn generate_comic_pages(mut ui: Ui, data: std::path::PathBuf, output: Output, pages: Vec<(pw_core::comic::Page, String)>) {
+    if pages.is_empty() || ui.gen.peek().busy() || ui.gen.peek().batch.is_some() {
+        return;
+    }
+    let total = pages.len();
+    ui.gen.write().batch = Some((1, total));
+    dioxus::core::Runtime::current().spawn(ui.gen.origin_scope(), async move {
+        let idle = move || async move {
+            while ui.gen.peek().busy() {
+                tokio::time::sleep(Duration::from_millis(400)).await;
+            }
+        };
+        for (at, (page, prompt)) in pages.into_iter().enumerate() {
+            if ui.gen.peek().batch.is_none() {
+                return;
+            }
+            ui.gen.write().batch = Some((at + 1, total));
+            generate_comic(ui, data.clone(), page.id().to_string(), output, prompt, page.art_pass(), page.negative_prompt.clone());
+            // Not sent at all: the reason is already in the status line.
+            let sent = ui.gen.peek().busy();
+            idle().await;
+            if ui.gen.peek().batch.is_none() {
+                return;
+            }
+            if !sent || ui.gen.peek().failed {
+                ui.gen.write().batch = None;
+                let why = ui.gen.peek().status.clone();
+                return say(ui, format!("Stopped at {} ({} of {total}). {why}", page.name, at + 1), true);
+            }
+        }
+        ui.gen.write().batch = None;
+        say(ui, format!("Art made for {total} {}.", if total == 1 { "page" } else { "pages" }), false);
+    });
+}
+
 pub(crate) fn letter_comic(ui: Ui, data: std::path::PathBuf, page: String, render: String, prompt: String) {
     queue_prompt(ui, || prompt, "There is no lettering to add to this render.", Some(ComicRun {
         data, page, output: Output::LetteringEdit, art_pass: None, input_render: Some(render), negative_prompt: None, swap: None,
@@ -847,6 +887,9 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
 
 /// Stop waiting, and tell ComfyUI to drop the run (queued or running).
 pub(crate) fn cancel(mut ui: Ui) {
+    if ui.gen.peek().batch.is_some() {
+        ui.gen.write().batch = None;
+    }
     let Some(id) = ui.gen.write().running.take() else {
         return;
     };
