@@ -163,6 +163,14 @@ impl Store {
         fs::rename(&tmp, path)
     }
 
+    /// Copies `path` to `<name>.damaged.json` beside it, so a file the app
+    /// could not read is still there after the app writes a new one.
+    pub(crate) fn set_aside(path: &Path) -> Result<PathBuf> {
+        let to = path.with_extension("damaged.json");
+        fs::copy(path, &to)?;
+        Ok(to)
+    }
+
     pub(crate) fn read_object(path: &Path) -> Result<Map<String, Value>> {
         match serde_json::from_str(&fs::read_to_string(path)?)? {
             Value::Object(map) => Ok(map),

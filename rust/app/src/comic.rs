@@ -283,6 +283,13 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
         rail_version.read();
         comic::renders(&scope.read(), &page_id.read())
     });
+    // Page and layout files that are there but cannot be read: said under
+    // the page count, so a page that is not listed is not taken for deleted.
+    let unreadable = use_memo(move || {
+        rail_version.read();
+        names.read();
+        comic::unreadable(&scope.read())
+    });
     let page_rail = use_memo(move || {
         last_render.read();
         rail_version.read();
@@ -973,6 +980,19 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                     }
                 }
                 span { id: "comicApprovalCount", "{approved_pages}/{shown_pages} approved" }
+                if !unreadable.read().is_empty() {
+                    div { id: "comicUnreadable", class: "comic-unreadable", role: "status",
+                        if unreadable.read().len() == 1 {
+                            strong { "1 file could not be read" }
+                            " and is not shown here: "
+                        } else {
+                            strong { "{unreadable.read().len()} files could not be read" }
+                            " and are not shown here: "
+                        }
+                        {unreadable.read().join(", ")}
+                        ". Nothing was deleted: look in this comic's folder."
+                    }
+                }
                 if let Some((at, of)) = batch {
                     div { id: "comicBatch", class: "comic-batch", role: "status",
                         span { "Generating page {at} of {of}" }

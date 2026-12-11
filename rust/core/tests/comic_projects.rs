@@ -525,3 +525,31 @@ fn a_copy_of_a_copy_is_numbered_not_named_copy_copy() {
     comic::rename_page(data, &mut named, "Chapter 2").unwrap();
     assert_eq!(comic::duplicate_page(data, &named).unwrap().name, "Chapter 2 copy");
 }
+
+#[test]
+fn a_page_file_that_cannot_be_read_is_listed_and_never_written_over() {
+    let library = tempfile::tempdir().unwrap();
+    let data = library.path();
+    let first = comic::Page::new("Page 1", comic::first_layout(data));
+    comic::save_page(data, &first).unwrap();
+    // "Page 2" was cut off mid-write.
+    std::fs::write(data.join("comics/pages/Page 2.json"), "{\"name\": \"Page 2\", \"scene\": \"the storm\"").unwrap();
+    std::fs::create_dir_all(data.join("comics/layouts")).unwrap();
+    std::fs::write(data.join("comics/layouts/Mine.json"), "not json").unwrap();
+
+    // It is not among the pages, and it is reported.
+    assert_eq!(comic::pages(data).len(), 1);
+    assert_eq!(comic::unreadable(data), ["pages/Page 2.json", "layouts/Mine.json"]);
+
+    // A new page skips its number, and a copy or an import cannot take its file.
+    assert_eq!(comic::new_page(data, &first).unwrap().name, "Page 3");
+    let kept = std::fs::read_to_string(data.join("comics/pages/Page 2.json")).unwrap();
+    assert!(kept.contains("the storm"));
+
+    // Saving a page under that very name keeps the old file beside it.
+    comic::save_page(data, &comic::Page::new("Page 2", comic::first_layout(data))).unwrap();
+    let aside = std::fs::read_to_string(data.join("comics/pages/Page 2.damaged.json")).unwrap();
+    assert!(aside.contains("the storm"));
+    assert_eq!(comic::pages(data).len(), 3);
+    assert_eq!(comic::unreadable(data), ["pages/Page 2.damaged.json", "layouts/Mine.json"]);
+}

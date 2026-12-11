@@ -227,3 +227,35 @@ fn the_starter_library_opens_on_its_example_board() {
         "{text}"
     );
 }
+
+#[test]
+fn a_damaged_state_file_is_set_aside_and_saving_works_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    fs::create_dir_all(d.join("boards")).unwrap();
+    // Cut off mid-write: both files hold the user's boards but neither parses.
+    fs::write(d.join("boards/app-state.json"), "{\"boards\": [{\"id\": \"b1\", \"name\": \"Mine\"").unwrap();
+    fs::write(d.join("boards/boards.json"), "[{\"id\": \"b1\", \"name\": \"Mine\"").unwrap();
+
+    assert_eq!(pw_core::board::set_aside_damaged(d).unwrap(), ["app-state.json", "boards.json"]);
+    for name in ["app-state.damaged.json", "boards.damaged.json"] {
+        assert!(fs::read_to_string(d.join("boards").join(name)).unwrap().contains("Mine"), "{name}");
+    }
+    assert!(!d.join("boards/app-state.json").exists());
+    load(d).save(d, "board-default", false).unwrap();
+    // The new files are sound: nothing more to set aside.
+    assert!(pw_core::board::set_aside_damaged(d).unwrap().is_empty());
+}
+
+#[test]
+fn a_state_file_with_a_wrong_shape_counts_as_damaged() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    write(d, "boards/app-state.json", &json!({"boards": [], "settings": "none"}));
+    assert_eq!(pw_core::board::damaged_in(d), ["app-state.json"]);
+    // Left in place, the file makes every save fail.
+    assert!(load(d).save(d, "board-default", false).is_err());
+    // A missing file is a first run, not damage.
+    let fresh = tempfile::tempdir().unwrap();
+    assert!(pw_core::board::set_aside_damaged(fresh.path()).unwrap().is_empty());
+}
