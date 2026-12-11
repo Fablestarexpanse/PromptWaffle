@@ -41,6 +41,10 @@ The app opens with a short tour that points at each part of the window.
 |---|---|
 | ![Wildcard Studio](screenshots/v2-wildcard-studio.png) | ![Character Builder](screenshots/v2-character-builder.png) |
 
+The Comic view, with a generated page:
+
+![Comic view](screenshots/v2-comic.png)
+
 ## ComfyUI
 
 1. Double-click `install-comfyui-node.bat`, paste your ComfyUI folder when asked, and restart ComfyUI.
