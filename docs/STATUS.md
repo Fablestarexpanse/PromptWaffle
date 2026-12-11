@@ -35,7 +35,7 @@ Each of these passes its unit tests, or was read, but nobody has done it by hand
 1. (Updater: removed 2026-12-11, so B2, B3 and B4 no longer apply. The installer itself is still unsigned: Windows SmartScreen will warn on it.)
 2. Damaged files are skipped or reset without telling the user (B5, B6).
 3. Status lights and lost-run detection were built 2026-12-11 (S1, S3, S4). Only the toolbar lights were seen working; the panel wording, the Workflow bar and a lost run were not tried.
-4. Three `serde_json` advisories fixed by `cargo update -p serde_json -p serde` (B7).
+4. (The three `serde_json` advisories, B7: fixed 2026-12-11 by updating it. `cargo audit` still lists five warnings, none a vulnerability, all in crates the UI toolkit brings in: fxhash, paste and proc-macro-error unmaintained; glib and rand 0.7 unsound.)
 
 ## Planned, not started
 

@@ -88,6 +88,7 @@ The first version with the Comic view, the Assistant and Settings. 2.0.0 was the
 
 ### Fixed
 
+- Security: the JSON library (`serde_json`) is updated past three advisories under which a deliberately malformed file could crash the app.
 - Assistant: when no model server answers, the message says so in plain words instead of showing the Windows error number.
 - Comic: Escape closes the **Comic ▾** menu and its New / Rename box, and the arrow keys move through the menu.
 - Escape steps back out of Compare, Place lettering and Final proof, and hides the Generate or Assistant panel. While you type in a text box it does neither, unless the box is inside that panel.
