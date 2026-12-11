@@ -9,6 +9,7 @@ pub mod characters;
 pub mod color;
 pub mod comfy;
 pub mod comic;
+pub mod comic_book;
 pub mod comic_projects;
 pub mod comic_script;
 pub mod comic_styles;

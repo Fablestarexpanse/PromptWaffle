@@ -6,6 +6,7 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ### Added
 
+- Comic **Final proof** view: every page at once to reorder, note and approve, book details (title, author, series, issue, summary, reading direction), and export as EPUB, CBZ with ComicInfo.xml, PDF or a folder of numbered pictures.
 - Quieter, prompt-first layout: one-row toolbar, prompt docked under the board.
 - Cards snap into chains; a chain is one phrase in the prompt and moves as one.
 - **Merge** on the joint between two snapped cards makes them one card and one new snippet in **Merged Snippets**.

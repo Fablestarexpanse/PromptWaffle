@@ -192,3 +192,123 @@ fn finished_images_become_pages_after_the_ones_already_there() {
     let (made, skipped) = comic::import_images(&scope, &[folder.path().join("missing.png")]).unwrap();
     assert!(made.is_empty() && skipped.len() == 1);
 }
+
+#[test]
+fn the_book_is_bundled_in_every_format_with_its_details() {
+    use pw_core::comic_book::{self, Format};
+    use std::io::Read;
+    let library = tempfile::tempdir().unwrap();
+    let id = projects::create(library.path(), "Working title").unwrap();
+    let scope = projects::data_for(library.path(), &id).unwrap();
+    let first = comic::load_page(&scope);
+    comic::save_page(&scope, &first).unwrap();
+    let second = comic::new_page(&scope, &first).unwrap();
+    let out = tempfile::tempdir().unwrap();
+
+    // A page with no picture refuses, and names the page.
+    let refused = comic_book::export(&scope, "Working title", &out.path().join("no.epub"), Format::Epub).unwrap_err();
+    assert!(refused.to_string().contains("has no picture"), "{refused}");
+    assert!(!out.path().join("no.epub").exists() && !out.path().join("no.epub.part").exists());
+
+    let picture = |width, height| {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(width, height, image::Rgb([200, 30, 30]))
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        png.into_inner()
+    };
+    comic::save_render(&scope, first.id(), comic::Output::Art, "a", 1, None, &picture(30, 40)).unwrap();
+    comic::save_render(&scope, second.id(), comic::Output::Art, "b", 2, None, &picture(60, 40)).unwrap();
+    let mut shared = comic::load_comic(&scope);
+    shared.book = comic::Book {
+        title: "Tea & <Thunder>".into(),
+        author: "R. Ó".into(),
+        series: "Clockwitch".into(),
+        issue: "2".into(),
+        summary: String::new(),
+        rtl: true,
+    };
+    comic::save_comic(&scope, &shared).unwrap();
+    // Nothing approved: the pages are exported all the same.
+    assert!(comic_book::proof(&scope).iter().all(|page| !page.approved && page.render.is_some()));
+
+    let read = |archive: &mut zip::ZipArchive<std::fs::File>, name: &str| {
+        let mut text = String::new();
+        archive.by_name(name).unwrap().read_to_string(&mut text).unwrap();
+        text
+    };
+    let epub = out.path().join("book.epub");
+    assert_eq!(comic_book::export(&scope, "Working title", &epub, Format::Epub).unwrap(), 2);
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(&epub).unwrap()).unwrap();
+    {
+        let mimetype = archive.by_index(0).unwrap();
+        assert_eq!(mimetype.name().unwrap(), "mimetype");
+        assert_eq!(mimetype.compression(), zip::CompressionMethod::Stored);
+    }
+    let opf = read(&mut archive, "OEBPS/content.opf");
+    for expected in [
+        "<dc:title>Tea &amp; &lt;Thunder&gt;</dc:title>",
+        "<dc:creator>R. Ó</dc:creator>",
+        "property=\"group-position\">2<",
+        "page-progression-direction=\"rtl\"",
+        "pre-paginated",
+        "href=\"i0002.png\"",
+    ] {
+        assert!(opf.contains(expected), "{expected} missing from {opf}");
+    }
+    assert!(!opf.contains("dc:description"));
+    assert!(read(&mut archive, "OEBPS/p0002.xhtml").contains("width=60, height=40"));
+    assert!(read(&mut archive, "OEBPS/nav.xhtml").contains("p0001.xhtml"));
+
+    let cbz = out.path().join("book.cbz");
+    comic_book::export(&scope, "Working title", &cbz, Format::Cbz).unwrap();
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(&cbz).unwrap()).unwrap();
+    let info = read(&mut archive, "ComicInfo.xml");
+    assert!(info.contains("<Series>Clockwitch</Series>") && info.contains("<PageCount>2</PageCount>"));
+    assert!(info.contains("<Manga>YesAndRightToLeft</Manga>") && archive.by_name("0002.png").is_ok());
+
+    let pdf = out.path().join("book.pdf");
+    comic_book::export(&scope, "Working title", &pdf, Format::Pdf).unwrap();
+    let bytes = std::fs::read(&pdf).unwrap();
+    let find = |needle: &[u8]| bytes.windows(needle.len()).rposition(|window| window == needle);
+    assert!(bytes.starts_with(b"%PDF-1.7") && find(b"/Count 2").is_some() && bytes.ends_with(b"%%EOF\n"));
+    // The cross-reference table points at each object.
+    let number = |at: usize, len: usize| std::str::from_utf8(&bytes[at..at + len]).unwrap().trim().parse::<usize>().unwrap();
+    let start = find(b"startxref\n").unwrap() + 10;
+    let table = number(start, bytes.len() - start - 6);
+    assert!(bytes[table..].starts_with(b"xref\n0 10\n"));
+    // Twenty bytes a row, after the table's two heading lines and the free row.
+    let fourth = number(table + 10 + 20 * 4, 10);
+    assert!(bytes[fourth..].starts_with(b"4 0 obj\n<< /Type /Page "));
+
+    let folder = out.path().join("pages");
+    comic_book::export(&scope, "Working title", &folder, Format::Folder).unwrap();
+    assert!(folder.join("0001.png").is_file() && folder.join("0002.png").is_file());
+
+    // With no title of its own the book takes the comic's.
+    shared.book.title.clear();
+    comic::save_comic(&scope, &shared).unwrap();
+    comic_book::export(&scope, "Working title", &cbz, Format::Cbz).unwrap();
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(&cbz).unwrap()).unwrap();
+    assert!(read(&mut archive, "ComicInfo.xml").contains("<Title>Working title</Title>"));
+}
+
+#[test]
+fn a_page_is_dropped_into_any_place_in_the_order() {
+    let library = tempfile::tempdir().unwrap();
+    let id = projects::create(library.path(), "Order").unwrap();
+    let scope = projects::data_for(library.path(), &id).unwrap();
+    let first = comic::load_page(&scope);
+    comic::save_page(&scope, &first).unwrap();
+    comic::new_page(&scope, &first).unwrap();
+    comic::new_page(&scope, &first).unwrap();
+    let names = |scope: &std::path::Path| comic::pages(scope).into_iter().map(|page| page.name).collect::<Vec<_>>();
+    assert_eq!(names(&scope), ["Page 1", "Page 2", "Page 3"]);
+    let order = comic::placed_order(&scope, "Page 3", 0).unwrap().unwrap();
+    let mut shared = comic::load_comic(&scope);
+    shared.order = order;
+    comic::save_comic(&scope, &shared).unwrap();
+    assert_eq!(names(&scope), ["Page 3", "Page 1", "Page 2"]);
+    assert!(comic::placed_order(&scope, "Page 3", 0).unwrap().is_none());
+    assert!(comic::placed_order(&scope, "Page 3", 9).unwrap().is_none());
+}

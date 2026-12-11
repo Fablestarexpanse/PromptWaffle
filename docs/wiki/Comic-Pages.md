@@ -182,3 +182,19 @@ If you already have finished pictures, open the **Comic** menu and choose **Impo
 The arrows beside **Pages** move the open page one place earlier or later. The order is kept with the comic and is the order of an export. A new page goes to the end.
 
 The two arrows beside **Layout** and **Render** undo and redo changes to the open page: panel moves and splits, shot text, lettering, and the layout. **Ctrl+Z** and **Ctrl+Y** do the same when you are not typing in a text box. The history is kept while the page is open and holds 50 steps. Renaming, moving or deleting a page is not undone.
+
+## Final proof
+
+**Final proof**, beside **Place lettering** in the top bar, shows every page of the comic at once, each with the picture an export would use: the approved or preferred render, or the newest one.
+
+- **Order.** Drag a page onto another to move it there, or pick a page and use **Earlier** and **Later**.
+- **Notes.** Pick a page and write under it. A note is for you: it is never drawn on the page and never exported. A page with a note shows a small mark.
+- **Approve.** **Approve page** approves the picture shown. **Open page** (or a double-click) goes back to that page in the editor.
+- **Book details.** Title, author, series, issue, summary and whether pages turn right to left. All are optional; with no title the comic's own name is used.
+- **Bundle.** Choose a format and **Export book**:
+  - **EPUB**: a fixed-layout e-book, one page a screen, for e-readers, phones and tablets.
+  - **CBZ**: a comic archive with a `ComicInfo.xml`, so reader apps show the details.
+  - **PDF**: one page a sheet at 300 to the inch. Pictures are stored as high-quality JPEG to keep the file small.
+  - **Image folder**: numbered pictures in a folder named after the book, made inside the folder you pick.
+
+A page that is not approved is exported all the same, and the view says which ones are not. A page with no picture at all stops the export and is named. The **Export draft** and **Export approved** entries in the Comic menu still make a plain CBZ.

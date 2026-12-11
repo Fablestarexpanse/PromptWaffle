@@ -3472,6 +3472,7 @@ version = "2.0.0"
 dependencies = [
  "base64 0.22.1",
  "dirs 7.0.0",
+ "image",
  "regex",
  "serde",
  "serde_json",

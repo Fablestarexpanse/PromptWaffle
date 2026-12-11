@@ -78,6 +78,9 @@ pub struct Page {
     pub preferred_render: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     approval: Option<PageApproval>,
+    /// A proofing note to oneself. It is never drawn or exported.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -283,6 +286,29 @@ pub struct Comic {
     /// listed follow, by name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub order: Vec<String>,
+    /// What a reader's library shows for the exported book.
+    #[serde(default, skip_serializing_if = "Book::is_empty")]
+    pub book: Book,
+}
+
+/// Details written into an exported book. Every one is optional; the
+/// comic's own title stands in for an empty `title`.
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Book {
+    pub title: String,
+    pub author: String,
+    pub series: String,
+    pub issue: String,
+    pub summary: String,
+    /// Pages turn right to left, as in manga.
+    pub rtl: bool,
+}
+
+impl Book {
+    fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 impl Page {
@@ -301,6 +327,7 @@ impl Page {
             art_sfx: false,
             preferred_render: None,
             approval: None,
+            note: String::new(),
         }
     }
 
@@ -1113,6 +1140,18 @@ pub fn moved_order(data: &Path, name: &str, earlier: bool) -> std::io::Result<Op
     let to = if earlier { at.checked_sub(1) } else { Some(at + 1).filter(|&to| to < all.len()) };
     let Some(to) = to else { return Ok(None) };
     all.swap(at, to);
+    Ok(Some(ids(data, all)?))
+}
+
+/// The reading order with page `name` moved to place `to`, counted from 0.
+pub fn placed_order(data: &Path, name: &str, to: usize) -> std::io::Result<Option<Vec<String>>> {
+    let mut all = pages(data);
+    let Some(at) = all.iter().position(|p| p.name == name) else { return Ok(None) };
+    if to == at || to >= all.len() {
+        return Ok(None);
+    }
+    let page = all.remove(at);
+    all.insert(to, page);
     Ok(Some(ids(data, all)?))
 }
 
