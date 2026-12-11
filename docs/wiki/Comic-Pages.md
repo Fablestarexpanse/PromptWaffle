@@ -10,6 +10,12 @@ The page is 1024 × 1536, a 2:3 sheet. Each panel shows its number in reading or
 - Click a panel, then drag one of its eight handles to resize it.
 - Edges snap to the page margin, to other panels' edges and to one gutter away from them. Hold **Alt** to place a panel freely.
 
+## Trash
+
+Deleting a page, a render, a saved layout or a whole comic moves it to a trash; nothing is removed yet. **Comic ▸ Trash…** lists what is there, newest first. **Put back** returns a thing to where it was: a page comes back with its renders and its place in the order. If something else has taken its name since, rename that first. A render can only go back to a page that exists, so put the page back before its render.
+
+**Empty trash…** asks once more, then removes everything in the list for good. The trash is the folder `comics/trash` in the library (and in each comic's own folder for its pages and renders); it takes disk space until it is emptied, and backups leave it out.
+
 ## Reading direction
 
 **Read right to left**, under **Page layout**, numbers the panels of each tier from the right, as in manga. Tiers still run top to bottom. Panel numbers, the exported script, the art prompt and the lettering order all follow. Nothing moves on the page: each box keeps its place and its text, so tick it before writing the shots, or check the numbers after. **New page** and **Duplicate page** keep the choice, and so does a change of layout or format.
