@@ -36,8 +36,13 @@ fs.mkdirSync(path.join(STAGE, 'resources'), { recursive: true });
 // electron-builder's NSIS script starts and closes "<productName>.exe".
 fs.copyFileSync(path.join(RUST, 'target', 'release', 'promptwaffle.exe'), path.join(STAGE, 'PromptWaffle.exe'));
 // The first-run seed data (see bundled_dir in rust/app/src/main.rs).
+// boards/app-state.json is the builder's own UI state (git ignores it): shipped,
+// it marks the tour as seen and restores their open board for every new user.
 for (const folder of SEED)
-  fs.cpSync(path.join(ROOT, folder), path.join(STAGE, 'resources', folder), { recursive: true });
+  fs.cpSync(path.join(ROOT, folder), path.join(STAGE, 'resources', folder), {
+    recursive: true,
+    filter: (source) => path.basename(source) !== 'app-state.json',
+  });
 
 console.log('electron-builder --prepackaged (NSIS)');
 execFileSync(

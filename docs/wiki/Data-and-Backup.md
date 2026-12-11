@@ -13,11 +13,11 @@ Paste that into File Explorer's address bar to open it. It is outside the Prompt
 - `snippets\`: your snippets, folders and board files (JSON)
 - `boards\`: which cards are on each board, and settings
 - `wildcards\`, `profiles\`: Wildcard Studio's lists and profiles
-- `comics\`: comic pages, saved layouts, lettering styles and renders; each comic after the first is under `comics\projects\`
+- `comics\`: comic pages, saved layouts, lettering styles and renders; each comic after the first is under `comics\projects\`, and deleted comic things wait in `comics\trash\` until the trash is emptied
 - `comfyui\`: the Generate panel's settings and its workflows
 - `assistant\`: the Assistant panel's settings
 
-Nothing is sent anywhere; there is no account and no telemetry. The only network use is the update check and, if you use it, your own ComfyUI.
+Nothing is sent anywhere; there is no account and no telemetry. The only network use is the update check and, if you use them, your own ComfyUI and the model server you point the Assistant at.
 
 ## Saving
 

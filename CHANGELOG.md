@@ -80,6 +80,10 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ### Fixed
 
+- The installer no longer ships the builder's own `boards/app-state.json` in the starter library. With it, a new install was marked as having seen the first-run tour, so new users never did.
+- Removing a reference image from a board only deletes a file inside the library. A board restored from someone else's backup could name a file anywhere on the disk.
+- When ComfyUI or the model server is not running, the message says nothing is answering at that address and to check the program is running, instead of "check your internet connection".
+- In the Workflow view, the Import script, Trash and Assistant dialogs no longer open behind the ComfyUI editor.
 - Comic: a `comic.json` that cannot be read is kept as `comic.damaged.json` instead of being overwritten with an empty comic.
 - Comic: the page count no longer reads 0/0 while a new comic's first page is on screen.
 - A new snippet's card and a character added from Character Builder landed on top of cards already on the board; they now take the first free spot, as a click in the library does.

@@ -15,7 +15,7 @@ Your data is kept outside that folder: see [Data and Backup](Data-and-Backup).
 ## The window
 
 - **Library** (left): search box, tag chips, your boards, then your snippets in folders. Snippets outside any folder are listed under "Not in a folder".
-- **Toolbar** (top): Prompts / Workflow switch, New board, the board picker, Clear, Characters, Wildcards, Add image, Watch folder, Generate, View.
+- **Toolbar** (top): Prompts / Comic / Workflow switch, New board, the board picker, Clear, Characters, Wildcards, Add image, Watch folder, Generate, View.
 - **Board** (middle): the cards of the board you have open.
 - **Prompt** (bottom): the text the board makes, with Copy.
 
