@@ -42,7 +42,12 @@ pub struct Reply {
     card: bool,
     /// The id of the card that answer was written for and can replace.
     target: Option<String>,
+    /// A list of findings to read: nothing to import, apply or add.
+    note: bool,
 }
+
+/// The `task` that checks the open page's render against its script.
+const CHECK: &str = "check render";
 
 /// The `task` that revises the open page.
 const REVISE: &str = "revise page";
@@ -284,6 +289,71 @@ fn open_page(library: &std::path::Path) -> Option<(String, usize, String)> {
     Some((page.id().to_string(), page.layout.panels.len(), script))
 }
 
+/// The render the open page shows (the chosen one, else the newest), as a
+/// `data:` URL for a vision model.
+fn open_render(library: &std::path::Path) -> Option<String> {
+    use base64::Engine;
+    let data = comic_projects::data_for(library, &comic_projects::active(library))?;
+    let page = pw_core::comic::load_page(&data);
+    let id = page.preferred_render.clone().or_else(|| pw_core::comic::renders(&data, page.id()).first().map(|render| render.id.clone()))?;
+    let (file, mime) = pw_core::comic::render_image(&data, page.id(), &id)?;
+    Some(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(std::fs::read(file).ok()?)))
+}
+
+/// Ask the server to unload `model`, freeing its memory. LM Studio and
+/// Ollama each have their own way; other servers have none.
+pub(crate) fn unload(address: &str, model: &str) -> Result<&'static str, String> {
+    let root = assistant::server_root(address);
+    let key = key_for(address);
+    let json_of = |sent: Result<ureq::http::Response<ureq::Body>, ureq::Error>| sent.ok().and_then(|mut r| r.body_mut().read_to_string().ok()).and_then(|text| serde_json::from_str::<Value>(&text).ok());
+    let get = |path: &str| {
+        let ask = agent().get(&format!("{root}{path}"));
+        json_of(match &key { Some(key) => ask.header("Authorization", format!("Bearer {key}")).call(), None => ask.call() })
+    };
+    let post = |path: &str, body: Value| {
+        let ask = agent().post(&format!("{root}{path}")).header("Content-Type", "application/json");
+        json_of(match &key { Some(key) => ask.header("Authorization", format!("Bearer {key}")).send(body.to_string()), None => ask.send(body.to_string()) })
+    };
+    // LM Studio lists what is loaded and unloads by instance.
+    if let Some(listed) = get("/api/v1/models").filter(|listed| listed["models"].is_array()) {
+        let instances = assistant::loaded_instances(&listed, model);
+        if instances.is_empty() {
+            return Ok("The model was not loaded.");
+        }
+        for instance in instances {
+            let answer = post("/api/v1/models/unload", serde_json::json!({"instance_id": instance})).ok_or("The server did not answer the request to unload.")?;
+            if let Some(problem) = answer["error"]["message"].as_str() {
+                return Err(problem.to_string());
+            }
+        }
+        return Ok("Model unloaded. The next request loads it again.");
+    }
+    // Ollama unloads a model asked to stay loaded for no time.
+    match post("/api/generate", serde_json::json!({"model": model, "keep_alive": 0})) {
+        Some(answer) if answer.get("done").is_some() => Ok("Model unloaded. The next request loads it again."),
+        _ => Err("This server has no way to unload a model that PromptWaffle knows; LM Studio and Ollama do.".into()),
+    }
+}
+
+/// For Generate: the server and model to unload first, when the user asked
+/// for that and no answer is being written.
+pub(crate) fn unload_before_generate(ui: Ui) -> Option<(String, String)> {
+    let a = ui.assistant.peek();
+    (a.settings.enabled && a.settings.unload && !a.busy && !a.settings.model.is_empty()).then(|| (a.settings.address.clone(), a.settings.model.clone()))
+}
+
+fn unload_now(ui: Ui) {
+    let (address, model) = { let a = ui.assistant.peek(); (a.settings.address.clone(), a.settings.model.clone()) };
+    say(ui, "Asking the server to unload the model…", false);
+    spawn(async move {
+        match tokio::task::spawn_blocking(move || unload(&address, &model)).await {
+            Ok(Ok(done)) => say(ui, done, false),
+            Ok(Err(e)) => say(ui, e, true),
+            Err(e) => say(ui, e.to_string(), true),
+        }
+    });
+}
+
 /// "2 pages · 7 panels" for a script the importer reads, else its refusal.
 /// A revision must also be one page with `revising` panels.
 fn check(script: &str, revising: Option<usize>) -> Result<String, String> {
@@ -341,8 +411,14 @@ fn send(mut ui: Ui, text: String) {
     };
     let target = card.map(|(id, _)| id);
     // A task on the prompt needs no words of the user's own.
+    let checking = chosen == CHECK && *ui.comic_view.peek();
+    let picture = if checking { open_render(&ui.data.peek()) } else { None };
+    if checking && picture.is_none() {
+        return say(ui, "This page has no render to check. Generate or import one first.", true);
+    }
     let text = match text.trim() {
         "" if on_prompt.is_some() => "Go ahead.".to_string(),
+        "" if checking => "Check the page.".to_string(),
         text => text.to_string(),
     };
     let rules = assistant::script_rules(&ui.data.peek());
@@ -352,6 +428,7 @@ fn send(mut ui: Ui, text: String) {
         looks(&ui.data.peek()).into_iter().find(|(known, ..)| *known == id).map_or_else(String::new, |(.., look)| look)
     };
     let revising = (chosen == REVISE && *ui.comic_view.peek()).then(|| open_page(&ui.data.peek())).flatten();
+    let page_script = if checking { open_page(&ui.data.peek()).map(|(.., script)| script).unwrap_or_default() } else { String::new() };
     let (address, model, mut messages, run) = {
         let mut a = ui.assistant.write();
         if text.is_empty() || a.busy || !a.settings.enabled {
@@ -370,18 +447,23 @@ fn send(mut ui: Ui, text: String) {
         a.status = "Writing…".into();
         a.failed = false;
         let mut instructions = match &on_prompt {
+            _ if checking => assistant::render_check_instructions(&page_script),
             Some(task) => assistant::task_instructions(task, &prompt),
             None => rules + &assistant::library_note(&cast, &look),
         };
         if let Some((_, panels, script)) = &revising {
             instructions.push_str(&assistant::revision_note(script, *panels));
         }
-        let mut messages = vec![Message { role: "system", content: instructions }];
+        let mut messages = vec![Message { role: "system", content: instructions, image: None }];
         messages.extend(a.turns.iter().filter_map(|turn| match turn {
-            Turn::User(text) => Some(Message { role: "user", content: text.clone() }),
-            Turn::Reply(reply) => Some(Message { role: "assistant", content: reply.text.clone() }),
+            Turn::User(text) => Some(Message { role: "user", content: text.clone(), image: None }),
+            Turn::Reply(reply) => Some(Message { role: "assistant", content: reply.text.clone(), image: None }),
             Turn::Problem(_) => None,
         }));
+        // The picture goes with the newest words only.
+        if let Some(last) = messages.iter_mut().rev().find(|m| m.role == "user") {
+            last.image = picture;
+        }
         (a.settings.address.clone(), a.settings.model.clone(), messages, a.run)
     };
     // Run for the lifetime of the app state, even if the panel closes.
@@ -431,20 +513,24 @@ fn send(mut ui: Ui, text: String) {
                 Ok(Err(e)) => break Turn::Problem(e),
                 Err(e) => break Turn::Problem(e.to_string()),
             };
+            if checking {
+                let script = assistant::without_thinking(&text).trim().to_string();
+                break Turn::Reply(Reply { text, script, check: Ok(String::new()), retries: 0, layouts_dropped: 0, imported: false, page: None, card: false, target: None, note: true });
+            }
             if on_prompt.is_some() {
                 let script = assistant::answer_text(&text);
-                break Turn::Reply(Reply { text, script, check: Ok(String::new()), retries: 0, layouts_dropped: 0, imported: false, page: None, card: true, target: target.clone() });
+                break Turn::Reply(Reply { text, script, check: Ok(String::new()), retries: 0, layouts_dropped: 0, imported: false, page: None, card: true, target: target.clone(), note: false });
             }
             let (script, layouts_dropped) = assistant::without_bad_layouts(&assistant::script_in(&text));
             let check = check(&script, revising.as_ref().map(|(_, panels, _)| *panels));
             if let (Err(problem), true) = (&check, retries < assistant::SCRIPT_RETRIES) {
                 retries += 1;
-                messages.push(Message { role: "assistant", content: text });
-                messages.push(Message { role: "user", content: assistant::refusal(problem) });
+                messages.push(Message { role: "assistant", content: text, image: None });
+                messages.push(Message { role: "user", content: assistant::refusal(problem), image: None });
                 say(ui, format!("The importer refused the script ({problem}). Asking for a fix, try {retries} of {}…", assistant::SCRIPT_RETRIES), false);
                 continue;
             }
-            break Turn::Reply(Reply { text, script, check, retries, layouts_dropped, imported: false, page: revising.as_ref().map(|(id, ..)| id.clone()), card: false, target: None });
+            break Turn::Reply(Reply { text, script, check, retries, layouts_dropped, imported: false, page: revising.as_ref().map(|(id, ..)| id.clone()), card: false, target: None, note: false });
         };
         let mut a = ui.assistant.write();
         a.failed = matches!(turn, Turn::Problem(_));
@@ -662,9 +748,10 @@ pub fn AssistantPanel() -> Element {
     let in_comic = *ui.comic_view.read();
     let revising = a.task == REVISE && in_comic;
     let on_prompt = tasks.read().iter().any(|task| task.id == a.task);
+    let checking = a.task == CHECK && in_comic;
     let mut submit = move || {
         let text = draft.peek().clone();
-        let wordless = tasks.peek().iter().any(|task| task.id == ui.assistant.peek().task);
+        let wordless = ui.assistant.peek().task == CHECK || tasks.peek().iter().any(|task| task.id == ui.assistant.peek().task);
         if (wordless || !text.trim().is_empty()) && !ui.assistant.peek().busy {
             draft.set(String::new());
             send(ui, text);
@@ -873,6 +960,22 @@ pub fn AssistantPanel() -> Element {
                             }
                         }
                     }
+                    label { class: "generate-check",
+                        input {
+                            id: "assistantUnload",
+                            r#type: "checkbox",
+                            checked: a.settings.unload,
+                            onchange: move |e| {
+                                ui.assistant.write().settings.unload = e.checked();
+                                save_settings(ui);
+                            },
+                        }
+                        span { "Unload the model when I press Generate" }
+                    }
+                    p { class: "assistant-card",
+                        span { "Frees the graphics card for ComfyUI. LM Studio and Ollama only." }
+                        button { id: "assistantUnloadNow", class: "generate-btn", onclick: move |_| unload_now(ui), "Unload now" }
+                    }
                     button { id: "assistantTasksBtn", class: "generate-btn", title: "Each text file in this folder is a task: edit them or add your own", onclick: move |_| open_tasks_folder(ui),
                         "Open tasks folder"
                     }
@@ -903,9 +1006,10 @@ pub fn AssistantPanel() -> Element {
                             a.turns.clear();
                             a.status = String::new();
                         },
-                        option { value: "", selected: !revising && !on_prompt, "Write a new comic" }
+                        option { value: "", selected: !revising && !checking && !on_prompt, "Write a new comic" }
                         if in_comic {
                             option { value: REVISE, selected: revising, "Revise the open page" }
+                            option { value: CHECK, selected: checking, "Check the page's render (vision model)" }
                         }
                         for task in tasks.read().iter() {
                             option { value: "{task.id}", selected: task.id == a.task, "{task.title}" }
@@ -923,7 +1027,7 @@ pub fn AssistantPanel() -> Element {
                         }
                     }
                 }
-                if !on_prompt && !people.read().is_empty() {
+                if !on_prompt && !checking && !people.read().is_empty() {
                     details { id: "assistantCast", class: "assistant-cast",
                         summary {
                             if a.cast.is_empty() { "Cast: none chosen" } else { "Cast: {a.cast.len()} chosen" }
@@ -949,7 +1053,7 @@ pub fn AssistantPanel() -> Element {
                         }
                     }
                 }
-                if !on_prompt && !revising && !comics.read().is_empty() {
+                if !on_prompt && !revising && !checking && !comics.read().is_empty() {
                     label { class: "generate-field",
                         span { "Look" }
                         select {
@@ -965,7 +1069,9 @@ pub fn AssistantPanel() -> Element {
                 div { id: "assistantTurns", class: "assistant-turns", aria_live: "polite",
                     if a.turns.is_empty() {
                         p { class: "generate-note",
-                            if on_prompt && a.card.is_some() {
+                            if checking {
+                                "Sends the open page's render and its script to the model, which lists what does not match: a missing panel or character, wrong lettering. It needs a model that can see pictures. Nothing is changed."
+                            } else if on_prompt && a.card.is_some() {
                                 "This task works on the one card named above. Press Send, or first say what you want from it. The card changes only when you press Replace card text, and Ctrl+Z puts it back."
                             } else if on_prompt {
                                 "This task works on the prompt of the board that is open. Press Send, or first say what you want from it. The answer changes nothing until you press Add as card."
@@ -990,7 +1096,7 @@ pub fn AssistantPanel() -> Element {
                                     div { key: "{index}", class: "assistant-reply",
                                         pre { class: "assistant-script", tabindex: "0", "{reply.script}" }
                                         match &reply.check {
-                                            Ok(_) if reply.card => rsx! {},
+                                            Ok(_) if reply.card || reply.note => rsx! {},
                                             Ok(size) => rsx! {
                                                 p { class: "assistant-check",
                                                     if reply.page.is_some() { "Reads as a revision: {size}" } else { "Reads as a script: {size}" }
@@ -1019,6 +1125,7 @@ pub fn AssistantPanel() -> Element {
                                                     onclick: move |_| add_card(ui, index),
                                                     if reply.imported { "Added" } else { "Add as card" }
                                                 }
+                                            } else if reply.note {
                                             } else if reply.check.is_ok() && reply.page.is_some() {
                                                 button {
                                                     class: "generate-btn primary",
@@ -1066,7 +1173,7 @@ pub fn AssistantPanel() -> Element {
                     textarea {
                         id: "assistantDraft",
                         aria_label: "Message to the assistant",
-                        placeholder: if on_prompt { "Optional: keep it under 40 words." } else if revising { "Make the dialogue in panel 2 shorter." } else { "Two witches lose their cat in a flooded library. 2 pages." },
+                        placeholder: if checking { "Optional: look only at the lettering." } else if on_prompt { "Optional: keep it under 40 words." } else if revising { "Make the dialogue in panel 2 shorter." } else { "Two witches lose their cat in a flooded library. 2 pages." },
                         rows: "3",
                         value: "{draft}",
                         oninput: move |e| draft.set(e.value()),

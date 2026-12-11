@@ -33,11 +33,14 @@ pub struct Settings {
     /// Servers that answered before, as (address, model), so the address
     /// field can offer them.
     pub servers: Vec<(String, String)>,
+    /// Ask the server to unload the model when Generate is pressed, so
+    /// ComfyUI has the graphics card to itself. The next request loads it again.
+    pub unload: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { enabled: false, address: DEFAULT_ADDRESS.into(), model: String::new(), think: false, temperature: None, servers: Vec::new() }
+        Settings { enabled: false, address: DEFAULT_ADDRESS.into(), model: String::new(), think: false, temperature: None, servers: Vec::new(), unload: false }
     }
 }
 
@@ -77,6 +80,7 @@ impl Settings {
             address: text("address").unwrap_or(DEFAULT_ADDRESS).to_string(),
             model: text("model").unwrap_or_default().to_string(),
             think: m.get("think") == Some(&json!(true)),
+            unload: m.get("unload") == Some(&json!(true)),
             temperature: m.get("temperature").and_then(Value::as_f64).filter(|t| (0.0..=2.0).contains(t)),
             servers: m
                 .get("servers")
@@ -111,7 +115,7 @@ impl Settings {
             &file(data),
             &json!({
                 "enabled": self.enabled, "address": self.address, "model": self.model, "think": self.think,
-                "temperature": self.temperature,
+                "temperature": self.temperature, "unload": self.unload,
                 "servers": self.servers.iter().map(|(address, model)| json!({"address": address, "model": model})).collect::<Vec<_>>(),
             }),
         )
@@ -298,6 +302,8 @@ pub struct Message {
     /// "system", "user" or "assistant".
     pub role: &'static str,
     pub content: String,
+    /// A picture sent with the words, as a `data:` URL, for a vision model.
+    pub image: Option<String>,
 }
 
 /// The body of `POST /v1/chat/completions`, asking for the answer piece by
@@ -307,7 +313,13 @@ pub fn request(model: &str, messages: &[Message], think: bool, temperature: Opti
     let mut body = json!({
         "model": model,
         "stream": true,
-        "messages": messages.iter().map(|m| json!({"role": m.role, "content": m.content})).collect::<Vec<_>>(),
+        "messages": messages
+            .iter()
+            .map(|m| match &m.image {
+                Some(image) => json!({"role": m.role, "content": [{"type": "text", "text": m.content}, {"type": "image_url", "image_url": {"url": image}}]}),
+                None => json!({"role": m.role, "content": m.content}),
+            })
+            .collect::<Vec<_>>(),
     });
     if !think {
         body["reasoning_effort"] = json!("none");
@@ -425,6 +437,32 @@ pub fn without_bad_layouts(script: &str) -> (String, usize) {
     (if dropped == 0 { script.to_string() } else { lines.join("\n") }, dropped)
 }
 
+/// The server's own address, without the "/v1" of the OpenAI paths: where
+/// LM Studio's and Ollama's own endpoints live.
+pub fn server_root(address: &str) -> String {
+    let at = url(address, "");
+    at.strip_suffix("/v1").unwrap_or(&at).to_string()
+}
+
+/// The loaded instances of `model` in LM Studio's `GET /api/v1/models`.
+pub fn loaded_instances(listed: &Value, model: &str) -> Vec<String> {
+    listed["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|m| m["key"] == model)
+        .flat_map(|m| m["loaded_instances"].as_array().into_iter().flatten())
+        .filter_map(|instance| instance["id"].as_str().map(str::to_owned))
+        .collect()
+}
+
+/// The system prompt of "check the page's render": the page's script, and
+/// what to look for in the picture sent with it. The answer is a list for
+/// the user to read; nothing is changed.
+pub fn render_check_instructions(page_script: &str) -> String {
+    format!("You check a finished comic page against its script. The picture is the page; the script is below. Look for: a panel that is missing or extra; a character the script names in a panel who is not in it; lettering that is missing, misspelled or given to the wrong character; anything the script asks for that the picture plainly does not show. Answer with one line per problem, starting with the panel (\"Panel 2: ...\"). Report only what you can see. If you find nothing wrong, answer \"No problems found.\" Do not rewrite the script.\n\nThe script:\n```\n{}\n```", page_script.trim())
+}
+
 /// What the model is told when the importer refuses its script.
 pub fn refusal(problem: &str) -> String {
     format!("PromptWaffle refused that script: {problem}. Fix it by the rules and answer with the whole corrected script in one fenced text block.")
@@ -440,7 +478,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(Settings::load(&dir), Settings::default());
         assert!(!Settings::default().enabled);
-        let s = Settings { enabled: true, address: "http://192.168.1.20:1234".into(), model: "qwen2.5:14b".into(), think: true, temperature: Some(0.7), servers: vec![("http://127.0.0.1:1234".into(), "small".into())] };
+        let s = Settings { enabled: true, address: "http://192.168.1.20:1234".into(), model: "qwen2.5:14b".into(), think: true, temperature: Some(0.7), servers: vec![("http://127.0.0.1:1234".into(), "small".into())], unload: true };
         s.save(&dir).unwrap();
         assert_eq!(Settings::load(&dir), s);
         let _ = std::fs::remove_dir_all(&dir);
@@ -552,6 +590,11 @@ mod tests {
         assert_eq!(request("m", &[], false, None)["reasoning_effort"], "none");
         assert_eq!(request("m", &[], false, None).get("temperature"), None);
         assert_eq!(request("m", &[], false, Some(0.4))["temperature"], 0.4);
+        // Words alone go as a string; with a picture, as parts.
+        let seen = request("m", &[Message { role: "user", content: "Check it.".into(), image: Some("data:image/png;base64,AAAA".into()) }, Message { role: "user", content: "x".into(), image: None }], false, None);
+        assert_eq!(seen["messages"][0]["content"][0]["text"], "Check it.");
+        assert_eq!(seen["messages"][0]["content"][1]["image_url"]["url"], "data:image/png;base64,AAAA");
+        assert_eq!(seen["messages"][1]["content"], "x");
         assert_eq!(without_thinking("<think>still thinking"), "");
     }
 
@@ -629,6 +672,20 @@ mod tests {
         for no in ["http://192.168.1.20:1234", "http://api.example.com", "example.com", "http://localhost.evil.com"] {
             assert!(!key_allowed(no), "{no}");
         }
+    }
+
+    #[test]
+    fn a_loaded_model_is_found_for_unloading() {
+        assert_eq!(server_root("127.0.0.1:1234/v1/"), "http://127.0.0.1:1234");
+        assert_eq!(server_root("http://localhost:11434"), "http://localhost:11434");
+        let listed = json!({"models": [
+            {"key": "a", "loaded_instances": [{"id": "a"}, {"id": "a:2"}]},
+            {"key": "b", "loaded_instances": []},
+        ]});
+        assert_eq!(loaded_instances(&listed, "a"), ["a", "a:2"]);
+        assert!(loaded_instances(&listed, "b").is_empty());
+        assert!(loaded_instances(&json!({"data": []}), "a").is_empty());
+        assert!(render_check_instructions(" Page 1 ").contains("```\nPage 1\n```"));
     }
 
     #[test]
