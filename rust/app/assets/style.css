@@ -10190,9 +10190,13 @@ button.comic-page-entry:hover,
   margin-top: 8px;
   overflow-y: auto;
 }
+/* Only the conversation gives way; when the panel is still too short it scrolls. */
+.assistant-panel > * {
+  flex-shrink: 0;
+}
 .assistant-turns {
-  flex: 1 1 auto;
-  min-height: 160px;
+  flex: 1 1 0;
+  min-height: 96px;
   display: flex;
   flex-direction: column;
   gap: 10px;

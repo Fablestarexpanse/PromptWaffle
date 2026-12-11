@@ -25,11 +25,14 @@ pub struct Settings {
     pub enabled: bool,
     pub address: String,
     pub model: String,
+    /// A reasoning model may think before it writes. Off asks it not to
+    /// (`reasoning_effort: none`), which is many times faster.
+    pub think: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { enabled: false, address: DEFAULT_ADDRESS.into(), model: String::new() }
+        Settings { enabled: false, address: DEFAULT_ADDRESS.into(), model: String::new(), think: false }
     }
 }
 
@@ -47,6 +50,7 @@ impl Settings {
             enabled: m.get("enabled") == Some(&json!(true)),
             address: text("address").unwrap_or(DEFAULT_ADDRESS).to_string(),
             model: text("model").unwrap_or_default().to_string(),
+            think: m.get("think") == Some(&json!(true)),
         }
     }
 
@@ -54,7 +58,7 @@ impl Settings {
         std::fs::create_dir_all(data.join("assistant"))?;
         Store::write_json(
             &file(data),
-            &json!({"enabled": self.enabled, "address": self.address, "model": self.model}),
+            &json!({"enabled": self.enabled, "address": self.address, "model": self.model, "think": self.think}),
         )
     }
 }
@@ -131,13 +135,19 @@ pub struct Message {
     pub content: String,
 }
 
-/// The body of `POST /v1/chat/completions`.
-pub fn request(model: &str, messages: &[Message]) -> Value {
-    json!({
+/// The body of `POST /v1/chat/completions`, asking for the answer piece by
+/// piece as it is written. Unless `think`, a reasoning model is asked to
+/// answer at once; a server that does not know the field ignores it.
+pub fn request(model: &str, messages: &[Message], think: bool) -> Value {
+    let mut body = json!({
         "model": model,
-        "stream": false,
+        "stream": true,
         "messages": messages.iter().map(|m| json!({"role": m.role, "content": m.content})).collect::<Vec<_>>(),
-    })
+    });
+    if !think {
+        body["reasoning_effort"] = json!("none");
+    }
+    body
 }
 
 /// The model names in the answer to `GET /v1/models`.
@@ -161,8 +171,38 @@ pub fn reply(answer: &Value) -> Result<String, String> {
     Err(reason.map_or_else(|| "The server did not answer as a chat endpoint does.".into(), str::to_owned))
 }
 
-/// The answer with a reasoning model's `<think>…</think>` notes removed.
-fn without_thinking(text: &str) -> String {
+/// One line of a streamed answer.
+#[derive(Debug, PartialEq)]
+pub enum Piece {
+    /// More of the answer's text.
+    Text(String),
+    /// More of a reasoning model's notes to itself, which are not shown.
+    Thinking(String),
+    /// The answer is complete.
+    Done,
+    /// The server's own reason for stopping.
+    Problem(String),
+}
+
+/// Read one line of the event stream; None for a line that carries nothing
+/// (a blank, a comment, a role or reasoning-only chunk) or is not an event.
+pub fn piece(line: &str) -> Option<Piece> {
+    let data = line.trim().strip_prefix("data:")?.trim();
+    if data == "[DONE]" {
+        return Some(Piece::Done);
+    }
+    let event: Value = serde_json::from_str(data).ok()?;
+    if let Some(reason) = event["error"]["message"].as_str().or_else(|| event["error"].as_str()) {
+        return Some(Piece::Problem(reason.to_string()));
+    }
+    let delta = &event["choices"][0]["delta"];
+    let part = |key: &str| delta[key].as_str().filter(|text| !text.is_empty()).map(str::to_owned);
+    part("content").map(Piece::Text).or_else(|| part("reasoning_content").or_else(|| part("reasoning")).map(Piece::Thinking))
+}
+
+/// The answer with a reasoning model's `<think>…</think>` notes removed;
+/// notes still being written (no closing tag yet) are hidden too.
+pub fn without_thinking(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
     while let Some(start) = rest.find("<think>") {
@@ -196,6 +236,27 @@ pub fn script_in(answer: &str) -> String {
         .to_string()
 }
 
+/// The script with every `Layout:` line dropped that the importer refuses
+/// (slots that do not match the page's panels, a shape it cannot read, one
+/// in the wrong place), and how many were dropped. The line is optional (the
+/// app picks a layout for the panel count), and a small model miscounts it
+/// more than anything else; refusing the whole script for it helps no one.
+pub fn without_bad_layouts(script: &str) -> (String, usize) {
+    let mut lines: Vec<&str> = script.lines().collect();
+    let mut dropped = 0;
+    // Each pass removes one line, so this ends.
+    while let Err(problem) = crate::comic_script::parse(&lines.join("\n")) {
+        let at = problem.line.wrapping_sub(1);
+        let is_layout = lines.get(at).is_some_and(|l| l.trim().trim_start_matches('#').trim_start().to_ascii_lowercase().starts_with("layout"));
+        if !is_layout {
+            break;
+        }
+        lines.remove(at);
+        dropped += 1;
+    }
+    (if dropped == 0 { script.to_string() } else { lines.join("\n") }, dropped)
+}
+
 /// What the model is told when the importer refuses its script.
 pub fn refusal(problem: &str) -> String {
     format!("PromptWaffle refused that script: {problem}. Fix it by the rules and answer with the whole corrected script in one fenced text block.")
@@ -211,7 +272,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(Settings::load(&dir), Settings::default());
         assert!(!Settings::default().enabled);
-        let s = Settings { enabled: true, address: "http://192.168.1.20:1234".into(), model: "qwen2.5:14b".into() };
+        let s = Settings { enabled: true, address: "http://192.168.1.20:1234".into(), model: "qwen2.5:14b".into(), think: true };
         s.save(&dir).unwrap();
         assert_eq!(Settings::load(&dir), s);
         let _ = std::fs::remove_dir_all(&dir);
@@ -306,6 +367,38 @@ mod tests {
         let revised = crate::comic_script::parse("Issue: A\nPage 1\nPanel 1: One.\nPanel 2: Two.").unwrap().pages.remove(0);
         assert!(crate::comic_script::revise(&mut page, &revised).unwrap_err().contains("2 panels and the page has 1"));
         assert_eq!(page, before);
+    }
+
+    #[test]
+    fn a_stream_is_read_line_by_line() {
+        assert_eq!(piece(r#"data: {"choices":[{"delta":{"content":"Issue: A"}}]}"#), Some(Piece::Text("Issue: A".into())));
+        assert_eq!(piece("data: [DONE]"), Some(Piece::Done));
+        assert_eq!(piece(r#"data: {"error":{"message":"context too long"}}"#), Some(Piece::Problem("context too long".into())));
+        assert_eq!(piece(r#"data: {"choices":[{"delta":{"role":"assistant","reasoning_content":"hm"}}]}"#), Some(Piece::Thinking("hm".into())));
+        // Nothing to show: the role chunk, a comment, a blank, plain JSON.
+        for line in [r#"data: {"choices":[{"delta":{"role":"assistant"}}]}"#, ": keep-alive", "", r#"{"choices":[]}"#] {
+            assert_eq!(piece(line), None, "{line}");
+        }
+        assert_eq!(request("m", &[], true)["stream"], true);
+        assert_eq!(request("m", &[], true).get("reasoning_effort"), None);
+        assert_eq!(request("m", &[], false)["reasoning_effort"], "none");
+        assert_eq!(without_thinking("<think>still thinking"), "");
+    }
+
+    #[test]
+    fn a_miscounted_layout_line_is_dropped_not_refused() {
+        let script = "Issue: A\nPage 1\nLayout: 1 / 2\nPanel 1: One.\nPanel 2: Two.\nPage 2\nLayout: 2\nPanel 1: One.\nPanel 2: Two.";
+        assert!(crate::comic_script::parse(script).is_err());
+        let (fixed, dropped) = without_bad_layouts(script);
+        assert_eq!(dropped, 1);
+        assert_eq!(fixed, "Issue: A\nPage 1\nPanel 1: One.\nPanel 2: Two.\nPage 2\nLayout: 2\nPanel 1: One.\nPanel 2: Two.");
+        assert!(crate::comic_script::parse(&fixed).is_ok());
+        // A good script, and one refused for another reason, are left as they are.
+        assert_eq!(without_bad_layouts("Issue: A\nPage 1\nPanel 1: One."), ("Issue: A\nPage 1\nPanel 1: One.".to_string(), 0));
+        assert_eq!(without_bad_layouts("Page 1\nPanel 1: One.").1, 0);
+        // A layout the importer cannot read at all goes the same way.
+        let (fixed, dropped) = without_bad_layouts("Issue: A\nPage 1\nLayout: one wide, then two\nPanel 1: One.");
+        assert_eq!((dropped, crate::comic_script::parse(&fixed).is_ok()), (1, true));
     }
 
     #[test]

@@ -8,6 +8,9 @@ use dioxus::prelude::*;
 use pw_core::assistant::{self, Message, Settings};
 use pw_core::{comic_projects, comic_script};
 use serde_json::Value;
+use std::io::BufRead;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// One entry of the conversation as shown.
@@ -29,6 +32,8 @@ pub struct Reply {
     check: Result<String, String>,
     /// How many times the importer's refusal was sent back first.
     retries: usize,
+    /// Layout lines taken out because they did not match their panels.
+    layouts_dropped: usize,
     /// The comic made from it, once imported; or the page revised with it.
     imported: bool,
     /// The id of the page this is a revision of; None for a new comic.
@@ -57,9 +62,24 @@ pub struct Assistant {
     reviewing: Option<usize>,
     /// The task is to revise the Comic view's open page, not to write a new comic.
     revise: bool,
+    /// The answer so far, while it is being written.
+    partial: String,
+    /// Set to end the running request: its connection is closed, which is
+    /// what makes the server stop writing.
+    cancel: Option<Arc<AtomicBool>>,
 }
 
 impl Assistant {
+    /// Give up the running request, if any.
+    fn halt(&mut self) {
+        if let Some(cancel) = self.cancel.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        self.run += 1;
+        self.busy = false;
+        self.partial.clear();
+    }
+
     pub fn load(data: &std::path::Path) -> Assistant {
         let settings = Settings::load(data);
         Assistant { editing: settings.model.is_empty(), settings, ..Default::default() }
@@ -88,12 +108,52 @@ fn list_models(address: &str) -> Result<Vec<String>, String> {
     Ok(assistant::models(&answer))
 }
 
-fn chat(address: &str, model: &str, messages: &[Message]) -> Result<String, String> {
-    let sent = agent()
+/// What a running request reports as it goes.
+enum Heard {
+    /// More of the answer.
+    Text(String),
+    /// The model is thinking; roughly this many words so far.
+    Thinking(usize),
+}
+
+/// Ask for an answer and hand each piece to `heard` as it arrives. Ends
+/// early, closing the connection, once `cancel` is set. A server that
+/// answers in one piece all the same is read as such.
+fn chat(address: &str, model: &str, think: bool, messages: &[Message], cancel: &AtomicBool, heard: impl Fn(Heard)) -> Result<String, String> {
+    let at = pw_core::comfy::base(address);
+    let mut response = agent()
         .post(&assistant::url(address, "/chat/completions"))
         .header("Content-Type", "application/json")
-        .send(assistant::request(model, messages).to_string());
-    assistant::reply(&read(address, sent)?)
+        .send(assistant::request(model, messages, think).to_string())
+        .map_err(|e| format!("Could not reach a model server at {at}: {e}"))?;
+    let (mut text, mut plain, mut streamed, mut thought) = (String::new(), String::new(), false, 0);
+    for line in std::io::BufReader::new(response.body_mut().as_reader()).lines() {
+        if cancel.load(Ordering::Relaxed) {
+            return Err("Stopped.".into());
+        }
+        let line = line.map_err(|e| format!("The answer from {at} broke off: {e}"))?;
+        match assistant::piece(&line) {
+            Some(assistant::Piece::Text(more)) => {
+                streamed = true;
+                text.push_str(&more);
+                heard(Heard::Text(more));
+            }
+            Some(assistant::Piece::Thinking(more)) => {
+                streamed = true;
+                thought += more.split_whitespace().count().max(1);
+                heard(Heard::Thinking(thought));
+            }
+            Some(assistant::Piece::Done) => break,
+            Some(assistant::Piece::Problem(reason)) => return Err(reason),
+            None if !streamed => plain.push_str(&line),
+            None => {}
+        }
+    }
+    if streamed {
+        let text = assistant::without_thinking(&text);
+        return if text.is_empty() { Err("The model answered with nothing.".into()) } else { Ok(text) };
+    }
+    assistant::reply(&serde_json::from_str(&plain).map_err(|_| format!("{at} did not answer as a model server does."))?)
 }
 
 fn say(mut ui: Ui, status: impl Into<String>, failed: bool) {
@@ -220,6 +280,7 @@ fn send(mut ui: Ui, text: String) {
         a.turns.push(Turn::User(text));
         a.busy = true;
         a.run += 1;
+        a.partial.clear();
         a.status = "Writing…".into();
         a.failed = false;
         let mut instructions = assistant::comic_script_instructions() + &assistant::library_note(&cast, &look);
@@ -239,16 +300,49 @@ fn send(mut ui: Ui, text: String) {
         let mut retries = 0;
         let turn = loop {
             let (a, m, sent) = (address.clone(), model.clone(), messages.clone());
-            let answer = tokio::task::spawn_blocking(move || chat(&a, &m, &sent)).await;
+            let cancel = Arc::new(AtomicBool::new(false));
+            let (heard, mut pieces) = tokio::sync::mpsc::unbounded_channel::<Heard>();
+            let think = ui.assistant.peek().settings.think;
+            {
+                let mut state = ui.assistant.write();
+                if state.run != run {
+                    return;
+                }
+                state.cancel = Some(cancel.clone());
+                state.partial.clear();
+            }
+            let asked = tokio::task::spawn_blocking(move || chat(&a, &m, think, &sent, &cancel, |piece| { let _ = heard.send(piece); }));
+            // Ends when the request does: its sender is dropped with it.
+            let mut so_far = String::new();
+            while let Some(piece) = pieces.recv().await {
+                if ui.assistant.peek().run != run {
+                    continue;
+                }
+                match piece {
+                    Heard::Text(more) => {
+                        so_far.push_str(&more);
+                        let mut state = ui.assistant.write();
+                        state.partial = assistant::without_thinking(&so_far);
+                        if state.status.starts_with("Thinking") {
+                            state.status = "Writing…".into();
+                        }
+                    }
+                    // Every 25th word is often enough for a counter.
+                    Heard::Thinking(words) if words % 25 == 0 => say(ui, format!("Thinking… {words} words so far."), false),
+                    Heard::Thinking(_) => {}
+                }
+            }
+            let answer = asked.await;
             if ui.assistant.peek().run != run {
                 return;
             }
+            ui.assistant.write().partial.clear();
             let text = match answer {
                 Ok(Ok(text)) => text,
                 Ok(Err(e)) => break Turn::Problem(e),
                 Err(e) => break Turn::Problem(e.to_string()),
             };
-            let script = assistant::script_in(&text);
+            let (script, layouts_dropped) = assistant::without_bad_layouts(&assistant::script_in(&text));
             let check = check(&script, revising.as_ref().map(|(_, panels, _)| *panels));
             if let (Err(problem), true) = (&check, retries < assistant::SCRIPT_RETRIES) {
                 retries += 1;
@@ -257,21 +351,22 @@ fn send(mut ui: Ui, text: String) {
                 say(ui, format!("The importer refused the script ({problem}). Asking for a fix, try {retries} of {}…", assistant::SCRIPT_RETRIES), false);
                 continue;
             }
-            break Turn::Reply(Reply { text, script, check, retries, imported: false, page: revising.as_ref().map(|(id, ..)| id.clone()) });
+            break Turn::Reply(Reply { text, script, check, retries, layouts_dropped, imported: false, page: revising.as_ref().map(|(id, ..)| id.clone()) });
         };
         let mut a = ui.assistant.write();
         a.failed = matches!(turn, Turn::Problem(_));
         a.status = String::new();
         a.turns.push(turn);
         a.busy = false;
+        a.cancel = None;
     });
 }
 
-/// Drop the running request's answer when it comes.
+/// End the running request: its connection is closed, so the server stops
+/// writing, and nothing of its answer is kept.
 fn stop(mut ui: Ui) {
     let mut a = ui.assistant.write();
-    a.run += 1;
-    a.busy = false;
+    a.halt();
     a.status = "Stopped.".into();
     a.failed = false;
 }
@@ -383,7 +478,7 @@ pub fn AssistantPanel() -> Element {
     let mut draft = use_signal(String::new);
     let a = ui.assistant.read().clone();
     let shown = a.open && !ui.gen.read().open;
-    let count = a.turns.len();
+    let count = a.turns.len() + a.partial.len();
     // Read again whenever the panel's state changes; both lists are short.
     let people = use_memo(move || {
         if !ui.assistant.read().open {
@@ -398,7 +493,7 @@ pub fn AssistantPanel() -> Element {
     let comics = use_memo(move || if ui.assistant.read().open { looks(&ui.data.read()) } else { Vec::new() });
     use_effect(use_reactive!(|(count, shown)| {
         if shown && count > 0 {
-            let _ = document::eval("requestAnimationFrame(() => { const l = document.getElementById('assistantTurns'); if (l) l.scrollTop = l.scrollHeight; })");
+            let _ = document::eval("requestAnimationFrame(() => { for (const id of ['assistantPartial', 'assistantTurns']) { const l = document.getElementById(id); if (l) l.scrollTop = l.scrollHeight; } })");
         }
     }));
     if !shown {
@@ -456,10 +551,9 @@ pub fn AssistantPanel() -> Element {
                         {
                             let mut a = ui.assistant.write();
                             a.settings.enabled = e.checked();
-                            // Off stops listening for an answer on its way.
+                            // Off ends a request on its way.
                             if !a.settings.enabled {
-                                a.run += 1;
-                                a.busy = false;
+                                a.halt();
                                 a.status = String::new();
                             }
                         }
@@ -520,6 +614,19 @@ pub fn AssistantPanel() -> Element {
                             }
                         }
                     }
+                    label { class: "generate-check",
+                        input {
+                            id: "assistantThink",
+                            r#type: "checkbox",
+                            checked: a.settings.think,
+                            onchange: move |e| {
+                                ui.assistant.write().settings.think = e.checked();
+                                save_settings(ui);
+                            },
+                        }
+                        span { "Let the model think first" }
+                    }
+                    p { class: "generate-note", "Only matters for a reasoning model, which can think for half a minute before it writes. Off asks it to answer at once." }
                     button { id: "assistantTestBtn", class: "generate-btn", onclick: move |_| test_connection(ui),
                         "Test connection"
                     }
@@ -606,6 +713,7 @@ pub fn AssistantPanel() -> Element {
                                                 p { class: "assistant-check",
                                                     if reply.page.is_some() { "Reads as a revision: {size}" } else { "Reads as a script: {size}" }
                                                     if reply.retries > 0 { " (after {reply.retries} fix)" }
+                                                    if reply.layouts_dropped > 0 { ". A Layout line the importer could not use was left out; the app picks the layout." }
                                                 }
                                             },
                                             Err(problem) => rsx! {
@@ -642,6 +750,11 @@ pub fn AssistantPanel() -> Element {
                                     }
                                 }
                             }
+                        }
+                    }
+                    if a.busy && !a.partial.is_empty() {
+                        div { class: "assistant-reply",
+                            pre { id: "assistantPartial", class: "assistant-script", "{a.partial}" }
                         }
                     }
                 }
