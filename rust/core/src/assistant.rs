@@ -30,9 +30,9 @@ pub struct Settings {
     pub think: bool,
     /// How freely the model writes, 0 to 2. None leaves it to the server.
     pub temperature: Option<f64>,
-    /// Servers that answered before, as (address, model), so the address
-    /// field can offer them.
-    pub servers: Vec<(String, String)>,
+    /// Servers added by hand or that answered before, each with the model
+    /// last chosen there.
+    pub servers: Vec<Server>,
     /// Ask the server to unload the model when Generate is pressed, so
     /// ComfyUI has the graphics card to itself. The next request loads it again.
     pub unload: bool,
@@ -41,6 +41,69 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings { enabled: false, address: DEFAULT_ADDRESS.into(), model: String::new(), think: false, temperature: None, servers: Vec::new(), unload: false }
+    }
+}
+
+/// A model server in the list: where it is, the model last chosen there,
+/// and the name it was added under (empty: shown by its address).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Server {
+    pub address: String,
+    pub model: String,
+    pub name: String,
+}
+
+/// The servers Settings always looks at, on this computer at their usual ports.
+pub const KNOWN_SERVERS: [(&str, &str); 2] = [("LM Studio", "http://127.0.0.1:1234/v1"), ("Ollama", "http://127.0.0.1:11434/v1")];
+
+/// A model a server offers, with what the server says about it. `None` is
+/// "not said": an OpenAI-style list gives only names; LM Studio's own list
+/// adds the rest.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ModelInfo {
+    pub id: String,
+    /// Trained to call tools.
+    pub tools: Option<bool>,
+    /// Takes pictures (needed for checking a render against its script).
+    pub vision: Option<bool>,
+    /// The longest conversation it can hold, in tokens.
+    pub context: Option<u64>,
+    /// In memory now, with room for this many tokens.
+    pub loaded_context: Option<u64>,
+    pub loaded: Option<bool>,
+}
+
+/// The models in an OpenAI-style `/v1/models` answer that can answer a chat,
+/// with what `details` says about each: LM Studio's `/api/v1/models` (0.4 on)
+/// or `/api/v0/models`, or `Value::Null` for any other server.
+pub fn model_details(listed: &Value, details: &Value) -> Vec<ModelInfo> {
+    let details = details["models"].as_array().or(details["data"].as_array()).cloned().unwrap_or_default();
+    let mut models = Vec::new();
+    for id in listed["data"].as_array().into_iter().flatten().filter_map(|m| m["id"].as_str()) {
+        let d = details.iter().find(|d| d["key"] == id || d["id"] == id).cloned().unwrap_or(Value::Null);
+        let kind = d["type"].as_str().unwrap_or_default();
+        if kind.starts_with("embedding") {
+            continue; // cannot chat
+        }
+        let caps = &d["capabilities"];
+        models.push(ModelInfo {
+            id: id.to_string(),
+            tools: caps["trained_for_tool_use"].as_bool().or(caps.as_array().map(|list| list.iter().any(|c| c == "tool_use"))),
+            vision: caps["vision"].as_bool().or((!kind.is_empty()).then_some(kind == "vlm")),
+            context: d["max_context_length"].as_u64(),
+            loaded_context: d["loaded_instances"][0]["config"]["context_length"].as_u64().or(d["loaded_context_length"].as_u64()),
+            loaded: d["loaded_instances"].as_array().map(|l| !l.is_empty()).or(d["state"].as_str().map(|s| s == "loaded")),
+        });
+    }
+    models
+}
+
+/// A token count as the badges show it: 32768 is "32k", 1048576 is "1M".
+pub fn tokens(n: u64) -> String {
+    if n >= 1 << 20 {
+        format!("{}M", n >> 20)
+    } else {
+        format!("{}k", (n >> 10).max(1))
     }
 }
 
@@ -85,7 +148,10 @@ impl Settings {
             servers: m
                 .get("servers")
                 .and_then(Value::as_array)
-                .map(|list| list.iter().filter_map(|s| Some((s["address"].as_str()?.to_string(), s["model"].as_str().unwrap_or_default().to_string()))).collect())
+                .map(|list| {
+                    let text = |s: &Value, k: &str| s[k].as_str().unwrap_or_default().to_string();
+                    list.iter().filter(|s| s["address"].is_string()).map(|s| Server { address: text(s, "address"), model: text(s, "model"), name: text(s, "name") }).collect()
+                })
                 .unwrap_or_default(),
         }
     }
@@ -93,20 +159,50 @@ impl Settings {
     /// Keep the current server and its model in the list; one entry per address.
     pub fn remember(&mut self) {
         let at = crate::comfy::base(&self.address);
-        self.servers.retain(|(address, _)| crate::comfy::base(address) != at);
-        self.servers.push((self.address.clone(), self.model.clone()));
+        match self.servers.iter_mut().find(|s| crate::comfy::base(&s.address) == at) {
+            Some(server) => (server.address, server.model) = (self.address.clone(), self.model.clone()),
+            None => self.servers.push(Server { address: self.address.clone(), model: self.model.clone(), name: String::new() }),
+        }
+    }
+
+    /// Add a server by hand under `name`. An address already listed keeps
+    /// its model and takes the new name.
+    pub fn add(&mut self, name: &str, address: &str) {
+        let at = crate::comfy::base(address);
+        match self.servers.iter_mut().find(|s| crate::comfy::base(&s.address) == at) {
+            Some(server) => server.name = name.trim().to_string(),
+            None => self.servers.push(Server { address: address.trim().to_string(), model: String::new(), name: name.trim().to_string() }),
+        }
+    }
+
+    /// Every server Settings shows, as (name, address, added by hand or
+    /// remembered): the known ones first, then the list, then the current
+    /// address if it is in neither.
+    pub fn server_list(&self) -> Vec<(String, String, bool)> {
+        let same = |a: &str, b: &str| crate::comfy::base(a) == crate::comfy::base(b);
+        let mut list: Vec<(String, String, bool)> = KNOWN_SERVERS.iter().map(|(name, address)| (name.to_string(), address.to_string(), false)).collect();
+        for s in &self.servers {
+            if !list.iter().any(|(_, address, _)| same(address, &s.address)) {
+                let name = if s.name.is_empty() { crate::comfy::base(&s.address) } else { s.name.clone() };
+                list.push((name, s.address.clone(), true));
+            }
+        }
+        if !list.iter().any(|(_, address, _)| same(address, &self.address)) {
+            list.push((crate::comfy::base(&self.address), self.address.clone(), false));
+        }
+        list
     }
 
     /// Drop a server from the list.
     pub fn forget(&mut self, address: &str) {
         let at = crate::comfy::base(address);
-        self.servers.retain(|(address, _)| crate::comfy::base(address) != at);
+        self.servers.retain(|s| crate::comfy::base(&s.address) != at);
     }
 
     /// The model last used at a remembered server.
     pub fn model_at(&self, address: &str) -> Option<&str> {
         let at = crate::comfy::base(address);
-        self.servers.iter().find(|(address, _)| crate::comfy::base(address) == at).map(|(_, model)| model.as_str())
+        self.servers.iter().find(|s| crate::comfy::base(&s.address) == at).map(|s| s.model.as_str())
     }
 
     pub fn save(&self, data: &Path) -> std::io::Result<()> {
@@ -116,7 +212,7 @@ impl Settings {
             &json!({
                 "enabled": self.enabled, "address": self.address, "model": self.model, "think": self.think,
                 "temperature": self.temperature, "unload": self.unload,
-                "servers": self.servers.iter().map(|(address, model)| json!({"address": address, "model": model})).collect::<Vec<_>>(),
+                "servers": self.servers.iter().map(|s| json!({"address": s.address, "model": s.model, "name": s.name})).collect::<Vec<_>>(),
             }),
         )
     }
@@ -493,7 +589,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(Settings::load(&dir), Settings::default());
         assert!(!Settings::default().enabled);
-        let s = Settings { enabled: true, address: "http://192.168.1.20:1234".into(), model: "qwen2.5:14b".into(), think: true, temperature: Some(0.7), servers: vec![("http://127.0.0.1:1234".into(), "small".into())], unload: true };
+        let s = Settings { enabled: true, address: "http://192.168.1.20:1234".into(), model: "qwen2.5:14b".into(), think: true, temperature: Some(0.7), servers: vec![Server { address: "http://127.0.0.1:1234".into(), model: "small".into(), name: "Desk".into() }], unload: true };
         s.save(&dir).unwrap();
         assert_eq!(Settings::load(&dir), s);
         let _ = std::fs::remove_dir_all(&dir);
@@ -671,7 +767,7 @@ mod tests {
         s.model = "b".into();
         s.address = "http://127.0.0.1:1234".into();
         s.remember();
-        assert_eq!(s.servers, [("http://127.0.0.1:1234".to_string(), "b".to_string())]);
+        assert_eq!(s.servers, [Server { address: "http://127.0.0.1:1234".into(), model: "b".into(), name: String::new() }]);
         assert_eq!(s.model_at("127.0.0.1:1234"), Some("b"));
         s.forget("127.0.0.1:1234");
         assert!(s.servers.is_empty());
@@ -708,6 +804,50 @@ mod tests {
         assert!(render_check_instructions(" Page 1 ", true).contains("```\nPage 1\n```"));
         assert!(render_check_instructions("", true).contains("The page is lettered"));
         assert!(render_check_instructions("", false).contains("absence is not a problem"));
+    }
+
+    #[test]
+    fn servers_list_the_known_ones_first_and_keep_their_names() {
+        let mut s = Settings { address: "http://127.0.0.1:1234/v1".into(), ..Default::default() };
+        s.add("Desk PC", "http://192.168.1.20:1234/v1");
+        s.model = "qwen".into();
+        s.remember();
+        let names: Vec<(String, bool)> = s.server_list().into_iter().map(|(name, _, added)| (name, added)).collect();
+        assert_eq!(names, [("LM Studio".to_string(), false), ("Ollama".to_string(), false), ("Desk PC".to_string(), true)], "LM Studio is remembered but shown once, as itself");
+        s.add("Study", "192.168.1.20:1234");
+        assert_eq!(s.servers.iter().filter(|x| x.name == "Study").count(), 1, "the same address is renamed, not added twice");
+        let path = std::env::temp_dir().join(format!("pw-servers-{}", std::process::id()));
+        s.save(&path).unwrap();
+        assert_eq!(Settings::load(&path).servers, s.servers);
+        let _ = std::fs::remove_dir_all(&path);
+
+        s.address = "http://10.0.0.5:8080".into();
+        assert_eq!(s.server_list().last().map(|x| x.1.clone()), Some("http://10.0.0.5:8080".into()), "the current address is shown even if not listed");
+    }
+
+    #[test]
+    fn models_carry_what_lm_studio_says_about_them() {
+        let listed = json!({"data": [{"id": "qwen/qwen3-4b"}, {"id": "google/gemma-3-12b"}, {"id": "text-embedding-nomic"}, {"id": "mystery"}]});
+        let native = json!({"models": [
+            {"type": "llm", "key": "qwen/qwen3-4b", "max_context_length": 32768, "loaded_instances": [{"config": {"context_length": 8192}}], "capabilities": {"vision": false, "trained_for_tool_use": true}},
+            {"type": "llm", "key": "google/gemma-3-12b", "max_context_length": 131072, "loaded_instances": [], "capabilities": {"vision": true, "trained_for_tool_use": false}},
+            {"type": "embedding", "key": "text-embedding-nomic", "loaded_instances": []},
+        ]});
+        let got = model_details(&listed, &native);
+        assert_eq!(got.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["qwen/qwen3-4b", "google/gemma-3-12b", "mystery"], "an embedding model cannot chat");
+        assert_eq!(got[0], ModelInfo { id: "qwen/qwen3-4b".into(), tools: Some(true), vision: Some(false), context: Some(32768), loaded_context: Some(8192), loaded: Some(true) });
+        assert_eq!((got[1].vision, got[1].loaded), (Some(true), Some(false)));
+        assert_eq!(got[2], ModelInfo { id: "mystery".into(), ..Default::default() });
+
+        let older = json!({"data": [
+            {"id": "qwen/qwen3-4b", "type": "llm", "state": "not-loaded", "max_context_length": 32768, "capabilities": ["tool_use"]},
+            {"id": "google/gemma-3-12b", "type": "vlm", "state": "loaded", "loaded_context_length": 4096},
+        ]});
+        let got = model_details(&listed, &older);
+        assert_eq!((got[0].tools, got[0].loaded), (Some(true), Some(false)));
+        assert_eq!((got[1].vision, got[1].loaded_context), (Some(true), Some(4096)));
+        assert_eq!(model_details(&listed, &Value::Null).len(), 4, "another server gives names only");
+        assert_eq!([tokens(32768), tokens(262144), tokens(1 << 20)], ["32k", "256k", "1M"]);
     }
 
     #[test]

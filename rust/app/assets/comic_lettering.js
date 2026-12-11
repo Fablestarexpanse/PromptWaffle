@@ -82,6 +82,27 @@ function comicClamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
 }
 
+// Convert the pointer delta into the box's axes. The opposite corner or
+// edge stays anchored, including on a rotated piece.
+function resizeComicBox(label, panel, dx, dy, fx, fy, pageWidth, pageHeight, scale) {
+  const radians = label.rotation * Math.PI / 180;
+  const cos = Math.cos(radians), sin = Math.sin(radians);
+  const horizontal = fx === 0 ? -1 : 1;
+  const vertical = fy === .5 ? 0 : fy === 0 ? -1 : 1;
+  const u = dx * cos + dy * sin, v = dy * cos - dx * sin;
+  const percent = (pixels, reference, available) =>
+    comicClamp(Math.round(pixels / reference * 100), 2, Math.max(2, Math.min(400, Math.floor(available / reference * 100))));
+  const width = percent(label.w + horizontal * u, panel.w, pageWidth - 8 * scale);
+  const height = percent(label.h + vertical * v, panel.h, pageHeight - 8 * scale);
+  const w = panel.w * width / 100, h = panel.h * height / 100;
+  const x = horizontal * (w - label.w) / 2, y = vertical * (h - label.h) / 2;
+  return {
+    width, height,
+    x: (label.x + label.w / 2 + x * cos - y * sin - panel.x) / panel.w,
+    y: (label.y + label.h / 2 + x * sin + y * cos - panel.y) / panel.h,
+  };
+}
+
 function comicPanelMargin(panel, scale) {
   return Math.max(4 * scale, Math.min(panel.w, panel.h) * .035);
 }
@@ -147,15 +168,17 @@ function comicLabels(ctx, rows, panel, scale, number, page = {w: panel.x + panel
       prior.y + (sideX <= prior.x + prior.w / 2 ? gap : 0);
     const maxWidth = right - left;
     const widest = row.position ? free.right - free.left : maxWidth;
-    const widths = style.width ? [Math.min(widest, panel.w * comicClamp(style.width, 10, 400) / 100)]
+    const widths = style.width ? [Math.min(widest, panel.w * comicClamp(style.width, style.fit_to_box ? 2 : 10, 400) / 100)]
       : effect || side === undefined ? [maxWidth]
       : [maxWidth * (tails.length < 2 ? .68 : .48), maxWidth * .75, maxWidth];
     const tallest = row.position ? free.bottom - free.top : bottom - top;
-    const height = style.height ? Math.min(tallest, panel.h*comicClamp(style.height, 5, 100)/100) : tallest;
+    const height = style.height ? Math.min(tallest, panel.h*comicClamp(style.height, style.fit_to_box ? 2 : 5, 400)/100) : tallest;
     const requestedSize = style.font_size ? comicClamp(style.font_size, 8, 180) : null;
-    const sizes = requestedSize === null ?
-      [Math.floor((effect ? 36 : 27)*scale), Math.ceil(12*scale)] :
-      [Math.round(requestedSize*scale), Math.round(requestedSize*scale)];
+    const sizes = style.fit_to_box ?
+      [Math.min(Math.round((requestedSize ?? 180) * scale), Math.floor(height / 1.16)), Math.ceil(4 * scale)] :
+      requestedSize === null ?
+        [Math.floor((effect ? 36 : 27)*scale), Math.ceil(12*scale)] :
+        [Math.round(requestedSize*scale), Math.round(requestedSize*scale)];
     let result;
     for (let size = Math.max(1, sizes[0]); size >= Math.max(1, sizes[1]) && !result; size--) {
       for (const width of widths) {
@@ -182,7 +205,7 @@ function comicLabels(ctx, rows, panel, scale, number, page = {w: panel.x + panel
           y: Math.min(row.position ? free.bottom : bottom, available + label.h + 17 * scale),
         };
         result = { ...label, x, y: available, tip, autoTip: tip !== null && !row.tip,
-          free: Boolean(row.position), text: row.text, fixedWidth: Boolean(style.width),
+          free: Boolean(row.position), text: row.text,
           // Only a piece with no tail turns: a tail has to keep pointing at its speaker.
           rotation: tip ? 0 : (row.rotation || 0),
           tailOrigin: row.tail_origin, tailStyle: style.tail_style,
@@ -608,54 +631,77 @@ async function previewComicLettering(layer, plan) {
       const turn = degrees => { box.style.transform = degrees ? `rotate(${degrees}deg)` : ""; };
       turn(label.rotation);
       const cx = label.x + label.w/2, cy = label.y + label.h/2;
-      const lean = label.rotation * Math.PI / 180;
-      const size = parseInt(/(\d+)px/.exec(label.font)?.[1] ?? "0", 10) / scale;
       const ctx = canvas.getContext("2d");
-      ctx.font = label.font;
-      const narrowest = Math.max(40*scale, (Math.max(...label.text.split(/\s+/u)
-        .map(word => ctx.measureText(word).width)) + 2*label.padding) / label.inset + 2);
+      const sourceRow = plan.panels.find(p => p.panel === panel.panel)?.rows.find(row => row.index === label.row);
+      const render = () => {
+        ctx.clearRect(0, 0, width, height);
+        drawComicPanels(ctx, panels, scale);
+      };
       for (const [name, fx, fy] of [["nw",0,0],["ne",1,0],["se",1,1],["sw",0,1],["e",1,.5],["w",0,.5]]) {
-        const corner = name.length === 2;
         const grip = document.createElement("button");
         grip.type = "button";
         grip.className = "comic-letter-grip " + name;
         grip.style.left = fx*100 + "%";
         grip.style.top = fy*100 + "%";
-        grip.title = corner ? "Drag to make the lettering larger or smaller" : "Drag to make it wider or narrower";
+        grip.title = fy === .5 ? "Drag to change width and reflow the text" : "Drag to reshape the box and fit its text";
         grip.setAttribute("aria-label", grip.title);
         grip.addEventListener("pointerdown", event => {
-          if (event.button !== 0 || !size) return;
+          if (event.button !== 0 || !sourceRow || layer.previewDragging) return;
           event.preventDefault();
           event.stopPropagation();
+          layer.previewDragging = true;
+          const [startX, startY] = toPage(event);
+          const original = {...label};
           const drag = new AbortController();
           const options = {signal:drag.signal, capture:true};
-          let next;
-          window.addEventListener("pointermove", at => {
-            const [x, y] = toPage(at);
-            if (corner) {
-              const factor = comicClamp(Math.hypot(x-cx, y-cy) / Math.hypot(label.w/2, label.h/2),
-                8/size, Math.min(180/size, (width - 8*scale)/label.w));
-              next = {factor};
-              place(cx-label.w*factor/2, cy-label.h*factor/2, label.w*factor, label.h*factor);
-            } else {
-              const w = comicClamp(2*Math.abs((x-cx)*Math.cos(lean) + (y-cy)*Math.sin(lean)), narrowest, width - 8*scale);
-              next = {w};
-              place(cx-w/2, label.y, w, label.h);
+          let next, pending, frame;
+          const sample = () => {
+            if (!pending || !layer.isConnected) return;
+            const [x, y] = toPage(pending);
+            const box = resizeComicBox(original, panel, x-startX, y-startY, fx, fy, width, height, scale);
+            pending = null;
+            const row = {...sourceRow, position:{x:box.x, y:box.y},
+              style:{...sourceRow.style, width:box.width, height:box.height, fit_to_box:true}};
+            try {
+              // Use the same fit and placement as the saved lettering.
+              const [fitted] = comicLabels(ctx, [row], panel, scale, panel.number, {w:width, h:height});
+              if (original.autoTip && original.tip) {
+                fitted.tip = original.tip;
+                fitted.autoTip = false;
+              }
+              next = box;
+              Object.assign(label, fitted);
+              place(label.x, label.y, label.w, label.h);
+              render();
+            } catch {
+              // Keep the last readable shape if the pointer makes the box too small.
             }
-          }, options);
-          window.addEventListener("pointerup", () => {
+          };
+          const end = cancelled => {
             drag.abort();
-            if (!next) return;
-            const percent = w => comicClamp(Math.round(w/panel.w*100), 10, 400);
-            if (next.factor) sendEvent({kind:"size", panel:panel.panel, row:label.row,
-              x:comicClamp(Math.round(size*next.factor), 8, 180),
-              y:label.fixedWidth ? percent(label.w*next.factor) : 0});
-            else sendEvent({kind:"width", panel:panel.panel, row:label.row, x:percent(next.w)});
+            cancelAnimationFrame(frame);
+            if (!cancelled) sample();
+            layer.previewDragging = false;
+            if (!cancelled && next) {
+              if (original.autoTip && original.tip) {
+                next.tip = {x:(original.tip.x-panel.x)/panel.w, y:(original.tip.y-panel.y)/panel.h};
+              }
+              sendEvent({kind:"resize", panel:panel.panel, row:original.row, ...next});
+            } else {
+              Object.assign(label, original);
+              place(label.x, label.y, label.w, label.h);
+              render();
+            }
+          };
+          window.addEventListener("pointermove", at => {
+            if (!(at.buttons & 1) || !layer.isConnected) return end(true);
+            pending = at;
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(sample);
           }, options);
-          window.addEventListener("pointercancel", () => {
-            drag.abort();
-            place(label.x, label.y, label.w, label.h);
-          }, options);
+          window.addEventListener("pointerup", () => end(false), options);
+          window.addEventListener("pointercancel", () => end(true), options);
+          window.addEventListener("blur", () => end(true), {signal:drag.signal});
         });
         box.append(grip);
       }

@@ -12,7 +12,7 @@
 | Ctrl+Z | Undo the last change to the board, or to the open page in the Comic view |
 | Ctrl+Y | Redo what Ctrl+Z undid |
 | F6 or Shift+F6 | Move between the library, toolbar, board and prompt |
-| Escape | Close the menu or dialog on top. With nothing on top: in the Comic view, close the **Comic ▾** menu or leave Compare, Place lettering or Final proof; then hide the Generate or Assistant panel. In a text box it hides no panel and leaves no view, unless the box is in that panel. |
+| Escape | Close the menu or dialog on top. With nothing on top: in the Comic view, close the **Comic ▾** menu or leave Compare, Lettering, Style Lab or Final proof; then hide the Generate or Assistant panel. In a text box it hides no panel and leaves no view, unless the box is in that panel. |
 
 ## Library
 
@@ -46,8 +46,8 @@ These work in the Comic view. The single letters and Delete do nothing while you
 | Ctrl+D | Duplicate the page |
 | L, R or P | Show the layout, the render or the final proof |
 | Delete | Remove the selected panel (layout view) |
-| Ctrl+Enter | Generate the page |
-| Ctrl+Shift+Enter | Approve the page |
+| Ctrl+Enter | Generate the page in Render |
+| Ctrl+Shift+Enter | Approve the page in Render |
 | Ctrl+Z or Ctrl+Y | Undo or redo a change to the page |
 
 ## Dialogs and app

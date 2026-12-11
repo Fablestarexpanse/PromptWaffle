@@ -276,6 +276,7 @@ pub struct Ui {
     /// The Comic view is showing (a page's panel layout in place of the
     /// board). Never set together with `workflow_view`.
     pub comic_view: Signal<bool>,
+    pub comic_style_lab: Signal<bool>,
     /// The first-run tour's open step.
     pub tour: Signal<Option<usize>>,
     /// The open tour is the Comic view's, not the first-run one.
@@ -334,6 +335,7 @@ impl Ui {
             page_revision: Signal::new(None),
             workflow_view: Signal::new(false),
             comic_view: Signal::new(test_open("comic") || test_open("comic-open")),
+            comic_style_lab: Signal::new(false),
             history: Signal::new(Vec::new()),
             future: Signal::new(Vec::new()),
             baseline: Signal::new(None),

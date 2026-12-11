@@ -55,14 +55,14 @@ const REVISE: &str = "revise page";
 #[derive(Clone, Default)]
 pub struct Assistant {
     pub open: bool,
+    comic_open: Option<bool>,
     /// Whether the model server answered the last check; None when the
     /// Assistant is off or it has not been asked.
     pub online: Option<bool>,
     pub settings: Settings,
-    /// The connection fields are showing.
-    editing: bool,
-    /// Model names the server listed at the last test.
-    models: Vec<String>,
+    /// What each server in Settings answered when last asked, by its base
+    /// address: its models, or why it could not be asked. Missing: being asked.
+    pub looked: std::collections::HashMap<String, Result<Vec<assistant::ModelInfo>, String>>,
     status: String,
     failed: bool,
     busy: bool,
@@ -76,7 +76,7 @@ pub struct Assistant {
     /// The turn whose script is open in the import dialog.
     reviewing: Option<usize>,
     /// A key is saved for the current address.
-    has_key: bool,
+    pub has_key: bool,
     /// The card a prompt task works on and replaces, as (id, text); None
     /// for the whole prompt.
     card: Option<(String, String)>,
@@ -91,6 +91,22 @@ pub struct Assistant {
 }
 
 impl Assistant {
+    fn panel_open(&self, comic: bool) -> bool {
+        if comic {
+            self.comic_open.unwrap_or(self.open || self.settings.enabled)
+        } else {
+            self.open
+        }
+    }
+
+    fn set_panel_open(&mut self, comic: bool, open: bool) {
+        if comic {
+            self.comic_open = Some(open);
+        } else {
+            self.open = open;
+        }
+    }
+
     /// Give up the running request, if any.
     fn halt(&mut self) {
         if let Some(cancel) = self.cancel.take() {
@@ -106,7 +122,7 @@ impl Assistant {
         if settings.enabled {
             let _ = assistant::seed_tasks(data);
         }
-        Assistant { editing: settings.model.is_empty(), has_key: settings.enabled && has_key(&settings.address), settings, ..Default::default() }
+        Assistant { has_key: settings.enabled && has_key(&settings.address), settings, ..Default::default() }
     }
 }
 
@@ -179,13 +195,30 @@ pub async fn check_online(mut ui: Ui) {
     }
 }
 
-fn list_models(address: &str) -> Result<Vec<String>, String> {
-    let mut ask = agent().get(&assistant::url(address, "/models"));
-    if let Some(key) = key_for(address) {
-        ask = ask.header("Authorization", format!("Bearer {key}"));
-    }
-    let answer = read(address, ask.call())?;
-    Ok(assistant::models(&answer))
+/// The models a server offers, with LM Studio's details where it gives them.
+fn model_list(address: &str) -> Result<Vec<assistant::ModelInfo>, String> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(5)))
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let key = key_for(address);
+    let get = |path: String| {
+        let mut ask = agent.get(&path);
+        if let Some(key) = &key {
+            ask = ask.header("Authorization", format!("Bearer {key}"));
+        }
+        read(address, ask.call())
+    };
+    let listed = get(assistant::url(address, "/models"))?;
+    // LM Studio's own list (0.4 on, then the older one); other servers answer 404.
+    let root = assistant::server_root(address);
+    let details = ["/api/v1/models", "/api/v0/models"]
+        .iter()
+        .filter_map(|path| get(format!("{root}{path}")).ok())
+        .find(|v| v["models"].is_array() || v["data"].is_array())
+        .unwrap_or(Value::Null);
+    Ok(assistant::model_details(&listed, &details))
 }
 
 /// What a running request reports as it goes.
@@ -245,11 +278,6 @@ fn say(mut ui: Ui, status: impl Into<String>, failed: bool) {
 }
 
 impl Assistant {
-    /// Model names the server listed at the last test.
-    pub fn models(&self) -> &[String] {
-        &self.models
-    }
-
     /// The status line and whether it is an error.
     pub fn status(&self) -> (&str, bool) {
         (&self.status, self.failed)
@@ -276,27 +304,6 @@ pub fn set_enabled(mut ui: Ui, on: bool) {
     save_settings(ui);
 }
 
-/// Set and save the model server's address; empty is the default one.
-pub fn set_address(mut ui: Ui, typed: &str) {
-    {
-        let mut a = ui.assistant.write();
-        a.settings.address = if typed.trim().is_empty() { assistant::DEFAULT_ADDRESS.into() } else { typed.trim().to_string() };
-        a.models.clear();
-        a.online = None;
-        // A remembered server comes back with its model.
-        if let Some(model) = a.settings.model_at(&a.settings.address).map(str::to_owned) {
-            a.settings.model = model;
-        }
-        a.has_key = has_key(&a.settings.address);
-    }
-    save_settings(ui);
-}
-
-pub fn set_model(mut ui: Ui, name: &str) {
-    ui.assistant.write().settings.model = name.trim().to_string();
-    save_settings(ui);
-}
-
 pub fn set_unload(mut ui: Ui, on: bool) {
     ui.assistant.write().settings.unload = on;
     save_settings(ui);
@@ -310,7 +317,7 @@ fn save_settings(mut ui: Ui) {
 }
 
 /// Save `key` for the current server in the system's credential store.
-fn save_key(mut ui: Ui, key: &str) -> bool {
+pub(crate) fn save_key(mut ui: Ui, key: &str) -> bool {
     let address = ui.assistant.peek().settings.address.clone();
     match key_entry(&address).and_then(|entry| entry.set_password(key.trim()).map_err(|e| e.to_string())) {
         Ok(()) => {
@@ -325,7 +332,7 @@ fn save_key(mut ui: Ui, key: &str) -> bool {
     }
 }
 
-fn remove_key(mut ui: Ui) {
+pub(crate) fn remove_key(mut ui: Ui) {
     let address = ui.assistant.peek().settings.address.clone();
     match key_entry(&address).and_then(|entry| entry.delete_credential().map_err(|e| e.to_string())) {
         Ok(()) => {
@@ -341,38 +348,81 @@ fn has_key(address: &str) -> bool {
     key_entry(address).is_ok_and(|entry| entry.get_password().is_ok())
 }
 
-/// Ask the server which models it has; the first is chosen when none is.
-pub fn test_connection(mut ui: Ui) {
-    let address = ui.assistant.peek().settings.address.clone();
-    say(ui, "Asking the server for its models…", false);
+/// Ask every server Settings lists for its models. Off, none is asked.
+pub fn look_at_servers(mut ui: Ui) {
+    let a = ui.assistant.peek().clone();
+    if !a.settings.enabled {
+        return;
+    }
+    for (_, address, _) in a.settings.server_list() {
+        look_at(ui, address);
+    }
+    ui.assistant.write().status = String::new();
+}
+
+fn look_at(mut ui: Ui, address: String) {
+    let at = pw_core::comfy::base(&address);
+    ui.assistant.write().looked.remove(&at);
     spawn(async move {
         let asked = address.clone();
-        let listed = tokio::task::spawn_blocking(move || list_models(&asked)).await;
-        // The address was edited meanwhile: this answer is about another server.
-        if ui.assistant.peek().settings.address != address {
-            return;
+        let answer = tokio::task::spawn_blocking(move || model_list(&asked)).await.unwrap_or_else(|e| Err(e.to_string()));
+        let mut a = ui.assistant.write();
+        if pw_core::comfy::base(&a.settings.address) == at {
+            a.online = Some(answer.is_ok());
         }
-        match listed {
-            Ok(Ok(models)) if models.is_empty() => say(ui, "Connected, but the server lists no models. Load one there first.", true),
-            Ok(Ok(models)) => {
-                let count = models.len();
-                {
-                    let mut a = ui.assistant.write();
-                    if !models.contains(&a.settings.model) {
-                        a.settings.model = models[0].clone();
-                    }
-                    a.models = models;
-                    a.settings.remember();
-                    // Connected with a model chosen: make room for the chat.
-                    a.editing = false;
-                }
-                save_settings(ui);
-                say(ui, format!("Connected: {count} model{}.", if count == 1 { "" } else { "s" }), false);
-            }
-            Ok(Err(e)) => say(ui, e, true),
-            Err(e) => say(ui, e.to_string(), true),
-        }
+        a.looked.insert(at, answer);
     });
+}
+
+/// Talk to `model` at `address` from now on.
+pub fn choose(mut ui: Ui, address: &str, model: &str) {
+    {
+        let mut a = ui.assistant.write();
+        a.settings.address = address.to_string();
+        a.settings.model = model.to_string();
+        a.settings.remember();
+        a.online = Some(true);
+        a.has_key = has_key(address);
+        a.status = String::new();
+    }
+    save_settings(ui);
+}
+
+/// Add a server by hand and ask it for its models.
+pub fn add_server(mut ui: Ui, name: &str, address: &str) {
+    if address.trim().is_empty() {
+        return;
+    }
+    let address = assistant::url(address, "");
+    ui.assistant.write().settings.add(name, &address);
+    save_settings(ui);
+    look_at(ui, address);
+}
+
+/// Take a server added by hand off the list.
+pub fn forget_server(mut ui: Ui, address: &str) {
+    {
+        let mut a = ui.assistant.write();
+        a.settings.forget(address);
+        a.looked.remove(&pw_core::comfy::base(address));
+    }
+    save_settings(ui);
+}
+
+/// Set and save whether the model may think first.
+pub fn set_think(mut ui: Ui, on: bool) {
+    ui.assistant.write().settings.think = on;
+    save_settings(ui);
+}
+
+/// Set and save the temperature as typed; anything but 0 to 2 leaves it to the server.
+pub fn set_temperature(mut ui: Ui, typed: &str) {
+    let read = assistant::temperature(typed);
+    ui.assistant.write().settings.temperature = read;
+    save_settings(ui);
+    if read.is_none() && !typed.trim().is_empty() {
+        say(ui, "Temperature is a number from 0 to 2. Left to the server.", true);
+    }
 }
 
 /// The Comic view's open page as the model is to see it: its id, its panel
@@ -450,7 +500,7 @@ pub(crate) fn unload_before_generate(ui: Ui) -> Option<(String, String)> {
     (a.settings.enabled && a.settings.unload && !a.busy && !a.settings.model.is_empty()).then(|| (a.settings.address.clone(), a.settings.model.clone()))
 }
 
-fn unload_now(ui: Ui) {
+pub(crate) fn unload_now(ui: Ui) {
     // A server keeps a model loaded while it is answering, so an answer on
     // its way is stopped first.
     if ui.assistant.peek().busy {
@@ -551,8 +601,7 @@ fn send(mut ui: Ui, text: String) {
             return;
         }
         if a.settings.model.is_empty() {
-            a.editing = true;
-            a.status = "Choose a model first.".into();
+            a.status = "Choose a model first, in Settings.".into();
             a.failed = true;
             return;
         }
@@ -716,7 +765,7 @@ fn add_card(mut ui: Ui, index: usize) {
 }
 
 /// Show the tasks folder in the system's file manager.
-fn open_tasks_folder(mut ui: Ui) {
+pub(crate) fn open_tasks_folder(mut ui: Ui) {
     let data = ui.data.peek().clone();
     if let Err(e) = assistant::seed_tasks(&data) {
         return ui.toast("error", format!("The tasks folder could not be made: {e}"));
@@ -807,7 +856,8 @@ fn imported(mut ui: Ui, index: usize, id: String) {
 #[component]
 pub fn AssistantButton() -> Element {
     let mut ui = use_context::<Ui>();
-    let open = ui.assistant.read().open && !ui.gen.read().open;
+    let in_comic = *ui.comic_view.read();
+    let open = ui.assistant.read().panel_open(in_comic) && (in_comic || !ui.gen.read().open);
     let enabled = ui.assistant.read().settings.enabled;
     let online = ui.assistant.read().online;
     let at = pw_core::comfy::base(&ui.assistant.read().settings.address);
@@ -823,9 +873,8 @@ pub fn AssistantButton() -> Element {
             title,
             aria_pressed: "{open}",
             onclick: move |_| {
-                ui.assistant.write().open = !open;
-                // The two panels share one place.
-                if !open {
+                ui.assistant.write().set_panel_open(in_comic, !open);
+                if !open && !in_comic {
                     ui.gen.write().open = false;
                 }
             },
@@ -844,14 +893,13 @@ pub fn AssistantButton() -> Element {
 pub fn AssistantPanel() -> Element {
     let mut ui = use_context::<Ui>();
     let mut draft = use_signal(String::new);
-    // A key being typed; it leaves this field only for the credential store.
-    let mut key_draft = use_signal(String::new);
     let a = ui.assistant.read().clone();
-    let shown = a.open && !ui.gen.read().open;
+    let comic = *ui.comic_view.read();
+    let shown = a.panel_open(comic) && (comic || !ui.gen.read().open);
     let count = a.turns.len() + a.partial.len();
     // The library's lists are read when the panel opens, not on every word
     // of an answer.
-    let open = use_memo(move || ui.assistant.read().open);
+    let open = use_memo(move || ui.assistant.read().panel_open(*ui.comic_view.read()));
     let tasks = use_memo(move || if open() { assistant::tasks(&ui.data.read()) } else { Vec::new() });
     let people = use_memo(move || {
         if !open() {
@@ -902,10 +950,9 @@ pub fn AssistantPanel() -> Element {
                         button {
                             id: "assistantSettingsBtn",
                             class: "generate-close",
-                            title: "Connection settings",
-                            aria_label: "Connection settings",
-                            aria_expanded: "{a.editing}",
-                            onclick: move |_| { let mut a = ui.assistant.write(); a.editing = !a.editing; },
+                            title: "Assistant settings: server, model, key, temperature",
+                            aria_label: "Assistant settings",
+                            onclick: move |_| { ui.modal.set(crate::ui::Modal::Settings); look_at_servers(ui); },
                             Icon { name: "settings" }
                         }
                     }
@@ -913,7 +960,7 @@ pub fn AssistantPanel() -> Element {
                         class: "generate-close",
                         title: "Hide the Assistant panel",
                         aria_label: "Hide the Assistant panel",
-                        onclick: move |_| ui.assistant.write().open = false,
+                        onclick: move |_| ui.assistant.write().set_panel_open(comic, false),
                         Icon { name: "x" }
                     }
                 }
@@ -932,162 +979,15 @@ pub fn AssistantPanel() -> Element {
                     "Off: PromptWaffle contacts no language model. Turn it on to write comic scripts with a model running on this computer or another one on your network (Ollama, LM Studio, llama.cpp)."
                 }
             } else {
-                if a.editing {
-                    label { class: "generate-field",
-                        span { "Model server address" }
-                        input {
-                            id: "assistantAddress",
-                            r#type: "text",
-                            value: "{a.settings.address}",
-                            placeholder: assistant::DEFAULT_ADDRESS,
-                            spellcheck: "false",
-                            // Servers that answered before are offered as you type.
-                            list: "assistantServers",
-                            onchange: move |e| {
-                                set_address(ui, &e.value());
-                                key_draft.set(String::new());
-                            },
-                        }
-                        datalist { id: "assistantServers",
-                            for (address, model) in a.settings.servers.iter() {
-                                option { value: "{address}", "{model}" }
-                            }
-                        }
-                    }
-                    if a.settings.model_at(&a.settings.address).is_some() && a.settings.servers.len() > 1 {
-                        button {
-                            class: "generate-btn",
-                            title: "Stop offering this address in the list",
-                            onclick: move |_| {
-                                {
-                                    let mut a = ui.assistant.write();
-                                    let address = a.settings.address.clone();
-                                    a.settings.forget(&address);
-                                }
-                                save_settings(ui);
-                            },
-                            "Forget this server"
-                        }
-                    }
-                    label { class: "generate-field",
-                        span { "Model" }
-                        if a.models.is_empty() {
-                            input {
-                                id: "assistantModel",
-                                r#type: "text",
-                                value: "{a.settings.model}",
-                                placeholder: "qwen2.5:14b",
-                                spellcheck: "false",
-                                onchange: move |e| set_model(ui, &e.value()),
-                            }
-                        } else {
-                            select {
-                                id: "assistantModel",
-                                onchange: move |e| set_model(ui, &e.value()),
-                                for name in a.models.iter() {
-                                    option { value: "{name}", selected: *name == a.settings.model, "{name}" }
-                                }
-                            }
-                        }
-                    }
-                    label { class: "generate-check",
-                        input {
-                            id: "assistantThink",
-                            r#type: "checkbox",
-                            checked: a.settings.think,
-                            onchange: move |e| {
-                                ui.assistant.write().settings.think = e.checked();
-                                save_settings(ui);
-                            },
-                        }
-                        span { "Let the model think first" }
-                    }
-                    p { class: "generate-note", "Only matters for a reasoning model, which can think for half a minute before it writes. Off asks it to answer at once." }
-                    label { class: "generate-field",
-                        span { "Temperature (0 to 2; empty leaves it to the server)" }
-                        input {
-                            id: "assistantTemperature",
-                            r#type: "text",
-                            inputmode: "decimal",
-                            value: a.settings.temperature.map(|t| t.to_string()).unwrap_or_default(),
-                            placeholder: "Server's own",
-                            onchange: move |e| {
-                                let typed = e.value();
-                                let read = assistant::temperature(&typed);
-                                ui.assistant.write().settings.temperature = read;
-                                save_settings(ui);
-                                if read.is_none() && !typed.trim().is_empty() {
-                                    say(ui, "Temperature is a number from 0 to 2. Left to the server.", true);
-                                }
-                            },
-                        }
-                    }
-                    if !assistant::key_allowed(&a.settings.address) {
-                        p { class: "generate-note", "No API key is sent to this address: a key goes only over https, or to this computer." }
-                    } else if a.has_key {
-                        p { class: "assistant-card",
-                            span { "An API key is saved for this address." }
-                            button { id: "assistantKeyRemove", class: "generate-btn", onclick: move |_| remove_key(ui), "Remove key" }
-                        }
-                    } else {
-                        label { class: "generate-field",
-                            span { "API key (only if the server asks for one)" }
-                            input {
-                                id: "assistantKey",
-                                r#type: "password",
-                                autocomplete: "off",
-                                value: "{key_draft}",
-                                oninput: move |e| key_draft.set(e.value()),
-                            }
-                        }
-                        if !key_draft.read().trim().is_empty() {
-                            button {
-                                id: "assistantKeySave",
-                                class: "generate-btn",
-                                title: "Kept in this computer's credential store, not in PromptWaffle's data folder, and sent to this address only",
-                                onclick: move |_| {
-                                    let key = key_draft.peek().clone();
-                                    if save_key(ui, &key) {
-                                        key_draft.set(String::new());
-                                    }
-                                },
-                                "Save key"
-                            }
-                        }
-                    }
-                    label { class: "generate-check",
-                        input {
-                            id: "assistantUnload",
-                            r#type: "checkbox",
-                            checked: a.settings.unload,
-                            onchange: move |e| {
-                                ui.assistant.write().settings.unload = e.checked();
-                                save_settings(ui);
-                            },
-                        }
-                        span { "Unload the model when I press Generate" }
-                    }
-                    p { class: "assistant-card",
-                        span { "Frees the graphics card for ComfyUI. LM Studio and Ollama only." }
-                        button { id: "assistantUnloadNow", class: "generate-btn", onclick: move |_| unload_now(ui), "Unload now" }
-                    }
-                    button { id: "assistantTasksBtn", class: "generate-btn", title: "Each text file in this folder is a task: edit them or add your own", onclick: move |_| open_tasks_folder(ui),
-                        "Open tasks folder"
-                    }
-                    button { id: "assistantTestBtn", class: "generate-btn", onclick: move |_| test_connection(ui),
-                        "Test connection"
-                    }
-                    p { class: "generate-note",
-                        "Any server that speaks the OpenAI chat format. Your words, the prompt or page you work on and the answer go only to this address."
-                    }
-                } else {
-                    p { id: "assistantConnection", class: "generate-note",
-                        {crate::generate::light(a.online)}
-                        " "
-                        if a.settings.model.is_empty() { "No model chosen" } else { "{a.settings.model}" }
-                        " at {pw_core::comfy::base(&a.settings.address)}"
-                        if a.online == Some(false) { ": not answering. Start the model server." }
-                    }
+                button {
+                    id: "assistantConnection", class: "assistant-connection",
+                    title: "Choose the server and model in Settings",
+                    onclick: move |_| { ui.modal.set(crate::ui::Modal::Settings); look_at_servers(ui); },
+                    {crate::generate::light(a.online)}
+                    " "
+                    if a.settings.model.is_empty() { "No model chosen" } else { "{a.settings.model}" }
+                    " at {pw_core::comfy::base(&a.settings.address)}"
+                    if a.online == Some(false) { ": not answering. Start the model server." }
                 }
                 label { class: "generate-field",
                     span { "Task" }

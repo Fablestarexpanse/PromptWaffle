@@ -87,3 +87,32 @@ test("plain dialogue can suppress its tail and long titles can use display type"
   assert.equal(label.outline,6);
   assert.equal(label.outlineColor,"#120e24");
 });
+const resizeBox = vm.runInNewContext(source + "\nresizeComicBox");
+test("a corner can change one axis while keeping the other and the opposite corner fixed", () => {
+  const box = { x: 220, y: 970, w: panel.w * .25, h: panel.h * .25, rotation: 0 };
+  const wider = resizeBox(box, panel, panel.w * .12, 0, 1, 1, 1024, 1536, 1);
+  const taller = resizeBox(box, panel, 0, panel.h * .20, 1, 1, 1024, 1536, 1);
+  assert.equal(wider.width, 37);
+  assert.equal(wider.height, 25);
+  assert.equal(taller.width, 25);
+  assert.equal(taller.height, 45);
+  for (const next of [wider, taller]) {
+    assert.ok(Math.abs(panel.x + (next.x - next.width / 200) * panel.w - box.x) < .01);
+    assert.ok(Math.abs(panel.y + (next.y - next.height / 200) * panel.h - box.y) < .01);
+  }
+});
+
+test("a narrow reshaped balloon wraps and shrinks capped text instead of clipping it", () => {
+  const row = {
+    ...speech("left", "The tide is coming in faster than we thought."),
+    position: {x: .5, y: .5},
+    style: {width: 18, height: 20, font_size: 30, fit_to_box: true},
+  };
+  const [narrow] = layout(ctx, [row], panel, 1, 1);
+  const [wide] = layout(ctx, [{...row, style: {...row.style, width: 43}}], panel, 1, 1);
+  assert.equal(narrow.h, wide.h);
+  assert.equal(narrow.w, panel.w * .18);
+  assert.equal(wide.w, panel.w * .43);
+  assert.ok(Number(narrow.font.match(/(\d+)px/)[1]) < Number(wide.font.match(/(\d+)px/)[1]));
+  assert.equal(narrow.lines.join(" "), row.text);
+});

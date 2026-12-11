@@ -88,13 +88,21 @@ Number pages starting at 1 and restart the panel numbers on each page. Each pane
 
 ### Write the script inside the app
 
-The **Assistant** button in the toolbar opens a panel that writes a script with a language model running on your own computer or another one on your network. Tick **LLM assist**, enter the address of a server that speaks the OpenAI chat format (Ollama, LM Studio and llama.cpp do), press **Test connection** and pick a model. **Let the model think first** is for reasoning models: ticked, the model can think for half a minute before it writes; unticked, it is asked to answer at once. The **Task** list also holds tasks for the Prompts board, such as **Improve the prompt**: they read the open board's prompt and **Add as card** puts the answer on the board. With LLM assist on, each card has an Assistant button that runs the task on that card alone; **Replace card text** changes the card (not its snippet) and Ctrl+Z puts it back. Each task is a text file in the `assistant/tasks` folder of your data folder (**Open tasks folder** in the panel's settings): the first line is its name, the rest is what the model is told. A file there named `comic-script.md` replaces the built-in script rules. The settings also take a **Temperature** from 0 to 2 (empty leaves it to the server) and offer the servers that answered before as you type an address. If a server asks for an API key, type it and press **Save key**: it is kept in your system's credential store (Windows Credential Manager, macOS Keychain) for that address only, never in the data folder, and it is sent only over https or to this computer. **Unload the model when I press Generate** asks LM Studio or Ollama to free the model's memory so ComfyUI has the graphics card to itself; the next request to the model loads it again. In the Comic view the task **Check the page's render (vision model)** sends the open page's render and script to the model, which lists what does not match (a missing panel or character, wrong lettering); it needs a model that can see pictures, and it changes nothing. Under **Cast**, tick the library characters the story is about: the script uses their names, and each one joins the cast of the pages that name them. **Look** keeps the style of a comic you already have. Then describe the comic: who, where, what happens, how many pages. The script is checked by the importer, and a refused one is sent back to the model to fix. Nothing is added to your library until you press **Review and import**, look over the pages, and press **Create comic**.
+The **Assistant** button in the toolbar opens a panel that writes a script with a language model running on your own computer or another one on your network. Tick **LLM assist**, then choose the model in **Settings** (the gear in the panel, or **⋯ ▸ Settings…**). Settings looks at LM Studio and Ollama on this computer and at any server you add by name and address (anything that speaks the OpenAI chat format, such as llama.cpp). Each running server lists its models: press **Use** beside one to talk to it. LM Studio also says what each model can do: **tools**, **sees pictures**, how long a conversation it holds (**up to 128k**), and whether it is **loaded** now. **Let the model think first** is for reasoning models: ticked, the model can think for half a minute before it writes; unticked, it is asked to answer at once. The **Task** list also holds tasks for the Prompts board, such as **Improve the prompt**: they read the open board's prompt and **Add as card** puts the answer on the board. With LLM assist on, each card has an Assistant button that runs the task on that card alone; **Replace card text** changes the card (not its snippet) and Ctrl+Z puts it back. Each task is a text file in the `assistant/tasks` folder of your data folder (**Open tasks folder** in Settings): the first line is its name, the rest is what the model is told. A file there named `comic-script.md` replaces the built-in script rules. Settings also takes a **Temperature** from 0 to 2 (empty leaves it to the server). If a server asks for an API key, type it and press **Save key**: it is kept in your system's credential store (Windows Credential Manager, macOS Keychain) for that address only, never in the data folder, and it is sent only over https or to this computer. **Free the graphics card** asks LM Studio or Ollama to free the model's memory so ComfyUI has the graphics card to itself; the next request to the model loads it again. In the Comic view the task **Check the page's render (vision model)** sends the open page's render and script to the model, which lists what does not match (a missing panel or character, wrong lettering); it needs a model that can see pictures, and it changes nothing. Under **Cast**, tick the library characters the story is about: the script uses their names, and each one joins the cast of the pages that name them. **Look** keeps the style of a comic you already have. Then describe the comic: who, where, what happens, how many pages. The script is checked by the importer, and a refused one is sent back to the model to fix. Nothing is added to your library until you press **Review and import**, look over the pages, and press **Create comic**.
 
 To change a page you already have, open it in the Comic view and set **Task** to **Revise the open page**. Say what should change ("shorter dialogue in panel 2"). **Apply to page** replaces the shots and lettering; the layout, the cast and lettering you have placed stay where they are, and **Undo** puts the page back. No key is stored or sent, and with **LLM assist** off the app contacts no model.
 
 ### Have an LLM write the script
 
 The repository has a skill, [`skills/promptwaffle-comic-script/SKILL.md`](https://github.com/Fablestarexpanse/PromptWaffle/blob/main/skills/promptwaffle-comic-script/SKILL.md), that teaches an assistant this format exactly: the line order, the lettering tags, layouts, and what gets a script refused. In Claude Code or Claude, copy the `promptwaffle-comic-script` folder into your skills folder. With any other assistant, paste the file's text into the chat or its custom instructions, then ask for your pages. Every example in the skill is run through the importer by the test suite, so the skill and the app agree.
+
+## Style Lab
+
+Open **Style Lab** to try a workflow before laying out a page. Pick one in its **Workflow** list: **Ideogram 4.6** or **Moss**, which come with the app (ComfyUI is asked for their models first, and a missing one is named), or the workflow the **Generate** panel has. **Other…** opens the Generate panel to load another; pick **Generate panel’s workflow** afterwards. Picking here does not change the Generate panel’s own workflow. The page list is hidden while Style Lab is open, because tests belong to the whole comic. **Workflow settings** scrolls beside the preview, with test history below the image. Set the test seed and dimensions and edit the settings your workflow exposes, such as checkpoint, steps, CFG, denoise, sampler and scheduler. **Load options from ComfyUI** lists installed LoRAs and supported choices. Select a model branch to add a LoRA and adjust its strengths. Adjacent compatible LoRAs on a single chain can be reordered.
+
+**Generate test** saves the image and its workflow settings in this comic’s test history. Select a thumbnail, then **Restore test setup** to keep experimenting from it, or **Use this setup for the comic** to apply that saved workflow and prompt as the comic’s style. Page renders use the chosen workflow with the dimensions from Layout and the page generation seed controls. A workflow without editable dimensions can make a test image but cannot be applied to the comic. Test images stay separate from page renders and book exports.
+
+The **Assistant** stays beside the comic as you move between tabs. Drag its bottom-left corner to resize it, or use the toolbar button to close it.
 
 ## Comic style
 
@@ -163,12 +171,13 @@ In **Render**, choose **Approve page** (step 3 under the inspector) for the exac
 
 ### Lettering on the page
 
-In **Render**, open **Place lettering** (in the top bar, or in step 2). A strip of tools appears beside the picture: **Speech**, **Shout** (a spiky balloon), **Thought**, **Caption** and **SFX**.
+Open **Lettering**, the tab after **Layout**. You can also open the tools from step 2 in **Render**. A strip of tools appears beside the picture: **Speech**, **Shout** (a spiky balloon), **Thought**, **Caption** and **SFX**.
 
 - **Add:** drag a tool onto the art, or click it and then click the page. Type the words in the box that opens and press Enter (Shift+Enter for a new line, Esc to cancel). This works on a picture with no lettering yet.
 - **Move:** drag the piece. It can sit anywhere on the page, across a border or in a gutter.
-- **Resize:** click a piece to choose it. The side grips change its width and the words rewrap; the corner grips make it larger or smaller.
+- **Resize:** click a piece to choose it. Drag a side grip to change the width, or drag a corner to change the width and height independently. The opposite side stays in place, and the text rewraps and fits the box as you drag. The tail keeps pointing at the same spot.
 - **Turn:** a piece with no tail (a sound effect, a caption) has a round grip under its box. Drag it to turn the piece; it settles level near 0 degrees.
+- **Quick style:** click a piece and the row above the page shows its **Font**, **Shape**, **Size** and **Type** (bold, italic). **More…** opens the rest of its Appearance in the Panel tab.
 - **Font:** in the **Panel** tab, open the piece's **Appearance** and pick a **Font**. **Comic Neue** and **Bangers** ship inside the app, so they look the same on any computer; the rest of the list are faces that come with Windows. **Auto** letters a piece in Comic Neue, or Bangers for a sound effect.
 - **Reword:** double-click it, or choose it and press **Edit words**.
 - **Remove:** choose it and press **Delete** on the bar or the Delete key. Ctrl+Z brings it back.
@@ -177,19 +186,19 @@ A tool is greyed when the picture was rendered with that kind of lettering drawn
 
 While lettering is on, the **Panel** tab opens with **On this page**: every piece on the page with its words, kind and panel. Click a row to choose that piece on the picture and open its settings below; the bin on a row deletes it.
 
-In **Render**, select the art image you like and open **Place lettering**. Drag the lettering itself to move it. Scroll the mouse wheel over it to change its type size. The square sets where a tail attaches to the balloon. The circle sets the tail endpoint and its length. You can also Tab to any of these handles and nudge it with arrow keys. Hold Shift for a larger step. **Reset placement** restores the row's automatic position and tail.
+Open **Lettering** and pick an editable art take from the strip below the page. Drag the lettering itself to move it. Scroll the mouse wheel over it to change its type size. The square sets where a tail attaches to the balloon. The circle sets the tail endpoint and its length. You can also Tab to any of these handles and nudge it with arrow keys. Hold Shift for a larger step. **Reset placement** restores the row's automatic position and tail.
 
-Use **Aim tail** on a speech or thought row in **Place lettering**, then click the actual speaker in the panel. This moves the tail tip while preserving the balloon position and reading order. Press Escape to cancel aiming.
+Use **Aim tail** on a speech or thought row in **Lettering**, then click the actual speaker in the panel. This moves the tail tip while preserving the balloon position and reading order. Press Escape to cancel aiming.
 
 Open **Appearance** on a lettering row to set the shape, width and height as percentages of the panel, type size, alignment, type style, and text and fill colors. Use **Plain text** for titles, credits, or unboxed dialogue. Speech and thought tails can be straight, curved, dotted, or hidden. **Tail width** sets the width at the attachment. Leave a size field empty for automatic sizing. **Reset appearance** restores the defaults for that item.
 
 Choose a built-in style such as **Radio** or **Thought** and press **Apply**. Use **Save as style** to store the current appearance under a name for this comic. To style several items at once, check **Apply to matching rows on this page**. The match uses the selected row’s current lettering type and appearance. Applying a style keeps each row’s wording, speaker, and placement. Applied styles stay editable on each row.
 
-Click a lettering item in **Place lettering** to highlight its inspector row. **Pin positions** holds the current balloon locations in that panel while you move an item or edit its styling. Use **Text outline** and **Outline color** in Appearance for lettering over detailed artwork.
+Click a lettering item in **Lettering** to highlight its inspector row. **Pin positions** holds the current balloon locations in that panel while you move an item or edit its styling. Use **Text outline** and **Outline color** in Appearance for lettering over detailed artwork.
 
 Step **2 Lettering** has two paths.
 
-**By hand.** **Place lettering** opens the page for lettering (the same button as in the top bar), and **Draw as placed** saves it as a new full-resolution **Lettered** render beside the original. The words and positions are exactly yours. If a specified size will not fit, the error identifies the lettering row and panel.
+**By hand.** **Draw as placed** saves it as a new full-resolution **Lettered** render beside the original. The words and positions are exactly yours. If a specified size will not fit, the error identifies the lettering row and panel.
 
 **With a model.** **Letter with model** sends the lettered page to an image-edit model in ComfyUI, which redraws your placed lettering as comic lettering with the same words in the same places. If the open render is not yet a Lettered one, it is drawn as placed first. When the run ends, the placed version and the model's version open side by side: check every word, because a model can misspell.
 
@@ -213,7 +222,7 @@ The first time the Comic view is shown, a short tour points at each part of it. 
 
 The **Comic** menu under the comic picker holds **New comic**, **Import script**, **Import images**, **Rename**, **Export draft**, **Export approved** and **Delete comic**. Deleting a comic takes its pages and renders with it and asks first. The original comic cannot be renamed or deleted.
 
-Under the inspector the work is laid out as three steps that stay in place: **1 Art** (Prose or Moss layout, **Generate page**, and what to draw in the art), **2 Lettering** (by hand: **Place lettering**, **Draw as placed**; with a model: **Letter with model**) and **3 Review** (**Approve page**). A step that cannot run yet is greyed out; hold the mouse over it to read why.
+**Layout** is for arranging panels and writing shots. **Render** holds the page’s **Generate**, **Compare**, and **Approve page** controls. **Lettering** holds **Draw as placed**, **Letter with model**, and the tools beside the page. Selecting a take in the Lettering strip keeps you on that tab. A step that cannot run yet is greyed out; hold the mouse over it to read why.
 
 ## Import finished pages
 
@@ -227,7 +236,7 @@ The two arrows beside **Layout** and **Render** undo and redo changes to the ope
 
 ## Final proof
 
-**Final proof**, beside **Place lettering** in the top bar, shows every page of the comic at once, each with the picture an export would use: the approved or preferred render, or the newest one.
+**Final proof**, after **Render** in the top bar, shows every page of the comic at once, each with the picture an export would use: the approved or preferred render, or the newest one.
 
 - **Order.** Drag a page onto another to move it there, or pick a page and use **Earlier** and **Later**.
 - **Notes.** Pick a page and write under it. A note is for you: it is never drawn on the page and never exported. A page with a note shows a small mark.

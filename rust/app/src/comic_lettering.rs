@@ -9,6 +9,42 @@ use std::path::PathBuf;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+/// Balloon shapes; "" is the kind's own.
+const SHAPE: &[(&str, &str)] = &[
+    ("", "Auto"),
+    ("oval", "Oval"),
+    ("rounded", "Rounded"),
+    ("box", "Box"),
+    ("cloud", "Cloud"),
+    ("burst", "Burst"),
+    ("plain", "Plain text"),
+];
+
+/// Type styles; "" is the kind's own.
+const TREATMENT: &[(&str, &str)] = &[
+    ("", "Auto"),
+    ("regular", "Regular"),
+    ("bold", "Bold"),
+    ("italic", "Italic"),
+    ("bold_italic", "Bold italic"),
+];
+
+/// Fonts. The first two ship inside the app. The rest come with Windows;
+/// one that is missing falls back to the app's own.
+const FONT: &[(&str, &str)] = &[
+    ("", "Auto"),
+    ("Comic Neue", "Comic Neue"),
+    ("Bangers", "Bangers"),
+    ("Comic Sans MS", "Comic Sans MS"),
+    ("Ink Free", "Ink Free"),
+    ("Segoe Print", "Segoe Print"),
+    ("Segoe Script", "Segoe Script"),
+    ("Impact", "Impact"),
+    ("Arial Black", "Arial Black"),
+    ("Georgia", "Georgia"),
+    ("Courier New", "Courier New"),
+];
+
 const DRAW_LETTERING: &str = concat!(
     include_str!("../assets/comic_lettering.js"),
     r#"
@@ -46,7 +82,7 @@ enum Handle {
     Select,
     Pin,
     Size,
-    Width,
+    Resize,
     Add,
     Text,
     Delete,
@@ -65,6 +101,12 @@ struct Placement {
     y: f64,
     #[serde(default)]
     positions: Vec<(usize, LetteringPoint)>,
+    #[serde(default)]
+    width: u16,
+    #[serde(default)]
+    height: u16,
+    #[serde(default)]
+    tip: Option<LetteringPoint>,
     /// What kind of lettering `Add` makes.
     #[serde(default)]
     lettering: Option<LetteringKind>,
@@ -139,7 +181,6 @@ pub fn LetteringPreview(
                         y: update.y.clamp(-50.0, 50.0),
                     });
                     let words = update.text.trim().to_string();
-                    let width = |percent: f64| Some(percent.clamp(10.0, 400.0) as u16);
                     match update.kind {
                         Handle::Select => return select.call((update.panel, update.row)),
                         Handle::Add => {
@@ -183,11 +224,15 @@ pub fn LetteringPreview(
                                 }),
                                 Handle::Size => {
                                     row.style.font_size = Some(update.x.clamp(8.0, 180.0) as u16);
-                                    if update.y > 0.0 {
-                                        row.style.width = width(update.y);
-                                    }
+                                    row.style.fit_to_box = false;
                                 }
-                                Handle::Width => row.style.width = width(update.x),
+                                Handle::Resize => {
+                                    row.position = point;
+                                    if let Some(tip) = update.tip { row.tip = Some(tip); }
+                                    row.style.width = Some(update.width.clamp(2, 400));
+                                    row.style.height = Some(update.height.clamp(2, 400));
+                                    row.style.fit_to_box = true;
+                                }
                                 Handle::Rotate => row.rotation = update.x.clamp(-180.0, 180.0).round(),
                                 Handle::Text if !words.is_empty() => row.text = words,
                                 _ => {}
@@ -213,42 +258,11 @@ pub fn LetteringAppearance(
     custom_styles: Signal<Vec<Preset>>,
     save: EventHandler<()>,
 ) -> Element {
-    let shape: &'static [(&str, &str)] = &[
-        ("", "Auto"),
-        ("oval", "Oval"),
-        ("rounded", "Rounded"),
-        ("box", "Box"),
-        ("cloud", "Cloud"),
-        ("burst", "Burst"),
-        ("plain", "Plain text"),
-    ];
     let alignment: &'static [(&str, &str)] = &[
         ("", "Auto"),
         ("left", "Left"),
         ("center", "Center"),
         ("right", "Right"),
-    ];
-    let treatment: &'static [(&str, &str)] = &[
-        ("", "Auto"),
-        ("regular", "Regular"),
-        ("bold", "Bold"),
-        ("italic", "Italic"),
-        ("bold_italic", "Bold italic"),
-    ];
-    // The first two ship inside the app. The rest come with Windows; one
-    // that is missing falls back to the app's own.
-    let font: &'static [(&str, &str)] = &[
-        ("", "Auto"),
-        ("Comic Neue", "Comic Neue"),
-        ("Bangers", "Bangers"),
-        ("Comic Sans MS", "Comic Sans MS"),
-        ("Ink Free", "Ink Free"),
-        ("Segoe Print", "Segoe Print"),
-        ("Segoe Script", "Segoe Script"),
-        ("Impact", "Impact"),
-        ("Arial Black", "Arial Black"),
-        ("Georgia", "Georgia"),
-        ("Courier New", "Courier New"),
     ];
     let tail_style: &'static [(&str, &str)] = &[
         ("", "Auto"),
@@ -269,8 +283,8 @@ pub fn LetteringAppearance(
     };
     let sizes = [
         ("font", "Type size (px)", style.font_size, 8, 180, true),
-        ("width", "Width (% of panel)", style.width, 10, 100, true),
-        ("height", "Height (% of panel)", style.height, 5, 100, true),
+        ("width", "Width (% of panel)", style.width, 2, 400, true),
+        ("height", "Height (% of panel)", style.height, 2, 400, true),
         (
             "tail_width",
             "Tail width (px)",
@@ -289,8 +303,8 @@ pub fn LetteringAppearance(
         ),
     ];
     let options = [
-        ("font", "Font", style.font.as_str(), font, true),
-        ("shape", "Shape", style.shape.as_str(), shape, true),
+        ("font", "Font", style.font.as_str(), FONT, true),
+        ("shape", "Shape", style.shape.as_str(), SHAPE, true),
         (
             "align",
             "Text alignment",
@@ -302,7 +316,7 @@ pub fn LetteringAppearance(
             "treatment",
             "Type style",
             style.treatment.as_str(),
-            treatment,
+            TREATMENT,
             true,
         ),
         (
@@ -384,9 +398,18 @@ pub fn LetteringAppearance(
                                 onchange: move |event: FormEvent| {
                                     let value = event.value().parse::<u16>().ok().map(|n| n.clamp(min, max));
                                     edit(&|style| match property {
-                                        "font" => style.font_size = value,
-                                        "width" => style.width = value,
-                                        "height" => style.height = value,
+                                        "font" => {
+                                            style.font_size = value;
+                                            style.fit_to_box = false;
+                                        }
+                                        "width" => {
+                                            style.width = value;
+                                            style.fit_to_box = true;
+                                        }
+                                        "height" => {
+                                            style.height = value;
+                                            style.fit_to_box = true;
+                                        }
                                         "tail_width" => style.tail_width = value,
                                         _ => style.outline_width = value,
                                     });
@@ -479,4 +502,59 @@ pub async fn apply(
     let id = render.1.clone();
     ui.gen.write().last_comic_render = Some(render);
     Ok(id)
+}
+
+/// The chosen piece's most used looks, in the tool row above the art, so a
+/// balloon can be restyled without opening the Panel tab. `more` opens the
+/// full Appearance there.
+#[component]
+pub fn LetteringQuick(mut page: Signal<Page>, chosen: Option<(usize, usize)>, save: EventHandler<()>, more: EventHandler<()>) -> Element {
+    let Some((panel, index)) = chosen else {
+        return rsx! { p { class: "comic-hint comic-letter-quick-empty", "Click a piece of lettering to style it here." } };
+    };
+    let Some(row) = page.read().lettering(panel).get(index).cloned() else { return rsx! {} };
+    let mut edit = move |change: &dyn Fn(&mut LetteringStyle)| {
+        page.write().edit_lettering(panel, |rows| {
+            if let Some(row) = rows.get_mut(index) {
+                change(&mut row.style);
+            }
+        });
+        save.call(());
+    };
+    let size = row.style.font_size.map(|s| s.to_string()).unwrap_or_default();
+    let words: String = row.text.chars().take(24).collect();
+    rsx! {
+        div { class: "comic-letter-quick", role: "group", aria_label: "Style the chosen lettering",
+            span { class: "comic-letter-quick-name", title: "{row.text}", "“{words}”" }
+            label { "Font"
+                select { id: "letterQuickFont", class: "comic-select",
+                    onchange: move |e| { let v = e.value(); edit(&|s| s.font.clone_from(&v)) },
+                    for (value, name) in FONT.iter() { option { value: "{value}", selected: row.style.font == *value, "{name}" } }
+                }
+            }
+            if row.kind.has_tail() || row.kind == LetteringKind::Caption {
+                label { "Shape"
+                    select { id: "letterQuickShape", class: "comic-select",
+                        onchange: move |e| { let v = e.value(); edit(&|s| s.shape.clone_from(&v)) },
+                        for (value, name) in SHAPE.iter() { option { value: "{value}", selected: row.style.shape == *value, "{name}" } }
+                    }
+                }
+            }
+            label { "Size"
+                input { id: "letterQuickSize", class: "comic-input", r#type: "number", min: "8", max: "180", placeholder: "Auto", value: "{size}",
+                    onchange: move |e| {
+                        let v = e.value().trim().parse::<u16>().ok().map(|n| n.clamp(8, 180));
+                        edit(&|s| s.font_size = v)
+                    },
+                }
+            }
+            label { "Type"
+                select { id: "letterQuickType", class: "comic-select",
+                    onchange: move |e| { let v = e.value(); edit(&|s| s.treatment.clone_from(&v)) },
+                    for (value, name) in TREATMENT.iter() { option { value: "{value}", selected: row.style.treatment == *value, "{name}" } }
+                }
+            }
+            button { id: "letterQuickMore", class: "control-btn", title: "Colours, outline, tail and the rest, in the Panel tab", onclick: move |_| more.call(()), "More…" }
+        }
+    }
 }

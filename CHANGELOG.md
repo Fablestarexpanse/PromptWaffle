@@ -4,6 +4,11 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ## [Unreleased]
 
+- Style Lab has its own **Workflow** list (Ideogram 4.6, Moss, the Generate panel's workflow, or another one), in place of the two buttons that sent you to the Generate panel, and hides the page list. In the Lettering tab, a chosen piece's font, shape, size and type style can be changed in the row above the page; **More…** opens the rest. **Use Ideogram 4.6 edit** is a button now, not a link.
+- Comic view: the five tabs sit in one row at the same place in every tab, with undo, redo and Fit at the right; the page name is no longer repeated above them. The inspector keeps to its column, so the Assistant no longer covers **Generate page** or **Approve page**. A panel's lettering list says that its words are placed on the art in the Lettering tab.
+- The Assistant is set up in **Settings**: it looks at LM Studio and Ollama on this computer and at servers you add by name, lists each server's models, and **Use** picks one. LM Studio models show whether they call tools, see pictures, how much they hold and whether they are loaded. The panel's gear now opens Settings, and thinking, temperature, the API key, unloading and the tasks folder moved there with it.
+- The Comic workspace has a **Style Lab** with test-image history per comic, a dedicated **Lettering** tab, and a resizable **Assistant** dock that stays open as you switch tabs. Style Lab can edit ComfyUI test workflows, including LoRAs and sampler settings, save the setup with each image, and apply it to future page renders.
+
 ## [2.1.0] - 2026-12-11
 
 The first version with the Comic view, the Assistant and Settings. 2.0.0 was the Rust rewrite as it stood on 4 December; it was run from source and never published as a release.

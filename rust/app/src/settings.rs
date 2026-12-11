@@ -8,6 +8,7 @@ use crate::generate::light;
 use crate::icons::Icon;
 use crate::ui::{Modal, Ui};
 use dioxus::prelude::*;
+use pw_core::assistant::{tokens, ModelInfo};
 use pw_core::comic::FORMATS;
 use pw_core::state::{load_app_settings, save_app_settings};
 
@@ -23,6 +24,88 @@ fn state(online: Option<bool>, off: bool) -> Element {
         span { class: "settings-state",
             if !off { {light(online)} }
             " {text}"
+        }
+    }
+}
+
+/// A model's badges: what its server says it can do, and whether it is loaded.
+fn badges(m: &ModelInfo) -> Element {
+    let size = |n: u64| tokens(n);
+    rsx! {
+        span { class: "llm-badges",
+            match m.tools {
+                Some(true) => rsx! { span { class: "llm-badge ok", title: "Trained to call tools", "tools" } },
+                Some(false) => rsx! { span { class: "llm-badge warn", title: "Not trained to call tools", "no tools" } },
+                None => rsx! {},
+            }
+            if m.vision == Some(true) {
+                span { class: "llm-badge", title: "Takes pictures: can check a render against its script", "sees pictures" }
+            }
+            if let Some(n) = m.loaded_context {
+                span { class: "llm-badge ok", title: "In memory now, with room for {n} tokens", "loaded, {size(n)}" }
+            } else if m.loaded == Some(true) {
+                span { class: "llm-badge ok", title: "In memory now", "loaded" }
+            } else if let Some(n) = m.context {
+                span { class: "llm-badge", title: "Can hold a conversation of up to {n} tokens", "up to {size(n)}" }
+            }
+        }
+    }
+}
+
+/// One server in the Assistant section: its state and, while it answers,
+/// its models, each with Use or "chosen".
+fn server_block(ui: Ui, a: &crate::assistant::Assistant, name: String, address: String, added: bool) -> Element {
+    let at = pw_core::comfy::base(&address);
+    let here = pw_core::comfy::base(&a.settings.address) == at;
+    let looked = a.looked.get(&at).cloned();
+    let chosen_model = a.settings.model.clone();
+    let shown = pw_core::assistant::url(&address, "");
+    let forget = address.clone();
+    rsx! {
+        div { class: "llm-server",
+            div { class: "llm-server-head",
+                strong { "{name}" }
+                code { "{shown}" }
+                match &looked {
+                    None => rsx! { span { class: "llm-badge", "looking…" } },
+                    Some(Ok(_)) => rsx! { span { class: "llm-badge ok", "running" } },
+                    Some(Err(_)) => rsx! { span { class: "llm-badge", "not running" } },
+                }
+                if added {
+                    button { class: "generate-btn llm-forget", title: "Take this server off the list", onclick: move |_| crate::assistant::forget_server(ui, &forget), "Remove" }
+                }
+            }
+            match looked {
+                None => rsx! {},
+                Some(Err(e)) => rsx! {
+                    p { class: "settings-note", title: "{e}", "Nothing is answering at this address. Start {name}'s server, then look again." }
+                },
+                Some(Ok(models)) if models.is_empty() => rsx! {
+                    p { class: "settings-note", "Running, but it offers no model. Download or load one there, then look again." }
+                },
+                Some(Ok(models)) => rsx! {
+                    div { class: "llm-models",
+                        for m in models {
+                            div { class: if here && m.id == chosen_model { "llm-model chosen" } else { "llm-model" },
+                                if here && m.id == chosen_model {
+                                    span { class: "llm-badge ok llm-use", "chosen" }
+                                } else {
+                                    button {
+                                        class: "generate-btn llm-use",
+                                        onclick: {
+                                            let (address, id) = (address.clone(), m.id.clone());
+                                            move |_| crate::assistant::choose(ui, &address, &id)
+                                        },
+                                        "Use"
+                                    }
+                                }
+                                span { class: "llm-name", title: "{m.id}", "{m.id}" }
+                                {badges(&m)}
+                            }
+                        }
+                    }
+                },
+            }
         }
     }
 }
@@ -46,6 +129,12 @@ pub fn SettingsModal() -> Element {
     let folder = data.display().to_string();
     let format = app.read().page_format.clone();
     let mut close = move || ui.modal.set(Modal::None);
+    // Each server is asked for its models when the dialog opens.
+    use_hook(move || crate::assistant::look_at_servers(ui));
+    let mut new_name = use_signal(String::new);
+    let mut new_address = use_signal(String::new);
+    // A key being typed; it leaves this field only for the credential store.
+    let mut key_draft = use_signal(String::new);
     rsx! {
         div {
             id: "settingsModal",
@@ -81,45 +170,81 @@ pub fn SettingsModal() -> Element {
                             span { "Use a language model" }
                             input {
                                 id: "settingsAssistantEnabled", r#type: "checkbox", checked: on,
-                                onchange: move |e| crate::assistant::set_enabled(ui, e.checked()),
+                                onchange: move |e| {
+                                    crate::assistant::set_enabled(ui, e.checked());
+                                    crate::assistant::look_at_servers(ui);
+                                },
                             }
                             if !on {
                                 span { class: "settings-hint", "Off: no language model is contacted." }
                             }
                         }
                         if on {
-                            label { class: "settings-row",
-                                span { "Model server" }
+                            p { class: "settings-note", "The Assistant talks to a model server that is already running, such as LM Studio or Ollama. PromptWaffle does not start one. Your words and the page or prompt you work on go only to the server you choose." }
+                            for (name, address, added) in a.settings.server_list() {
+                                {server_block(ui, &a, name, address, added)}
+                            }
+                            div { class: "settings-buttons",
+                                button { id: "settingsAssistantLook", class: "generate-btn", onclick: move |_| crate::assistant::look_at_servers(ui), "Look again" }
+                            }
+                            h5 { class: "settings-sub", "Add a server" }
+                            div { class: "settings-row llm-add",
+                                input { id: "settingsServerName", r#type: "text", placeholder: "Name", value: "{new_name}", oninput: move |e| new_name.set(e.value()) }
                                 input {
-                                    id: "settingsAssistantAddress", r#type: "text", spellcheck: "false",
-                                    value: "{a.settings.address}",
-                                    placeholder: pw_core::assistant::DEFAULT_ADDRESS,
-                                    onchange: move |e| crate::assistant::set_address(ui, &e.value()),
+                                    id: "settingsServerAddress", r#type: "text", spellcheck: "false", placeholder: "http://192.168.1.20:1234/v1",
+                                    value: "{new_address}", oninput: move |e| new_address.set(e.value()),
                                 }
-                                {state(a.online, false)}
+                                button {
+                                    id: "settingsServerAdd", class: "generate-btn",
+                                    disabled: new_address.read().trim().is_empty(),
+                                    onclick: move |_| {
+                                        crate::assistant::add_server(ui, &new_name.peek(), &new_address.peek());
+                                        new_name.set(String::new());
+                                        new_address.set(String::new());
+                                    },
+                                    "Add"
+                                }
+                            }
+                            p { class: "settings-note", "Any server with an OpenAI-style API, on this computer or another one on your network." }
+                            h5 { class: "settings-sub", "How the model answers" }
+                            label { class: "settings-row",
+                                span { "Let the model think first" }
+                                input { id: "settingsAssistantThink", r#type: "checkbox", checked: a.settings.think, onchange: move |e| crate::assistant::set_think(ui, e.checked()) }
+                                span { class: "settings-hint", "For a reasoning model. Off asks it to answer at once, which is much faster." }
                             }
                             label { class: "settings-row",
-                                span { "Model" }
-                                if a.models().is_empty() {
-                                    input {
-                                        id: "settingsAssistantModel", r#type: "text", spellcheck: "false",
-                                        value: "{a.settings.model}",
-                                        placeholder: "Press Test to list the server's models",
-                                        onchange: move |e| crate::assistant::set_model(ui, &e.value()),
-                                    }
-                                } else {
-                                    select {
-                                        id: "settingsAssistantModel",
-                                        onchange: move |e| crate::assistant::set_model(ui, &e.value()),
-                                        for name in a.models().iter() {
-                                            option { value: "{name}", selected: *name == a.settings.model, "{name}" }
-                                        }
+                                span { "Temperature" }
+                                input {
+                                    id: "settingsAssistantTemperature", r#type: "text", inputmode: "decimal", placeholder: "Server's own (0 to 2)",
+                                    value: a.settings.temperature.map(|t| t.to_string()).unwrap_or_default(),
+                                    onchange: move |e| crate::assistant::set_temperature(ui, &e.value()),
+                                }
+                            }
+                            if !pw_core::assistant::key_allowed(&a.settings.address) {
+                                p { class: "settings-note", "No API key is sent to the chosen server: a key goes only over https, or to this computer." }
+                            } else if a.has_key {
+                                div { class: "settings-row",
+                                    span { "API key" }
+                                    span { class: "settings-value", "Saved for this server" }
+                                    button { id: "settingsAssistantKeyRemove", class: "generate-btn", onclick: move |_| crate::assistant::remove_key(ui), "Remove key" }
+                                }
+                            } else {
+                                label { class: "settings-row",
+                                    span { "API key" }
+                                    input { id: "settingsAssistantKey", r#type: "password", autocomplete: "off", placeholder: "Only if the server asks for one", value: "{key_draft}", oninput: move |e| key_draft.set(e.value()) }
+                                    button {
+                                        id: "settingsAssistantKeySave", class: "generate-btn",
+                                        disabled: key_draft.read().trim().is_empty(),
+                                        title: "Kept in this computer's credential store, not in PromptWaffle's data folder, and sent to this server only",
+                                        onclick: move |_| {
+                                            let key = key_draft.peek().clone();
+                                            if crate::assistant::save_key(ui, &key) {
+                                                key_draft.set(String::new());
+                                            }
+                                        },
+                                        "Save key"
                                     }
                                 }
-                                button { id: "settingsAssistantTest", class: "generate-btn", onclick: move |_| crate::assistant::test_connection(ui), "Test" }
-                            }
-                            if !said.is_empty() {
-                                p { class: if failed { "settings-note failed" } else { "settings-note" }, role: "status", "{said}" }
                             }
                             label { class: "settings-row",
                                 span { "Free the graphics card" }
@@ -128,8 +253,15 @@ pub fn SettingsModal() -> Element {
                                     onchange: move |e| crate::assistant::set_unload(ui, e.checked()),
                                 }
                                 span { class: "settings-hint", "Unload the model when Generate is pressed (LM Studio and Ollama)" }
+                                button { id: "settingsAssistantUnloadNow", class: "generate-btn", onclick: move |_| crate::assistant::unload_now(ui), "Unload now" }
                             }
-                            p { class: "settings-note", "The API key, thinking and temperature are behind the gear in the Assistant panel." }
+                            div { class: "settings-row",
+                                span { "Tasks" }
+                                button { id: "settingsAssistantTasks", class: "generate-btn", title: "Each text file in this folder is a task: edit them or add your own", onclick: move |_| crate::assistant::open_tasks_folder(ui), "Open tasks folder" }
+                            }
+                            if !said.is_empty() {
+                                p { class: if failed { "settings-note failed" } else { "settings-note" }, role: "status", "{said}" }
+                            }
                         }
                     }
                     section {

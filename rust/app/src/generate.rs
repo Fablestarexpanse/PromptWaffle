@@ -95,7 +95,7 @@ impl Gen {
 
     /// Where the prompt goes: the saved choice if the workflow still has
     /// it, else the workflow's positive prompt.
-    fn target(&self) -> Option<Target> {
+    pub(crate) fn target(&self) -> Option<Target> {
         let w = self.workflow.as_ref()?;
         self.settings
             .target
@@ -171,7 +171,7 @@ fn unreachable(address: &str, e: impl std::fmt::Display) -> String {
     format!("Could not reach ComfyUI at {}: {e}", comfy::base(address))
 }
 
-fn get_json(address: &str, path: &str) -> Result<Value, String> {
+pub(crate) fn get_json(address: &str, path: &str) -> Result<Value, String> {
     let text = agent()
         .get(&format!("{}{path}", comfy::base(address)))
         .call()
@@ -381,11 +381,30 @@ pub(crate) const ART_WORKFLOWS: [(&str, &str, &str); 2] = [
 /// in whatever folder ComfyUI keeps it, and a missing one is named now
 /// rather than after Generate.
 pub(crate) fn use_bundled_art(mut ui: Ui, index: usize) {
-    let (name, _, graph) = ART_WORKFLOWS[index];
-    let mut workflow: Map<String, Value> = serde_json::from_str(graph).expect("bundled art workflow");
+    let name = ART_WORKFLOWS[index].0;
     let address = ui.gen.peek().settings.address.clone();
     say(ui, "Checking ComfyUI for the models…", false);
     spawn(async move {
+        let (workflow, missing, reached) = bundled_art(address, index).await;
+        adopt(ui, workflow, Some(name.to_string()));
+        ui.gen.write().settings.target = Some(("5".into(), "value".into()));
+        save_settings(ui);
+        if !missing.is_empty() {
+            say(ui, format!("{name} is the art workflow, but ComfyUI does not have: {}. Add them to ComfyUI's models folder before generating.", missing.join(", ")), true);
+        } else if reached {
+            say(ui, format!("{name} is the art workflow. Its models are in ComfyUI."), false);
+        } else {
+            say(ui, format!("{name} is the art workflow. ComfyUI did not answer, so its models were not checked."), true);
+        }
+    });
+}
+
+/// A bundled art workflow with each model file pointed at where ComfyUI at
+/// `address` keeps it: the graph, the files ComfyUI does not have, and
+/// whether ComfyUI answered at all.
+pub(crate) async fn bundled_art(address: String, index: usize) -> (Map<String, Value>, Vec<String>, bool) {
+    let mut workflow: Map<String, Value> = serde_json::from_str(ART_WORKFLOWS[index].2).expect("bundled art workflow");
+    {
         const LOADERS: [(&str, &str); 3] = [("UNETLoader", "unet_name"), ("CLIPLoader", "clip_name"), ("VAELoader", "vae_name")];
         let listed = tokio::task::spawn_blocking(move || {
             LOADERS.map(|(class, _)| get_json(&address, &format!("/object_info/{class}")))
@@ -408,17 +427,8 @@ pub(crate) fn use_bundled_art(mut ui: Ui, index: usize) {
                 }
             }
         }
-        adopt(ui, workflow, Some(name.to_string()));
-        ui.gen.write().settings.target = Some(("5".into(), "value".into()));
-        save_settings(ui);
-        if !missing.is_empty() {
-            say(ui, format!("{name} is the art workflow, but ComfyUI does not have: {}. Add them to ComfyUI's models folder before generating.", missing.join(", ")), true);
-        } else if reached {
-            say(ui, format!("{name} is the art workflow. Its models are in ComfyUI."), false);
-        } else {
-            say(ui, format!("{name} is the art workflow. ComfyUI did not answer, so its models were not checked."), true);
-        }
-    });
+        (workflow, missing, reached)
+    }
 }
 
 pub(crate) const IDEOGRAM_LETTERING: &str = "Ideogram 4.6 edit";
@@ -633,13 +643,19 @@ fn generate_board(ui: Ui) {
     queue_prompt(ui, || crate::board::compiled_text(ui), "The board has no prompt yet. Add a snippet to it first.", None);
 }
 
+pub(crate) fn generate_style_test(ui: Ui, data: std::path::PathBuf, page: String, prompt: String, setup: comfy::StyleSetup) {
+    queue_prompt(ui, || prompt, "Enter a prompt for the style test.", Some(ComicRun {
+        data, page, output: Output::Art, art_pass: None, input_render: None, negative_prompt: None, swap: None, style_test: Some(setup),
+    }));
+}
+
 /// Send the same output the Comic view shows and copies.
 pub fn generate_comic(mut ui: Ui, data: std::path::PathBuf, page: String, output: Output, prompt: String, art_pass: ArtPass, negative_prompt: Option<String>) {
-    if ui.gen.peek().target().is_none() {
+    if ui.gen.peek().target().is_none() && !data.join("style-lab/active-workflow.json").is_file() {
         ui.gen.write().open = true;
     }
     queue_prompt(ui, || prompt, "Choose a comic output with a prompt first.", Some(ComicRun {
-        data, page, output, art_pass: Some(art_pass), input_render: None, negative_prompt, swap: None,
+        data, page, output, art_pass: Some(art_pass), input_render: None, negative_prompt, swap: None, style_test: None,
     }));
 }
 
@@ -682,14 +698,14 @@ pub(crate) fn generate_comic_pages(mut ui: Ui, data: std::path::PathBuf, output:
 
 pub(crate) fn letter_comic(ui: Ui, data: std::path::PathBuf, page: String, render: String, prompt: String) {
     queue_prompt(ui, || prompt, "There is no lettering to add to this render.", Some(ComicRun {
-        data, page, output: Output::LetteringEdit, art_pass: None, input_render: Some(render), negative_prompt: None, swap: None,
+        data, page, output: Output::LetteringEdit, art_pass: None, input_render: Some(render), negative_prompt: None, swap: None, style_test: None,
     }));
 }
 
 pub(crate) fn clean_comic_art(ui: Ui, data: std::path::PathBuf, page: String, render: String, art_pass: ArtPass) {
     let prompt = "Restore an unlettered comic art plate. Remove every speech balloon, thought bubble, caption box, floating text, and lettered sound effect, including their outlines and tails. Reconstruct the illustration behind each removed item using the neighboring art. Remove readable lettering from signs and screens while retaining their shapes, lighting and pictograms. Keep the panel borders, gutters, exact framing, character faces and poses, palette and all other artwork in place. Do not add any writing, balloons, borders or panels.";
     queue_prompt(ui, || prompt.into(), "Choose a comic art render to clean.", Some(ComicRun {
-        data, page, output: Output::CleanArt, art_pass: Some(art_pass), input_render: Some(render), negative_prompt: None, swap: None,
+        data, page, output: Output::CleanArt, art_pass: Some(art_pass), input_render: Some(render), negative_prompt: None, swap: None, style_test: None,
     }));
 }
 
@@ -728,7 +744,7 @@ pub(crate) fn swap_comic_characters(
     };
     queue_prompt(ui, || prompt, "Choose which characters to replace.", Some(ComicRun {
         data, page: page.id().into(), output: Output::CharacterSwap, art_pass: Some(art_pass),
-        input_render: Some(render.id.clone()), negative_prompt: None, swap: Some(swap),
+        input_render: Some(render.id.clone()), negative_prompt: None, swap: Some(swap), style_test: None,
     }));
 }
 
@@ -740,6 +756,7 @@ struct ComicRun {
     input_render: Option<String>,
     negative_prompt: Option<String>,
     swap: Option<SwapRun>,
+    style_test: Option<comfy::StyleSetup>,
 }
 
 struct SwapRun {
@@ -755,6 +772,10 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
     }
     ui.gen.write().comic_page = comic.as_ref().map(|run| run.page.clone());
     let source = comic.as_ref().and_then(|run| run.input_render.as_deref().map(|id| (run, id)));
+    let style_test = comic.as_ref().and_then(|run| run.style_test.clone());
+    let adopted = comic.as_ref().filter(|run| run.input_render.is_none() && run.style_test.is_none())
+        .and_then(|run| comfy::StyleSetup::load(&run.data.join("style-lab/active-workflow.json")));
+    let custom = style_test.as_ref().or(adopted.as_ref());
     let swap_workflow = comic.as_ref().and_then(|run| run.swap.as_ref()).map(character_swap_workflow);
     let (workflow, target, upload, workflow_name) = if let Some((run, id)) = source {
         let Some(edit) = swap_workflow.as_ref().or(g.lettering.as_ref()) else {
@@ -771,6 +792,11 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
         let extension = file.extension().and_then(|e| e.to_str()).unwrap_or("png");
         let filename = format!("{}-{id}.{extension}", run.page);
         (&edit.nodes, prompt, Some((input.node, file, mime, filename)), edit.name.clone())
+    } else if let Some(setup) = custom {
+        let Some(target) = setup.prompt_target() else {
+            return say(ui, "Choose a prompt input in Style Lab first.", true);
+        };
+        (&setup.nodes, target, None, setup.name.clone().or_else(|| Some("Style Lab workflow".into())))
     } else {
         let (Some(workflow), Some(target)) = (g.workflow.as_ref(), g.target()) else {
             return say(ui, "Choose a workflow first. The ones that come with PromptWaffle, at the top of the Generate panel, are the quickest start; or use the one open in Workflow, or the one ComfyUI last ran.", true);
@@ -788,7 +814,7 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
         ui.gen.write().batch = None;
         return say(ui, "Moss layout is for a Moss model, and this workflow does not seem to load one: another model would draw the layout's text as a picture. Switch the page to Prose, or load the Moss workflow in the Generate panel. Press Generate again to send it anyway.", true);
     }
-    let seed = g.settings.seed;
+    let seed = style_test.as_ref().map_or(g.settings.seed, |setup| setup.seed);
     let Some(mut prepared) = comfy::prepare(workflow, &target, &prompt, Some(seed)) else {
         return say(ui, "The workflow no longer has the node the prompt goes to. Pick another.", true);
     };
@@ -801,6 +827,9 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
     // size to set; an edit of a render keeps that render's size.
     if let Some((width, height)) = comic.as_ref().filter(|run| run.input_render.is_none()).and_then(|run| run.art_pass.as_ref()).map(|pass| pass.size()) {
         if comfy::put_canvas_size(&mut prepared, comfy::CanvasSize { width: width as u32, height: height as u32 }).is_none() {
+            if adopted.is_some() {
+                return say(ui, "The Style Lab workflow cannot use this page's dimensions. Apply a workflow with editable dimensions.", true);
+            }
             // The run goes on: the picture is still usable, at the workflow's size.
             ui.toast("info", format!("Page size not applied: this workflow has no image size PromptWaffle can set, so the picture comes out at the workflow's own size, not the page's {width:.0} × {height:.0}. Lettering placed by hand may not line up."));
         }
@@ -816,7 +845,9 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
     {
         let mut state = ui.gen.write();
         state.submitting = true;
-        state.settings.seed = g.settings.seed_mode.next(seed, random_seed());
+        if style_test.is_none() {
+            state.settings.seed = g.settings.seed_mode.next(seed, random_seed());
+        }
     }
     save_settings(ui);
     let address = g.settings.address.clone();
@@ -824,6 +855,7 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
     let references = comic.as_ref().and_then(|run| run.swap.as_ref()).map(|run| run.references.clone()).unwrap_or_default();
     say(ui, if !references.is_empty() { "Uploading page and character sheets…" }
         else if upload.is_some() { "Uploading page to ComfyUI…" } else { "Sending to ComfyUI…" }, false);
+    let style_run = style_test.is_some();
     // Run for the lifetime of the owning app state, even if the view closes.
     dioxus::core::Runtime::current().spawn(ui.gen.origin_scope(), async move {
         let a = address.clone();
@@ -942,7 +974,19 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
                     let stored = shot_bytes(shot).ok_or_else(|| std::io::Error::other("The picture could not be read"))
                         .and_then(|bytes| pw_core::comic::save_render_with_workflow(&run.data, &run.page, run.output, &prompt, seed, run.art_pass.clone(), workflow_name.clone(), &bytes));
                     match stored {
-                        Ok(render) => saved = Some((run.page.clone(), render.id)),
+                        Ok(render) => {
+                            if let Some(setup) = &style_test {
+                                let result = pw_core::comic::render_image(&run.data, &run.page, &render.id)
+                                    .and_then(|(file, _)| file.parent().map(|folder| folder.join("setup.json")))
+                                    .ok_or_else(|| std::io::Error::other("The style test image is missing"))
+                                    .and_then(|path| setup.save(&path));
+                                if let Err(error) = result {
+                                    save_error = Some(error.to_string());
+                                }
+                            } else {
+                                saved = Some((run.page.clone(), render.id));
+                            }
+                        }
                         Err(error) => save_error = Some(error.to_string()),
                     }
                 }
@@ -958,8 +1002,10 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
         let n = shots.len();
         {
             let mut g = ui.gen.write();
-            g.shots.splice(0..0, shots);
-            g.shots.truncate(KEEP);
+            if !style_run || save_error.is_some() {
+                g.shots.splice(0..0, shots);
+                g.shots.truncate(KEEP);
+            }
             if let Some(saved) = saved {
                 g.last_comic_render = Some(saved);
             }
@@ -1038,6 +1084,14 @@ pub fn GeneratePanel() -> Element {
             }
         }
     });
+    let mut was_in_style_lab = use_signal(|| false);
+    use_effect(move || {
+        let in_style_lab = *ui.comic_view.read() && *ui.comic_style_lab.read();
+        if *was_in_style_lab.peek() && !in_style_lab {
+            ui.gen.write().open = false;
+        }
+        was_in_style_lab.set(in_style_lab);
+    });
     let g = ui.gen.read().clone();
     if !g.open {
         return rsx! {};
@@ -1047,7 +1101,7 @@ pub fn GeneratePanel() -> Element {
     let busy = g.busy();
     let comic = *ui.comic_view.read();
     let nodes = g.workflow.as_ref().map_or(0, Map::len);
-    let size = (!comic).then(|| {
+    let size = (!comic || *ui.comic_style_lab.read()).then(|| {
         let default = comfy::canvas_size(g.workflow.as_ref()?)?;
         Some(g.settings.board_size.unwrap_or(default))
     }).flatten();

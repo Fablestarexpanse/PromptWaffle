@@ -10250,7 +10250,7 @@ button.comic-page-entry:hover,
 .comic-pane:has(.comic-proof) .comic-inspector { display: none; }
 .comic-pane:has(.comic-proof) .comic-workspace { grid-column: 2 / -1; grid-template-rows: auto minmax(0, 1fr); }
 .comic-workspace:has(.comic-proof) > :not(.comic-workspace-head, .comic-proof),
-.comic-workspace-head:has(~ .comic-proof) > :not(h2, .comic-view-toggle) { display: none; }
+.comic-workspace-head:has(~ .comic-proof) > :not(h2, .comic-view-toggle, .comic-head-tools) { display: none; }
 .comic-proof {
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(260px, 26%, 340px);
@@ -10377,7 +10377,7 @@ button.comic-page-entry:hover,
 
 /* Settings dialog. */
 .modal .modal-content.settings-dialog {
-  width: min(680px, 94vw);
+  width: min(860px, 94vw);
   max-width: none;
   max-height: 90vh;
   display: flex;
@@ -10412,6 +10412,7 @@ button.comic-page-entry:hover,
 }
 .settings-dialog .generate-btn {
   font-size: 0.9rem;
+  white-space: nowrap;
 }
 .settings-dialog .settings-row > span:first-child {
   flex: none;
@@ -10539,3 +10540,314 @@ button.comic-page-entry:hover,
   white-space: nowrap;
   pointer-events: none;
 }
+
+.board-layout.comic-view > .assistant-panel {
+  position: relative;
+  inset: auto;
+  flex: 0 0 auto;
+  width: 400px;
+  min-width: min(300px, 35%);
+  max-width: 50%;
+  margin: 0;
+  box-shadow: none;
+  resize: horizontal;
+  direction: rtl;
+  overflow: auto;
+}
+.board-layout.comic-view > .assistant-panel > * { direction: ltr; }
+.board-layout.comic-view > .generate-panel:not(.assistant-panel) { z-index: 5; }
+.comic-view:has(> .assistant-panel) .comic-pane {
+  grid-template-columns: minmax(95px, 13%) minmax(0, 1fr) minmax(220px, 29%);
+}
+.comic-pane:has(.in-style-lab) .comic-inspector { display: none; }
+.comic-workspace.in-style-lab {
+  grid-column: 2 / -1;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.comic-workspace.in-style-lab > :not(.comic-workspace-head, .comic-style-lab),
+.in-style-lab .comic-workspace-head > :not(h2, .comic-view-toggle, .comic-head-tools) { display: none; }
+.comic-style-lab {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr) clamp(220px, 43%, 382px);
+  grid-template-areas: "preview controls";
+  min-height: 0;
+  overflow: hidden;
+}
+.comic-style-controls {
+  grid-area: controls;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  overflow: auto;
+  padding: 12px;
+  border-left: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+}
+.comic-style-controls > * { flex-shrink: 0; }
+.comic-style-controls > .comic-row { flex-wrap: wrap; }
+.comic-style-viewer {
+  grid-area: preview;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  padding: 12px;
+}
+.comic-style-viewer > .comic-hint { margin: auto; text-align: center; }
+.comic-style-result {
+  display: grid;
+  flex: 1 1 0;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 10px;
+  min-height: 0;
+  margin: 0;
+}
+.comic-style-result > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+}
+.comic-style-result figcaption {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.comic-style-result p {
+  flex: 1 0 100%;
+  max-height: 3.6em;
+  margin: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.comic-style-history { display: flex; flex-shrink: 0; gap: 8px; overflow-x: auto; }
+.comic-style-history:empty { display: none; }
+.comic-style-history button { flex-shrink: 0; height: auto; padding: 4px; }
+.comic-style-history img { display: block; width: 52px; height: 52px; object-fit: contain; }
+
+.board-layout.comic-view:has(> .assistant-panel) > .generate-panel:not(.assistant-panel) {
+  left: 8px;
+  right: auto;
+}
+@media (max-width: 1100px) {
+  .comic-view:has(> .assistant-panel) .comic-pane {
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+    overflow-y: auto;
+  }
+  .comic-view:has(> .assistant-panel) .comic-pages,
+  .comic-view:has(> .assistant-panel) .comic-workspace,
+  .comic-view:has(> .assistant-panel) .comic-inspector { grid-column: 1 / -1; }
+  .comic-view:has(> .assistant-panel) .comic-inspector { max-height: 40vh; }
+}
+
+/* One row in every tab: the title takes what is left, the tabs and the
+   tools keep their place. Tools with nothing to do are hidden, not removed. */
+.comic-workspace { container: workspace / inline-size; }
+.comic-workspace-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: 10px;
+}
+.comic-workspace-head .comic-head-tools { grid-column: 3; }
+/* The page list and the pressed tab already say where you are: the title is
+   for screen readers, and the tabs start at the same place in every tab. */
+.comic-workspace-head h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.comic-workspace-head .comic-view-toggle { flex-wrap: nowrap; }
+.comic-head-tools { display: flex; gap: 4px; }
+.comic-head-tools .comic-head-hidden,
+.in-style-lab .comic-head-tools,
+.comic-workspace-head:has(~ .comic-proof) .comic-head-tools { visibility: hidden; }
+#comicRenderZoom { min-width: 68px; }
+@container workspace (max-width: 720px) {
+  .comic-workspace-head .comic-view-toggle .control-btn { padding-inline: 8px; }
+  #comicRenderZoom { min-width: 0; }
+  #comicRenderZoom svg { display: none; }
+}
+/* The inspector's column is the inspector's width; without it the grid grew
+   to its widest content and spilled under the Assistant dock. */
+.comic-inspector { grid-template-columns: minmax(0, 1fr); }
+
+.comic-view > .assistant-panel .assistant-script { max-height: none; overflow: visible; }
+.comic-view > .assistant-panel .assistant-reply-actions { flex-wrap: wrap; }
+
+.style-workflow { display: grid; min-width: 0; }
+.style-workflow > summary { cursor: pointer; font-weight: 600; }
+.style-workflow > button { margin: 8px 0; }
+.style-workflow-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
+  gap: 8px 12px;
+  min-width: 0;
+  margin: 8px 0;
+  padding: 8px;
+  border: 1px solid var(--border-subtle);
+}
+.style-workflow-fields > legend { color: var(--text-secondary); }
+.style-workflow-fields > button { align-self: end; }
+
+
+.comic-style-controls .style-workflow-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 96px), 1fr));
+}
+@media (max-width: 760px) {
+  .comic-style-lab { grid-template-columns: minmax(0, 1fr) minmax(0, 48%); }
+}
+.comic-pane[data-comic-view="layout"] .comic-generate,
+.comic-pane[data-comic-view="layout"] .comic-renders,
+.comic-pane[data-comic-view="lettering"] .comic-art-step,
+.comic-pane[data-comic-view="lettering"] .comic-run-settings,
+.comic-pane[data-comic-view="lettering"] .comic-step-options,
+.comic-pane[data-comic-view="lettering"] .comic-review-step,
+.comic-pane[data-comic-view="lettering"] #comicPlaceLettering,
+.comic-pane[data-comic-view="render"] #comicApplyLetteringBtn,
+.comic-pane[data-comic-view="render"] .comic-model-lettering {
+  display: none;
+}
+.comic-lettering-source-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Settings: Assistant servers and their models */
+.settings-sub {
+  margin: 14px 0 4px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.llm-server {
+  margin: 10px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+.llm-server-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.9rem;
+}
+.llm-server-head code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.llm-server .settings-note {
+  margin: 6px 0 0;
+}
+.llm-models {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 420px;
+  overflow-y: auto;
+}
+.llm-model {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 4px;
+  border-radius: var(--radius-sm);
+  font-size: 0.88rem;
+}
+.llm-model.chosen {
+  background: var(--bg-hover);
+}
+.llm-use {
+  flex: none;
+  width: 64px;
+  justify-content: center;
+  text-align: center;
+}
+.settings-dialog .generate-btn.llm-use {
+  padding: 2px 0;
+  font-size: 0.82rem;
+}
+.llm-badge.llm-use {
+  padding: 2px 0;
+}
+.llm-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.llm-badges {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+.llm-badge {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-full);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.llm-badge.ok {
+  border-color: color-mix(in srgb, var(--accent-success) 55%, transparent);
+  color: var(--accent-success);
+}
+.llm-badge.warn {
+  border-color: color-mix(in srgb, var(--accent-warning) 55%, transparent);
+  color: var(--accent-warning);
+}
+.settings-dialog .llm-add input[type="text"]:first-child {
+  flex: 0 0 160px;
+}
+.assistant-connection {
+  display: block;
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.85rem;
+  text-align: left;
+  cursor: pointer;
+}
+.assistant-connection:hover {
+  color: var(--text-primary);
+}
+
+.comic-lettering-where { margin: 0 0 8px; }
+/* In the Lettering tab the line would point at itself. */
+.comic-pane:has(#comicLetteringPreviewBtn[aria-pressed="true"]) .comic-lettering-where { display: none; }
+/* Style Lab works on the whole comic: the page list would only distract. */
+.comic-pane:has(.in-style-lab) .comic-pages :is(.comic-pages-head, #comicApprovalCount, #comicBatch, .comic-page-picker, .comic-page-list) { display: none; }
+.comic-style-actions { flex-wrap: wrap; }
+.comic-style-controls > .comic-select { flex: none; }
+/* Lettering: the chosen piece's quick look, in the tool row. */
+.comic-letter-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.comic-letter-quick label { display: flex; align-items: center; gap: 6px; font-size: 0.82rem; color: var(--text-secondary); }
+.comic-letter-quick .comic-select { flex: none; width: auto; max-width: 150px; height: 30px; }
+.comic-letter-quick .comic-input { flex: none; width: 70px; height: 30px; }
+.comic-letter-quick-name { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); font-size: 0.85rem; }
+.comic-letter-quick-empty { margin: 0; }
+.comic-model-lettering { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.comic-model-lettering .comic-model-pick { height: 28px; padding: 0 10px; font-size: 0.82rem; }
