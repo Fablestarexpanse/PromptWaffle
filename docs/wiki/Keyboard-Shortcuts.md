@@ -34,6 +34,22 @@
 | Shift+F10 | Open the focused card's menu |
 | Select text in a card | Split the card in two |
 
+## Comic
+
+These work in the Comic view. The single letters and Delete do nothing while you are typing in a box.
+
+| Keys | Does |
+|---|---|
+| Page Up or Page Down | Go to the page before or after |
+| Alt+Page Up or Alt+Page Down | Move the page earlier or later |
+| Ctrl+Shift+N | New page |
+| Ctrl+D | Duplicate the page |
+| L, R or P | Show the layout, the render or the final proof |
+| Delete | Remove the selected panel (layout view) |
+| Ctrl+Enter | Generate the page |
+| Ctrl+Shift+Enter | Approve the page |
+| Ctrl+Z or Ctrl+Y | Undo or redo a change to the page |
+
 ## Dialogs and app
 
 | Keys | Does |
