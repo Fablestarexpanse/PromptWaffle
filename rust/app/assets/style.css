@@ -7839,10 +7839,15 @@ mark.search-hit {
 .main-content.in-workflow .board-tags-display {
   display: none !important;
 }
-/* The widths below are what the row needs with Generate and Assistant in it:
-   full labels from 2260, short labels from 2110, icons for the board's own
-   tools from 1760, and under that Characters and Wildcards are icons too. */
-@media (max-width: 2259px) {
+/* The labels follow the toolbar's own width, not the window's, so a widened
+   or folded library is counted. The widths are what the row needs with
+   Generate and Assistant in it: full labels from 1891, short labels from
+   1741, icons for the board's own tools from 1391, and under that Characters
+   and Wildcards are icons too. */
+.board-header {
+  container: toolbar / inline-size;
+}
+@container toolbar (max-width: 1890px) {
   #addImageBtn .label-long,
   #setFolderBtn .label-long,
   #openCharacterBuilderBtn .label-long,
@@ -7871,7 +7876,7 @@ mark.search-hit {
     padding-right: 1rem;
   }
 }
-@media (max-width: 2109px) {
+@container toolbar (max-width: 1740px) {
   .board-header .header-container {
     column-gap: 0.5rem;
   }
@@ -7891,7 +7896,7 @@ mark.search-hit {
     white-space: nowrap;
   }
 }
-@media (max-width: 1759px) {
+@container toolbar (max-width: 1390px) {
   #openCharacterBuilderBtn .label-short,
   #openWildcardStudioBtn .label-short {
     position: absolute;
