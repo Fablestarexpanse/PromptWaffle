@@ -207,6 +207,8 @@ Backups hold the `comics` folder too, except the page images in `renders`: they 
 
 ## The Comic menu and the three steps
 
+The first time the Comic view is shown, a short tour points at each part of it. **Comic ▸ Take the tour** shows it again; so does **Restart tour** (Ctrl+Shift+T) while the Comic view is open. The tour opens the Layout view and the Page tab, and changes nothing else.
+
 The **Comic** menu under the comic picker holds **New comic**, **Import script**, **Import images**, **Rename**, **Export draft**, **Export approved** and **Delete comic**. Deleting a comic takes its pages and renders with it and asks first. The original comic cannot be renamed or deleted.
 
 Under the inspector the work is laid out as three steps that stay in place: **1 Art** (Prose or Moss layout, **Generate page**, and what to draw in the art), **2 Lettering** (by hand: **Place lettering**, **Draw as placed**; with a model: **Letter with model**) and **3 Review** (**Approve page**). A step that cannot run yet is greyed out; hold the mouse over it to read why.

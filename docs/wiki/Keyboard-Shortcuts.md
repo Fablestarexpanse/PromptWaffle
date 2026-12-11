@@ -56,4 +56,4 @@ These work in the Comic view. The single letters and Delete do nothing while you
 |---|---|
 | Ctrl+Enter | Save from a snippet's text box |
 | Ctrl+Shift+U | Check for updates |
-| Ctrl+Shift+T | Restart the tour |
+| Ctrl+Shift+T | Restart the tour (in the Comic view: the Comic tour) |

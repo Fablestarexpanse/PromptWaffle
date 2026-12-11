@@ -272,6 +272,8 @@ pub struct Ui {
     pub comic_view: Signal<bool>,
     /// The first-run tour's open step.
     pub tour: Signal<Option<usize>>,
+    /// The open tour is the Comic view's, not the first-run one.
+    pub tour_comic: Signal<bool>,
     next_toast: Signal<u64>,
 }
 
@@ -308,6 +310,7 @@ impl Ui {
             tooltip: Signal::new(None),
             drag: Signal::new(None),
             tour: Signal::new(None),
+            tour_comic: Signal::new(false),
             drag_over: Signal::new(None),
             hovered_board: Signal::new(None),
             selection: Signal::new(None),
