@@ -331,10 +331,18 @@ pub(crate) fn unload(address: &str, model: &str) -> Result<&'static str, String>
         }
         return Ok("Model unloaded. The next request loads it again.");
     }
-    // Ollama unloads a model asked to stay loaded for no time.
-    match post("/api/generate", serde_json::json!({"model": model, "keep_alive": 0})) {
-        Some(answer) if answer.get("done").is_some() => Ok("Model unloaded. The next request loads it again."),
-        _ => Err("This server has no way to unload a model that PromptWaffle knows; LM Studio and Ollama do.".into()),
+    // Ollama lists what is loaded, and unloads a model asked to stay
+    // loaded for no time.
+    let Some(running) = get("/api/ps").filter(|running| running["models"].is_array()) else {
+        return Err("This server has no way to unload a model that PromptWaffle knows; LM Studio and Ollama do.".into());
+    };
+    if !assistant::ollama_has_loaded(&running, model) {
+        return Ok("The model was not loaded.");
+    }
+    let answer = post("/api/generate", serde_json::json!({"model": model, "keep_alive": 0})).ok_or("The server did not answer the request to unload.")?;
+    match answer["error"].as_str() {
+        Some(problem) => Err(problem.to_string()),
+        None => Ok("Model unloaded. The next request loads it again."),
     }
 }
 
@@ -346,6 +354,11 @@ pub(crate) fn unload_before_generate(ui: Ui) -> Option<(String, String)> {
 }
 
 fn unload_now(ui: Ui) {
+    // A server keeps a model loaded while it is answering, so an answer on
+    // its way is stopped first.
+    if ui.assistant.peek().busy {
+        stop(ui);
+    }
     let (address, model) = { let a = ui.assistant.peek(); (a.settings.address.clone(), a.settings.model.clone()) };
     say(ui, "Asking the server to unload the model…", false);
     spawn(async move {
