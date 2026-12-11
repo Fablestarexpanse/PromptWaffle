@@ -6,6 +6,9 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ### Added
 
+- Comic **book language**: **Language** in the Final proof book details (a tag such as `en`, `ja` or `pt-BR`; empty means English) is written into the EPUB, the PDF and the CBZ's `ComicInfo.xml`. The EPUB used to say English whatever the book was.
+- Comic **chapters in PDF**: an exported PDF has a bookmark for each chapter and opens with the bookmarks showing.
+- **Backups keep imported comic pictures**: a page brought in with Import images is restored with its picture. Pictures ComfyUI generated are still left out, as before.
 - Comic **tour**: the first time the Comic view is shown, a nine-step tour points at the Comic menu, the pages list, the layout, the inspector, the three steps (art, lettering, approve), the renders strip and Final proof. **Comic ▸ Take the tour** shows it again, and so does **Restart tour** (Ctrl+Shift+T) while the Comic view is open.
 - Comic **chapters**: a page can start a chapter. Type the title in **Chapter starts here** on the Page card, or put `Chapter: title` just before a `Page` line in a script. The pages list and the Final proof view show the title above that page, an exported script keeps it, and an EPUB's contents list groups the pages under their chapters.
 - Comic **keyboard shortcuts**: Page Up / Page Down turn the page, Alt with them moves it, Ctrl+Shift+N and Ctrl+D make and duplicate a page, L / R / P show the layout, render and final proof, Delete removes the selected panel, Ctrl+Enter generates and Ctrl+Shift+Enter approves. They are listed in the Keyboard Shortcuts dialog.
@@ -88,6 +91,7 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ### Changed
 
+- Comic wording: the lettering tool and list say **Caption** (as the Panel tab and scripts do) where they said Narration; "take" is now "render" throughout; characters whose comic was deleted are listed under **From a deleted comic**.
 - Seed choices read **Random**, **Fixed**, **Incremental** and **Decremental** in both the Generate panel and the Comic view.
 - Comic: deleting a page says it cannot be undone, and deleting a saved layout asks first.
 - License is now MIT (was AGPL-3.0). A `LICENSE` file is in the repository.

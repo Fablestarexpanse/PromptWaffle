@@ -115,11 +115,12 @@ pub fn FinalProof(
     let book_title = if book.title.trim().is_empty() { title.clone() } else { book.title.trim().to_owned() };
     // The text fields are given their text once and then left alone: a redraw
     // while someone types must not put the saved text back.
-    let fields: [(&str, &str, &str, String, fn(&mut Book, String)); 4] = [
+    let fields: [(&str, &str, &str, String, fn(&mut Book, String)); 5] = [
         ("comicBookTitle", "Title", &title, book.title.clone(), |book, value| book.title = value),
         ("comicBookAuthor", "Author", "", book.author.clone(), |book, value| book.author = value),
         ("comicBookSeries", "Series", "", book.series.clone(), |book, value| book.series = value),
         ("comicBookIssue", "Issue", "", book.issue.clone(), |book, value| book.issue = value),
+        ("comicBookLanguage", "Language (en, ja, fr…)", "en", book.language.clone(), |book, value| book.language = value),
     ];
     rsx! {
         div { id: "comicProof", class: "comic-proof",

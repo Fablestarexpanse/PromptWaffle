@@ -16,7 +16,7 @@ A page can start a chapter. Select the page and type the title in **Chapter star
 
 In a script, put `Chapter: title` on its own line just before the `Page` line it starts on. An exported script writes the same line.
 
-In an exported EPUB the contents list groups the pages under their chapters; pages before the first chapter come under **Opening**. A book with no chapters lists its pages as before. PDF, CBZ and the image folder do not carry chapters yet.
+In an exported EPUB the contents list groups the pages under their chapters; pages before the first chapter come under **Opening**. A book with no chapters lists its pages as before. An exported PDF has a bookmark for each chapter, with **Opening** in the same way. CBZ and the image folder do not carry chapters.
 
 ## Trash
 
@@ -153,7 +153,7 @@ Under the Art step, **Replace characters with Ideogram** redraws chosen panels o
 
 The finished image appears under **Render**. Use **Fit** to switch between the full page and actual pixels. Earlier versions stay under **Renders** for this page, including after reopening the app. Each version shows the seed it used. Select a version and choose **Use render seed** at the top to copy that seed into the next run and switch to Fixed. The current image remains visible during a new run. When a prompt edit changes what you would send, the inspector shows that the page has changed since the displayed render.
 
-Each take in the **Renders** strip is named for what it is: Prose art, Moss art, Lettered, Image edit or Cleaned art. Choose **Compare**, then pick another take, to see the two side by side; unlettered art is always on the left and the lettered take on the right. The trash button deletes the selected take after asking. Choose **Prefer render** to use that take when you return to the page and when you export it. The render tooltip includes the workflow when it was recorded. **Export draft** in the **Comic** menu creates a CBZ in page order, using the preferred render or the latest render for each page. Export stops if any page lacks an image or a preferred image is missing. Choose a new destination filename when a CBZ with that name already exists.
+Each render in the **Renders** strip is named for what it is: Prose art, Moss art, Lettered, Image edit or Cleaned art. Choose **Compare**, then pick another take, to see the two side by side; unlettered art is always on the left and the lettered take on the right. The trash button deletes the selected take after asking. Choose **Prefer render** to use that take when you return to the page and when you export it. The render tooltip includes the workflow when it was recorded. **Export draft** in the **Comic** menu creates a CBZ in page order, using the preferred render or the latest render for each page. Export stops if any page lacks an image or a preferred image is missing. Choose a new destination filename when a CBZ with that name already exists.
 
 In **Render**, choose **Approve page** (step 3 under the inspector) for the exact image you reviewed. That image becomes preferred and the Pages list shows the approval. A newer alternate render preserves the approval. Editing the page’s content, changing its preferred render, or choosing **Reopen review** clears it. **Export approved** becomes available when every page has its approved image.
 
@@ -161,12 +161,12 @@ In **Render**, choose **Approve page** (step 3 under the inspector) for the exac
 
 ### Lettering on the page
 
-In **Render**, open **Place lettering** (in the top bar, or in step 2). A strip of tools appears beside the picture: **Speech**, **Shout** (a spiky balloon), **Thought**, **Narration** and **SFX**.
+In **Render**, open **Place lettering** (in the top bar, or in step 2). A strip of tools appears beside the picture: **Speech**, **Shout** (a spiky balloon), **Thought**, **Caption** and **SFX**.
 
 - **Add:** drag a tool onto the art, or click it and then click the page. Type the words in the box that opens and press Enter (Shift+Enter for a new line, Esc to cancel). This works on a picture with no lettering yet.
 - **Move:** drag the piece. It can sit anywhere on the page, across a border or in a gutter.
 - **Resize:** click a piece to choose it. The side grips change its width and the words rewrap; the corner grips make it larger or smaller.
-- **Turn:** a piece with no tail (a sound effect, narration) has a round grip under its box. Drag it to turn the piece; it settles level near 0 degrees.
+- **Turn:** a piece with no tail (a sound effect, a caption) has a round grip under its box. Drag it to turn the piece; it settles level near 0 degrees.
 - **Font:** in the **Panel** tab, open the piece's **Appearance** and pick a **Font**. **Comic Neue** and **Bangers** ship inside the app, so they look the same on any computer; the rest of the list are faces that come with Windows. **Auto** letters a piece in Comic Neue, or Bangers for a sound effect.
 - **Reword:** double-click it, or choose it and press **Edit words**.
 - **Remove:** choose it and press **Delete** on the bar or the Delete key. Ctrl+Z brings it back.
@@ -230,7 +230,7 @@ The two arrows beside **Layout** and **Render** undo and redo changes to the ope
 - **Order.** Drag a page onto another to move it there, or pick a page and use **Earlier** and **Later**.
 - **Notes.** Pick a page and write under it. A note is for you: it is never drawn on the page and never exported. A page with a note shows a small mark.
 - **Approve.** **Approve page** approves the picture shown. **Open page** (or a double-click) goes back to that page in the editor.
-- **Book details.** Title, author, series, issue, summary and whether pages turn right to left. All are optional; with no title the comic's own name is used.
+- **Book details.** Title, author, series, issue, language, summary and whether pages turn right to left. Language is a tag such as `en`, `ja` or `pt-BR`; leave it empty for English. All are optional; with no title the comic's own name is used.
 - **Bundle.** Choose a format and **Export book**:
   - **EPUB**: a fixed-layout e-book, one page a screen, for e-readers, phones and tablets.
   - **CBZ**: a comic archive with a `ComicInfo.xml`, so reader apps show the details.

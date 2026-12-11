@@ -98,7 +98,7 @@ pub fn LetteringPreview(
         ("balloon", "", "message-circle", "Speech", text_in_art),
         ("balloon", "burst", "alert-octagon", "Shout", text_in_art),
         ("thought", "", "cloud", "Thought", text_in_art),
-        ("caption", "", "square", "Narration", text_in_art),
+        ("caption", "", "square", "Caption", text_in_art),
         ("sfx", "", "zap", "SFX", sfx_in_art),
     ];
     rsx! {

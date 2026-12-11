@@ -683,7 +683,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                 div { class: "comic-project-controls",
                     select {
                         id: "comicProject", class: "comic-select",
-                        aria_label: "Comic project",
+                        aria_label: "Comic",
                         onchange: move |e: FormEvent| switch.call(e.value()),
                         for (id, name) in &projects {
                             option { value: "{id}", selected: id == &*project.read(), "{name}" }
@@ -1504,7 +1504,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                             Kind::Balloon if row.row.style.shape == "burst" => ("alert-octagon", "Shout"),
                                             Kind::Balloon => ("message-circle", "Speech"),
                                             Kind::Thought => ("cloud", "Thought"),
-                                            Kind::Caption => ("square", "Narration"),
+                                            Kind::Caption => ("square", "Caption"),
                                             Kind::Sfx => ("zap", "SFX"),
                                         };
                                         (panel.panel, panel.number, row.index, icon, name, row.row.text.clone())
@@ -1816,7 +1816,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                             }
                                         }
                                         if !other_choices.is_empty() {
-                                            optgroup { label: "Unavailable project",
+                                            optgroup { label: "From a deleted comic",
                                                 for (id, who) in other_choices {
                                                     option { key: "{id}", value: "{id}", "{who}" }
                                                 }
@@ -2129,7 +2129,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                     id: "comicPlaceLettering", class: "control-btn",
                                     aria_pressed: "{lettering_preview()}",
                                     title: if can_letter { "Add lettering on the page and drag each piece where it belongs" }
-                                        else if !on_render { no_render } else { "This take's lettering is already drawn in. Open the art take to change it." },
+                                        else if !on_render { no_render } else { "This render's lettering is already drawn in. Open the art render to change it." },
                                     disabled: busy || !can_letter,
                                     onclick: move |_| {
                                     lettering_preview.toggle();
