@@ -243,6 +243,10 @@ pub struct Ui {
     pub builder: Signal<crate::characters::Builder>,
     /// Update check and self-update.
     pub updater: Signal<crate::update::Updater>,
+    /// The open Comic view's answer to Escape: it closes its menu or steps
+    /// back out of a view mode and says whether it did. Given `true` while a
+    /// text box has the focus, when only the menu closes.
+    pub comic_escape: Signal<Option<Callback<bool, bool>>>,
     /// The sidebar board image hover preview.
     pub image_preview: Signal<Option<crate::images::Preview>>,
     /// The reference image open in the full-size viewer.
@@ -321,7 +325,12 @@ impl Ui {
             warning: Signal::new(None),
             studio: Signal::new(Default::default()),
             builder: Signal::new(Default::default()),
-            updater: Signal::new(Default::default()),
+            updater: Signal::new(crate::update::Updater {
+                // PW_TEST_OPEN=downloading: the "Downloading update" box, with no download behind it.
+                stage: if test_open("downloading") { crate::update::Stage::Downloading(40.0) } else { Default::default() },
+                ..Default::default()
+            }),
+            comic_escape: Signal::new(None),
             image_preview: Signal::new(None),
             viewer: Signal::new(None),
             live: Signal::new(None),

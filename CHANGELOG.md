@@ -84,6 +84,10 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ### Fixed
 
+- Updates: **Downloading update** has a **Cancel** button. It stops the download and removes what was saved so far.
+- Escape closes the three update boxes (as Skip for now, Cancel and Install Later do).
+- Comic: Escape closes the **Comic ▾** menu and its New / Rename box, and the arrow keys move through the menu.
+- Escape steps back out of Compare, Place lettering and Final proof, and hides the Generate or Assistant panel. While you type in a text box it does neither, unless the box is inside that panel.
 - Self-update on a slow connection: the installer download had 30 seconds in all and failed past that. It now has no overall limit, only a 30-second limit on a stalled connection, and is written to disk as it arrives instead of being held in memory.
 - Self-update, **Install Later**: the waiting installer ran when any window closed, including the floating picture viewer, while the app was still open. It now runs only when the main window closes.
 - Self-update: a download larger than the release states is stopped, and a file that fails its checksum is never left on disk. The `PW_UPDATE_BASE` test variable is ignored by release builds.
