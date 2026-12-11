@@ -12,6 +12,8 @@ use std::time::Duration;
 #[derive(Clone, PartialEq, Debug)]
 pub enum Modal {
     None,
+    /// Settings (app menu): see settings.rs.
+    Settings,
     /// Create Snippet, with the folder preselected (a tree path, "" = root).
     NewSnippet {
         folder: String,
@@ -288,7 +290,9 @@ impl Ui {
             data: Signal::new(data.clone()),
             tree: Signal::new(tree),
             expanded: Signal::new(startup.expanded_folders.iter().cloned().collect()),
-            modal: Signal::new(Modal::None),
+            // With `PW_TEST_SETTINGS` set the app starts with Settings open,
+            // so the dialog can be looked at without a click. As PW_TEST_SHOTS.
+            modal: Signal::new(if std::env::var_os("PW_TEST_SETTINGS").is_some() { Modal::Settings } else { Modal::None }),
             menu: Signal::new(None),
             toasts: Signal::new(Vec::new()),
             inline_folder: Signal::new(None),

@@ -23,6 +23,7 @@ pub fn Dialogs() -> Element {
         Modal::Rename { folder, key, name } => rsx! { RenameModal { folder, target: key, name } },
         Modal::MoveSnippet { path } => rsx! { MoveSnippetModal { path } },
         Modal::Shortcuts => rsx! { ShortcutsModal {} },
+        Modal::Settings => rsx! { crate::settings::SettingsModal {} },
         Modal::Confirm {
             title,
             message,

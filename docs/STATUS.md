@@ -39,7 +39,7 @@ Each of these passes its unit tests, or was read, but nobody has done it by hand
 
 In rough order of value (details in the audit, sections 2.3 and 3):
 
-- A Settings dialog.
+- (A Settings dialog was built 2026-12-11; its controls have not been clicked by hand. Still missing from it: theme, font size, timeouts, moving the data folder.)
 - Simplify the Comic view's Page tab; an empty-page hint; one export path.
 - Redo a single panel.
 - Character reference pictures used for page art.

@@ -19,6 +19,7 @@ mod icons;
 mod images;
 mod live;
 mod menus;
+mod settings;
 mod sidebar;
 mod tutorial;
 mod ui;

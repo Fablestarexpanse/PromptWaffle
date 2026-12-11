@@ -116,6 +116,10 @@ pub fn check_at_start(ui: Ui) {
     if cfg!(debug_assertions) && std::env::var_os("PW_UPDATE_BASE").is_none() {
         return;
     }
+    // Turned off in Settings.
+    if !pw_core::state::load_app_settings(&ui.data.peek()).check_updates {
+        return;
+    }
     spawn(async move {
         tokio::time::sleep(std::time::Duration::from_secs(3)).await;
         check(ui, true);

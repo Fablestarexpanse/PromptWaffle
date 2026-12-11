@@ -10548,3 +10548,101 @@ button.comic-page-entry:hover,
 .status-light.off {
   background: var(--accent-danger);
 }
+
+/* Settings dialog. */
+.modal .modal-content.settings-dialog {
+  width: min(680px, 94vw);
+  max-width: none;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+}
+.settings-scroll {
+  overflow-y: auto;
+  min-height: 0;
+}
+.settings-scroll section {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.settings-scroll section:last-child {
+  border-bottom: 0;
+}
+.settings-scroll h4 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.settings-dialog .settings-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0;
+  font-weight: 400;
+  font-size: 0.9rem;
+}
+.settings-dialog .generate-btn {
+  font-size: 0.9rem;
+}
+.settings-dialog .settings-row > span:first-child {
+  flex: none;
+  width: 180px;
+  color: var(--text-primary);
+}
+.settings-dialog .settings-row input[type="text"],
+.settings-dialog .settings-row select {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  margin: 0;
+  font-weight: 400;
+  padding: 6px 10px;
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font: inherit;
+}
+.settings-dialog .settings-row input[readonly] {
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+}
+.settings-dialog .settings-row input[type="checkbox"] {
+  flex: none;
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent-primary);
+}
+.settings-state {
+  flex: none;
+  width: 120px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.settings-state .status-light {
+  margin-left: 0;
+}
+.settings-hint,
+.settings-note {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.settings-note {
+  margin: 2px 0 0 190px;
+}
+.settings-note.failed {
+  color: var(--accent-danger);
+}
+.settings-value {
+  flex: 1;
+}
+.settings-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

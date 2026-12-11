@@ -242,6 +242,17 @@ fn say(mut ui: Ui, status: impl Into<String>, failed: bool) {
     g.failed = failed;
 }
 
+/// Set and save ComfyUI's address (the Generate panel and Settings); empty
+/// is the default one. The status light starts over.
+pub fn set_address(mut ui: Ui, typed: &str) {
+    {
+        let mut g = ui.gen.write();
+        g.settings.address = if typed.trim().is_empty() { comfy::DEFAULT_ADDRESS.into() } else { typed.trim().to_string() };
+        g.online = None;
+    }
+    save_settings(ui);
+}
+
 fn save_settings(mut ui: Ui) {
     let data = ui.data.peek().clone();
     let saved = ui.gen.peek().settings.save(&data);
@@ -1046,12 +1057,7 @@ pub fn GeneratePanel() -> Element {
                     value: "{g.settings.address}",
                     placeholder: comfy::DEFAULT_ADDRESS,
                     spellcheck: "false",
-                    onchange: move |e| {
-                        let v = e.value();
-                        ui.gen.write().settings.address = if v.trim().is_empty() { comfy::DEFAULT_ADDRESS.into() } else { v.trim().to_string() };
-                        ui.gen.write().online = None;
-                        save_settings(ui);
-                    },
+                    onchange: move |e| set_address(ui, &e.value()),
                 }
                 span { id: "generateOnline", class: "generate-note",
                     {light(g.online)}
