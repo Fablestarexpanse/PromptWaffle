@@ -102,6 +102,8 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ### Changed
 
+- Comic: **Moss layout** sent to a workflow that loads no Moss model is stopped once with the reason (another model would draw the layout's text as a picture); pressing Generate again sends it anyway. A model counts as Moss when a model file in the workflow has "moss" in its name.
+- Comic: when a workflow has no image size PromptWaffle can set, a notice says the page size was not applied, instead of the picture silently coming out in another shape.
 - Comic wording: the lettering tool and list say **Caption** (as the Panel tab and scripts do) where they said Narration; "take" is now "render" throughout; characters whose comic was deleted are listed under **From a deleted comic**.
 - Seed choices read **Random**, **Fixed**, **Incremental** and **Decremental** in both the Generate panel and the Comic view.
 - Comic: deleting a page says it cannot be undone, and deleting a saved layout asks first.
