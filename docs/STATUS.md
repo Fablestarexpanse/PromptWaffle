@@ -5,7 +5,7 @@ Where the project stands, for someone picking it up. Written 2026-12-11. Keep th
 ## Released
 
 - **Nothing from the Rust rewrite has been published.** The newest release on GitHub is 1.5.1 (Electron).
-- `main` and `redesign` hold the same code (through PR #44). Work happens on `redesign` and reaches `main` by pull request.
+- `main` and `redesign` hold the same code (through PR #45). Work happens on `redesign` and reaches `main` by pull request.
 - The version is **2.1.0** (owner, 2026-12-11: "update the release number"). `[2.0.0] - 2026-12-04` in `CHANGELOG.md` is the Rust rewrite as run from source, never published; everything since is `[2.1.0]`.
 - **There is no updater** (owner, 2026-12-11: removed for security; people download a new version themselves). The app opens the releases page and does nothing else.
 
@@ -35,7 +35,7 @@ Each of these passes its unit tests, or was read, but nobody has done it by hand
 1. (Updater: removed 2026-12-11, so B2, B3 and B4 no longer apply. The installer itself is still unsigned: Windows SmartScreen will warn on it.)
 2. Damaged files are skipped or reset without telling the user (B5, B6).
 3. Status lights and lost-run detection were built 2026-12-11 (S1, S3, S4). Only the toolbar lights were seen working; the panel wording, the Workflow bar and a lost run were not tried.
-4. Three `serde_json` advisories fixed by `cargo update -p serde_json -p serde` (B7).
+4. (The three `serde_json` advisories, B7: fixed 2026-12-11 by updating it. `cargo audit` still lists five warnings, none a vulnerability, all in crates the UI toolkit brings in: fxhash, paste and proc-macro-error unmaintained; glib and rand 0.7 unsound.)
 
 ## Planned, not started
 
