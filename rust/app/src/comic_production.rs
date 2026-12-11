@@ -113,7 +113,7 @@ pub fn ImportScript(
                             inspect();
                         }
                     }
-                    p { class: "comic-note", "Start with Issue: and a title. Then Page 1 (or PAGE ONE) and Panel 1 headings, each panel’s shot on the heading line or the line below. Under a panel: Speaker: dialogue, Caption:, SFX:. Add [thought] or [radio] after a speaker’s name. The preview follows as you type." }
+                    p { class: "comic-note", "Start with Issue: and a title. An optional Format: line (page, strip, tall scroll, square, landscape) sets the page shape. Then Page 1 (or PAGE ONE) and Panel 1 headings, each panel’s shot on the heading line or the line below. Under a panel: Speaker: dialogue, Caption:, SFX:. Add [thought] or [radio] after a speaker’s name. The preview follows as you type." }
                     if !error.read().is_empty() {
                         p { class: "comic-import-error", role: "alert", "{error}" }
                     }

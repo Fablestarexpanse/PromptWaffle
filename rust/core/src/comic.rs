@@ -222,6 +222,13 @@ pub struct ArtPass {
     partial_replacement: bool,
 }
 
+impl ArtPass {
+    /// The width and height of the page this pass was drawn for.
+    pub fn size(&self) -> (f64, f64) {
+        (self.layout.width, self.layout.height)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct LetteringPlan {
     pub width: f64,
@@ -898,12 +905,40 @@ fn panels(n: usize) -> String {
 /// Panels in tiers of equal height, each tier split evenly: `[1, 2, 2]` is
 /// one wide panel over two rows of two.
 pub fn tiers(name: &str, rows: &[usize]) -> Layout {
+    tiers_on(name, rows, WIDTH, HEIGHT)
+}
+
+/// The page shapes on offer: a name, then width and height in pixels, each
+/// a multiple of 16 as the image models need. The first is the usual page.
+pub const FORMATS: [(&str, f64, f64); 5] = [
+    ("Comic page", WIDTH, HEIGHT),
+    ("Strip", 1536.0, 512.0),
+    ("Tall scroll", 768.0, 2304.0),
+    ("Square", 1024.0, 1024.0),
+    ("Landscape page", 1536.0, 1024.0),
+];
+
+/// The size of the format a script or a person names: its name, or a usual
+/// word for it ("webtoon" is the tall scroll, "manga" the comic page).
+pub fn format_named(text: &str) -> Option<(f64, f64)> {
+    let text = text.trim().to_lowercase();
+    const WORDS: [(&str, usize); 11] = [
+        ("page", 0), ("comic", 0), ("manga", 0), ("portrait", 0), ("strip", 1), ("webtoon", 2),
+        ("scroll", 2), ("tall", 2), ("vertical", 2), ("square", 3), ("landscape", 4),
+    ];
+    FORMATS.iter().position(|(name, _, _)| name.to_lowercase() == text)
+        .or_else(|| WORDS.iter().rev().find(|(word, _)| text.split(|c: char| !c.is_alphanumeric()).any(|w| w == *word)).map(|(_, at)| *at))
+        .map(|at| (FORMATS[at].1, FORMATS[at].2))
+}
+
+/// `tiers` on a page of any size.
+pub fn tiers_on(name: &str, rows: &[usize], width: f64, height: f64) -> Layout {
     let n = rows.len().max(1) as f64;
-    let h = (HEIGHT - 2.0 * MARGIN - GUTTER * (n - 1.0)) / n;
+    let h = (height - 2.0 * MARGIN - GUTTER * (n - 1.0)) / n;
     let mut panels = Vec::new();
     for (r, &count) in rows.iter().enumerate() {
         let c = count.max(1) as f64;
-        let w = (WIDTH - 2.0 * MARGIN - GUTTER * (c - 1.0)) / c;
+        let w = (width - 2.0 * MARGIN - GUTTER * (c - 1.0)) / c;
         for i in 0..count.max(1) {
             panels.push(Rect {
                 x: (MARGIN + i as f64 * (w + GUTTER)).round(),
@@ -913,20 +948,29 @@ pub fn tiers(name: &str, rows: &[usize]) -> Layout {
             });
         }
     }
-    Layout { name: name.into(), width: WIDTH, height: HEIGHT, panels }
+    Layout { name: name.into(), width, height, panels }
 }
 
 /// The layouts every library starts with. They are not files: a saved
 /// layout of the same name is listed in its place.
 pub fn presets() -> Vec<Layout> {
-    vec![
-        tiers("5 panels, top wide", &[1, 2, 2]),
-        tiers("4 panels, grid", &[2, 2]),
-        tiers("3 panels, tiers", &[1, 1, 1]),
-        tiers("6 panels, grid", &[2, 2, 2]),
-        tiers("5 panels, bottom wide", &[2, 2, 1]),
-        tiers("Splash", &[1]),
-    ]
+    presets_for(WIDTH, HEIGHT)
+}
+
+/// The starting layouts for a page of this size: rows of panels for a wide
+/// strip, a stack for a tall scroll, the usual six for anything else.
+pub fn presets_for(width: f64, height: f64) -> Vec<Layout> {
+    let rows: &[(&str, &[usize])] = if width >= height * 2.0 {
+        &[("4 panels, in a row", &[4]), ("3 panels, in a row", &[3]), ("2 panels, in a row", &[2]),
+          ("5 panels, in a row", &[5]), ("Splash", &[1])]
+    } else if height >= width * 2.0 {
+        &[("4 panels, stacked", &[1, 1, 1, 1]), ("5 panels, stacked", &[1, 1, 1, 1, 1]), ("3 panels, stacked", &[1, 1, 1]),
+          ("6 panels, stacked", &[1, 1, 1, 1, 1, 1]), ("5 panels, one pair", &[1, 2, 1, 1]), ("Splash", &[1])]
+    } else {
+        &[("5 panels, top wide", &[1, 2, 2]), ("4 panels, grid", &[2, 2]), ("3 panels, tiers", &[1, 1, 1]),
+          ("6 panels, grid", &[2, 2, 2]), ("5 panels, bottom wide", &[2, 2, 1]), ("Splash", &[1])]
+    };
+    rows.iter().map(|(name, rows)| tiers_on(name, rows, width, height)).collect()
 }
 
 impl Layout {
@@ -1058,6 +1102,32 @@ impl Layout {
         self.panels.len() - 1
     }
 
+    /// These panels on a page of another size. Between pages of one kind
+    /// (page, square, landscape) each panel stretches with the page, margins
+    /// kept. A strip or a tall scroll is its own kind: going to or from one
+    /// takes that format's starting layout with as many panels, or sets the
+    /// panels side by side on a strip and stacked anywhere else.
+    pub fn on_page(&self, width: f64, height: f64) -> Layout {
+        let kind = |w: f64, h: f64| if w >= h * 2.0 { 1 } else if h >= w * 2.0 { 2 } else { 0 };
+        let n = self.panels.len();
+        if kind(width, height) == kind(self.width, self.height) {
+            let (sx, sy) = ((width - 2.0 * MARGIN) / (self.width - 2.0 * MARGIN), (height - 2.0 * MARGIN) / (self.height - 2.0 * MARGIN));
+            let panels: Vec<Rect> = self.panels.iter()
+                .map(|p| Rect {
+                    x: (MARGIN + (p.x - MARGIN) * sx).round(), y: (MARGIN + (p.y - MARGIN) * sy).round(),
+                    w: (p.w * sx).round(), h: (p.h * sy).round(),
+                })
+                .collect();
+            if panels.iter().all(|p| p.w >= MIN && p.h >= MIN) {
+                return Layout { name: self.name.clone(), width, height, panels };
+            }
+        }
+        presets_for(width, height).into_iter().find(|preset| preset.panels.len() == n).unwrap_or_else(|| {
+            let rows = if kind(width, height) == 1 { vec![n] } else { vec![1; n] };
+            tiers_on(&self.name, &rows, width, height)
+        })
+    }
+
     /// `r` at least `MIN` on each side and inside the page.
     pub fn fit(&self, r: Rect) -> Rect {
         let w = r.w.clamp(MIN, self.width);
@@ -1157,8 +1227,14 @@ fn read_all<T: for<'a> Deserialize<'a>>(folder: &Path) -> Vec<T> {
 /// The presets, then the saved layouts by file name; a saved layout takes
 /// the place of a preset with its name.
 pub fn layouts(data: &Path) -> Vec<Layout> {
+    layouts_for(data, WIDTH, HEIGHT)
+}
+
+/// `layouts` for a page of this size: its presets, then every saved layout
+/// (a saved layout brings its own page size).
+pub fn layouts_for(data: &Path, width: f64, height: f64) -> Vec<Layout> {
     let saved: Vec<Layout> = read_all(&dir(data, "layouts"));
-    let mut all: Vec<Layout> = presets().into_iter().filter(|p| saved.iter().all(|s| s.name != p.name)).collect();
+    let mut all: Vec<Layout> = presets_for(width, height).into_iter().filter(|p| saved.iter().all(|s| s.name != p.name)).collect();
     all.extend(saved);
     all
 }

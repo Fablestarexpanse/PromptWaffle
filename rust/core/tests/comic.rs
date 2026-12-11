@@ -580,3 +580,48 @@ fn page_art_direction_keeps_the_shared_default_and_only_sends_selected_cast() {
     save_page(dir.path(), &page).unwrap();
     assert_eq!(load_page(dir.path()), page);
 }
+
+#[test]
+fn a_page_takes_another_format_and_its_panels_stretch_with_it() {
+    use pw_core::comic::{format_named, presets_for, FORMATS, MIN};
+    for (name, width, height) in FORMATS {
+        assert!(width % 16.0 == 0.0 && height % 16.0 == 0.0, "{name}");
+        assert_eq!(format_named(name), Some((width, height)));
+        // Every starting layout fits its page, and its names are its own.
+        let stock = presets_for(width, height);
+        for layout in &stock {
+            assert_eq!((layout.width, layout.height), (width, height));
+            assert!(layout.panels.iter().all(|p| p.w >= MIN && p.h >= MIN && p.x + p.w <= width && p.y + p.h <= height), "{name}: {}", layout.name);
+        }
+        let mut names: Vec<&str> = stock.iter().map(|l| l.name.as_str()).collect();
+        names.dedup();
+        assert_eq!(names.len(), stock.len());
+    }
+    assert_eq!(format_named("webtoon"), Some((768.0, 2304.0)));
+    assert_eq!(format_named("Comic strip"), Some((1536.0, 512.0)));
+    assert_eq!(format_named("manga"), Some((1024.0, 1536.0)));
+    assert_eq!(format_named("poster"), None);
+    // A strip starts with panels in a row, a tall scroll with a stack.
+    assert_eq!(presets_for(1536.0, 512.0)[0].rows(), [[0, 1, 2, 3]]);
+    assert_eq!(presets_for(768.0, 2304.0)[0].rows().len(), 4);
+
+    // Page to landscape: the same panels stretched, margins kept.
+    let page = tiers("x", &[1, 2, 2]);
+    let wide = page.on_page(1536.0, 1024.0);
+    assert_eq!((wide.width, wide.height, wide.panels.len()), (1536.0, 1024.0, 5));
+    assert_eq!(wide.reading_order(), page.reading_order());
+    assert_eq!((wide.panels[0].x, wide.panels[0].y, wide.panels[0].w), (16.0, 16.0, 1504.0));
+    // Page to strip: the strip's own layout with as many panels.
+    let strip = page.on_page(1536.0, 512.0);
+    assert_eq!((strip.name.as_str(), strip.rows().len(), strip.panels.len()), ("5 panels, in a row", 1, 5));
+    // No starting layout has eight panels: they are set side by side.
+    let squeezed = tiers("x", &[2, 2, 2, 2]).on_page(1536.0, 512.0);
+    assert_eq!((squeezed.rows().len(), squeezed.panels.len()), (1, 8));
+    assert_eq!(tiers("x", &[2, 2, 2, 2]).on_page(768.0, 2304.0).rows().len(), 8);
+    // Moss takes the strip's own size.
+    let mut on_strip = Page::new("Strip", presets_for(1536.0, 512.0).remove(0));
+    for panel in 0..4 {
+        on_strip.set_text(panel, "A cat".into());
+    }
+    assert!(on_strip.moss_prompt("ink", &[]).is_ok());
+}
