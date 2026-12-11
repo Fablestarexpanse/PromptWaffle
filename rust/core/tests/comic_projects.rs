@@ -376,3 +376,77 @@ fn the_pages_waiting_for_art_are_those_with_no_render() {
     let (moss, refused) = comic::art_queue(data, comic::Output::Moss, "ink", &[]);
     assert_eq!(moss.len() + refused.len(), 2);
 }
+
+#[test]
+fn deleted_pages_renders_layouts_and_comics_wait_in_the_trash() {
+    let png = [137, 80, 78, 71, 13, 10, 26, 10, 0];
+    let library = tempfile::tempdir().unwrap();
+    let data = library.path();
+    let mut page = comic::load_page(data);
+    page.name = "Page 1".into();
+    page.set_text(0, "A cat beside a mug".into());
+    comic::save_page(data, &page).unwrap();
+    let kept = comic::save_render(data, page.id(), comic::Output::Art, "p", 1, None, &png).unwrap();
+    let gone = comic::save_render(data, page.id(), comic::Output::Art, "p", 2, None, &png).unwrap();
+
+    // A render: out of the page's list, back again with its picture.
+    comic::delete_render(data, page.id(), &gone.id).unwrap();
+    assert_eq!(comic::renders(data, page.id()).len(), 1);
+    let bin = comic::trash(data);
+    assert_eq!((bin.len(), bin[0].kind, bin[0].name.as_str()), (1, comic::TrashKind::Render, "Render of Page 1"));
+    comic::restore(data, &bin[0].id).unwrap();
+    assert_eq!(comic::renders(data, page.id()).len(), 2);
+    assert!(comic::render_image(data, page.id(), &gone.id).is_some());
+    assert!(comic::trash(data).is_empty());
+
+    // A page takes its renders with it and brings them back.
+    comic::delete_page(data, "Page 1").unwrap();
+    assert!(comic::pages(data).is_empty() && comic::renders(data, page.id()).is_empty());
+    let bin = comic::trash(data);
+    assert_eq!((bin[0].kind, bin[0].name.as_str()), (comic::TrashKind::Page, "Page 1"));
+    // Another page took the name: nothing is moved until it is renamed.
+    let mut squatter = comic::Page::new("Page 1", comic::presets().remove(0));
+    squatter.ensure_id();
+    comic::save_page(data, &squatter).unwrap();
+    assert_eq!(comic::restore(data, &bin[0].id).unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
+    assert_eq!(comic::trash(data).len(), 1);
+    comic::delete_page(data, "Page 1").unwrap();
+    let older = comic::trash(data).into_iter().find(|item| item.id == bin[0].id).unwrap();
+    comic::restore(data, &older.id).unwrap();
+    let back = comic::pages(data);
+    assert_eq!((back.len(), back[0].id(), back[0].text(0)), (1, page.id(), "A cat beside a mug"));
+    assert_eq!(comic::renders(data, page.id()).len(), 2);
+    assert!(comic::render_image(data, page.id(), &kept.id).is_some());
+
+    // A render whose page is in the trash waits for the page.
+    comic::delete_render(data, page.id(), &kept.id).unwrap();
+    comic::delete_page(data, "Page 1").unwrap();
+    let render = comic::trash(data).into_iter().find(|item| item.kind == comic::TrashKind::Render).unwrap();
+    assert_eq!(comic::restore(data, &render.id).unwrap_err().kind(), std::io::ErrorKind::NotFound);
+
+    // A saved layout and a whole comic.
+    comic::save_layout(data, &comic::tiers("Mine", &[1, 2])).unwrap();
+    comic::delete_layout(data, "Mine").unwrap();
+    assert!(!comic::layouts(data).iter().any(|layout| layout.name == "Mine"));
+    let layout = comic::trash(data).into_iter().find(|item| item.kind == comic::TrashKind::Layout).unwrap();
+    comic::restore(data, &layout.id).unwrap();
+    assert!(comic::layouts(data).iter().any(|layout| layout.name == "Mine"));
+    let id = projects::create(data, "Side story").unwrap();
+    projects::delete(data, &id).unwrap();
+    assert!(projects::data_for(data, &id).is_none());
+    let book = comic::trash(data).into_iter().find(|item| item.kind == comic::TrashKind::Comic).unwrap();
+    assert_eq!(book.name, "Side story");
+    comic::restore(data, &book.id).unwrap();
+    assert_eq!(comic::pages(&projects::data_for(data, &id).unwrap()).len(), 1);
+
+    // Emptying is for good, and a backup never carries the trash.
+    let waiting = comic::trash(data).len();
+    assert!(waiting >= 3);
+    let zip = library.path().join("b.zip");
+    pw_core::backup::export(data, &zip, 0, "test").unwrap();
+    let mut archive = zip::ZipArchive::new(File::open(&zip).unwrap()).unwrap();
+    assert!((0..archive.len()).all(|i| !archive.by_index(i).unwrap().name().unwrap().contains("comics/trash")));
+    assert_eq!(comic::empty_trash(data).unwrap(), waiting);
+    assert!(comic::trash(data).is_empty());
+    assert_eq!(comic::empty_trash(data).unwrap(), 0);
+}

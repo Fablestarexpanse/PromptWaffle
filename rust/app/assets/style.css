@@ -10503,3 +10503,12 @@ button.comic-page-entry:hover,
 
 /* The reading-direction switch sits between the two Page layout lists. */
 .comic-layout-controls .comic-proof-check { margin: 6px 2px; font-size: 0.74rem; align-items: center; }
+
+/* Comic trash: what was deleted, newest first. */
+.comic-trash-dialog { width: min(560px, calc(100vw - 32px)); }
+.comic-trash-list { display: flex; flex-direction: column; gap: 4px; padding: 12px 16px; max-height: 55vh; overflow-y: auto; }
+.comic-trash-item { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); font-size: 0.84rem; }
+.comic-trash-kind { flex: 0 0 52px; color: var(--text-secondary); font-size: 0.74rem; }
+.comic-trash-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.comic-trash-when { color: var(--text-secondary); font-size: 0.74rem; white-space: nowrap; }
+.comic-trash-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border-subtle); font-size: 0.84rem; }

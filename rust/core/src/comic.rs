@@ -1273,7 +1273,7 @@ pub fn save_layout(data: &Path, layout: &Layout) -> std::io::Result<()> {
 }
 
 pub fn delete_layout(data: &Path, name: &str) -> std::io::Result<()> {
-    std::fs::remove_file(dir(data, "layouts").join(file_name(name)))
+    bin(data, TrashKind::Layout, name, &[format!("comics/layouts/{}", file_name(name))])
 }
 
 pub fn load_comic(data: &Path) -> Comic {
@@ -1542,17 +1542,119 @@ pub fn rename_page(data: &Path, page: &mut Page, name: &str) -> std::io::Result<
     Ok(())
 }
 
-pub fn delete_page(data: &Path, name: &str) -> std::io::Result<()> {
-    let _guard = RENDER_FILES.lock().map_err(|_| io::Error::other("The render store is unavailable"))?;
-    let file = dir(data, "pages").join(file_name(name));
-    let page = fs::read_to_string(&file).ok().and_then(|s| serde_json::from_str::<Page>(&s).ok());
-    fs::remove_file(file)?;
-    if let Some(page) = page.filter(|p| valid_page_id(p.id())) {
-        // If the filesystem refuses cleanup, there is no page left to claim
-        // the old images. A new page with the same name has a different id.
-        let _ = fs::remove_dir_all(dir(data, "renders").join(page.id()));
+/// What a deleted thing was.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum TrashKind {
+    Page,
+    Render,
+    Comic,
+    Layout,
+}
+
+/// Something deleted and kept in `comics/trash` until the trash is
+/// emptied. `homes` are where its files were, relative to the data folder,
+/// with `/` between parts; the first is the thing itself.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Trashed {
+    #[serde(skip)]
+    pub id: String,
+    pub kind: TrashKind,
+    pub name: String,
+    /// Seconds since 1970, UTC.
+    pub deleted: u64,
+    homes: Vec<String>,
+}
+
+/// Move `homes` (those that exist; the first must) into a new trash entry.
+/// A rename inside one folder tree: nothing is copied.
+pub(crate) fn bin(data: &Path, kind: TrashKind, name: &str, homes: &[String]) -> io::Result<()> {
+    let first = homes.first().ok_or_else(|| io::Error::other("Nothing to delete"))?;
+    if !data.join(first).exists() {
+        return Err(io::Error::new(io::ErrorKind::NotFound, "It is already gone"));
+    }
+    let deleted = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let trash = dir(data, "trash");
+    let folder = (0..).map(|n| trash.join(format!("{deleted:010}-{n}"))).find(|folder| !folder.exists()).expect("a free name exists");
+    fs::create_dir_all(&folder)?;
+    let kept: Vec<String> = homes.iter().filter(|home| data.join(home).exists()).cloned().collect();
+    let entry = Trashed { id: String::new(), kind, name: name.into(), deleted, homes: kept.clone() };
+    Store::write_json(&folder.join("item.json"), &serde_json::to_value(&entry)?)?;
+    for (n, home) in kept.iter().enumerate() {
+        if let Err(error) = fs::rename(data.join(home), folder.join(format!("payload{n}"))) {
+            // The first move failing leaves everything where it was.
+            if n == 0 {
+                let _ = fs::remove_dir_all(&folder);
+                return Err(error);
+            }
+        }
     }
     Ok(())
+}
+
+/// What is in the trash, newest first.
+pub fn trash(data: &Path) -> Vec<Trashed> {
+    let mut all: Vec<Trashed> = fs::read_dir(dir(data, "trash")).into_iter().flatten().flatten()
+        .filter_map(|entry| {
+            let text = fs::read_to_string(entry.path().join("item.json")).ok()?;
+            let mut item: Trashed = serde_json::from_str(&text).ok()?;
+            item.id = entry.file_name().into_string().ok()?;
+            Some(item)
+        })
+        .collect();
+    all.sort_by(|a, b| b.id.cmp(&a.id));
+    all
+}
+
+/// Put a deleted thing back where it was. Refused, with nothing moved, when
+/// something now has its place, or when a render's page is gone.
+pub fn restore(data: &Path, id: &str) -> io::Result<Trashed> {
+    let _guard = RENDER_FILES.lock().map_err(|_| io::Error::other("The render store is unavailable"))?;
+    let item = trash(data).into_iter().find(|item| item.id == id)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "This is no longer in the trash"))?;
+    let safe = |home: &String| home.starts_with("comics/") && !home.split('/').any(|part| part.is_empty() || part == ".." || part.contains(['\\', ':']));
+    if item.homes.is_empty() || !item.homes.iter().all(safe) {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "This trash entry is damaged"));
+    }
+    if item.homes.iter().any(|home| data.join(home).exists()) {
+        return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("Something else is now called {}. Rename it first.", item.name)));
+    }
+    if item.kind == TrashKind::Render {
+        let page = item.homes[0].split('/').nth(2).unwrap_or_default();
+        if !pages(data).iter().any(|p| p.id() == page) {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "The page this render belongs to is gone. Restore the page first."));
+        }
+    }
+    let folder = dir(data, "trash").join(id);
+    for (n, home) in item.homes.iter().enumerate() {
+        let to = data.join(home);
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::rename(folder.join(format!("payload{n}")), to)?;
+    }
+    let _ = fs::remove_dir_all(folder);
+    Ok(item)
+}
+
+/// Delete everything in the trash for good; how many things that was.
+pub fn empty_trash(data: &Path) -> io::Result<usize> {
+    let count = trash(data).len();
+    match fs::remove_dir_all(dir(data, "trash")) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(count),
+    }
+}
+
+/// The page and its renders go to the trash.
+pub fn delete_page(data: &Path, name: &str) -> std::io::Result<()> {
+    let _guard = RENDER_FILES.lock().map_err(|_| io::Error::other("The render store is unavailable"))?;
+    let file = file_name(name);
+    let page = fs::read_to_string(dir(data, "pages").join(&file)).ok().and_then(|s| serde_json::from_str::<Page>(&s).ok());
+    let mut homes = vec![format!("comics/pages/{file}")];
+    if let Some(page) = page.filter(|p| valid_page_id(p.id())) {
+        homes.push(format!("comics/renders/{}", page.id()));
+    }
+    bin(data, TrashKind::Page, name, &homes)
 }
 
 pub fn save_page(data: &Path, page: &Page) -> std::io::Result<()> {
@@ -1724,10 +1826,8 @@ pub fn delete_render(data: &Path, page_id: &str, id: &str) -> io::Result<()> {
     if !valid_page_id(page_id) || !valid_render_id(id) {
         return Err(io::Error::new(io::ErrorKind::NotFound, "This render is missing"));
     }
-    let folder = dir(data, "renders").join(page_id).join(id);
-    fs::remove_file(folder.join("render.json"))?;
-    let _ = fs::remove_dir_all(folder);
-    Ok(())
+    let page = pages(data).into_iter().find(|page| page.id() == page_id).map_or_else(|| "a page".to_string(), |page| page.name);
+    bin(data, TrashKind::Render, &format!("Render of {page}"), &[format!("comics/renders/{page_id}/{id}")])
 }
 
 pub fn renders(data: &Path, page_id: &str) -> Vec<Render> {

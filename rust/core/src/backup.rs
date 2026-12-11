@@ -43,7 +43,8 @@ fn walk(dir: &Path, zip_dir: &str, out: &mut Vec<(String, Option<PathBuf>)>) -> 
         if entry.file_type()?.is_dir() {
             // Comic renders are pictures ComfyUI made, megabytes each; a
             // backup holds what was written (pages, layouts, styles).
-            if entry.file_name() == "renders" && zip_dir.ends_with("comics") {
+            // The trash is what the user threw away.
+            if (entry.file_name() == "renders" || entry.file_name() == "trash") && zip_dir.ends_with("comics") {
                 continue;
             }
             out.push((format!("{name}/"), None));

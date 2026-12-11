@@ -157,6 +157,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let mut renaming = use_signal(|| false);
     let mut menu = use_signal(|| false);
     let mut importing = use_signal(|| false);
+    let mut trash_open = use_signal(|| false);
     let mut exporting = use_signal(|| false);
     let mut rail_version = use_signal(|| 0u32);
     let projects = comic_projects::list(&ui.data.peek());
@@ -417,7 +418,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
             .map(|(name, _)| name.clone());
         ui.modal.set(Modal::Confirm {
             title: "Delete comic page".into(),
-            message: format!("Delete {saved_page} and its saved renders? This cannot be undone."),
+            message: format!("Delete {saved_page} and its saved renders? They go to the comic's trash (Comic ▸ Trash)."),
             confirm: "Delete page".into(),
             action: Pending::DeleteComicPage(EventHandler::new(move |_| {
                 let data = scope.peek().clone();
@@ -653,6 +654,20 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                         }
                     }
                 }
+                if trash_open() {
+                    ComicTrash {
+                        library: ui.data.peek().clone(),
+                        scope: scope.peek().clone(),
+                        close: move |_| trash_open.set(false),
+                        // A comic put back shows in the list when the dialog
+                        // closes: the view is drawn again then.
+                        restored: move |_| {
+                            names.set(page_names());
+                            layouts.set(comic::layouts_for(&ui.data.peek(), page.peek().layout.width, page.peek().layout.height));
+                            rail_version.with_mut(|version| *version = version.wrapping_add(1));
+                        }
+                    }
+                }
                 div { class: "comic-project-controls",
                     select {
                         id: "comicProject", class: "comic-select",
@@ -784,6 +799,10 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                         }
                                     },
                                     if all_approved { "Export approved…" } else { "Export approved ({approved_pages}/{total_pages})" } }
+                                button { id: "comicTrash", role: "menuitem",
+                                    title: "Deleted pages, renders, layouts and comics, to put back or remove for good",
+                                    onclick: move |_| { menu.set(false); trash_open.set(true); },
+                                    "Trash…" }
                                 button { id: "comicDeleteProject", role: "menuitem", class: "danger", disabled: original,
                                     title: if original { "The original comic cannot be deleted" } else { "Delete this comic with its pages and renders" },
                                     onclick: {
@@ -792,7 +811,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                             menu.set(false);
                                             ui.modal.set(Modal::Confirm {
                                                 title: "Delete comic".into(),
-                                                message: format!("Delete {title} with all its pages and saved renders? This cannot be undone."),
+                                                message: format!("Delete {title} with all its pages and saved renders? It goes to the trash (Comic ▸ Trash)."),
                                                 confirm: "Delete comic".into(),
                                                 action: Pending::DeleteComicPage(EventHandler::new(move |_| {
                                                     let library = ui.data.peek().clone();
@@ -1245,7 +1264,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                     let id = id.clone();
                                     ui.modal.set(Modal::Confirm {
                                         title: "Delete render".into(),
-                                        message: "Delete this render of the page? The picture is removed from the library.".into(),
+                                        message: "Delete this render of the page? It goes to the comic's trash (Comic ▸ Trash).".into(),
                                         confirm: "Delete render".into(),
                                         action: Pending::DeleteComicPage(EventHandler::new(move |_| {
                                             let result = comic::delete_render(&scope.peek(), page.peek().id(), &id);
@@ -1437,7 +1456,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                         let n = name.peek().trim().to_string();
                                         ui.modal.set(Modal::Confirm {
                                             title: "Delete saved layout".into(),
-                                            message: format!("Delete the saved layout {n}? Pages that use it keep their panels. This cannot be undone."),
+                                            message: format!("Delete the saved layout {n}? Pages that use it keep their panels. It goes to the trash (Comic ▸ Trash)."),
                                             confirm: "Delete layout".into(),
                                             action: Pending::DeleteComicPage(EventHandler::new(move |_| {
                                                 let result = comic::delete_layout(&ui.data.peek(), &n);
@@ -2572,6 +2591,99 @@ fn ComicLettering(mut page: Signal<Page>, panel: usize, number: usize, active: O
                     save.call(());
                 },
                 "Add lettering"
+            }
+        }
+    }
+}
+
+/// What was deleted in this comic and in the library, to put back or to
+/// remove for good.
+#[component]
+fn ComicTrash(library: std::path::PathBuf, scope: std::path::PathBuf, close: EventHandler<()>, restored: EventHandler<comic::TrashKind>) -> Element {
+    let mut ui = use_context::<Ui>();
+    // The library holds deleted comics and layouts; a comic holds its own
+    // deleted pages and renders. The original comic is the library itself.
+    let roots: Vec<std::path::PathBuf> = if scope == library { vec![library] } else { vec![scope, library] };
+    let roots = use_signal(|| roots);
+    let read = move || -> Vec<(usize, comic::Trashed)> {
+        let mut all: Vec<_> = roots.peek().iter().enumerate()
+            .flat_map(|(at, root)| comic::trash(root).into_iter().map(move |item| (at, item))).collect();
+        all.sort_by(|a, b| b.1.deleted.cmp(&a.1.deleted));
+        all
+    };
+    let mut items = use_signal(read);
+    let mut emptying = use_signal(|| false);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let shut = move || {
+        let _ = document::eval("document.getElementById('comicTrashDialog')?.close()");
+        close.call(());
+    };
+    let count = items.read().len();
+    rsx! {
+        dialog {
+            id: "comicTrashDialog", class: "comic-import-dialog comic-trash-dialog",
+            aria_labelledby: "comicTrashTitle",
+            onmounted: move |_| {
+                let _ = document::eval("document.getElementById('comicTrashDialog')?.showModal()");
+            },
+            onkeydown: move |event| {
+                if event.key() == Key::Escape {
+                    event.prevent_default();
+                    shut();
+                }
+            },
+            div { class: "dialog-header",
+                h3 { id: "comicTrashTitle", "Trash" }
+                button { class: "dialog-close", aria_label: "Close trash", onclick: move |_| shut(), Icon { name: "x" } }
+            }
+            div { class: "comic-trash-list",
+                if count == 0 {
+                    p { class: "comic-note", "Nothing is in the trash. Deleted pages, renders, saved layouts and comics wait here." }
+                }
+                for (at, item) in items.read().iter().cloned() {
+                    div { key: "{at}-{item.id}", class: "comic-trash-item",
+                        span { class: "comic-trash-kind", {match item.kind {
+                            comic::TrashKind::Page => "Page",
+                            comic::TrashKind::Render => "Render",
+                            comic::TrashKind::Comic => "Comic",
+                            comic::TrashKind::Layout => "Layout",
+                        }} }
+                        span { class: "comic-trash-name", "{item.name}" }
+                        span { class: "comic-trash-when", {match now.saturating_sub(item.deleted) {
+                            age if age < 90 => "just now".to_string(),
+                            age if age < 5400 => format!("{} min ago", age / 60),
+                            age if age < 129_600 => format!("{} h ago", age / 3600),
+                            age => format!("{} days ago", age / 86_400),
+                        }} }
+                        button { class: "control-btn", onclick: move |_| {
+                            let result = comic::restore(&roots.peek()[at], &item.id);
+                            match result {
+                                Ok(back) => {
+                                    ui.toast("success", format!("{} is back.", back.name));
+                                    items.set(read());
+                                    restored.call(back.kind);
+                                }
+                                Err(error) => ui.toast("error", format!("Not put back: {error}")),
+                            }
+                        }, "Put back" }
+                    }
+                }
+            }
+            div { class: "comic-trash-foot",
+                if emptying() {
+                    span { "Remove {count} for good? This cannot be undone." }
+                    button { class: "control-btn", onclick: move |_| emptying.set(false), "Keep" }
+                    button { id: "comicTrashEmptyConfirm", class: "control-btn danger", onclick: move |_| {
+                        let failed = roots.peek().iter().filter_map(|root| comic::empty_trash(root).err()).next();
+                        if let Some(error) = failed {
+                            ui.toast("error", format!("The trash was not emptied: {error}"));
+                        }
+                        emptying.set(false);
+                        items.set(read());
+                    }, "Remove for good" }
+                } else {
+                    button { id: "comicTrashEmpty", class: "control-btn", disabled: count == 0, onclick: move |_| emptying.set(true), "Empty trash…" }
+                }
             }
         }
     }

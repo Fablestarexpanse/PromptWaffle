@@ -6,6 +6,7 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ### Added
 
+- Comic **Trash**: a deleted page (with its renders), render, saved layout or whole comic now goes to a trash instead of being removed. **Comic ▸ Trash…** lists them newest first with **Put back**, and **Empty trash…** removes them for good. Backups leave the trash out.
 - Comic pages can be **read right to left**: a switch under **Page layout** numbers each tier's panels from the right, as in manga. The script, the prompts and the lettering order follow; the boxes and their text stay where they are. **New page** keeps the choice, and a script sets it with `Reading: right to left`.
 - Comic menu **Generate all pages…**: makes art for every page that has no render yet, one page after another, after a confirmation that says how many runs it is. The page rail shows which page it is on, with **Stop**. It stops at the first run that fails and names the page.
 - Comic **page formats**: Comic page (1024 × 1536), Strip (1536 × 512), Tall scroll (768 × 2304), Square and Landscape page, chosen under **Page layout**. A strip starts with panels in a row and a tall scroll with a stack; **New page** keeps the shape; a script sets it with a `Format:` line. Page art is generated at the page's own size when the workflow has a size to set.

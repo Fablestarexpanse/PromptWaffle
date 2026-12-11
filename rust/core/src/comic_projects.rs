@@ -130,9 +130,8 @@ pub fn rename(library: &Path, id: &str, title: &str) -> io::Result<()> {
 /// a folder the filesystem will not fully remove is no longer listed.
 pub fn delete(library: &Path, id: &str) -> io::Result<()> {
     let path = project_dir(library, id)?;
-    fs::remove_file(path.join("title.txt"))?;
-    let _ = fs::remove_dir_all(&path);
-    Ok(())
+    let title = fs::read_to_string(path.join("title.txt")).unwrap_or_default();
+    comic::bin(library, comic::TrashKind::Comic, title.trim(), &[format!("comics/projects/{id}")])
 }
 
 pub fn active(library: &Path) -> String {
