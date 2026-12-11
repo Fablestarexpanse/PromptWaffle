@@ -1216,6 +1216,14 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                         }
                     } else {
                         div { class: "comic-stage-fit",
+                        // Nothing is written on the page yet: say where to start.
+                        if !panel_texts.is_empty() && empty == panel_texts.len() {
+                            p { id: "comicEmptyHint", class: "comic-empty-hint",
+                                "Click a panel and say what it shows. Or let "
+                                strong { "Comic ▸ Import script" }
+                                " fill the pages from a script."
+                            }
+                        }
                         div {
                             class: "comic-sheet",
                             style: "--comic-ratio: {layout.width / layout.height};",
@@ -1994,20 +2002,38 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                             title: "Send the selected output to ComfyUI",
                                             disabled: !can_output || generating,
                                             onclick: move |_| {
-                                                let mode = *output.peek();
-                                                let prompt = page.peek().prompt(mode, &shared.peek().style, &people.peek());
-                                                if let Ok(text) = prompt {
-                                                    if text.is_empty() {
-                                                        return;
+                                                let send = Callback::new(move |_: ()| {
+                                                    let mode = *output.peek();
+                                                    let prompt = page.peek().prompt(mode, &shared.peek().style, &people.peek());
+                                                    if let Ok(text) = prompt {
+                                                        if text.is_empty() {
+                                                            return;
+                                                        }
+                                                        page.write().ensure_id();
+                                                        let result = comic::save_page(&scope.peek(), &page.peek());
+                                                        if let Err(e) = result {
+                                                            return ui.toast("error", format!("The page could not be saved: {e}"));
+                                                        }
+                                                        names.set(page_names());
+                                                        let page = page.peek();
+                                                        crate::generate::generate_comic(ui, scope.peek().clone(), page.id().to_string(), mode, text, page.art_pass(), page.negative_prompt.clone());
                                                     }
-                                                    page.write().ensure_id();
-                                                    let result = comic::save_page(&scope.peek(), &page.peek());
-                                                    if let Err(e) = result {
-                                                        return ui.toast("error", format!("The page could not be saved: {e}"));
-                                                    }
-                                                    names.set(page_names());
-                                                    let page = page.peek();
-                                                    crate::generate::generate_comic(ui, scope.peek().clone(), page.id().to_string(), mode, text, page.art_pass(), page.negative_prompt.clone());
+                                                });
+                                                // No panel says what it shows: the model would
+                                                // only have the style and the cast to go on.
+                                                let page = page.peek();
+                                                let panels = page.layout.panels.len();
+                                                if panels > 0 && (0..panels).all(|i| page.text(i).trim().is_empty()) {
+                                                    drop(page);
+                                                    ui.modal.set(Modal::Confirm {
+                                                        title: "No panel is described yet".into(),
+                                                        message: "None of this page's panels says what it shows, so the picture will be the model's guess from the style and cast alone. Describe them under Panel first, or generate anyway.".into(),
+                                                        confirm: "Generate anyway".into(),
+                                                        action: Pending::Run(EventHandler::new(move |_| send.call(()))),
+                                                    });
+                                                } else {
+                                                    drop(page);
+                                                    send.call(());
                                                 }
                                             },
                                             Icon { name: "play" }

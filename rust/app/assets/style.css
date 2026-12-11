@@ -10695,3 +10695,21 @@ button.comic-page-entry:hover,
   padding-top: 8px;
   border-top: 1px solid var(--border-subtle);
 }
+
+/* Comic: where to start on a page nothing is written on yet. */
+.comic-empty-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  z-index: 2;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 8px 14px;
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  font-size: 0.82rem;
+  white-space: nowrap;
+  pointer-events: none;
+}

@@ -81,6 +81,8 @@ pub enum Pending {
     DeleteSnippet(String),
     DeleteFolder(String),
     DeleteComicPage(EventHandler<()>),
+    /// Go ahead with something that deletes nothing: the button is not red.
+    Run(EventHandler<()>),
     /// Clear every card of this board.
     ClearBoard(String),
     /// Delete the character with this id.

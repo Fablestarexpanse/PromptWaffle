@@ -773,7 +773,7 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
         (&edit.nodes, prompt, Some((input.node, file, mime, filename)), edit.name.clone())
     } else {
         let (Some(workflow), Some(target)) = (g.workflow.as_ref(), g.target()) else {
-            return say(ui, "Load a workflow first. Use the one open in Workflow or the one ComfyUI last ran.", true);
+            return say(ui, "Choose a workflow first. The ones that come with PromptWaffle, at the top of the Generate panel, are the quickest start; or use the one open in Workflow, or the one ComfyUI last ran.", true);
         };
         (workflow, target, None, g.workflow_label())
     };

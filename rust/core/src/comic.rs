@@ -1538,7 +1538,17 @@ pub fn new_page(data: &Path, from: &Page) -> std::io::Result<Page> {
 /// art direction, under "<name> copy". It has no renders and no approval.
 pub fn duplicate_page(data: &Path, from: &Page) -> std::io::Result<Page> {
     let taken: Vec<String> = pages(data).into_iter().map(|p| file_name(&p.name).to_lowercase()).collect();
-    let stem = format!("{} copy", from.name);
+    // A copy of a copy is another copy of the first: "Page 1 copy 3", not
+    // "Page 1 copy copy copy".
+    let mut base = from.name.trim_end();
+    loop {
+        let words = base.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end();
+        match words.strip_suffix(" copy").or_else(|| base.strip_suffix(" copy")) {
+            Some(rest) if !rest.trim().is_empty() => base = rest.trim_end(),
+            _ => break,
+        }
+    }
+    let stem = format!("{base} copy");
     let name = (1..).map(|n| if n == 1 { stem.clone() } else { format!("{stem} {n}") })
         .find(|name| !taken.contains(&file_name(name).to_lowercase())).expect("a free name exists");
     let mut page = from.clone();

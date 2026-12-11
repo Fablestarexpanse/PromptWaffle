@@ -554,6 +554,7 @@ fn ConfirmModal(title: String, message: String, confirm: String, action: Pending
                 ui.write("Folder and all contents deleted", |s| s.delete_folder(path));
             }
             Pending::DeleteComicPage(delete) => delete.call(()),
+            Pending::Run(run) => run.call(()),
             Pending::ClearBoard(id) => crate::board::clear_board(ui, id),
             Pending::DeleteCharacter(id) => crate::characters::delete(ui, id),
             Pending::RemoveCharacterImage(n) => crate::characters::remove_image(ui, *n),
