@@ -17,7 +17,7 @@ Paste that into File Explorer's address bar to open it. It is outside the Prompt
 - `comfyui\`: the Generate panel's settings and its workflows
 - `assistant\`: the Assistant panel's settings
 
-Nothing is sent anywhere; there is no account and no telemetry. The only network use is your own ComfyUI and the model server you point the Assistant at, if you use them. PromptWaffle does not look for updates: **⋯ ▸ Get the latest version** opens the releases page in your browser, and `update.bat` gets the newest code when you run from source.
+Nothing is sent anywhere; there is no account and no telemetry. The only network use is your own ComfyUI and the model server you point the Assistant at, if you use them. PromptWaffle does not look for updates: **⋯ ▸ What's new** opens the releases page in your browser, and `update.bat` gets the newest code when you run from source.
 
 ## Saving
 

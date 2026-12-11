@@ -9,7 +9,7 @@ Where the project stands, for someone picking it up. Written 2026-12-11. Keep th
 - The version is **2.1.0** (owner, 2026-12-11: "update the release number"). `[2.0.0] - 2026-12-04` in `CHANGELOG.md` is the Rust rewrite as run from source, never published; everything since is `[2.1.0]`.
 - **There is no updater** (owner, 2026-12-11: removed for security; people download a new version themselves). The app opens the releases page and does nothing else.
 
-**To publish 2.1.0** (the owner does this): `npm run build` writes `dist-rust/PromptWaffle-Setup-2.1.0.exe` and nothing else to upload; create the GitHub release with that `.exe` and tag it `v2.1.0`. There is no `latest.yml` on purpose (owner, 2026-12-11): 1.x installs are not told about the release and nothing installs itself, so say in the release notes and the README where to get it. The release steps are not written down anywhere else yet.
+**No exe installer for now** (owner, 2026-12-05 and again 2026-12-11: "a .bat will suffice until we are ready"). 2.x is run from source with `launch.bat` and updated with `update.bat`. Do not build or propose the installer until he asks; `scripts/build-rust-installer.js` stays for that day and writes no `latest.yml`. **To publish 2.1.0** (the owner does this): tag `v2.1.0` and create a GitHub release with `docs/RELEASE_NOTES_2.1.0.md` as its text and no installer attached. Until a 2.x release exists, the app's **What's new** link and the releases page show 1.5.1.
 
 ## Built but not tried in the running app
 

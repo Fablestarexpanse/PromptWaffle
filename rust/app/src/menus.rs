@@ -304,13 +304,13 @@ fn AppMenu(menu: Menu) -> Element {
             // PromptWaffle never looks for or installs a new version itself:
             // this opens the releases page in the browser.
             div { id: "releasesBtn", class: "context-menu-item", role: "menuitem", tabindex: "-1",
-                title: "Open the releases page in your browser. This is version {crate::ui::VERSION}.",
+                title: "Open the releases page in your browser, to see what is new. To update, run update.bat. This is version {crate::ui::VERSION}.",
                 onclick: move |_| {
                     ui.menu.set(None);
                     crate::ui::open_releases(ui);
                 },
                 Icon { name: "external-link" }
-                "Get the latest version"
+                "What's new"
             }
             div { class: "context-menu-separator", role: "separator" }
             div { id: "exportDataBtn", class: "context-menu-item", role: "menuitem", tabindex: "-1", title: "Export all data to ZIP file",

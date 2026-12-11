@@ -186,7 +186,7 @@ pub fn SettingsModal() -> Element {
                                 "Releases page"
                             }
                         }
-                        p { class: "settings-note", "PromptWaffle does not look for updates or install them. Newer versions are on the releases page; if you run it from source, update.bat gets the newest code. Your library is kept either way." }
+                        p { class: "settings-note", "PromptWaffle does not look for updates or install them. To update, close it and run update.bat in its folder. The releases page says what is new. Your library is kept." }
                     }
                     section {
                         h4 { "Help" }
