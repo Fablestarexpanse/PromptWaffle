@@ -144,7 +144,13 @@ pub fn remove_image(
         .and_then(|p| p.as_str())
         .filter(|p| p.starts_with("snippets/"))
         .or_else(|| image.get("imagePath").and_then(|p| p.as_str()));
-    if let Some(file) = path.and_then(|p| image_file(data, p)) {
+    // A 1.x board names its image by an absolute path, and a board can come
+    // from someone else's backup: only a file inside this library is deleted.
+    let inside = |file: &PathBuf| match (file.canonicalize(), data.canonicalize()) {
+        (Ok(file), Ok(data)) => file.starts_with(data),
+        _ => false,
+    };
+    if let Some(file) = path.and_then(|p| image_file(data, p)).filter(inside) {
         if std::fs::remove_file(&file).is_ok() {
             if let Some(dir) = file.parent() {
                 // Only succeeds when empty.

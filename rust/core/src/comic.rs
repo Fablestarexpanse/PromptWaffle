@@ -386,9 +386,25 @@ pub struct Book {
     pub summary: String,
     /// Pages turn right to left, as in manga.
     pub rtl: bool,
+    /// The language the book is written in, as a tag such as `en`, `ja` or
+    /// `pt-BR`. Empty means English.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub language: String,
 }
 
 impl Book {
+    /// The language tag an export writes: the book's own when it has the
+    /// shape of one (letters, then optional `-part`s), `en` otherwise.
+    pub fn language_tag(&self) -> &str {
+        let tag = self.language.trim();
+        let mut parts = tag.split('-');
+        let primary = parts.next().unwrap_or("");
+        let well_formed = (2..=3).contains(&primary.len())
+            && primary.chars().all(|c| c.is_ascii_alphabetic())
+            && parts.all(|part| (1..=8).contains(&part.len()) && part.chars().all(|c| c.is_ascii_alphanumeric()));
+        if well_formed { tag } else { "en" }
+    }
+
     fn is_empty(&self) -> bool {
         *self == Self::default()
     }

@@ -106,6 +106,31 @@ fn remove_deletes_the_file_and_the_empty_folder() {
     assert!(src.exists(), "the source file is never touched");
 }
 
+#[test]
+fn remove_never_deletes_a_file_outside_the_library() {
+    let outside = tempfile::tempdir().unwrap();
+    let victim = outside.path().join("keep.png");
+    fs::write(&victim, b"x").unwrap();
+    // A 1.x-style image whose path points out of the data folder.
+    let (dir, mut b) = setup(json!([{ "id": "i1", "imagePath": victim.to_str().unwrap() }]));
+    assert!(remove_image(&mut b, dir.path(), "b1", "i1").is_some(), "it leaves the board");
+    assert!(victim.exists(), "and the file stays");
+    // One inside the library is still deleted.
+    let own = dir.path().join("old.png");
+    fs::write(&own, b"x").unwrap();
+    fs::write(
+        dir.path().join("boards/app-state.json"),
+        serde_json::to_string(&json!({"boards": [
+            {"id": "b1", "name": "One", "tags": [], "cards": [], "images": [{ "id": "i2", "imagePath": own.to_str().unwrap() }]}
+        ]}))
+        .unwrap(),
+    )
+    .unwrap();
+    let mut b = load(dir.path());
+    assert!(remove_image(&mut b, dir.path(), "b1", "i2").is_some());
+    assert!(!own.exists());
+}
+
 fn touch(path: &Path, ms: u64) {
     fs::write(path, b"x").unwrap();
     let t = std::time::UNIX_EPOCH + std::time::Duration::from_millis(ms);

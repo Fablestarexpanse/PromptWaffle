@@ -172,6 +172,9 @@ fn cbz(file: File, book: &Book, pages: &[Art]) -> io::Result<File> {
         }
     }
     info.push_str(&format!("<PageCount>{}</PageCount>\n", pages.len()));
+    if !book.language.trim().is_empty() {
+        info.push_str(&format!("<LanguageISO>{}</LanguageISO>\n", book.language_tag()));
+    }
     if book.rtl {
         info.push_str("<Manga>YesAndRightToLeft</Manga>\n");
     }
@@ -296,11 +299,12 @@ fn epub(file: File, book: &Book, pages: &[Art]) -> io::Result<File> {
         }
     }
     let direction = if book.rtl { "rtl" } else { "ltr" };
+    let language = book.language_tag();
     entry(
         &mut zip,
         "OEBPS/content.opf",
         &format!(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"id\">\n<metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n<dc:identifier id=\"id\">{}</dc:identifier>\n<dc:title>{title}</dc:title>\n<dc:language>en</dc:language>\n{details}<meta property=\"dcterms:modified\">{}</meta>\n<meta property=\"rendition:layout\">pre-paginated</meta>\n<meta property=\"rendition:orientation\">auto</meta>\n<meta property=\"rendition:spread\">landscape</meta>\n<meta name=\"cover\" content=\"i0001\"/>\n</metadata>\n<manifest>\n<item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>\n{manifest}</manifest>\n<spine page-progression-direction=\"{direction}\">\n{spine}</spine>\n</package>\n",
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"id\">\n<metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n<dc:identifier id=\"id\">{}</dc:identifier>\n<dc:title>{title}</dc:title>\n<dc:language>{language}</dc:language>\n{details}<meta property=\"dcterms:modified\">{}</meta>\n<meta property=\"rendition:layout\">pre-paginated</meta>\n<meta property=\"rendition:orientation\">auto</meta>\n<meta property=\"rendition:spread\">landscape</meta>\n<meta name=\"cover\" content=\"i0001\"/>\n</metadata>\n<manifest>\n<item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>\n{manifest}</manifest>\n<spine page-progression-direction=\"{direction}\">\n{spine}</spine>\n</package>\n",
             book_id(book),
             utc_now()
         ),
@@ -318,7 +322,20 @@ fn pdf_text(text: &str) -> String {
 fn pdf(mut file: File, book: &Book, pages: &[Art]) -> io::Result<File> {
     // Objects 1 to 3 are the catalog, the page list and the details; each
     // page then takes three: the sheet, what is drawn on it, the picture.
-    let mut offsets = vec![0u64; 3 + pages.len() * 3];
+    // A book with chapters ends with its bookmarks: their root, then one a
+    // chapter, with "Opening" for pages before the first, as in the EPUB.
+    let mut chapters: Vec<(usize, &str)> = pages
+        .iter()
+        .enumerate()
+        .filter(|(_, page)| !page.chapter.is_empty())
+        .map(|(index, page)| (index, page.chapter.as_str()))
+        .collect();
+    if chapters.first().is_some_and(|(index, _)| *index > 0) {
+        chapters.insert(0, (0, "Opening"));
+    }
+    let outline = 4 + pages.len() * 3;
+    let bookmarks = if chapters.is_empty() { 0 } else { 1 + chapters.len() };
+    let mut offsets = vec![0u64; 3 + pages.len() * 3 + bookmarks];
     let header = b"%PDF-1.7\n%\xE2\xE3\xCF\xD3\n";
     file.write_all(header)?;
     let mut at = header.len() as u64;
@@ -335,7 +352,13 @@ fn pdf(mut file: File, book: &Book, pages: &[Art]) -> io::Result<File> {
         file.write_all(&bytes)
     };
     let direction = if book.rtl { " /ViewerPreferences << /Direction /R2L >>" } else { "" };
-    write(&mut file, 1, format!("<< /Type /Catalog /Pages 2 0 R{direction} >>"), None)?;
+    let contents = if chapters.is_empty() { String::new() } else { format!(" /Outlines {outline} 0 R /PageMode /UseOutlines") };
+    write(
+        &mut file,
+        1,
+        format!("<< /Type /Catalog /Pages 2 0 R /Lang ({}){direction}{contents} >>", book.language_tag()),
+        None,
+    )?;
     let kids: String = (0..pages.len()).map(|index| format!("{} 0 R ", 4 + index * 3)).collect();
     write(&mut file, 2, format!("<< /Type /Pages /Count {} /Kids [ {kids}] >>", pages.len()), None)?;
     let mut info = format!("<< /Title {} /Producer (PromptWaffle)", pdf_text(book.title.trim()));
@@ -378,6 +401,26 @@ fn pdf(mut file: File, book: &Book, pages: &[Art]) -> io::Result<File> {
             ),
             Some(&jpeg),
         )?;
+    }
+    if !chapters.is_empty() {
+        let last = outline + chapters.len();
+        write(
+            &mut file,
+            outline,
+            format!("<< /Type /Outlines /First {} 0 R /Last {last} 0 R /Count {} >>", outline + 1, chapters.len()),
+            None,
+        )?;
+        for (n, (page, title)) in chapters.iter().enumerate() {
+            let number = outline + 1 + n;
+            let mut item = format!("<< /Title {} /Parent {outline} 0 R /Dest [{} 0 R /Fit]", pdf_text(title), 4 + page * 3);
+            if n > 0 {
+                item.push_str(&format!(" /Prev {} 0 R", number - 1));
+            }
+            if number < last {
+                item.push_str(&format!(" /Next {} 0 R", number + 1));
+            }
+            write(&mut file, number, item + " >>", None)?;
+        }
     }
     let mut tail = format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len() + 1);
     for offset in &offsets {

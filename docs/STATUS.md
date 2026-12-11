@@ -1,0 +1,63 @@
+# Status
+
+Where the project stands, for someone picking it up. Written 2026-12-11. Keep this file short and current; history goes in `docs/RUST_PORT_LOG.md`.
+
+## Released
+
+- **Nothing from the Rust rewrite has been published.** The newest release on GitHub is 1.5.1 (Electron).
+- `main` and `redesign` hold the same code (through PR #33). Work happens on `redesign` and reaches `main` by pull request.
+- `CHANGELOG.md` has a `[2.0.0] - 2026-12-04` heading that was never shipped, and everything since (Comic view, Assistant, Final proof) under `[Unreleased]`.
+
+**Decision needed from the owner:** is the first Rust release 2.0.0 with everything in it, or 2.1.0? Then: rebuild the installer (`npm install`, `npm run build`, output in `dist-rust/`), create the GitHub release with the `.exe` and `latest.yml`, tag it. A published (not pre-release) release makes every 1.x install offer the update. The release steps are not written down anywhere else yet.
+
+## Built but not tried in the running app
+
+Each of these passes its unit tests, or was read, but nobody has done it by hand:
+
+- Script import and export with a `Chapter:` line; a chaptered EPUB opened in a real e-reader; `epubcheck` on any EPUB.
+- Backup and restore of a comic with imported pictures.
+- Trash: deleting and putting back a render, a saved layout, a whole comic; Empty trash; a refused Put back.
+- Generate all pages: a run that fails mid-batch; Moss mode; a page that is left out.
+- Right-to-left pages: script import with `Reading:`, model lettering, Moss layout.
+- Page formats: Moss layout on strip and tall pages; a book mixing page sizes exported.
+- Comic shortcuts: Ctrl+Shift+N, Delete, Ctrl+Enter, Ctrl+Shift+Enter.
+- Comic tour: on a small window; started from Final proof.
+- Assistant: a real vision model; a hosted API with a key; "unload before Generate".
+- The embedded ComfyUI editor stepping aside for native dialogs (changed 2026-12-11).
+- Character swap (committed unfinished).
+
+## Known problems
+
+`docs/AUDIT_2026-12-11.md` lists them with file, line, fix and size. The ones to do before a release:
+
+1. Updater: the download times out on slow links; "Install later" may start the installer when any window closes; the installer is not signed (B2, B3, B4).
+2. Damaged files are skipped or reset without telling the user (B5, B6).
+3. No online/offline indication for ComfyUI or the model server; a lost run counts forever (S1 to S4).
+4. Three `serde_json` advisories fixed by `cargo update -p serde_json -p serde` (B7).
+
+## Planned, not started
+
+In rough order of value (details in the audit, sections 2.3 and 3):
+
+- A Settings dialog.
+- Simplify the Comic view's Page tab; an empty-page hint; one export path.
+- Redo a single panel.
+- Character reference pictures used for page art.
+- Covers, spreads, bleed.
+- Lettering layers (the hand layout already doubles as the model's template; the original art is kept).
+- Split `rust/app/src/comic.rs`; prune `rust/app/assets/style.css`.
+
+## Housekeeping the owner should decide
+
+- Untracked and not ignored: `.agents/`, `.claude/`, `.codex/`, `.impeccable/`, `PRODUCT.md`, `promptwaffle-demo.mp4`.
+- `dist/` (a 360 MB Electron 1.5.2 build) and `CLEANUP_AUDIT.md` are leftovers.
+- The GitHub wiki is meant to mirror `docs/wiki/` and has not been published yet.
+- There is no CI.
+
+## Working rules used so far
+
+- Never experiment on the real library in `%APPDATA%`; start the app with `--user-data-dir=<a throwaway folder>`.
+- A visual change is shown (screenshot) before it is committed.
+- README, CHANGELOG and `docs/wiki/` are updated in the same push as the change.
+- Commit messages say why, and what the app now refuses that it did not before.
+- Partner/API nodes in ComfyUI cost money per run; the bundled Ideogram 4.6 and Moss graphs run locally and are free.

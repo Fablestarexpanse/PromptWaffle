@@ -666,7 +666,10 @@ pub fn plain_error(message: String) -> String {
         5 => "Windows denied access. The file may be open in another program or read-only.",
         32 | 33 => "the file is in use by another program. Close it and try again.",
         39 | 112 => "the disk is full. Free some space and try again.",
-        10051 | 10060 | 10061 | 10065 | 11001 => {
+        // Refused: almost always a program on this computer (ComfyUI, a
+        // model server) that is not running, not the internet.
+        10061 => "nothing is answering at that address. Check that the program is running and the address is right.",
+        10051 | 10060 | 10065 | 11001 => {
             "could not connect. Check your internet connection and try again."
         }
         _ => return message,
@@ -693,6 +696,10 @@ mod tests {
         );
         assert_eq!(
             plain_error("Update check failed: io: No connection could be made because the target machine actively refused it. (os error 10061)".into()),
+            "Update check failed: nothing is answering at that address. Check that the program is running and the address is right."
+        );
+        assert_eq!(
+            plain_error("Update check failed: io: A connection attempt failed because the connected party did not properly respond (os error 10060)".into()),
             "Update check failed: could not connect. Check your internet connection and try again."
         );
         assert_eq!(plain_error("Snippet saved".into()), "Snippet saved");

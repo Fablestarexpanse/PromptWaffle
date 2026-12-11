@@ -42,15 +42,50 @@ fn walk(dir: &Path, zip_dir: &str, out: &mut Vec<(String, Option<PathBuf>)>) -> 
         let name = format!("{zip_dir}/{}", entry.file_name().to_string_lossy());
         if entry.file_type()?.is_dir() {
             // Comic renders are pictures ComfyUI made, megabytes each; a
-            // backup holds what was written (pages, layouts, styles).
-            // The trash is what the user threw away.
-            if (entry.file_name() == "renders" || entry.file_name() == "trash") && zip_dir.ends_with("comics") {
+            // backup holds what was written (pages, layouts, styles) and
+            // the pictures that were brought in with Import images, which
+            // nothing here can make again. The trash is what the user
+            // threw away.
+            if entry.file_name() == "trash" && zip_dir.ends_with("comics") {
+                continue;
+            }
+            if entry.file_name() == "renders" && zip_dir.ends_with("comics") {
+                imported_renders(dir, &name, out)?;
                 continue;
             }
             out.push((format!("{name}/"), None));
             walk(&entry.path(), &name, out)?;
         } else {
             out.push((name, Some(entry.path())));
+        }
+    }
+    Ok(())
+}
+
+/// The renders of the comic in `comics` that hold an imported picture, each
+/// as its folder and files under `zip_dir` (`.../comics/renders`).
+fn imported_renders(comics: &Path, zip_dir: &str, out: &mut Vec<(String, Option<PathBuf>)>) -> io::Result<()> {
+    // The comic's data folder is the one that holds its `comics` folder.
+    let Some(scope) = comics.parent() else { return Ok(()) };
+    let mut any = false;
+    for page in crate::comic::pages(scope) {
+        let kept: Vec<_> = crate::comic::renders(scope, page.id())
+            .into_iter()
+            .filter(|render| render.output == crate::comic::Output::Imported)
+            .collect();
+        if kept.is_empty() {
+            continue;
+        }
+        if !any {
+            out.push((format!("{zip_dir}/"), None));
+            any = true;
+        }
+        let page_dir = format!("{zip_dir}/{}", page.id());
+        out.push((format!("{page_dir}/"), None));
+        for render in kept.iter().rev() {
+            let name = format!("{page_dir}/{}", render.id);
+            out.push((format!("{name}/"), None));
+            walk(&comics.join("renders").join(page.id()).join(&render.id), &name, out)?;
         }
     }
     Ok(())

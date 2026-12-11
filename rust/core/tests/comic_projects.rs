@@ -227,6 +227,7 @@ fn the_book_is_bundled_in_every_format_with_its_details() {
         issue: "2".into(),
         summary: String::new(),
         rtl: true,
+        language: "ja".into(),
     };
     comic::save_comic(&scope, &shared).unwrap();
     // Nothing approved: the pages are exported all the same.
@@ -265,6 +266,7 @@ fn the_book_is_bundled_in_every_format_with_its_details() {
     let mut archive = zip::ZipArchive::new(std::fs::File::open(&cbz).unwrap()).unwrap();
     let info = read(&mut archive, "ComicInfo.xml");
     assert!(info.contains("<Series>Clockwitch</Series>") && info.contains("<PageCount>2</PageCount>"));
+    assert!(info.contains("<LanguageISO>ja</LanguageISO>"));
     assert!(info.contains("<Manga>YesAndRightToLeft</Manga>") && archive.by_name("0002.png").is_ok());
 
     let pdf = out.path().join("book.pdf");
@@ -479,4 +481,31 @@ fn chapters_head_the_exported_books_contents() {
     assert!(nav.contains("<li><a href=\"p0001.xhtml\">Opening</a><ol>"), "{nav}");
     assert!(nav.contains("<li><a href=\"p0002.xhtml\">The &lt;reckoning&gt;</a><ol>"));
     assert_eq!(nav.matches("</ol></li>").count(), 2);
+    // The PDF carries the same two bookmarks, and every object the
+    // cross-reference table names is where the table says.
+    let out = library.path().join("book.pdf");
+    pw_core::comic_book::export(data, "Book", &out, pw_core::comic_book::Format::Pdf).unwrap();
+    let pdf = std::fs::read(&out).unwrap();
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(text.contains("/Outlines 13 0 R /PageMode /UseOutlines"), "catalog");
+    assert!(text.contains("13 0 obj\n<< /Type /Outlines /First 14 0 R /Last 15 0 R /Count 2 >>"));
+    assert!(text.contains("/Parent 13 0 R /Dest [4 0 R /Fit] /Next 15 0 R >>"));
+    assert!(text.contains("/Parent 13 0 R /Dest [7 0 R /Fit] /Prev 14 0 R >>"));
+    let find = |needle: &[u8]| pdf.windows(needle.len()).rposition(|w| w == needle).unwrap();
+    let xref = find(b"xref\n0 16\n");
+    for number in 1..=15usize {
+        let row = xref + 10 + number * 20;
+        let offset: usize = std::str::from_utf8(&pdf[row..row + 10]).unwrap().parse().unwrap();
+        assert!(pdf[offset..].starts_with(format!("{number} 0 obj\n").as_bytes()), "object {number}");
+    }
+}
+
+#[test]
+fn a_book_says_what_language_it_is_in() {
+    let mut book = comic::Book::default();
+    assert_eq!(book.language_tag(), "en");
+    for (typed, written) in [("ja", "ja"), (" pt-BR ", "pt-BR"), ("Japanese", "en"), ("e", "en"), ("en_US", "en"), ("zh-Hant-TW", "zh-Hant-TW")] {
+        book.language = typed.into();
+        assert_eq!(book.language_tag(), written, "{typed}");
+    }
 }

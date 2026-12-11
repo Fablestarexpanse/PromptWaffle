@@ -32,7 +32,7 @@ The app opens with a short tour that points at each part of the window.
 - **Character Builder**: build a character from fields and reference pictures; its card on the board carries the picture.
 - **Wildcard Studio**: roll a prompt from a profile and lists of alternatives.
 - **Images**: reference images on the board, and a watched folder that shows the newest picture.
-- **Comic pages**: lay out panels, add library characters and lettering, then copy or generate with the page's prose prompt or Moss layout. Comics are kept as projects: import a script, keep and approve renders per page, letter them in the app or with an image-edit workflow, and export a CBZ. The **Assistant** panel writes the script with a local model (Ollama, LM Studio, llama.cpp), revises a page, and on the Prompts board rewrites the prompt or a single card with tasks you can edit as text files; it is off until you turn it on. Also, an outside LLM can write it with the skill in [`skills/promptwaffle-comic-script`](skills/promptwaffle-comic-script/SKILL.md).
+- **Comic pages**: lay out panels, add library characters and lettering, then copy or generate with the page's prose prompt or Moss layout. Comics are kept as projects: import a script, keep and approve renders per page, letter them in the app or with an image-edit workflow, and export the book as an EPUB, CBZ, PDF or a folder of pictures. The **Assistant** panel writes the script with a local model (Ollama, LM Studio, llama.cpp), revises a page, and on the Prompts board rewrites the prompt or a single card with tasks you can edit as text files; it is off until you turn it on. Also, an outside LLM can write it with the skill in [`skills/promptwaffle-comic-script`](skills/promptwaffle-comic-script/SKILL.md).
 - **ComfyUI**: a node that always holds the open board's prompt, a Generate panel that runs your own workflow, and ComfyUI's editor inside the PromptWaffle window.
 - **Your data stays local**: plain JSON files, no account, no telemetry, backup to a ZIP.
 
@@ -68,7 +68,11 @@ cargo run --release --manifest-path rust/Cargo.toml -p promptwaffle   # run
 npm test                                                              # cargo test
 ```
 
+You need Rust (stable, MSVC toolchain with the Visual Studio C++ build tools) and the WebView2 runtime that Windows 11 already has. `update.bat` also needs Git. Node is needed only for `npm test` and for building the installer (`npm install`, then `npm run build`).
+
 Windows only for now; macOS and Linux builds have not been tried. Release notes are in [CHANGELOG.md](CHANGELOG.md).
+
+For developers: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) says what each crate and file is, [docs/STATUS.md](docs/STATUS.md) says what is unfinished, and [docs/AUDIT_2026-12-11.md](docs/AUDIT_2026-12-11.md) lists known problems.
 
 ## Contributing
 
