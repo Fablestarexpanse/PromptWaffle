@@ -231,6 +231,7 @@ fn Main(generation: u32) -> Element {
     });
     let mut ui = use_context_provider(|| ui::Ui::new(app.data, app.tree, &app.startup, app.boards));
     update::use_install_on_quit(ui);
+    generate::use_status_lights(ui);
     // The startup update check, once per launch (not after an import restart).
     use_hook(move || {
         if generation == 0 {

@@ -6,6 +6,8 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ### Added
 
+- **Status lights.** The Generate and Assistant buttons carry a small light: green when ComfyUI or the model server answers, red when nothing does, checked every ten seconds. The Generate panel, the Assistant panel and the Workflow bar say the same in words. The Assistant has no light while it is off, and a model server on another machine is only asked while the Assistant panel is open.
+- Generate notices a lost run. If ComfyUI is restarted or its queue is cleared while a picture is being made, the status line says so instead of counting seconds until Cancel.
 - Comic **book language**: **Language** in the Final proof book details (a tag such as `en`, `ja` or `pt-BR`; empty means English) is written into the EPUB, the PDF and the CBZ's `ComicInfo.xml`. The EPUB used to say English whatever the book was.
 - Comic **chapters in PDF**: an exported PDF has a bookmark for each chapter and opens with the bookmarks showing.
 - **Backups keep imported comic pictures**: a page brought in with Import images is restored with its picture. Pictures ComfyUI generated are still left out, as before.

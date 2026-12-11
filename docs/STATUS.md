@@ -32,7 +32,7 @@ Each of these passes its unit tests, or was read, but nobody has done it by hand
 
 1. Updater: the installer is not signed (B4). The slow-link timeout and "Install later" firing on any window were fixed 2026-12-11; "Install later" has not been tried by hand since.
 2. Damaged files are skipped or reset without telling the user (B5, B6).
-3. No online/offline indication for ComfyUI or the model server; a lost run counts forever (S1 to S4).
+3. Status lights and lost-run detection were built 2026-12-11 (S1, S3, S4). Only the toolbar lights were seen working; the panel wording, the Workflow bar and a lost run were not tried.
 4. Three `serde_json` advisories fixed by `cargo update -p serde_json -p serde` (B7).
 
 ## Planned, not started

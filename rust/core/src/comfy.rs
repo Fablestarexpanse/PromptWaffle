@@ -564,6 +564,17 @@ pub enum Run {
     Failed(String),
 }
 
+/// Whether ComfyUI's `/queue` answer still holds run `id`, running or
+/// waiting. A run in neither the queue nor the history is lost: ComfyUI was
+/// restarted or its queue was cleared.
+pub fn in_queue(queue: &Value, id: &str) -> bool {
+    ["queue_running", "queue_pending"]
+        .into_iter()
+        .filter_map(|list| queue[list].as_array())
+        .flatten()
+        .any(|run| run[1] == id)
+}
+
 /// Read `/history/<id>`. A finished run gives its saved pictures; previews
 /// only when it saved none (they repeat the saved ones, or show working
 /// steps).
