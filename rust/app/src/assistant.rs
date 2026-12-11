@@ -67,6 +67,8 @@ pub struct Assistant {
     look: String,
     /// The turn whose script is open in the import dialog.
     reviewing: Option<usize>,
+    /// A key is saved for the current address.
+    has_key: bool,
     /// The card a prompt task works on and replaces, as (id, text); None
     /// for the whole prompt.
     card: Option<(String, String)>,
@@ -96,7 +98,7 @@ impl Assistant {
         if settings.enabled {
             let _ = assistant::seed_tasks(data);
         }
-        Assistant { editing: settings.model.is_empty(), settings, ..Default::default() }
+        Assistant { editing: settings.model.is_empty(), has_key: settings.enabled && has_key(&settings.address), settings, ..Default::default() }
     }
 }
 
@@ -117,8 +119,28 @@ fn read(address: &str, sent: Result<ureq::http::Response<ureq::Body>, ureq::Erro
     serde_json::from_str(&text).map_err(|_| format!("{at} did not answer as a model server does."))
 }
 
+/// The system's credential store entry for a server's API key (Windows
+/// Credential Manager, macOS Keychain). The key is never written to the
+/// data folder.
+fn key_entry(address: &str) -> Result<keyring::Entry, String> {
+    keyring::Entry::new("PromptWaffle assistant", &pw_core::comfy::base(address)).map_err(|e| e.to_string())
+}
+
+/// The key to send to `address`: the one saved for it, and only where
+/// `key_allowed`.
+fn key_for(address: &str) -> Option<String> {
+    if !assistant::key_allowed(address) {
+        return None;
+    }
+    key_entry(address).ok()?.get_password().ok().filter(|key| !key.is_empty())
+}
+
 fn list_models(address: &str) -> Result<Vec<String>, String> {
-    let answer = read(address, agent().get(&assistant::url(address, "/models")).call())?;
+    let mut ask = agent().get(&assistant::url(address, "/models"));
+    if let Some(key) = key_for(address) {
+        ask = ask.header("Authorization", format!("Bearer {key}"));
+    }
+    let answer = read(address, ask.call())?;
     Ok(assistant::models(&answer))
 }
 
@@ -133,12 +155,14 @@ enum Heard {
 /// Ask for an answer and hand each piece to `heard` as it arrives. Ends
 /// early, closing the connection, once `cancel` is set. A server that
 /// answers in one piece all the same is read as such.
-fn chat(address: &str, model: &str, think: bool, messages: &[Message], cancel: &AtomicBool, heard: impl Fn(Heard)) -> Result<String, String> {
+fn chat(address: &str, model: &str, think: bool, temperature: Option<f64>, messages: &[Message], cancel: &AtomicBool, heard: impl Fn(Heard)) -> Result<String, String> {
     let at = pw_core::comfy::base(address);
-    let mut response = agent()
-        .post(&assistant::url(address, "/chat/completions"))
-        .header("Content-Type", "application/json")
-        .send(assistant::request(model, messages, think).to_string())
+    let mut ask = agent().post(&assistant::url(address, "/chat/completions")).header("Content-Type", "application/json");
+    if let Some(key) = key_for(address) {
+        ask = ask.header("Authorization", format!("Bearer {key}"));
+    }
+    let mut response = ask
+        .send(assistant::request(model, messages, think, temperature).to_string())
         .map_err(|e| format!("Could not reach a model server at {at}: {e}"))?;
     let (mut text, mut plain, mut streamed, mut thought) = (String::new(), String::new(), false, 0);
     for line in std::io::BufReader::new(response.body_mut().as_reader()).lines() {
@@ -183,6 +207,38 @@ fn save_settings(mut ui: Ui) {
     }
 }
 
+/// Save `key` for the current server in the system's credential store.
+fn save_key(mut ui: Ui, key: &str) -> bool {
+    let address = ui.assistant.peek().settings.address.clone();
+    match key_entry(&address).and_then(|entry| entry.set_password(key.trim()).map_err(|e| e.to_string())) {
+        Ok(()) => {
+            ui.assistant.write().has_key = true;
+            say(ui, "Key saved in this computer's credential store, for this address only.", false);
+            true
+        }
+        Err(e) => {
+            say(ui, format!("The key could not be saved: {e}"), true);
+            false
+        }
+    }
+}
+
+fn remove_key(mut ui: Ui) {
+    let address = ui.assistant.peek().settings.address.clone();
+    match key_entry(&address).and_then(|entry| entry.delete_credential().map_err(|e| e.to_string())) {
+        Ok(()) => {
+            ui.assistant.write().has_key = false;
+            say(ui, "Key removed.", false);
+        }
+        Err(e) => say(ui, format!("The key could not be removed: {e}"), true),
+    }
+}
+
+/// Whether a key is saved for `address`.
+fn has_key(address: &str) -> bool {
+    key_entry(address).is_ok_and(|entry| entry.get_password().is_ok())
+}
+
 /// Ask the server which models it has; the first is chosen when none is.
 fn test_connection(mut ui: Ui) {
     let address = ui.assistant.peek().settings.address.clone();
@@ -204,6 +260,7 @@ fn test_connection(mut ui: Ui) {
                         a.settings.model = models[0].clone();
                     }
                     a.models = models;
+                    a.settings.remember();
                     // Connected with a model chosen: make room for the chat.
                     a.editing = false;
                 }
@@ -334,7 +391,7 @@ fn send(mut ui: Ui, text: String) {
             let (a, m, sent) = (address.clone(), model.clone(), messages.clone());
             let cancel = Arc::new(AtomicBool::new(false));
             let (heard, mut pieces) = tokio::sync::mpsc::unbounded_channel::<Heard>();
-            let think = ui.assistant.peek().settings.think;
+            let (think, temperature) = (ui.assistant.peek().settings.think, ui.assistant.peek().settings.temperature);
             {
                 let mut state = ui.assistant.write();
                 if state.run != run {
@@ -343,7 +400,7 @@ fn send(mut ui: Ui, text: String) {
                 state.cancel = Some(cancel.clone());
                 state.partial.clear();
             }
-            let asked = tokio::task::spawn_blocking(move || chat(&a, &m, think, &sent, &cancel, |piece| { let _ = heard.send(piece); }));
+            let asked = tokio::task::spawn_blocking(move || chat(&a, &m, think, temperature, &sent, &cancel, |piece| { let _ = heard.send(piece); }));
             // Ends when the request does: its sender is dropped with it.
             let mut so_far = String::new();
             while let Some(piece) = pieces.recv().await {
@@ -573,6 +630,8 @@ pub fn AssistantButton() -> Element {
 pub fn AssistantPanel() -> Element {
     let mut ui = use_context::<Ui>();
     let mut draft = use_signal(String::new);
+    // A key being typed; it leaves this field only for the credential store.
+    let mut key_draft = use_signal(String::new);
     let a = ui.assistant.read().clone();
     let shown = a.open && !ui.gen.read().open;
     let count = a.turns.len() + a.partial.len();
@@ -660,6 +719,8 @@ pub fn AssistantPanel() -> Element {
                             }
                         }
                         if e.checked() {
+                            let known = has_key(&ui.assistant.peek().settings.address);
+                            ui.assistant.write().has_key = known;
                             let _ = assistant::seed_tasks(&ui.data.peek());
                         }
                         save_settings(ui);
@@ -681,15 +742,43 @@ pub fn AssistantPanel() -> Element {
                             value: "{a.settings.address}",
                             placeholder: assistant::DEFAULT_ADDRESS,
                             spellcheck: "false",
+                            // Servers that answered before are offered as you type.
+                            list: "assistantServers",
                             onchange: move |e| {
                                 let v = e.value();
                                 {
                                     let mut a = ui.assistant.write();
                                     a.settings.address = if v.trim().is_empty() { assistant::DEFAULT_ADDRESS.into() } else { v.trim().to_string() };
                                     a.models.clear();
+                                    // A remembered server comes back with its model.
+                                    if let Some(model) = a.settings.model_at(&a.settings.address).map(str::to_owned) {
+                                        a.settings.model = model;
+                                    }
+                                    a.has_key = has_key(&a.settings.address);
+                                }
+                                key_draft.set(String::new());
+                                save_settings(ui);
+                            },
+                        }
+                        datalist { id: "assistantServers",
+                            for (address, model) in a.settings.servers.iter() {
+                                option { value: "{address}", "{model}" }
+                            }
+                        }
+                    }
+                    if a.settings.model_at(&a.settings.address).is_some() && a.settings.servers.len() > 1 {
+                        button {
+                            class: "generate-btn",
+                            title: "Stop offering this address in the list",
+                            onclick: move |_| {
+                                {
+                                    let mut a = ui.assistant.write();
+                                    let address = a.settings.address.clone();
+                                    a.settings.forget(&address);
                                 }
                                 save_settings(ui);
                             },
+                            "Forget this server"
                         }
                     }
                     label { class: "generate-field",
@@ -731,15 +820,67 @@ pub fn AssistantPanel() -> Element {
                         }
                         span { "Let the model think first" }
                     }
+                    p { class: "generate-note", "Only matters for a reasoning model, which can think for half a minute before it writes. Off asks it to answer at once." }
+                    label { class: "generate-field",
+                        span { "Temperature (0 to 2; empty leaves it to the server)" }
+                        input {
+                            id: "assistantTemperature",
+                            r#type: "text",
+                            inputmode: "decimal",
+                            value: a.settings.temperature.map(|t| t.to_string()).unwrap_or_default(),
+                            placeholder: "Server's own",
+                            onchange: move |e| {
+                                let typed = e.value();
+                                let read = assistant::temperature(&typed);
+                                ui.assistant.write().settings.temperature = read;
+                                save_settings(ui);
+                                if read.is_none() && !typed.trim().is_empty() {
+                                    say(ui, "Temperature is a number from 0 to 2. Left to the server.", true);
+                                }
+                            },
+                        }
+                    }
+                    if !assistant::key_allowed(&a.settings.address) {
+                        p { class: "generate-note", "No API key is sent to this address: a key goes only over https, or to this computer." }
+                    } else if a.has_key {
+                        p { class: "assistant-card",
+                            span { "An API key is saved for this address." }
+                            button { id: "assistantKeyRemove", class: "generate-btn", onclick: move |_| remove_key(ui), "Remove key" }
+                        }
+                    } else {
+                        label { class: "generate-field",
+                            span { "API key (only if the server asks for one)" }
+                            input {
+                                id: "assistantKey",
+                                r#type: "password",
+                                autocomplete: "off",
+                                value: "{key_draft}",
+                                oninput: move |e| key_draft.set(e.value()),
+                            }
+                        }
+                        if !key_draft.read().trim().is_empty() {
+                            button {
+                                id: "assistantKeySave",
+                                class: "generate-btn",
+                                title: "Kept in this computer's credential store, not in PromptWaffle's data folder, and sent to this address only",
+                                onclick: move |_| {
+                                    let key = key_draft.peek().clone();
+                                    if save_key(ui, &key) {
+                                        key_draft.set(String::new());
+                                    }
+                                },
+                                "Save key"
+                            }
+                        }
+                    }
                     button { id: "assistantTasksBtn", class: "generate-btn", title: "Each text file in this folder is a task: edit them or add your own", onclick: move |_| open_tasks_folder(ui),
                         "Open tasks folder"
                     }
-                    p { class: "generate-note", "Only matters for a reasoning model, which can think for half a minute before it writes. Off asks it to answer at once." }
                     button { id: "assistantTestBtn", class: "generate-btn", onclick: move |_| test_connection(ui),
                         "Test connection"
                     }
                     p { class: "generate-note",
-                        "Any server that speaks the OpenAI chat format. No key is sent; your idea and the script go only to this address."
+                        "Any server that speaks the OpenAI chat format. Your words, the prompt or page you work on and the answer go only to this address."
                     }
                 } else {
                     p { id: "assistantConnection", class: "generate-note",

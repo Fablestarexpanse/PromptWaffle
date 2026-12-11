@@ -15,6 +15,7 @@ tokio = { version = "1", features = ["time", "sync", "rt"] }
 rfd = "0.17"
 arboard = { version = "3.7.0", default-features = false }
 ureq = "3.5.2"
+keyring = { version = "3", default-features = false, features = ["apple-native", "windows-native", "linux-native"] }
 
 [build-dependencies]
 winresource = "0.1"

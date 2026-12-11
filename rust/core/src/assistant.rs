@@ -28,12 +28,38 @@ pub struct Settings {
     /// A reasoning model may think before it writes. Off asks it not to
     /// (`reasoning_effort: none`), which is many times faster.
     pub think: bool,
+    /// How freely the model writes, 0 to 2. None leaves it to the server.
+    pub temperature: Option<f64>,
+    /// Servers that answered before, as (address, model), so the address
+    /// field can offer them.
+    pub servers: Vec<(String, String)>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { enabled: false, address: DEFAULT_ADDRESS.into(), model: String::new(), think: false }
+        Settings { enabled: false, address: DEFAULT_ADDRESS.into(), model: String::new(), think: false, temperature: None, servers: Vec::new() }
     }
+}
+
+/// A temperature as typed: a number from 0 to 2, else None.
+pub fn temperature(typed: &str) -> Option<f64> {
+    typed.trim().replace(',', ".").parse::<f64>().ok().filter(|t| (0.0..=2.0).contains(t))
+}
+
+/// Whether an API key may be sent to `address`: only over https, or to this
+/// computer. Plain http to another machine would show the key to the network.
+pub fn key_allowed(address: &str) -> bool {
+    let at = url(address, "");
+    if at.starts_with("https://") {
+        return true;
+    }
+    let rest = at.trim_start_matches("http://");
+    let host = rest.split('/').next().unwrap_or_default();
+    let host = match host.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or_default(),
+        None => host.split(':').next().unwrap_or_default(),
+    };
+    host.eq_ignore_ascii_case("localhost") || host == "::1" || host.parse::<std::net::Ipv4Addr>().is_ok_and(|ip| ip.is_loopback())
 }
 
 fn file(data: &Path) -> PathBuf {
@@ -51,14 +77,43 @@ impl Settings {
             address: text("address").unwrap_or(DEFAULT_ADDRESS).to_string(),
             model: text("model").unwrap_or_default().to_string(),
             think: m.get("think") == Some(&json!(true)),
+            temperature: m.get("temperature").and_then(Value::as_f64).filter(|t| (0.0..=2.0).contains(t)),
+            servers: m
+                .get("servers")
+                .and_then(Value::as_array)
+                .map(|list| list.iter().filter_map(|s| Some((s["address"].as_str()?.to_string(), s["model"].as_str().unwrap_or_default().to_string()))).collect())
+                .unwrap_or_default(),
         }
+    }
+
+    /// Keep the current server and its model in the list; one entry per address.
+    pub fn remember(&mut self) {
+        let at = crate::comfy::base(&self.address);
+        self.servers.retain(|(address, _)| crate::comfy::base(address) != at);
+        self.servers.push((self.address.clone(), self.model.clone()));
+    }
+
+    /// Drop a server from the list.
+    pub fn forget(&mut self, address: &str) {
+        let at = crate::comfy::base(address);
+        self.servers.retain(|(address, _)| crate::comfy::base(address) != at);
+    }
+
+    /// The model last used at a remembered server.
+    pub fn model_at(&self, address: &str) -> Option<&str> {
+        let at = crate::comfy::base(address);
+        self.servers.iter().find(|(address, _)| crate::comfy::base(address) == at).map(|(_, model)| model.as_str())
     }
 
     pub fn save(&self, data: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(data.join("assistant"))?;
         Store::write_json(
             &file(data),
-            &json!({"enabled": self.enabled, "address": self.address, "model": self.model, "think": self.think}),
+            &json!({
+                "enabled": self.enabled, "address": self.address, "model": self.model, "think": self.think,
+                "temperature": self.temperature,
+                "servers": self.servers.iter().map(|(address, model)| json!({"address": address, "model": model})).collect::<Vec<_>>(),
+            }),
         )
     }
 }
@@ -248,7 +303,7 @@ pub struct Message {
 /// The body of `POST /v1/chat/completions`, asking for the answer piece by
 /// piece as it is written. Unless `think`, a reasoning model is asked to
 /// answer at once; a server that does not know the field ignores it.
-pub fn request(model: &str, messages: &[Message], think: bool) -> Value {
+pub fn request(model: &str, messages: &[Message], think: bool, temperature: Option<f64>) -> Value {
     let mut body = json!({
         "model": model,
         "stream": true,
@@ -256,6 +311,9 @@ pub fn request(model: &str, messages: &[Message], think: bool) -> Value {
     });
     if !think {
         body["reasoning_effort"] = json!("none");
+    }
+    if let Some(t) = temperature {
+        body["temperature"] = json!(t);
     }
     body
 }
@@ -382,7 +440,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(Settings::load(&dir), Settings::default());
         assert!(!Settings::default().enabled);
-        let s = Settings { enabled: true, address: "http://192.168.1.20:1234".into(), model: "qwen2.5:14b".into(), think: true };
+        let s = Settings { enabled: true, address: "http://192.168.1.20:1234".into(), model: "qwen2.5:14b".into(), think: true, temperature: Some(0.7), servers: vec![("http://127.0.0.1:1234".into(), "small".into())] };
         s.save(&dir).unwrap();
         assert_eq!(Settings::load(&dir), s);
         let _ = std::fs::remove_dir_all(&dir);
@@ -489,9 +547,11 @@ mod tests {
         for line in [r#"data: {"choices":[{"delta":{"role":"assistant"}}]}"#, ": keep-alive", "", r#"{"choices":[]}"#] {
             assert_eq!(piece(line), None, "{line}");
         }
-        assert_eq!(request("m", &[], true)["stream"], true);
-        assert_eq!(request("m", &[], true).get("reasoning_effort"), None);
-        assert_eq!(request("m", &[], false)["reasoning_effort"], "none");
+        assert_eq!(request("m", &[], true, None)["stream"], true);
+        assert_eq!(request("m", &[], true, None).get("reasoning_effort"), None);
+        assert_eq!(request("m", &[], false, None)["reasoning_effort"], "none");
+        assert_eq!(request("m", &[], false, None).get("temperature"), None);
+        assert_eq!(request("m", &[], false, Some(0.4))["temperature"], 0.4);
         assert_eq!(without_thinking("<think>still thinking"), "");
     }
 
@@ -544,6 +604,31 @@ mod tests {
         assert_eq!(answer_text("\"a fox in snow\""), "a fox in snow");
         assert_eq!(answer_text("a \"red\" fox"), "a \"red\" fox");
         assert_eq!(answer_text("\"red\" fox, \"blue\" sky"), "\"red\" fox, \"blue\" sky");
+    }
+
+    #[test]
+    fn servers_are_remembered_once_and_a_key_stays_off_plain_http() {
+        let mut s = Settings { address: "127.0.0.1:1234/".into(), model: "a".into(), ..Default::default() };
+        s.remember();
+        s.model = "b".into();
+        s.address = "http://127.0.0.1:1234".into();
+        s.remember();
+        assert_eq!(s.servers, [("http://127.0.0.1:1234".to_string(), "b".to_string())]);
+        assert_eq!(s.model_at("127.0.0.1:1234"), Some("b"));
+        s.forget("127.0.0.1:1234");
+        assert!(s.servers.is_empty());
+
+        assert_eq!(temperature(" 0,7 "), Some(0.7));
+        for bad in ["", "hot", "-1", "2.5"] {
+            assert_eq!(temperature(bad), None, "{bad}");
+        }
+
+        for ok in ["https://api.example.com/v1", "127.0.0.1:11434", "http://localhost:1234/v1", "http://[::1]:8080"] {
+            assert!(key_allowed(ok), "{ok}");
+        }
+        for no in ["http://192.168.1.20:1234", "http://api.example.com", "example.com", "http://localhost.evil.com"] {
+            assert!(!key_allowed(no), "{no}");
+        }
     }
 
     #[test]
