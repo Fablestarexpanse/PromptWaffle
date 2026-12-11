@@ -10,6 +10,7 @@ All notable changes to PromptWaffle will be documented in this file.
 - Cards snap into chains; a chain is one phrase in the prompt and moves as one.
 - **Merge** on the joint between two snapped cards makes them one card and one new snippet in **Merged Snippets**.
 - ComfyUI: the PromptWaffle Prompt node, the Generate panel and the Workflow view.
+- **Assistant** panel: turn on **LLM assist**, point it at a local model server (Ollama, LM Studio, llama.cpp) and describe a comic; the script it writes is checked by the importer and becomes a comic when you press **Import as new comic**. Off by default; no key is stored or sent.
 - **Comic** view, first part: a page of panels to move, resize, split, add and remove, with snapping to the margin, other panels and the gutter; six starting layouts, and your own saved by name.
 - **Comic** view, second part: several pages, a comic style written once for all of them, a text for each panel, and the page's prompt put together from those with **Copy**.
 - **Comic** view, third part: characters from your library, a note for each character on the page, and a relationship line. The page prompt includes them between the comic style and the panel layout.

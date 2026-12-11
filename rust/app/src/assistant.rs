@@ -1,0 +1,496 @@
+//! The Assistant panel: a chat with a local model that writes comic scripts.
+//! The model changes nothing in the library; a script it writes is checked
+//! by the importer and becomes a comic only when the user presses Import.
+
+use crate::icons::Icon;
+use crate::ui::Ui;
+use dioxus::prelude::*;
+use pw_core::assistant::{self, Message, Settings};
+use pw_core::{comic_projects, comic_script};
+use serde_json::Value;
+use std::time::Duration;
+
+/// One entry of the conversation as shown.
+#[derive(Clone, PartialEq)]
+pub enum Turn {
+    User(String),
+    Reply(Reply),
+    /// A request that failed: the server could not be reached, or refused.
+    Problem(String),
+}
+
+#[derive(Clone, PartialEq)]
+pub struct Reply {
+    /// Everything the model wrote, as sent back to it on the next turn.
+    text: String,
+    /// The script found in it.
+    script: String,
+    /// "2 pages · 7 panels", or the importer's "Line N — reason".
+    check: Result<String, String>,
+    /// How many times the importer's refusal was sent back first.
+    retries: usize,
+    /// The comic made from it, once imported.
+    imported: bool,
+}
+
+#[derive(Clone, Default)]
+pub struct Assistant {
+    pub open: bool,
+    pub settings: Settings,
+    /// The connection fields are showing.
+    editing: bool,
+    /// Model names the server listed at the last test.
+    models: Vec<String>,
+    status: String,
+    failed: bool,
+    busy: bool,
+    /// Counts requests; a reply to an older one (stopped, cleared) is dropped.
+    run: u64,
+    turns: Vec<Turn>,
+}
+
+impl Assistant {
+    pub fn load(data: &std::path::Path) -> Assistant {
+        let settings = Settings::load(data);
+        Assistant { editing: settings.model.is_empty(), settings, ..Default::default() }
+    }
+}
+
+/// Local models answer slowly, more so while ComfyUI holds the card.
+fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(600)))
+        .http_status_as_error(false)
+        .build()
+        .into()
+}
+
+fn read(address: &str, sent: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Value, String> {
+    let at = pw_core::comfy::base(address);
+    let text = sent
+        .and_then(|mut r| r.body_mut().read_to_string())
+        .map_err(|e| format!("Could not reach a model server at {at}: {e}"))?;
+    serde_json::from_str(&text).map_err(|_| format!("{at} did not answer as a model server does."))
+}
+
+fn list_models(address: &str) -> Result<Vec<String>, String> {
+    let answer = read(address, agent().get(&assistant::url(address, "/models")).call())?;
+    Ok(assistant::models(&answer))
+}
+
+fn chat(address: &str, model: &str, messages: &[Message]) -> Result<String, String> {
+    let sent = agent()
+        .post(&assistant::url(address, "/chat/completions"))
+        .header("Content-Type", "application/json")
+        .send(assistant::request(model, messages).to_string());
+    assistant::reply(&read(address, sent)?)
+}
+
+fn say(mut ui: Ui, status: impl Into<String>, failed: bool) {
+    let mut a = ui.assistant.write();
+    a.status = status.into();
+    a.failed = failed;
+}
+
+fn save_settings(mut ui: Ui) {
+    let saved = ui.assistant.peek().settings.save(&ui.data.peek());
+    if let Err(e) = saved {
+        ui.toast("error", format!("Could not save the Assistant settings: {e}"));
+    }
+}
+
+/// Ask the server which models it has; the first is chosen when none is.
+fn test_connection(mut ui: Ui) {
+    let address = ui.assistant.peek().settings.address.clone();
+    say(ui, "Asking the server for its models…", false);
+    spawn(async move {
+        let asked = address.clone();
+        let listed = tokio::task::spawn_blocking(move || list_models(&asked)).await;
+        // The address was edited meanwhile: this answer is about another server.
+        if ui.assistant.peek().settings.address != address {
+            return;
+        }
+        match listed {
+            Ok(Ok(models)) if models.is_empty() => say(ui, "Connected, but the server lists no models. Load one there first.", true),
+            Ok(Ok(models)) => {
+                let count = models.len();
+                {
+                    let mut a = ui.assistant.write();
+                    if !models.contains(&a.settings.model) {
+                        a.settings.model = models[0].clone();
+                    }
+                    a.models = models;
+                    // Connected with a model chosen: make room for the chat.
+                    a.editing = false;
+                }
+                save_settings(ui);
+                say(ui, format!("Connected: {count} model{}.", if count == 1 { "" } else { "s" }), false);
+            }
+            Ok(Err(e)) => say(ui, e, true),
+            Err(e) => say(ui, e.to_string(), true),
+        }
+    });
+}
+
+/// "2 pages · 7 panels" for a script the importer reads, else its refusal.
+fn check(script: &str) -> Result<String, String> {
+    let parsed = comic_script::parse(script).map_err(|e| e.to_string())?;
+    let pages = parsed.pages.len();
+    let panels: usize = parsed.pages.iter().map(|page| page.layout.panels.len()).sum();
+    Ok(format!(
+        "{pages} page{} · {panels} panel{}",
+        if pages == 1 { "" } else { "s" },
+        if panels == 1 { "" } else { "s" }
+    ))
+}
+
+/// Send the conversation with `text` added, and show what comes back. A
+/// script the importer refuses goes back to the model with the reason.
+fn send(mut ui: Ui, text: String) {
+    let text = text.trim().to_string();
+    let (address, model, mut messages, run) = {
+        let mut a = ui.assistant.write();
+        if text.is_empty() || a.busy || !a.settings.enabled {
+            return;
+        }
+        if a.settings.model.is_empty() {
+            a.editing = true;
+            a.status = "Choose a model first.".into();
+            a.failed = true;
+            return;
+        }
+        a.turns.push(Turn::User(text));
+        a.busy = true;
+        a.run += 1;
+        a.status = "Writing…".into();
+        a.failed = false;
+        let mut messages = vec![Message { role: "system", content: assistant::comic_script_instructions() }];
+        messages.extend(a.turns.iter().filter_map(|turn| match turn {
+            Turn::User(text) => Some(Message { role: "user", content: text.clone() }),
+            Turn::Reply(reply) => Some(Message { role: "assistant", content: reply.text.clone() }),
+            Turn::Problem(_) => None,
+        }));
+        (a.settings.address.clone(), a.settings.model.clone(), messages, a.run)
+    };
+    // Run for the lifetime of the app state, even if the panel closes.
+    dioxus::core::Runtime::current().spawn(ui.assistant.origin_scope(), async move {
+        let mut retries = 0;
+        let turn = loop {
+            let (a, m, sent) = (address.clone(), model.clone(), messages.clone());
+            let answer = tokio::task::spawn_blocking(move || chat(&a, &m, &sent)).await;
+            if ui.assistant.peek().run != run {
+                return;
+            }
+            let text = match answer {
+                Ok(Ok(text)) => text,
+                Ok(Err(e)) => break Turn::Problem(e),
+                Err(e) => break Turn::Problem(e.to_string()),
+            };
+            let script = assistant::script_in(&text);
+            let check = check(&script);
+            if let (Err(problem), true) = (&check, retries < assistant::SCRIPT_RETRIES) {
+                retries += 1;
+                messages.push(Message { role: "assistant", content: text });
+                messages.push(Message { role: "user", content: assistant::refusal(problem) });
+                say(ui, format!("The importer refused the script ({problem}). Asking for a fix, try {retries} of {}…", assistant::SCRIPT_RETRIES), false);
+                continue;
+            }
+            break Turn::Reply(Reply { text, script, check, retries, imported: false });
+        };
+        let mut a = ui.assistant.write();
+        a.failed = matches!(turn, Turn::Problem(_));
+        a.status = String::new();
+        a.turns.push(turn);
+        a.busy = false;
+    });
+}
+
+/// Drop the running request's answer when it comes.
+fn stop(mut ui: Ui) {
+    let mut a = ui.assistant.write();
+    a.run += 1;
+    a.busy = false;
+    a.status = "Stopped.".into();
+    a.failed = false;
+}
+
+/// Make a comic from the script of turn `index` and open it.
+fn import(mut ui: Ui, index: usize) {
+    let Some(Turn::Reply(reply)) = ui.assistant.peek().turns.get(index).cloned() else { return };
+    let library = ui.data.peek().clone();
+    let made = comic_script::parse(&reply.script).map_err(|e| e.to_string()).and_then(|script| {
+        let id = comic_projects::create_with_pages(&library, &script.title, &script.style, &script.pages)
+            .and_then(|id| comic_projects::set_active(&library, &id).map(|()| id))
+            .map_err(|e| e.to_string())?;
+        Ok((id, script.title))
+    });
+    match made {
+        Ok((id, title)) => {
+            if let Some(Turn::Reply(reply)) = ui.assistant.write().turns.get_mut(index) {
+                reply.imported = true;
+            }
+            ui.open_comic.set(Some(id));
+            ui.workflow_view.set(false);
+            ui.comic_view.set(true);
+            ui.toast("success", format!("Comic “{title}” created. Delete it from the Comic menu if you do not want it."));
+        }
+        Err(e) => ui.toast("error", format!("Could not create the comic: {e}")),
+    }
+}
+
+/// The toolbar button that shows or hides the panel.
+#[component]
+pub fn AssistantButton() -> Element {
+    let mut ui = use_context::<Ui>();
+    let open = ui.assistant.read().open && !ui.gen.read().open;
+    rsx! {
+        button {
+            id: "assistantToggleBtn",
+            class: if open { "control-btn active" } else { "control-btn" },
+            title: "Write a comic script with a local language model",
+            aria_pressed: "{open}",
+            onclick: move |_| {
+                ui.assistant.write().open = !open;
+                // The two panels share one place.
+                if !open {
+                    ui.gen.write().open = false;
+                }
+            },
+            Icon { name: "message-square" }
+            " "
+            span { "Assistant" }
+        }
+    }
+}
+
+#[component]
+pub fn AssistantPanel() -> Element {
+    let mut ui = use_context::<Ui>();
+    let mut draft = use_signal(String::new);
+    let a = ui.assistant.read().clone();
+    let shown = a.open && !ui.gen.read().open;
+    let count = a.turns.len();
+    use_effect(use_reactive!(|(count, shown)| {
+        if shown && count > 0 {
+            let _ = document::eval("requestAnimationFrame(() => { const l = document.getElementById('assistantTurns'); if (l) l.scrollTop = l.scrollHeight; })");
+        }
+    }));
+    if !shown {
+        return rsx! {};
+    }
+    let on = a.settings.enabled;
+    let mut submit = move || {
+        let text = draft.peek().clone();
+        if !text.trim().is_empty() && !ui.assistant.peek().busy {
+            draft.set(String::new());
+            send(ui, text);
+        }
+    };
+    rsx! {
+        aside { id: "assistantPanel", class: "generate-panel assistant-panel", aria_label: "Assistant",
+            div { class: "generate-head",
+                h3 { "Assistant" }
+                div { class: "assistant-head-actions",
+                    if on {
+                        button {
+                            id: "assistantSettingsBtn",
+                            class: "generate-close",
+                            title: "Connection settings",
+                            aria_label: "Connection settings",
+                            aria_expanded: "{a.editing}",
+                            onclick: move |_| { let mut a = ui.assistant.write(); a.editing = !a.editing; },
+                            Icon { name: "settings" }
+                        }
+                    }
+                    button {
+                        class: "generate-close",
+                        title: "Hide the Assistant panel",
+                        aria_label: "Hide the Assistant panel",
+                        onclick: move |_| ui.assistant.write().open = false,
+                        Icon { name: "x" }
+                    }
+                }
+            }
+            label { class: "generate-check",
+                input {
+                    id: "assistantEnabled",
+                    r#type: "checkbox",
+                    checked: on,
+                    onchange: move |e| {
+                        {
+                            let mut a = ui.assistant.write();
+                            a.settings.enabled = e.checked();
+                            // Off stops listening for an answer on its way.
+                            if !a.settings.enabled {
+                                a.run += 1;
+                                a.busy = false;
+                                a.status = String::new();
+                            }
+                        }
+                        save_settings(ui);
+                    },
+                }
+                span { "LLM assist" }
+            }
+            if !on {
+                p { class: "generate-note",
+                    "Off: PromptWaffle contacts no language model. Turn it on to write comic scripts with a model running on this computer or another one on your network (Ollama, LM Studio, llama.cpp)."
+                }
+            } else {
+                if a.editing {
+                    label { class: "generate-field",
+                        span { "Model server address" }
+                        input {
+                            id: "assistantAddress",
+                            r#type: "text",
+                            value: "{a.settings.address}",
+                            placeholder: assistant::DEFAULT_ADDRESS,
+                            spellcheck: "false",
+                            onchange: move |e| {
+                                let v = e.value();
+                                {
+                                    let mut a = ui.assistant.write();
+                                    a.settings.address = if v.trim().is_empty() { assistant::DEFAULT_ADDRESS.into() } else { v.trim().to_string() };
+                                    a.models.clear();
+                                }
+                                save_settings(ui);
+                            },
+                        }
+                    }
+                    label { class: "generate-field",
+                        span { "Model" }
+                        if a.models.is_empty() {
+                            input {
+                                id: "assistantModel",
+                                r#type: "text",
+                                value: "{a.settings.model}",
+                                placeholder: "qwen2.5:14b",
+                                spellcheck: "false",
+                                onchange: move |e| {
+                                    ui.assistant.write().settings.model = e.value().trim().to_string();
+                                    save_settings(ui);
+                                },
+                            }
+                        } else {
+                            select {
+                                id: "assistantModel",
+                                onchange: move |e| {
+                                    ui.assistant.write().settings.model = e.value();
+                                    save_settings(ui);
+                                },
+                                for name in a.models.iter() {
+                                    option { value: "{name}", selected: *name == a.settings.model, "{name}" }
+                                }
+                            }
+                        }
+                    }
+                    button { id: "assistantTestBtn", class: "generate-btn", onclick: move |_| test_connection(ui),
+                        "Test connection"
+                    }
+                    p { class: "generate-note",
+                        "Any server that speaks the OpenAI chat format. No key is sent; your idea and the script go only to this address."
+                    }
+                } else {
+                    p { id: "assistantConnection", class: "generate-note",
+                        if a.settings.model.is_empty() { "No model chosen" } else { "{a.settings.model}" }
+                        " at {pw_core::comfy::base(&a.settings.address)}"
+                    }
+                }
+                div { id: "assistantTurns", class: "assistant-turns", aria_live: "polite",
+                    if a.turns.is_empty() {
+                        p { class: "generate-note",
+                            "Describe a comic: who, where, what happens, how many pages. The script is checked by the importer; nothing is added to your library until you press Import."
+                        }
+                    }
+                    for (index, turn) in a.turns.iter().enumerate() {
+                        match turn {
+                            Turn::User(text) => rsx! {
+                                p { key: "{index}", class: "assistant-user", "{text}" }
+                            },
+                            Turn::Problem(text) => rsx! {
+                                p { key: "{index}", class: "generate-status failed", role: "alert", "{text}" }
+                            },
+                            Turn::Reply(reply) => {
+                                let script = reply.script.clone();
+                                rsx! {
+                                    div { key: "{index}", class: "assistant-reply",
+                                        pre { class: "assistant-script", tabindex: "0", "{reply.script}" }
+                                        match &reply.check {
+                                            Ok(size) => rsx! {
+                                                p { class: "assistant-check",
+                                                    "Reads as a script: {size}"
+                                                    if reply.retries > 0 { " (after {reply.retries} fix)" }
+                                                }
+                                            },
+                                            Err(problem) => rsx! {
+                                                p { class: "assistant-check failed", "Not importable: {problem}" }
+                                            },
+                                        }
+                                        div { class: "assistant-reply-actions",
+                                            if reply.check.is_ok() {
+                                                button {
+                                                    class: "generate-btn primary",
+                                                    disabled: reply.imported,
+                                                    onclick: move |_| import(ui, index),
+                                                    if reply.imported { "Imported" } else { "Import as new comic" }
+                                                }
+                                            }
+                                            button {
+                                                class: "generate-btn",
+                                                onclick: move |_| {
+                                                    crate::board::write_clipboard(&script);
+                                                    ui.toast("success", "Script copied to clipboard");
+                                                },
+                                                "Copy"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                p {
+                    id: "assistantStatus",
+                    class: if a.failed { "generate-status failed" } else { "generate-status" },
+                    role: "status",
+                    "{a.status}"
+                }
+                div { class: "assistant-compose",
+                    textarea {
+                        id: "assistantDraft",
+                        aria_label: "Message to the assistant",
+                        placeholder: "Two witches lose their cat in a flooded library. 2 pages.",
+                        rows: "3",
+                        value: "{draft}",
+                        oninput: move |e| draft.set(e.value()),
+                        onkeydown: move |e| {
+                            if e.key() == Key::Enter && !e.modifiers().shift() {
+                                e.prevent_default();
+                                submit();
+                            }
+                        },
+                    }
+                    div { class: "assistant-compose-actions",
+                        if !a.turns.is_empty() && !a.busy {
+                            button {
+                                class: "generate-btn",
+                                title: "Forget this conversation",
+                                onclick: move |_| { let mut a = ui.assistant.write(); a.turns.clear(); a.status = String::new(); },
+                                "New chat"
+                            }
+                        }
+                        if a.busy {
+                            button { id: "assistantStopBtn", class: "generate-btn", onclick: move |_| stop(ui), "Stop" }
+                        } else {
+                            button { id: "assistantSendBtn", class: "generate-btn primary", onclick: move |_| submit(),
+                                Icon { name: "send" }
+                                "Send"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

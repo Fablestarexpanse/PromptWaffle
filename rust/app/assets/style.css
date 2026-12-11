@@ -10166,3 +10166,86 @@ button.comic-page-entry:hover,
   box-shadow: none;
   transform: none;
 }
+
+/* ---- Assistant panel: shares the Generate panel's place and look ---- */
+.generate-panel.assistant-panel {
+  flex-basis: 340px;
+}
+.assistant-head-actions {
+  display: flex;
+  gap: 2px;
+}
+.assistant-turns {
+  flex: 1 1 auto;
+  min-height: 160px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+}
+.assistant-user {
+  align-self: flex-end;
+  max-width: 88%;
+  margin: 0;
+  padding: 7px 10px;
+  background: var(--bg-hover);
+  border-radius: var(--radius-sm);
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.assistant-reply {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+.assistant-script {
+  max-height: 220px;
+  margin: 0;
+  overflow: auto;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.assistant-check {
+  margin: 0;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+.assistant-check.failed {
+  color: #fca5a5;
+}
+.assistant-reply-actions,
+.assistant-compose-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.assistant-compose {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.assistant-compose textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 9px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font: inherit;
+  line-height: 1.4;
+  resize: vertical;
+}
+.assistant-panel textarea:focus-visible,
+.assistant-script:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+}

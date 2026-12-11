@@ -54,6 +54,10 @@ Number pages starting at 1 and restart the panel numbers on each page. Each pane
 
 **Layout** is optional. Use row counts like `1 / 2` or relative dimensions like `65:100;35:40,60` for a taller top row and an uneven split in the second row. Without a layout, the app chooses one from the panel count. The importer reads the explicit headings and labels, so add page and panel breaks to a prose outline before importing it. Headings may be written `PAGE ONE` or `PANEL TWO`, a panel's shot may sit on the line under its heading, and a line with no label carries on the shot or lettering above it.
 
+### Write the script inside the app
+
+The **Assistant** button in the toolbar opens a panel that writes a script with a language model running on your own computer or another one on your network. Tick **LLM assist**, enter the address of a server that speaks the OpenAI chat format (Ollama, LM Studio and llama.cpp do), press **Test connection** and pick a model. Then describe the comic: who, where, what happens, how many pages. The script is checked by the importer, and a refused one is sent back to the model to fix. Nothing is added to your library until you press **Import as new comic**. No key is stored or sent, and with **LLM assist** off the app contacts no model.
+
 ### Have an LLM write the script
 
 The repository has a skill, [`skills/promptwaffle-comic-script/SKILL.md`](https://github.com/Fablestarexpanse/PromptWaffle/blob/main/skills/promptwaffle-comic-script/SKILL.md), that teaches an assistant this format exactly: the line order, the lettering tags, layouts, and what gets a script refused. In Claude Code or Claude, copy the `promptwaffle-comic-script` folder into your skills folder. With any other assistant, paste the file's text into the chat or its custom instructions, then ask for your pages. Every example in the skill is run through the importer by the test suite, so the skill and the app agree.

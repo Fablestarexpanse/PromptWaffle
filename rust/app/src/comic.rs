@@ -121,6 +121,13 @@ pub fn ComicView() -> Element {
     let mut ui = use_context::<Ui>();
     use_render_assets(ui);
     let mut project = use_signal(|| comic_projects::active(&ui.data.peek()));
+    // A comic made elsewhere (the Assistant's import) asks to be shown.
+    use_effect(move || {
+        if let Some(id) = ui.open_comic.cloned() {
+            project.set(id);
+            ui.open_comic.set(None);
+        }
+    });
     if !*ui.comic_view.read() { return rsx! {} }
     rsx! {
         for id in [project()] {

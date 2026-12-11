@@ -258,6 +258,10 @@ pub struct Ui {
     pub baseline: Signal<Option<(String, serde_json::Value)>>,
     /// The Generate panel: ComfyUI settings, workflow, run and results.
     pub gen: Signal<crate::generate::Gen>,
+    /// The Assistant panel: the model connection and the conversation.
+    pub assistant: Signal<crate::assistant::Assistant>,
+    /// A comic the Comic view is asked to switch to (one just imported).
+    pub open_comic: Signal<Option<String>>,
     /// The Workflow view is showing (ComfyUI's editor in place of the board).
     pub workflow_view: Signal<bool>,
     /// The Comic view is showing (a page's panel layout in place of the
@@ -313,6 +317,8 @@ impl Ui {
             live: Signal::new(None),
             stopped_live: Signal::new(false),
             gen: Signal::new(crate::generate::Gen::load(&data)),
+            assistant: Signal::new(crate::assistant::Assistant::load(&data)),
+            open_comic: Signal::new(None),
             workflow_view: Signal::new(false),
             comic_view: Signal::new(false),
             history: Signal::new(Vec::new()),

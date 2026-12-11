@@ -176,6 +176,8 @@ pub fn MainContent() -> Element {
                             div {
                                 class: "control-group",
                                 crate::generate::GenerateButton {}
+                                " "
+                                crate::assistant::AssistantButton {}
                             }
                         }
                         " "
@@ -245,6 +247,8 @@ pub fn MainContent() -> Element {
                     crate::comic::ComicView {}
                     " "
                     crate::generate::GeneratePanel {}
+                    " "
+                    crate::assistant::AssistantPanel {}
                 }
             }
             " "
