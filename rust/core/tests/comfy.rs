@@ -2,7 +2,7 @@
 //! queued, and what a run's history entry means.
 
 use pw_core::comfy::{
-    base, default_target, feed, in_queue, is_workflow, prepare, refusal, run_state, targets, view_url,
+    base, default_target, feed, in_queue, is_workflow, loads_moss, prepare, refusal, run_state, targets, view_url,
     workflow_from_history, Image, Run, SeedMode, Settings,
 };
 
@@ -338,4 +338,21 @@ fn a_run_is_found_in_the_queue_running_or_waiting() {
     assert!(!in_queue(&queue, "run-c"));
     // After a restart the queue is empty.
     assert!(!in_queue(&json!({"queue_running": [], "queue_pending": []}), "run-a"));
+}
+
+#[test]
+fn a_moss_workflow_is_known_by_its_model_files() {
+    let moss = json!({
+        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": "moss\\moss_image_sft_int8_convrot.safetensors"}},
+        "2": {"class_type": "CLIPTextEncode", "inputs": {"text": "a cat", "clip": ["3", 0]}},
+    });
+    assert!(loads_moss(moss.as_object().unwrap()));
+    let encoder = json!({"1": {"class_type": "CLIPLoader", "inputs": {"clip_name": "qwen35ForMossImage_v10_int8.safetensors"}}});
+    assert!(loads_moss(encoder.as_object().unwrap()));
+    // Another model, even with the word in its prompt, is not one.
+    let other = json!({
+        "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "animaXL_v3.safetensors"}},
+        "2": {"class_type": "CLIPTextEncode", "inputs": {"text": "moss on a stone", "clip": ["1", 1]}},
+    });
+    assert!(!loads_moss(other.as_object().unwrap()));
 }

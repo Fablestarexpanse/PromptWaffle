@@ -41,6 +41,9 @@ pub struct Gen {
     pub lettering: Option<LetteringWorkflow>,
     /// The queue request is in flight and has not returned a run id yet.
     submitting: bool,
+    /// The warning that this workflow loads no Moss model has been shown for
+    /// it: the next Moss layout run is sent as asked.
+    moss_warned: bool,
     /// The id of the run being waited for.
     pub running: Option<String>,
     /// A run of several comic pages one after another: the page it is on
@@ -342,6 +345,7 @@ fn adopt(mut ui: Ui, workflow: serde_json::Map<String, Value>, name: Option<Stri
     {
         let mut g = ui.gen.write();
         g.workflow = Some(workflow);
+        g.moss_warned = false;
         g.settings.workflow_name = name;
         // A new workflow has its own nodes: the old choice may not fit.
         g.settings.target = None;
@@ -777,6 +781,13 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
     if prompt.trim().is_empty() {
         return say(ui, empty, true);
     }
+    // A Moss layout is JSON that only a Moss model reads: any other model
+    // draws its words. Said once for a workflow; the next press sends it.
+    if comic.as_ref().is_some_and(|run| run.output == Output::Moss && run.input_render.is_none()) && !comfy::loads_moss(workflow) && !g.moss_warned {
+        ui.gen.write().moss_warned = true;
+        ui.gen.write().batch = None;
+        return say(ui, "Moss layout is for a Moss model, and this workflow does not seem to load one: another model would draw the layout's text as a picture. Switch the page to Prose, or load the Moss workflow in the Generate panel. Press Generate again to send it anyway.", true);
+    }
     let seed = g.settings.seed;
     let Some(mut prepared) = comfy::prepare(workflow, &target, &prompt, Some(seed)) else {
         return say(ui, "The workflow no longer has the node the prompt goes to. Pick another.", true);
@@ -789,7 +800,10 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
     // New page art is made at the page's own size when the workflow has a
     // size to set; an edit of a render keeps that render's size.
     if let Some((width, height)) = comic.as_ref().filter(|run| run.input_render.is_none()).and_then(|run| run.art_pass.as_ref()).map(|pass| pass.size()) {
-        let _ = comfy::put_canvas_size(&mut prepared, comfy::CanvasSize { width: width as u32, height: height as u32 });
+        if comfy::put_canvas_size(&mut prepared, comfy::CanvasSize { width: width as u32, height: height as u32 }).is_none() {
+            // The run goes on: the picture is still usable, at the workflow's size.
+            ui.toast("info", format!("Page size not applied: this workflow has no image size PromptWaffle can set, so the picture comes out at the workflow's own size, not the page's {width:.0} × {height:.0}. Lettering placed by hand may not line up."));
+        }
     }
     if comic.is_none() {
         if let Some(size) = g.settings.board_size {

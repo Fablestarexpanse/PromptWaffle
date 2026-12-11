@@ -283,6 +283,21 @@ pub fn canvas_size(workflow: &Map<String, Value>) -> Option<CanvasSize> {
     size.valid().then_some(size)
 }
 
+/// Whether the workflow loads a Moss model, going by its file names: any
+/// model, text encoder or LoRA file with "moss" in its name. Only a Moss
+/// model reads a page layout as JSON; any other draws the JSON's words.
+pub fn loads_moss(workflow: &Map<String, Value>) -> bool {
+    workflow
+        .values()
+        .filter_map(|node| node["inputs"].as_object())
+        .flat_map(|inputs| inputs.values())
+        .filter_map(Value::as_str)
+        .any(|value| {
+            let value = value.to_lowercase();
+            value.contains("moss") && [".safetensors", ".gguf", ".ckpt", ".sft"].iter().any(|end| value.ends_with(end))
+        })
+}
+
 pub fn put_canvas_size(workflow: &mut Map<String, Value>, size: CanvasSize) -> Option<()> {
     if !size.valid() {
         return None;
