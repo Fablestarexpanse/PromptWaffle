@@ -6,6 +6,7 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ### Added
 
+- Two art workflows come with the app: **Use Ideogram 4.6** and **Use Moss**, in the Generate panel and on a comic page that has no picture yet. One click makes it the workflow to generate with; ComfyUI is checked for the models, and a missing one is named.
 - Comic: **Duplicate page** in the Pages row copies a page's layout, shots, lettering and cast, without its renders, and places the copy after it.
 - Comic: **Import script** adds library characters named on a page to that page's cast.
 - Comic: **Art only** beside **Generate page** turns both lettering switches off at once, and a page **Negative prompt** shows when the workflow has a separate negative input.

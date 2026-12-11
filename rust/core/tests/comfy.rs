@@ -304,3 +304,25 @@ fn the_prompt_node_is_fed_sections_and_is_the_default_target() {
     let t = default_target(&w).unwrap();
     assert_eq!((t.node.as_str(), t.input.as_str()), ("40", "text"));
 }
+
+#[test]
+fn the_bundled_art_workflows_take_the_prompt_the_seed_and_the_page_size() {
+    for graph in [include_str!("../../app/assets/ideogram46_art.json"), include_str!("../../app/assets/moss_art.json")] {
+        let workflow: Map<String, Value> = serde_json::from_str(graph).unwrap();
+        assert!(pw_core::comfy::is_workflow(&workflow));
+        let target = pw_core::comfy::default_target(&workflow).unwrap();
+        assert_eq!((target.node.as_str(), target.input.as_str()), ("5", "value"));
+        assert_eq!(pw_core::comfy::canvas_size(&workflow), Some(pw_core::comfy::CanvasSize { width: 1024, height: 1536 }));
+        let mut sized = workflow.clone();
+        pw_core::comfy::put_canvas_size(&mut sized, pw_core::comfy::CanvasSize { width: 1536, height: 1024 }).unwrap();
+        assert_eq!(sized["30"]["inputs"]["value"], 1536);
+        let sent = pw_core::comfy::prepare(&workflow, &target, "a cat", Some(7)).unwrap();
+        assert_eq!(sent["5"]["inputs"]["value"], "a cat");
+        let seeds: Vec<&Value> = sent.values().flat_map(|n| ["seed", "noise_seed"].map(|k| &n["inputs"][k])).filter(|v| v.is_number()).collect();
+        assert_eq!(seeds, [&serde_json::json!(7)]);
+    }
+    // Moss has a negative prompt of its own for the page to override.
+    let moss: Map<String, Value> = serde_json::from_str(include_str!("../../app/assets/moss_art.json")).unwrap();
+    let target = pw_core::comfy::default_target(&moss).unwrap();
+    assert_eq!(pw_core::comfy::negative_target(&moss, &target).unwrap().node, "7");
+}

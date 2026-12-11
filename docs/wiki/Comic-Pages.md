@@ -109,7 +109,7 @@ The **Output** inspector shows the generated page prompt:
 
 Choose **Moss layout** for a compact JSON prompt with one box per panel. A one-panel splash uses Moss’s single-image canvas. The Text and SFX switches control whether lettering boxes are sent with the art. Balloons and captions share the top third of their panel, ordered left to right. SFX go near the lower right. Placement notes describe where the lettering belongs within the shot. Use the displayed canvas dimensions in your ComfyUI workflow so the boxes line up with the image.
 
-Open **Workflow**, choose your art graph in the embedded ComfyUI editor, and press **Use for Generate**. Check the chosen prompt input in the Generate panel. Return to **Comic**, choose **Prose** or **Moss layout** in step 1, and press **Generate page**. Press **Use for Generate** again after changing the art graph in the editor.
+The quickest start is a workflow that comes with PromptWaffle: on a page with no picture yet, or in the **Generate** panel, press **Use Ideogram 4.6** (Prose) or **Use Moss** (Moss layout or Prose). Both use local models, which must already be in ComfyUI; a missing file is named when you press the button. To use your own graph instead, open **Workflow**, choose your art graph in the embedded ComfyUI editor, and press **Use for Generate**. Check the chosen prompt input in the Generate panel. Return to **Comic**, choose **Prose** or **Moss layout** in step 1, and press **Generate page**. Press **Use for Generate** again after changing the art graph in the editor.
 
 The top of the Comic view shows the loaded workflow and the seed that will be sent next. **Fixed** keeps that number, **Incremental** adds one after each submission, and **Random** draws the next seed after each submission.
 

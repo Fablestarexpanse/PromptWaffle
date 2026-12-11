@@ -304,6 +304,58 @@ fn set_lettering_workflow(mut ui: Ui, workflow: LetteringWorkflow) -> bool {
     }
 }
 
+/// The art workflows that come with the app: a name, what it is for, and
+/// the graph. Both are plain ComfyUI nodes with the prompt in node 5.
+pub(crate) const ART_WORKFLOWS: [(&str, &str, &str); 2] = [
+    ("Ideogram 4.6", "Comic art from the Prose prompt", include_str!("../assets/ideogram46_art.json")),
+    ("Moss", "Comic art from the Moss layout or the Prose prompt", include_str!("../assets/moss_art.json")),
+];
+
+/// Take a bundled art workflow as the one to generate with. ComfyUI is
+/// asked for its models first: each of the graph's files is found by name
+/// in whatever folder ComfyUI keeps it, and a missing one is named now
+/// rather than after Generate.
+pub(crate) fn use_bundled_art(mut ui: Ui, index: usize) {
+    let (name, _, graph) = ART_WORKFLOWS[index];
+    let mut workflow: Map<String, Value> = serde_json::from_str(graph).expect("bundled art workflow");
+    let address = ui.gen.peek().settings.address.clone();
+    say(ui, "Checking ComfyUI for the models…", false);
+    spawn(async move {
+        const LOADERS: [(&str, &str); 3] = [("UNETLoader", "unet_name"), ("CLIPLoader", "clip_name"), ("VAELoader", "vae_name")];
+        let listed = tokio::task::spawn_blocking(move || {
+            LOADERS.map(|(class, _)| get_json(&address, &format!("/object_info/{class}")))
+        }).await;
+        let mut missing = Vec::new();
+        let mut reached = false;
+        if let Ok(listed) = listed {
+            for ((class, input), info) in LOADERS.into_iter().zip(listed) {
+                let Ok(info) = info else { continue };
+                reached = true;
+                let known: Vec<&str> = info[class]["input"]["required"][input][0]
+                    .as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+                for node in workflow.values_mut().filter(|node| node["class_type"] == class) {
+                    let wanted = node["inputs"][input].as_str().unwrap_or_default().to_string();
+                    let file = |path: &str| path.rsplit(['/', '\\']).next().unwrap_or(path).to_lowercase();
+                    match known.iter().find(|path| file(path) == file(&wanted)) {
+                        Some(path) => node["inputs"][input] = json!(path),
+                        None => missing.push(wanted),
+                    }
+                }
+            }
+        }
+        adopt(ui, workflow, Some(name.to_string()));
+        ui.gen.write().settings.target = Some(("5".into(), "value".into()));
+        save_settings(ui);
+        if !missing.is_empty() {
+            say(ui, format!("{name} is the art workflow, but ComfyUI does not have: {}. Add them to ComfyUI's models folder before generating.", missing.join(", ")), true);
+        } else if reached {
+            say(ui, format!("{name} is the art workflow. Its models are in ComfyUI."), false);
+        } else {
+            say(ui, format!("{name} is the art workflow. ComfyUI did not answer, so its models were not checked."), true);
+        }
+    });
+}
+
 pub(crate) const IDEOGRAM_LETTERING: &str = "Ideogram 4.6 edit";
 
 /// The bundled Ideogram 4.6 image-edit graph as the lettering workflow, with
@@ -885,9 +937,20 @@ pub fn GeneratePanel() -> Element {
                 span { "Workflow" }
                 p { class: "generate-note",
                     if nodes == 0 {
-                        "None yet. Load the one open in the Workflow view, or the one ComfyUI last ran."
+                        "None yet. Use one that comes with PromptWaffle, the one open in the Workflow view, or the one ComfyUI last ran."
                     } else {
                         "{nodes} nodes loaded."
+                    }
+                }
+                for (index, (name, what, _)) in ART_WORKFLOWS.into_iter().enumerate() {
+                    button {
+                        id: "generateUseBundled{index}",
+                        class: "generate-btn",
+                        disabled: busy,
+                        title: "{what}. Comes with PromptWaffle; needs its models in ComfyUI.",
+                        onclick: move |_| use_bundled_art(ui, index),
+                        Icon { name: "package" }
+                        " Use {name}"
                     }
                 }
                 button {
