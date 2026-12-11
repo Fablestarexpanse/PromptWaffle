@@ -4,10 +4,14 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-11
+
+The first version with the Comic view, the Assistant and Settings. 2.0.0 was the Rust rewrite as it stood on 4 December; it was run from source and never published as a release.
+
 ### Added
 
-- **Settings.** One dialog, from the app menu (⋯ ▸ Settings…), gathers what was spread over the panels and menus: the ComfyUI address and the Assistant's switch, model server, model and "unload when Generate is pressed", each with its status light; the data folder with **Open folder**; Back up, Restore and Verify; the update check; both tours and the keyboard shortcuts. The panels keep their own controls, and both change the same settings.
-- Two new settings there: **Check at start** turns the update check at launch off, and **A new comic starts on** picks the page format of a new comic's first page.
+- **Settings.** One dialog, from the app menu (⋯ ▸ Settings…), gathers what was spread over the panels and menus: the ComfyUI address and the Assistant's switch, model server, model and "unload when Generate is pressed", each with its status light; the data folder with **Open folder**; Back up, Restore and Verify; the version and a link to the releases page; both tours and the keyboard shortcuts. The panels keep their own controls, and both change the same settings.
+- One new setting there: **A new comic starts on** picks the page format of a new comic's first page.
 - **Status lights.** The Generate and Assistant buttons carry a small light: green when ComfyUI or the model server answers, red when nothing does, checked every ten seconds. The Generate panel, the Assistant panel and the Workflow bar say the same in words. The Assistant has no light while it is off, and a model server on another machine is only asked while the Assistant panel is open.
 - Generate notices a lost run. If ComfyUI is restarted or its queue is cleared while a picture is being made, the status line says so instead of counting seconds until Cancel.
 - Comic **book language**: **Language** in the Final proof book details (a tag such as `en`, `ja` or `pt-BR`; empty means English) is written into the EPUB, the PDF and the CBZ's `ComicInfo.xml`. The EPUB used to say English whatever the book was.
@@ -85,13 +89,8 @@ All notable changes to PromptWaffle will be documented in this file.
 ### Fixed
 
 - Assistant: when no model server answers, the message says so in plain words instead of showing the Windows error number.
-- Updates: **Downloading update** has a **Cancel** button. It stops the download and removes what was saved so far.
-- Escape closes the three update boxes (as Skip for now, Cancel and Install Later do).
 - Comic: Escape closes the **Comic ▾** menu and its New / Rename box, and the arrow keys move through the menu.
 - Escape steps back out of Compare, Place lettering and Final proof, and hides the Generate or Assistant panel. While you type in a text box it does neither, unless the box is inside that panel.
-- Self-update on a slow connection: the installer download had 30 seconds in all and failed past that. It now has no overall limit, only a 30-second limit on a stalled connection, and is written to disk as it arrives instead of being held in memory.
-- Self-update, **Install Later**: the waiting installer ran when any window closed, including the floating picture viewer, while the app was still open. It now runs only when the main window closes.
-- Self-update: a download larger than the release states is stopped, and a file that fails its checksum is never left on disk. The `PW_UPDATE_BASE` test variable is ignored by release builds.
 - The installer no longer ships the builder's own `boards/app-state.json` in the starter library. With it, a new install was marked as having seen the first-run tour, so new users never did.
 - Removing a reference image from a board only deletes a file inside the library. A board restored from someone else's backup could name a file anywhere on the disk.
 - When ComfyUI or the model server is not running, the message says nothing is answering at that address and to check the program is running, instead of "check your internet connection".
@@ -122,6 +121,7 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ### Removed
 
+- **The updater.** PromptWaffle no longer looks for a new version, downloads one or runs an installer: no check at start, no **Check for updates**, no Ctrl+Shift+U, no update boxes. An app that fetches and runs an installer by itself is a way in for anyone who can tamper with a release, so getting a new version is now something you do yourself. **⋯ ▸ Get the latest version** and **Settings ▸ Releases page** open the releases page in your browser; from source, `update.bat` gets the newest code. The app now contacts nothing but your own ComfyUI and the model server you point the Assistant at.
 - The **Support on Ko-fi** item in the app menu.
 - The Active character panel in the toolbar: a character's card now carries its picture.
 - **Send to ComfyUI** (the text-file method). Use the node or the Generate panel.

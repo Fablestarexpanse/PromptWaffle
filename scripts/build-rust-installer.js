@@ -2,17 +2,19 @@
 // Build the Rust app's Windows installer with electron-builder's own NSIS
 // template (--prepackaged), so it matches the Electron 1.x installer: same
 // appId (com.promptwaffle.app), install folder, uninstaller, shortcuts and
-// artifact name, and a latest.yml the 1.x updater and the Rust updater both
-// read. Installing it over 1.x replaces 1.x in place; user data in
+// artifact name, and a latest.yml the 1.x (Electron) updater reads. The Rust
+// app has no updater since 2.1.0. Installing it over 1.x replaces 1.x in
+// place; user data in
 // %APPDATA%\promptwaffle stays.
 //
 // node scripts/build-rust-installer.js
 //
 // Output: dist-rust\PromptWaffle-Setup-<version>.exe and latest.yml (also
-// for a pre-release version). Both updaters find the release through
-// GitHub's /releases/latest, which skips releases marked pre-release: mark
-// an alpha or beta as pre-release on GitHub, or 1.x installs will update
-// to it.
+// for a pre-release version). A 1.x install finds the release through
+// GitHub's /releases/latest and offers it when latest.yml is among the
+// release's files: leave latest.yml out of the release to stop that. That
+// address skips releases marked pre-release: mark an alpha or beta as
+// pre-release on GitHub, or 1.x installs will update to it.
 
 const fs = require('fs');
 const path = require('path');

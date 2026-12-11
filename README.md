@@ -1,6 +1,6 @@
 # PromptWaffle
 
-![Version](https://img.shields.io/badge/version-2.0.0-blue.svg)
+![Version](https://img.shields.io/badge/version-2.1.0-blue.svg)
 ![License](https://img.shields.io/badge/license-MIT-green.svg)
 ![Platform](https://img.shields.io/badge/platform-Windows-lightgrey.svg)
 
@@ -12,7 +12,7 @@ PromptWaffle is a Windows desktop app for building AI image prompts out of reusa
 
 ## Install
 
-There is no installer for 2.0 yet; it runs from source. Install [Rust](https://rustup.rs), clone this repository, and double-click `launch.bat`. The first run builds the app. `update.bat` pulls the latest source and rebuilds.
+There is no installer for 2.x yet; it runs from source. Install [Rust](https://rustup.rs), clone this repository, and double-click `launch.bat`. The first run builds the app. `update.bat` pulls the latest source and rebuilds. PromptWaffle has no updater: it never looks for a new version or installs one by itself.
 
 Your data lives in `%APPDATA%\promptwaffle\data\prompt-waffle`, the same folder 1.x used, so an existing library carries over.
 

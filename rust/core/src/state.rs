@@ -121,9 +121,6 @@ pub fn save_comic_tutorial_shown(data: &Path) -> std::io::Result<()> {
 /// `settings` object beside the sidebar's sort order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AppSettings {
-    /// `settings.checkForUpdates`: look for a newer release at start. On
-    /// unless turned off.
-    pub check_updates: bool,
     /// `settings.comicPageFormat`: the name of the page format a new comic's
     /// first page gets (see `comic::FORMATS`); empty is the usual page.
     pub page_format: String,
@@ -132,14 +129,15 @@ pub struct AppSettings {
 pub fn load_app_settings(data: &Path) -> AppSettings {
     let settings = Store::read_object(&app_state_path(data)).ok().and_then(|mut root| root.remove("settings")).unwrap_or(Value::Null);
     AppSettings {
-        check_updates: settings["checkForUpdates"] != false,
         page_format: settings["comicPageFormat"].as_str().unwrap_or_default().to_string(),
     }
 }
 
-/// Write the two fields, leaving every other field of the file as it was.
+/// Write the field, leaving every other field of the file as it was (an
+/// older file's `checkForUpdates` among them: nothing reads it since the
+/// updater was removed in 2.1.0).
 pub fn save_app_settings(data: &Path, s: &AppSettings) -> std::io::Result<()> {
-    save_fields(data, "settings", &[("checkForUpdates", json!(s.check_updates)), ("comicPageFormat", json!(s.page_format))])
+    save_fields(data, "settings", &[("comicPageFormat", json!(s.page_format))])
 }
 
 fn save_tutorial(data: &Path, fields: &[(&str, Value)]) -> std::io::Result<()> {

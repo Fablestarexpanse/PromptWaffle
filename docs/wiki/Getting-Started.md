@@ -2,7 +2,7 @@
 
 ## Install
 
-There is no installer for 2.0 yet; it runs from source. Install Rust from https://rustup.rs, then:
+There is no installer for 2.x yet; it runs from source. Install Rust from https://rustup.rs, then:
 
 ```
 git clone https://github.com/Fablestarexpanse/PromptWaffle.git

@@ -290,7 +290,6 @@ fn DockMenu(menu: Menu) -> Element {
 #[component]
 fn AppMenu(menu: Menu) -> Element {
     let mut ui = use_context::<Ui>();
-    let checking = ui.updater.read().checking;
     rsx! {
         div {
             id: "appMenu", aria_label: "App menu",
@@ -302,15 +301,16 @@ fn AppMenu(menu: Menu) -> Element {
                 "Settings…"
             }
             div { class: "context-menu-separator", role: "separator" }
-            div { id: "checkForUpdatesBtn", class: "context-menu-item", role: "menuitem", tabindex: "-1", title: "Check for updates",
+            // PromptWaffle never looks for or installs a new version itself:
+            // this opens the releases page in the browser.
+            div { id: "releasesBtn", class: "context-menu-item", role: "menuitem", tabindex: "-1",
+                title: "Open the releases page in your browser. This is version {crate::ui::VERSION}.",
                 onclick: move |_| {
                     ui.menu.set(None);
-                    if !checking {
-                        crate::update::check(ui, false);
-                    }
+                    crate::ui::open_releases(ui);
                 },
-                Icon { name: "refresh-cw" }
-                if checking { "Checking for updates…" } else { "Check for updates" }
+                Icon { name: "external-link" }
+                "Get the latest version"
             }
             div { class: "context-menu-separator", role: "separator" }
             div { id: "exportDataBtn", class: "context-menu-item", role: "menuitem", tabindex: "-1", title: "Export all data to ZIP file",

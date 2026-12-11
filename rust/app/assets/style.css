@@ -419,46 +419,6 @@ body {
   font-weight: 500;
 }
 
-.update-check-btn {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: var(--bg-panel);
-  border: 1px solid var(--border-subtle);
-  color: var(--text-secondary);
-  padding: 8px 16px;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  font-size: 0.8rem;
-  margin: 8px 0;
-  transition: var(--transition-fast);
-  transition-property: var(--pw-tprops);
-  width: 100%;
-  justify-content: center;
-  font-weight: 500;
-}
-
-.update-check-btn:hover {
-  background: var(--bg-hover);
-  border-color: var(--border-medium);
-  color: var(--text-primary);
-  transform: translateY(-1px);
-}
-
-.update-check-btn svg {
-  width: 12px;
-  height: 12px;
-}
-
-.update-check-btn.loading {
-  opacity: 0.7;
-  cursor: not-allowed;
-}
-
-.update-check-btn.loading svg {
-  animation: spin 1s linear infinite;
-}
-
 .sidebar-header .vr {
   width: 1px;
   height: 24px;
@@ -3673,28 +3633,6 @@ select {
 }
 
 /* Update Modal Styles */
-.update-modal-content {
-  max-width: 600px;
-  max-height: 80vh;
-  overflow-y: auto;
-}
-
-.update-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--border-subtle);
-  margin-bottom: 20px;
-}
-
-.update-header h3 {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: 1.5rem;
-  font-weight: 600;
-}
-
 .close-btn {
   background: transparent;
   border: none;
@@ -3716,106 +3654,7 @@ select {
   height: 18px;
 }
 
-.update-info {
-  margin-bottom: 24px;
-}
-
-.version-comparison {
-  display: flex;
-  gap: 24px;
-  margin-bottom: 16px;
-}
-
 .current-version,
-.latest-version {
-  flex: 1;
-  padding: 12px;
-  border-radius: var(--radius-md);
-  background: var(--bg-panel);
-  border: 1px solid var(--border-subtle);
-}
-
-.current-version {
-  border-color: var(--text-muted);
-}
-
-.latest-version {
-  border-color: var(--accent-success);
-}
-
-.version-label {
-  display: block;
-  font-size: 0.875rem;
-  color: var(--text-secondary);
-  margin-bottom: 4px;
-}
-
-.version-number {
-  display: block;
-  font-size: 1.125rem;
-  font-weight: 600;
-  color: #ffffff;
-}
-
-.release-info h4 {
-  margin: 0 0 8px 0;
-  color: #ffffff;
-  font-size: 1.125rem;
-}
-
-.release-info p {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 0.875rem;
-}
-
-.changelog-container {
-  margin-bottom: 24px;
-}
-
-.changelog-container h4 {
-  margin: 0 0 12px 0;
-  color: #ffffff;
-  font-size: 1rem;
-}
-
-.changelog-content {
-  background: var(--bg-app);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  padding: 16px;
-  max-height: 200px;
-  overflow-y: auto;
-  font-size: 0.875rem;
-  line-height: 1.5;
-  color: var(--text-secondary);
-  white-space: pre-wrap;
-}
-
-.changelog-content::-webkit-scrollbar {
-  width: 8px;
-}
-
-.changelog-content::-webkit-scrollbar-track {
-  background: #2f3136;
-  border-radius: 4px;
-}
-
-.changelog-content::-webkit-scrollbar-thumb {
-  background: var(--bg-active);
-  border-radius: 4px;
-}
-
-.changelog-content::-webkit-scrollbar-thumb:hover {
-  background: #4f545c;
-}
-
-.update-actions {
-  display: flex;
-  gap: 12px;
-  justify-content: flex-end;
-}
-
 .primary-btn,
 .secondary-btn {
   display: flex;
@@ -3859,22 +3698,7 @@ select {
   height: 16px;
 }
 
-/* Responsive design for update modal */
 @media (max-width: 768px) {
-  .update-modal-content {
-    width: 95%;
-    max-height: 90vh;
-  }
-
-  .version-comparison {
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .update-actions {
-    flex-direction: column;
-  }
-
   .primary-btn,
   .secondary-btn {
     width: 100%;
@@ -4101,35 +3925,6 @@ select {
     flex: 1;
     max-width: 120px;
   }
-}
-
-/* Auto-updater progress bar styles */
-.progress-container {
-  margin: 20px 0;
-}
-
-.progress-bar {
-  width: 100%;
-  height: 8px;
-  background: var(--bg-active);
-  border-radius: var(--radius-full);
-  overflow: hidden;
-  margin-bottom: 10px;
-}
-
-.progress-fill {
-  height: 100%;
-  background: linear-gradient(90deg, var(--accent-primary), var(--accent-info));
-  border-radius: var(--radius-full);
-  transition: width 0.3s ease;
-  width: 0%;
-}
-
-#autoUpdateProgressText {
-  text-align: center;
-  color: var(--text-primary);
-  font-size: 0.9rem;
-  margin: 0;
 }
 
 
@@ -5581,10 +5376,6 @@ select {
 .sidebar-brand-menu svg {
   width: 18px;
   height: 18px;
-}
-
-.sidebar-brand-menu.loading svg {
-  animation: spin 1s linear infinite;
 }
 
 /* Reference Images shows only when the board has some (or an active

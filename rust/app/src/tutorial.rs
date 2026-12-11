@@ -1,6 +1,6 @@
 //! The first-run tour (src/tutorial.js, #tutorialOverlay in index.html) and
 //! the page-wide shortcuts set up beside it: Ctrl+Shift+T (restart the tour),
-//! Ctrl+Shift+U (check for updates), Escape (close what is on top), Tab
+//! Escape (close what is on top), Tab
 //! kept inside an open dialog, and on the main window Ctrl+Shift+C (copy the
 //! prompt), Ctrl+Z (undo a card removal), Ctrl+F or / (search) and Ctrl+N
 //! (new snippet).
@@ -65,7 +65,7 @@ window.__pwKeys = e => {
     }
     return;
   }
-  if (e.ctrlKey && e.shiftKey && (e.key === 'T' || e.key === 'U')) {
+  if (e.ctrlKey && e.shiftKey && e.key === 'T') {
     e.preventDefault();
     dioxus.send(e.key);
   } else if (document.getElementById('tutorialOverlay') && ['ArrowLeft', 'ArrowRight', 'Enter', 'Escape'].includes(e.key)) {
@@ -191,7 +191,6 @@ pub fn Tutorial(shown: bool) -> Element {
             while let Ok(key) = keys.recv::<String>().await {
                 match key.as_str() {
                     "T" => start(ui),
-                    "U" => crate::update::check(ui, false),
                     "ArrowLeft" => back(step),
                     "ArrowRight" | "Enter" => next(ui, step),
                     "Escape" => skip(step),
@@ -336,7 +335,6 @@ fn close_top(mut ui: Ui, from: &str) {
     if ui.menu.peek().is_some() || *ui.sort_menu_open.peek() {
         ui.menu.set(None);
         ui.sort_menu_open.set(false);
-    } else if crate::update::dismiss(ui) {
     } else if ui.picker.peek().is_some() {
         ui.picker.set(None);
     } else if ui.viewer.peek().is_some() {
@@ -539,7 +537,6 @@ pub const SHORTCUTS: [(&str, &[(&str, &str)]); 5] = [
         "Dialogs and app",
         &[
             ("Ctrl+Enter", "Save from a snippet's text box"),
-            ("Ctrl+Shift+U", "Check for updates"),
             ("Ctrl+Shift+T", "Restart the tour"),
         ],
     ),

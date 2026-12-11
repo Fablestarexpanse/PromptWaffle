@@ -1,7 +1,7 @@
 //! The Settings dialog (app menu): the choices that are otherwise spread
 //! over the Generate and Assistant panels and the app menu, in one place,
-//! with the two that live only here (the update check at start, and the
-//! page format a new comic starts on). The panels keep their own controls;
+//! with the one that lives only here (the page format a new comic starts
+//! on). The panels keep their own controls;
 //! both write the same settings through the same functions.
 
 use crate::generate::light;
@@ -43,7 +43,6 @@ pub fn SettingsModal() -> Element {
     let a = ui.assistant.read().clone();
     let on = a.settings.enabled;
     let (said, failed) = a.status();
-    let checking = ui.updater.read().checking;
     let folder = data.display().to_string();
     let format = app.read().page_format.clone();
     let mut close = move || ui.modal.set(Modal::None);
@@ -176,23 +175,18 @@ pub fn SettingsModal() -> Element {
                         }
                     }
                     section {
-                        h4 { "Updates" }
-                        label { class: "settings-row",
-                            span { "Check at start" }
-                            input {
-                                id: "settingsCheckUpdates", r#type: "checkbox", checked: app.read().check_updates,
-                                onchange: move |e| keep(&|s| s.check_updates = e.checked()),
-                            }
-                        }
+                        h4 { "Version" }
                         div { class: "settings-row",
                             span { "This version" }
-                            span { class: "settings-value", {env!("CARGO_PKG_VERSION")} }
+                            span { class: "settings-value", {crate::ui::VERSION} }
                             button {
-                                id: "settingsCheckNow", class: "generate-btn", disabled: checking,
-                                onclick: move |_| crate::update::check(ui, false),
-                                if checking { "Checking…" } else { "Check now" }
+                                id: "settingsReleases", class: "generate-btn",
+                                title: "Open the releases page in your browser",
+                                onclick: move |_| crate::ui::open_releases(ui),
+                                "Releases page"
                             }
                         }
+                        p { class: "settings-note", "PromptWaffle does not look for updates or install them. Newer versions are on the releases page; if you run it from source, update.bat gets the newest code. Your library is kept either way." }
                     }
                     section {
                         h4 { "Help" }

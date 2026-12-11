@@ -107,7 +107,7 @@ pub enum MenuKind {
     Card(String),
     /// Right-click menu on the empty board (showContextMenu).
     Board,
-    /// The sidebar's app menu: updates, backup, help.
+    /// The sidebar's app menu: settings, the releases page, backup, help.
     App,
     /// The toolbar's View menu: card colors and the board background.
     View,
@@ -241,8 +241,6 @@ pub struct Ui {
     /// Wildcard Studio (#promptKitModal).
     pub studio: Signal<crate::wildcards::Studio>,
     pub builder: Signal<crate::characters::Builder>,
-    /// Update check and self-update.
-    pub updater: Signal<crate::update::Updater>,
     /// The open Comic view's answer to Escape: it closes its menu or steps
     /// back out of a view mode and says whether it did. Given `true` while a
     /// text box has the focus, when only the menu closes.
@@ -325,11 +323,6 @@ impl Ui {
             warning: Signal::new(None),
             studio: Signal::new(Default::default()),
             builder: Signal::new(Default::default()),
-            updater: Signal::new(crate::update::Updater {
-                // PW_TEST_OPEN=downloading: the "Downloading update" box, with no download behind it.
-                stage: if test_open("downloading") { crate::update::Stage::Downloading(40.0) } else { Default::default() },
-                ..Default::default()
-            }),
             comic_escape: Signal::new(None),
             image_preview: Signal::new(None),
             viewer: Signal::new(None),
@@ -671,6 +664,21 @@ pub fn same_path(a: &str, b: &str) -> bool {
 /// PW_TEST_SHOTS.
 pub fn test_open(what: &str) -> bool {
     std::env::var("PW_TEST_OPEN").is_ok_and(|named| named == what)
+}
+
+/// This build's version, as Settings and the app menu show it.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Where new versions are published. PromptWaffle has no updater: it never
+/// asks this address anything and never downloads or runs an installer. The
+/// page is opened in the user's browser, and the rest is theirs to do.
+const RELEASES: &str = "https://github.com/Fablestarexpanse/PromptWaffle/releases/latest";
+
+pub fn open_releases(mut ui: Ui) {
+    let program = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    if let Err(e) = std::process::Command::new(program).arg(RELEASES).spawn() {
+        ui.toast("error", format!("The releases page could not be opened: {e}. It is at {RELEASES}"));
+    }
 }
 
 pub fn plain_error(message: String) -> String {

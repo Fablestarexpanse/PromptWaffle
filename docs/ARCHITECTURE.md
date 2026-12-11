@@ -4,7 +4,7 @@ PromptWaffle is a Windows desktop app written in Rust. The window is a WebView2 
 
 Version 1.x was an Electron app. Its source is gone from the tree (tag `v1-electron-final` has it). Two things remain from it on purpose:
 
-- **The file formats.** A 1.x library opens unchanged, and the Rust self-updater reads the same GitHub feed, so a 1.x install updates into 2.x.
+- **The file formats.** A 1.x library opens unchanged. The app has no updater (removed in 2.1.0, the owner's decision): it never checks for, downloads or runs a new version; it only opens the releases page in the browser.
 - **Element ids and class names**, so the old stylesheet kept working during the port.
 
 Many code comments still name Electron files (`src/utils/…`, `electron/…`). Read them as "this matches what 1.x did"; the files are only at that tag.
@@ -42,7 +42,6 @@ Rule: nothing here knows about the UI. Everything takes the data folder as a `&P
 | `images.rs` | Reference images on a board |
 | `characters.rs`, `wildcards.rs`, `color.rs` | Character Builder files, Wildcard Studio lists, colour maths |
 | `backup.rs` | Backup ZIP: write, restore, verify |
-| `update.rs` | Reading the release feed and checking the installer's hash |
 | `comfy.rs` | ComfyUI workflows in API format: find the prompt, seed, size and output nodes and set them |
 | `assistant.rs` | Talking to an OpenAI-format model server; settings; the script-writing task |
 | `comic.rs` | **The comic model**: page, layout, panels, lettering, renders, approval, page formats, the trash, the page prompt |
@@ -78,7 +77,7 @@ One file per view. State shared between views is one struct of signals, `Ui`, in
 | `comic_production.rs` | Import script and Import images dialogs |
 | `comic_proof.rs` | Final proof and Export book |
 | `tutorial.rs` | Both tours, and the page-wide keyboard handler (the `KEYS` JavaScript string) |
-| `update.rs`, `backup.rs` | Update dialogs; Back up / Restore / Verify |
+| `backup.rs` | Back up / Restore / Verify |
 
 JavaScript is kept small and lives in two places: strings passed to `document::eval` inside the Rust files (keyboard handling, tour placement, dialog open/close), and `assets/comic_lettering.js` (dragging and drawing lettering on a page; tests in `rust/app/tests/comic-lettering.cjs`, run with `node`, not by `cargo test`).
 

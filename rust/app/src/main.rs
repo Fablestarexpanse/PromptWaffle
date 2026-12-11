@@ -23,7 +23,6 @@ mod settings;
 mod sidebar;
 mod tutorial;
 mod ui;
-mod update;
 mod wildcards;
 
 use base64::Engine;
@@ -231,14 +230,7 @@ fn Main(generation: u32) -> Element {
         _ => AppData::load(first.data.clone()),
     });
     let mut ui = use_context_provider(|| ui::Ui::new(app.data, app.tree, &app.startup, app.boards));
-    update::use_install_on_quit(ui);
     generate::use_status_lights(ui);
-    // The startup update check, once per launch (not after an import restart).
-    use_hook(move || {
-        if generation == 0 {
-            update::check_at_start(ui);
-        }
-    });
     // Write the sidebar fields of app-state.json whenever they change
     // (not on the first run: nothing has changed yet).
     let mut saved = use_signal(|| None::<SidebarState>);
@@ -324,9 +316,9 @@ fn Main(generation: u32) -> Element {
                         }
                         button {
                             id: "appMenuBtn",
-                            class: if ui.updater.read().checking { "sidebar-brand-menu loading" } else { "sidebar-brand-menu" },
-                            title: "Updates, backup and support",
-                            aria_label: "App menu: updates, backup and support",
+                            class: "sidebar-brand-menu",
+                            title: "Settings, backup and help",
+                            aria_label: "App menu: settings, backup and help",
                             onmounted: move |e| menu_btn.set(Some(e.data())),
                             onclick: move |e| {
                                 e.stop_propagation();
@@ -466,7 +458,6 @@ fn Main(generation: u32) -> Element {
         images::ImageViewer {}
         tutorial::Tutorial { shown: app.startup.tutorial_shown }
         dialogs::Toasts {}
-        update::UpdateModals {}
     }
 }
 
