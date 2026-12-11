@@ -71,6 +71,7 @@ pub fn create_with_pages(
                 style: style.into(),
                 page: first.name.clone(),
                 order: Vec::new(),
+                book: comic::Book::default(),
             },
         )?;
         // The title is the discovery marker. Until this final step the project is hidden.

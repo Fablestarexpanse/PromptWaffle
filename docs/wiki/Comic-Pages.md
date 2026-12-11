@@ -54,6 +54,12 @@ Number pages starting at 1 and restart the panel numbers on each page. Each pane
 
 **Layout** is optional. Use row counts like `1 / 2` or relative dimensions like `65:100;35:40,60` for a taller top row and an uneven split in the second row. Without a layout, the app chooses one from the panel count. The importer reads the explicit headings and labels, so add page and panel breaks to a prose outline before importing it. Headings may be written `PAGE ONE` or `PANEL TWO`, a panel's shot may sit on the line under its heading, and a line with no label carries on the shot or lettering above it.
 
+### Write the script inside the app
+
+The **Assistant** button in the toolbar opens a panel that writes a script with a language model running on your own computer or another one on your network. Tick **LLM assist**, enter the address of a server that speaks the OpenAI chat format (Ollama, LM Studio and llama.cpp do), press **Test connection** and pick a model. **Let the model think first** is for reasoning models: ticked, the model can think for half a minute before it writes; unticked, it is asked to answer at once. The **Task** list also holds tasks for the Prompts board, such as **Improve the prompt**: they read the open board's prompt and **Add as card** puts the answer on the board. With LLM assist on, each card has an Assistant button that runs the task on that card alone; **Replace card text** changes the card (not its snippet) and Ctrl+Z puts it back. Each task is a text file in the `assistant/tasks` folder of your data folder (**Open tasks folder** in the panel's settings): the first line is its name, the rest is what the model is told. A file there named `comic-script.md` replaces the built-in script rules. The settings also take a **Temperature** from 0 to 2 (empty leaves it to the server) and offer the servers that answered before as you type an address. If a server asks for an API key, type it and press **Save key**: it is kept in your system's credential store (Windows Credential Manager, macOS Keychain) for that address only, never in the data folder, and it is sent only over https or to this computer. **Unload the model when I press Generate** asks LM Studio or Ollama to free the model's memory so ComfyUI has the graphics card to itself; the next request to the model loads it again. In the Comic view the task **Check the page's render (vision model)** sends the open page's render and script to the model, which lists what does not match (a missing panel or character, wrong lettering); it needs a model that can see pictures, and it changes nothing. Under **Cast**, tick the library characters the story is about: the script uses their names, and each one joins the cast of the pages that name them. **Look** keeps the style of a comic you already have. Then describe the comic: who, where, what happens, how many pages. The script is checked by the importer, and a refused one is sent back to the model to fix. Nothing is added to your library until you press **Review and import**, look over the pages, and press **Create comic**.
+
+To change a page you already have, open it in the Comic view and set **Task** to **Revise the open page**. Say what should change ("shorter dialogue in panel 2"). **Apply to page** replaces the shots and lettering; the layout, the cast and lettering you have placed stay where they are, and **Undo** puts the page back. No key is stored or sent, and with **LLM assist** off the app contacts no model.
+
 ### Have an LLM write the script
 
 The repository has a skill, [`skills/promptwaffle-comic-script/SKILL.md`](https://github.com/Fablestarexpanse/PromptWaffle/blob/main/skills/promptwaffle-comic-script/SKILL.md), that teaches an assistant this format exactly: the line order, the lettering tags, layouts, and what gets a script refused. In Claude Code or Claude, copy the `promptwaffle-comic-script` folder into your skills folder. With any other assistant, paste the file's text into the chat or its custom instructions, then ask for your pages. Every example in the skill is run through the importer by the test suite, so the skill and the app agree.
@@ -178,3 +184,19 @@ If you already have finished pictures, open the **Comic** menu and choose **Impo
 The arrows beside **Pages** move the open page one place earlier or later. The order is kept with the comic and is the order of an export. A new page goes to the end.
 
 The two arrows beside **Layout** and **Render** undo and redo changes to the open page: panel moves and splits, shot text, lettering, and the layout. **Ctrl+Z** and **Ctrl+Y** do the same when you are not typing in a text box. The history is kept while the page is open and holds 50 steps. Renaming, moving or deleting a page is not undone.
+
+## Final proof
+
+**Final proof**, beside **Place lettering** in the top bar, shows every page of the comic at once, each with the picture an export would use: the approved or preferred render, or the newest one.
+
+- **Order.** Drag a page onto another to move it there, or pick a page and use **Earlier** and **Later**.
+- **Notes.** Pick a page and write under it. A note is for you: it is never drawn on the page and never exported. A page with a note shows a small mark.
+- **Approve.** **Approve page** approves the picture shown. **Open page** (or a double-click) goes back to that page in the editor.
+- **Book details.** Title, author, series, issue, summary and whether pages turn right to left. All are optional; with no title the comic's own name is used.
+- **Bundle.** Choose a format and **Export book**:
+  - **EPUB**: a fixed-layout e-book, one page a screen, for e-readers, phones and tablets.
+  - **CBZ**: a comic archive with a `ComicInfo.xml`, so reader apps show the details.
+  - **PDF**: one page a sheet at 300 to the inch. Pictures are stored as high-quality JPEG to keep the file small.
+  - **Image folder**: numbered pictures in a folder named after the book, made inside the folder you pick.
+
+A page that is not approved is exported all the same, and the view says which ones are not. A page with no picture at all stops the export and is named. The **Export draft** and **Export approved** entries in the Comic menu still make a plain CBZ.

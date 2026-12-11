@@ -10166,3 +10166,173 @@ button.comic-page-entry:hover,
   box-shadow: none;
   transform: none;
 }
+
+/* ---- Assistant panel: shares the Generate panel's place and look ---- */
+.generate-panel.assistant-panel {
+  flex-basis: 340px;
+}
+.assistant-head-actions {
+  display: flex;
+  gap: 2px;
+}
+.assistant-cast summary {
+  cursor: pointer;
+  color: var(--text-secondary);
+}
+.assistant-cast[open] summary {
+  margin-bottom: 8px;
+}
+.assistant-cast-list {
+  max-height: 132px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  overflow-y: auto;
+}
+.assistant-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.assistant-card span {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Only the conversation gives way; when the panel is still too short it scrolls. */
+.assistant-panel > * {
+  flex-shrink: 0;
+}
+.assistant-turns {
+  flex: 1 1 0;
+  min-height: 96px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+}
+.assistant-user {
+  align-self: flex-end;
+  max-width: 88%;
+  margin: 0;
+  padding: 7px 10px;
+  background: var(--bg-hover);
+  border-radius: var(--radius-sm);
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.assistant-reply {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+.assistant-script {
+  max-height: 220px;
+  margin: 0;
+  overflow: auto;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.assistant-check {
+  margin: 0;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+.assistant-check.failed {
+  color: #fca5a5;
+}
+.assistant-reply-actions,
+.assistant-compose-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.assistant-compose {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.assistant-compose textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 9px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font: inherit;
+  line-height: 1.4;
+  resize: vertical;
+}
+.assistant-panel textarea:focus-visible,
+.assistant-script:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+}
+
+/* Final proof: every page at once, in place of the canvas and the inspector. */
+.comic-pane:has(.comic-proof) .comic-inspector { display: none; }
+.comic-pane:has(.comic-proof) .comic-workspace { grid-column: 2 / -1; grid-template-rows: auto minmax(0, 1fr); }
+.comic-workspace:has(.comic-proof) > :not(.comic-workspace-head, .comic-proof),
+.comic-workspace-head:has(~ .comic-proof) > :not(h2, .comic-view-toggle) { display: none; }
+.comic-proof {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(260px, 26%, 340px);
+  min-height: 0;
+}
+.comic-proof-pages, .comic-proof-book { min-height: 0; overflow-y: auto; padding: 14px; }
+.comic-proof-book {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-left: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+}
+.comic-proof-book h3 { margin: 8px 0 2px; font-size: 0.86rem; font-weight: 650; }
+.comic-proof-book h3:first-child { margin-top: 0; }
+.comic-proof-book > label, .comic-proof-chosen > label { font-size: 0.76rem; color: var(--text-secondary); }
+.comic-proof-count { margin: 0 0 10px; font-size: 0.8rem; color: var(--text-secondary); }
+.comic-proof-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 260px)); gap: 12px; user-select: none; }
+.comic-proof-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--bg-panel);
+  cursor: grab;
+}
+.comic-proof-grid.dragging .comic-proof-card { cursor: grabbing; }
+.comic-proof-card[aria-pressed="true"] { border-color: var(--accent-primary); box-shadow: 0 0 0 1px var(--accent-primary); }
+.comic-proof-card[data-drop="true"] { box-shadow: -4px 0 0 0 var(--accent-primary); }
+.comic-proof-card:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
+.comic-proof-card img, .comic-proof-blank { width: 100%; aspect-ratio: 3 / 4; object-fit: contain; border-radius: 3px; background: var(--bg-app); }
+.comic-proof-blank { display: grid; place-items: center; font-size: 0.76rem; color: var(--text-secondary); }
+.comic-proof-card-foot { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 0.78rem; }
+.comic-proof-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.comic-proof-card-foot small, .comic-proof-warning { color: var(--accent-warning); }
+.comic-proof-card-foot small { flex: none; font-size: 0.7rem; }
+.comic-proof-card-foot svg { width: 14px; height: 14px; }
+.comic-proof-ok { color: var(--accent-success); }
+.comic-proof-noted { color: var(--text-secondary); }
+.comic-proof-chosen { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
+.comic-proof-check { display: flex; align-items: baseline; gap: 8px; font-size: 0.84rem; color: var(--text-primary); }
+.comic-proof-check small { color: var(--text-secondary); font-size: 0.74rem; }
+.comic-proof-formats { display: flex; flex-direction: column; gap: 4px; }
+.comic-proof-warning { margin: 6px 0 0; font-size: 0.78rem; }
+.comic-proof-book > .control-btn.primary { margin-top: 8px; justify-content: center; }

@@ -1,0 +1,697 @@
+//! The built-in assistant: a chat with a model behind an OpenAI-compatible
+//! endpoint (Ollama, LM Studio, llama.cpp). Its settings, what is sent, and
+//! how an answer is read. No network here; the app does that. The model
+//! changes nothing itself: the app shows what it wrote and the user applies it.
+
+use crate::store::Store;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+
+/// Where Ollama listens, the usual local server.
+pub const DEFAULT_ADDRESS: &str = "http://127.0.0.1:11434";
+
+/// How many times a script the importer refuses is sent back to be fixed.
+pub const SCRIPT_RETRIES: usize = 2;
+
+/// The comic-script skill as an outside agent reads it; the same text is the
+/// in-app task's instructions, so the format is described in one place.
+const COMIC_SCRIPT_SKILL: &str = include_str!("../../../skills/promptwaffle-comic-script/SKILL.md");
+
+/// The Assistant panel's saved choices (assistant/settings.json). No API key
+/// is kept here: this slice talks to local servers that need none.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Settings {
+    /// LLM assist is on. Off, the app makes no request to any model.
+    pub enabled: bool,
+    pub address: String,
+    pub model: String,
+    /// A reasoning model may think before it writes. Off asks it not to
+    /// (`reasoning_effort: none`), which is many times faster.
+    pub think: bool,
+    /// How freely the model writes, 0 to 2. None leaves it to the server.
+    pub temperature: Option<f64>,
+    /// Servers that answered before, as (address, model), so the address
+    /// field can offer them.
+    pub servers: Vec<(String, String)>,
+    /// Ask the server to unload the model when Generate is pressed, so
+    /// ComfyUI has the graphics card to itself. The next request loads it again.
+    pub unload: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings { enabled: false, address: DEFAULT_ADDRESS.into(), model: String::new(), think: false, temperature: None, servers: Vec::new(), unload: false }
+    }
+}
+
+/// A temperature as typed: a number from 0 to 2, else None.
+pub fn temperature(typed: &str) -> Option<f64> {
+    typed.trim().replace(',', ".").parse::<f64>().ok().filter(|t| (0.0..=2.0).contains(t))
+}
+
+/// Whether an API key may be sent to `address`: only over https, or to this
+/// computer. Plain http to another machine would show the key to the network.
+pub fn key_allowed(address: &str) -> bool {
+    let at = url(address, "");
+    if at.starts_with("https://") {
+        return true;
+    }
+    let rest = at.trim_start_matches("http://");
+    let host = rest.split('/').next().unwrap_or_default();
+    let host = match host.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or_default(),
+        None => host.split(':').next().unwrap_or_default(),
+    };
+    host.eq_ignore_ascii_case("localhost") || host == "::1" || host.parse::<std::net::Ipv4Addr>().is_ok_and(|ip| ip.is_loopback())
+}
+
+fn file(data: &Path) -> PathBuf {
+    data.join("assistant").join("settings.json")
+}
+
+impl Settings {
+    pub fn load(data: &Path) -> Settings {
+        let Ok(m) = Store::read_object(&file(data)) else {
+            return Settings::default();
+        };
+        let text = |k: &str| m.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+        Settings {
+            enabled: m.get("enabled") == Some(&json!(true)),
+            address: text("address").unwrap_or(DEFAULT_ADDRESS).to_string(),
+            model: text("model").unwrap_or_default().to_string(),
+            think: m.get("think") == Some(&json!(true)),
+            unload: m.get("unload") == Some(&json!(true)),
+            temperature: m.get("temperature").and_then(Value::as_f64).filter(|t| (0.0..=2.0).contains(t)),
+            servers: m
+                .get("servers")
+                .and_then(Value::as_array)
+                .map(|list| list.iter().filter_map(|s| Some((s["address"].as_str()?.to_string(), s["model"].as_str().unwrap_or_default().to_string()))).collect())
+                .unwrap_or_default(),
+        }
+    }
+
+    /// Keep the current server and its model in the list; one entry per address.
+    pub fn remember(&mut self) {
+        let at = crate::comfy::base(&self.address);
+        self.servers.retain(|(address, _)| crate::comfy::base(address) != at);
+        self.servers.push((self.address.clone(), self.model.clone()));
+    }
+
+    /// Drop a server from the list.
+    pub fn forget(&mut self, address: &str) {
+        let at = crate::comfy::base(address);
+        self.servers.retain(|(address, _)| crate::comfy::base(address) != at);
+    }
+
+    /// The model last used at a remembered server.
+    pub fn model_at(&self, address: &str) -> Option<&str> {
+        let at = crate::comfy::base(address);
+        self.servers.iter().find(|(address, _)| crate::comfy::base(address) == at).map(|(_, model)| model.as_str())
+    }
+
+    pub fn save(&self, data: &Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(data.join("assistant"))?;
+        Store::write_json(
+            &file(data),
+            &json!({
+                "enabled": self.enabled, "address": self.address, "model": self.model, "think": self.think,
+                "temperature": self.temperature, "unload": self.unload,
+                "servers": self.servers.iter().map(|(address, model)| json!({"address": address, "model": model})).collect::<Vec<_>>(),
+            }),
+        )
+    }
+}
+
+/// The URL of an OpenAI-style path ("/models", "/chat/completions") at
+/// `address`. The address may be given with or without a scheme, a trailing
+/// slash or the "/v1" the servers' own docs show.
+pub fn url(address: &str, path: &str) -> String {
+    let base = crate::comfy::base(address);
+    format!("{}/v1{path}", base.strip_suffix("/v1").unwrap_or(&base))
+}
+
+/// A task the user can run on the board's prompt: a text file in
+/// `assistant/tasks/`, theirs to edit, add to or delete.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Task {
+    /// The file's name without ".md".
+    pub id: String,
+    /// The first line, shown in the Task list.
+    pub title: String,
+    /// Everything under it: what the model is told.
+    pub instructions: String,
+}
+
+/// The file that, when present, replaces the built-in comic script rules.
+pub const SCRIPT_RULES: &str = "comic-script";
+
+/// The tasks written to a new library, as (file name, text).
+const STARTER_TASKS: [(&str, &str); 4] = [
+    ("improve-prompt.md", "# Improve the prompt\nYou improve prompts for image generation models. Rewrite the user's prompt so it is clearer and more vivid: name the subject first, then the setting, the light, the camera and the style. Keep every idea that is in it and add nothing that changes what the picture is of. Keep the form it is written in: comma-separated tags stay tags, sentences stay sentences. Answer with the new prompt only, on one line, with no quotation marks and no explanation.\n"),
+    ("shorten-prompt.md", "# Shorten the prompt\nYou edit prompts for image generation models. Cut the user's prompt to about half its length. Keep the subject, the setting and the style; drop repeats, filler and anything a model would do anyway. Answer with the new prompt only, on one line, with no quotation marks and no explanation.\n"),
+    ("tags-to-prose.md", "# Tags to sentences\nYou convert prompts for image generation models. The user's prompt is a list of tags. Write it as two or three plain sentences that describe the same picture, for a model that reads prose. Keep every detail and add none. Answer with the new prompt only, with no quotation marks and no explanation.\n"),
+    ("README.txt", "Each .md file in this folder is a task in PromptWaffle's Assistant panel.\n\nThe first line is the task's name, after a # sign. Everything under it is what the model is told. The prompt on your board is sent along with it, and so is anything you type in the panel. The answer can be added to the board as a card.\n\nEdit these files, copy one to make your own, or delete the ones you do not use. Changes show the next time the panel is opened. If you delete them all, the starter tasks are not written again while this folder exists.\n\nA file named comic-script.md, if you add one, replaces the built-in rules for writing a comic script. The built-in rules are the file skills/promptwaffle-comic-script/SKILL.md in PromptWaffle's source; start from a copy of that, because the importer only reads the format it describes.\n"),
+];
+
+pub fn tasks_dir(data: &Path) -> PathBuf {
+    data.join("assistant").join("tasks")
+}
+
+/// Write the starter tasks, once: only when the folder is not there yet, so
+/// a task the user deleted stays deleted.
+pub fn seed_tasks(data: &Path) -> std::io::Result<()> {
+    let dir = tasks_dir(data);
+    if dir.exists() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(&dir)?;
+    for (name, text) in STARTER_TASKS {
+        std::fs::write(dir.join(name), text)?;
+    }
+    Ok(())
+}
+
+/// A task file's text as a task: the first line that says anything is the
+/// title (a leading "#" dropped), the rest the instructions. None when
+/// either is missing.
+pub fn task(id: &str, text: &str) -> Option<Task> {
+    let text = text.trim_start_matches('\u{feff}').trim();
+    let (title, instructions) = text.split_once('\n').unwrap_or((text, ""));
+    let title = title.trim().trim_start_matches('#').trim();
+    let instructions = instructions.trim();
+    (!title.is_empty() && !instructions.is_empty()).then(|| Task { id: id.into(), title: title.into(), instructions: instructions.into() })
+}
+
+/// The user's tasks, by title. A file that cannot be read as one is skipped.
+pub fn tasks(data: &Path) -> Vec<Task> {
+    let Ok(files) = std::fs::read_dir(tasks_dir(data)) else {
+        return Vec::new();
+    };
+    let mut found: Vec<Task> = files
+        .flatten()
+        .filter_map(|file| {
+            let path = file.path();
+            let id = path.file_stem()?.to_str()?.to_string();
+            if path.extension()?.to_str()?.to_ascii_lowercase() != "md" || id == SCRIPT_RULES {
+                return None;
+            }
+            task(&id, &std::fs::read_to_string(&path).ok()?)
+        })
+        .collect();
+    found.sort_by_key(|task| task.title.to_lowercase());
+    found
+}
+
+/// The system prompt of a task on the board's prompt.
+pub fn task_instructions(task: &Task, prompt: &str) -> String {
+    let prompt = prompt.trim();
+    if prompt.is_empty() {
+        return format!("{}\n\nThe user has no prompt on the board yet; write one from what they ask for.", task.instructions);
+    }
+    format!("{}\n\nThe user's prompt:\n```\n{prompt}\n```", task.instructions)
+}
+
+/// A task's answer as text for a card: a fence or quotation marks around
+/// the whole of it are dropped.
+pub fn answer_text(answer: &str) -> String {
+    let text = answer.trim();
+    let text = match text.strip_prefix("```").and_then(|rest| rest.strip_suffix("```")) {
+        // The rest of the opening fence's line is its language tag.
+        Some(inside) => inside.split_once('\n').map_or(inside, |(_, body)| body).trim(),
+        None => text,
+    };
+    let quoted = [('"', '"'), ('“', '”')].iter().any(|(open, close)| text.len() > 1 && text.starts_with(*open) && text.ends_with(*close) && text.matches([*open, *close]).count() == 2);
+    if quoted {
+        let mut inner = text.chars();
+        inner.next();
+        inner.next_back();
+        return inner.as_str().trim().to_string();
+    }
+    text.to_string()
+}
+
+/// The comic script rules: the user's `comic-script.md` when there is one,
+/// else the built-in.
+pub fn script_rules(data: &Path) -> String {
+    std::fs::read_to_string(tasks_dir(data).join(format!("{SCRIPT_RULES}.md")))
+        .ok()
+        .map(|text| text.trim().to_string())
+        .filter(|text| !text.is_empty())
+        .unwrap_or_else(comic_script_instructions)
+}
+
+/// The system prompt of the "write a comic script" task.
+pub fn comic_script_instructions() -> String {
+    // Drop the skill's front matter (name, description): it is for the
+    // agent runner that picks skills, not for the model.
+    let body = COMIC_SCRIPT_SKILL
+        .strip_prefix("---")
+        .and_then(|rest| rest.split_once("\n---"))
+        .map_or(COMIC_SCRIPT_SKILL, |(_, body)| body)
+        .trim();
+    format!("You are the script writer inside PromptWaffle. The user gives an idea for a comic or asks for changes to the script you wrote. Answer every time with the whole script in one fenced text block, followed by at most one short sentence.\n\n{body}")
+}
+
+/// What the script task is told about the user's library, added after the
+/// instructions: the chosen characters as (name, look) and the look of a
+/// comic they already have. Empty when there is neither.
+pub fn library_note(cast: &[(String, String)], look: &str) -> String {
+    let mut note = String::new();
+    if !cast.is_empty() {
+        note.push_str("\n\nThe user's characters. When one of them is in the story, write the name exactly as given here, in shots and as the speaker. Do not describe how they look in the shots: the app adds each one's appearance. Invent other characters only if the story needs them.\n");
+        for (name, look) in cast {
+            note.push_str(&if look.is_empty() { format!("- {name}\n") } else { format!("- {name}: {look}\n") });
+        }
+    }
+    let look = look.trim();
+    if !look.is_empty() {
+        note.push_str(&format!("\n\nThe user's comics have this look. Use it as the Style line, word for word, unless they ask for another:\n{look}\n"));
+    }
+    note
+}
+
+/// What the model is told when the task is to revise one page: the page as
+/// it is now, as a script, and the shape the answer must keep.
+pub fn revision_note(page_script: &str, panels: usize) -> String {
+    format!("\n\nThis time the user is not asking for a new comic. They are changing one page of a comic they already have. The page as it is now:\n```text\n{}\n```\nAnswer with that page as a one-page script: the Issue line, the Style line if there is one, Page 1, and exactly {panels} panel{}, no Layout line. Change only what the user asks for and copy every other line as it is.", page_script.trim(), if panels == 1 { "" } else { "s" })
+}
+
+/// `name` stands in `text` as a word of its own, whatever its case: "Lan"
+/// is named in "Lan [left]: Hi" and "LAN!", not in "Landing".
+pub fn named_in(text: &str, name: &str) -> bool {
+    let (text, name) = (text.to_lowercase(), name.trim().to_lowercase());
+    if name.is_empty() {
+        return false;
+    }
+    let mut from = 0;
+    while let Some(at) = text[from..].find(&name) {
+        let (start, end) = (from + at, from + at + name.len());
+        let before = text[..start].chars().next_back().is_some_and(char::is_alphanumeric);
+        let after = text[end..].chars().next().is_some_and(char::is_alphanumeric);
+        if !before && !after {
+            return true;
+        }
+        from = start + text[start..].chars().next().map_or(1, char::len_utf8);
+    }
+    false
+}
+
+/// One message of the conversation as the endpoint takes it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Message {
+    /// "system", "user" or "assistant".
+    pub role: &'static str,
+    pub content: String,
+    /// A picture sent with the words, as a `data:` URL, for a vision model.
+    pub image: Option<String>,
+}
+
+/// The body of `POST /v1/chat/completions`, asking for the answer piece by
+/// piece as it is written. Unless `think`, a reasoning model is asked to
+/// answer at once; a server that does not know the field ignores it.
+pub fn request(model: &str, messages: &[Message], think: bool, temperature: Option<f64>) -> Value {
+    let mut body = json!({
+        "model": model,
+        "stream": true,
+        "messages": messages
+            .iter()
+            .map(|m| match &m.image {
+                Some(image) => json!({"role": m.role, "content": [{"type": "text", "text": m.content}, {"type": "image_url", "image_url": {"url": image}}]}),
+                None => json!({"role": m.role, "content": m.content}),
+            })
+            .collect::<Vec<_>>(),
+    });
+    if !think {
+        body["reasoning_effort"] = json!("none");
+    }
+    if let Some(t) = temperature {
+        body["temperature"] = json!(t);
+    }
+    body
+}
+
+/// The model names in the answer to `GET /v1/models`.
+pub fn models(answer: &Value) -> Vec<String> {
+    answer["data"]
+        .as_array()
+        .map(|list| list.iter().filter_map(|m| m["id"].as_str()).map(str::to_owned).collect())
+        .unwrap_or_default()
+}
+
+/// What the model wrote, or the server's own reason for refusing.
+pub fn reply(answer: &Value) -> Result<String, String> {
+    if let Some(text) = answer["choices"][0]["message"]["content"].as_str() {
+        let text = without_thinking(text);
+        if !text.is_empty() {
+            return Ok(text);
+        }
+        return Err("The model answered with nothing.".into());
+    }
+    let reason = answer["error"]["message"].as_str().or_else(|| answer["error"].as_str());
+    Err(reason.map_or_else(|| "The server did not answer as a chat endpoint does.".into(), str::to_owned))
+}
+
+/// One line of a streamed answer.
+#[derive(Debug, PartialEq)]
+pub enum Piece {
+    /// More of the answer's text.
+    Text(String),
+    /// More of a reasoning model's notes to itself, which are not shown.
+    Thinking(String),
+    /// The answer is complete.
+    Done,
+    /// The server's own reason for stopping.
+    Problem(String),
+}
+
+/// Read one line of the event stream; None for a line that carries nothing
+/// (a blank, a comment, a role or reasoning-only chunk) or is not an event.
+pub fn piece(line: &str) -> Option<Piece> {
+    let data = line.trim().strip_prefix("data:")?.trim();
+    if data == "[DONE]" {
+        return Some(Piece::Done);
+    }
+    let event: Value = serde_json::from_str(data).ok()?;
+    if let Some(reason) = event["error"]["message"].as_str().or_else(|| event["error"].as_str()) {
+        return Some(Piece::Problem(reason.to_string()));
+    }
+    let delta = &event["choices"][0]["delta"];
+    let part = |key: &str| delta[key].as_str().filter(|text| !text.is_empty()).map(str::to_owned);
+    part("content").map(Piece::Text).or_else(|| part("reasoning_content").or_else(|| part("reasoning")).map(Piece::Thinking))
+}
+
+/// The answer with a reasoning model's `<think>…</think>` notes removed;
+/// notes still being written (no closing tag yet) are hidden too.
+pub fn without_thinking(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("<think>") {
+        out.push_str(&rest[..start]);
+        match rest[start..].find("</think>") {
+            Some(end) => rest = &rest[start + end + "</think>".len()..],
+            None => rest = "",
+        }
+    }
+    out.push_str(rest);
+    out.trim().to_string()
+}
+
+/// The script inside an answer: the fenced block that holds an `Issue:`
+/// line, else the first fenced block, else the answer itself.
+pub fn script_in(answer: &str) -> String {
+    let blocks: Vec<&str> = answer
+        .split("```")
+        .skip(1)
+        .step_by(2)
+        // The rest of the opening fence's line is its language tag.
+        .map(|block| block.split_once('\n').map_or("", |(_, body)| body))
+        .collect();
+    let has_issue = |block: &str| block.lines().any(|l| l.trim_start().to_ascii_lowercase().starts_with("issue:"));
+    blocks
+        .iter()
+        .find(|block| has_issue(block))
+        .or(blocks.first())
+        .map_or(answer, |block| block)
+        .trim()
+        .to_string()
+}
+
+/// The script with every `Layout:` line dropped that the importer refuses
+/// (slots that do not match the page's panels, a shape it cannot read, one
+/// in the wrong place), and how many were dropped. The line is optional (the
+/// app picks a layout for the panel count), and a small model miscounts it
+/// more than anything else; refusing the whole script for it helps no one.
+pub fn without_bad_layouts(script: &str) -> (String, usize) {
+    let mut lines: Vec<&str> = script.lines().collect();
+    let mut dropped = 0;
+    // Each pass removes one line, so this ends.
+    while let Err(problem) = crate::comic_script::parse(&lines.join("\n")) {
+        let at = problem.line.wrapping_sub(1);
+        let is_layout = lines.get(at).is_some_and(|l| l.trim().trim_start_matches('#').trim_start().to_ascii_lowercase().starts_with("layout"));
+        if !is_layout {
+            break;
+        }
+        lines.remove(at);
+        dropped += 1;
+    }
+    (if dropped == 0 { script.to_string() } else { lines.join("\n") }, dropped)
+}
+
+/// The server's own address, without the "/v1" of the OpenAI paths: where
+/// LM Studio's and Ollama's own endpoints live.
+pub fn server_root(address: &str) -> String {
+    let at = url(address, "");
+    at.strip_suffix("/v1").unwrap_or(&at).to_string()
+}
+
+/// The loaded instances of `model` in LM Studio's `GET /api/v1/models`.
+pub fn loaded_instances(listed: &Value, model: &str) -> Vec<String> {
+    listed["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|m| m["key"] == model)
+        .flat_map(|m| m["loaded_instances"].as_array().into_iter().flatten())
+        .filter_map(|instance| instance["id"].as_str().map(str::to_owned))
+        .collect()
+}
+
+/// The system prompt of "check the page's render": the page's script, and
+/// what to look for in the picture sent with it. The answer is a list for
+/// the user to read; nothing is changed.
+pub fn render_check_instructions(page_script: &str) -> String {
+    format!("You check a finished comic page against its script. The picture is the page; the script is below. Look for: a panel that is missing or extra; a character the script names in a panel who is not in it; lettering that is missing, misspelled or given to the wrong character; anything the script asks for that the picture plainly does not show. Answer with one line per problem, starting with the panel (\"Panel 2: ...\"). Report only what you can see. If you find nothing wrong, answer \"No problems found.\" Do not rewrite the script.\n\nThe script:\n```\n{}\n```", page_script.trim())
+}
+
+/// What the model is told when the importer refuses its script.
+pub fn refusal(problem: &str) -> String {
+    format!("PromptWaffle refused that script: {problem}. Fix it by the rules and answer with the whole corrected script in one fenced text block.")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_round_trip_and_default_off() {
+        let dir = std::env::temp_dir().join(format!("pw-assistant-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(Settings::load(&dir), Settings::default());
+        assert!(!Settings::default().enabled);
+        let s = Settings { enabled: true, address: "http://192.168.1.20:1234".into(), model: "qwen2.5:14b".into(), think: true, temperature: Some(0.7), servers: vec![("http://127.0.0.1:1234".into(), "small".into())], unload: true };
+        s.save(&dir).unwrap();
+        assert_eq!(Settings::load(&dir), s);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn url_takes_the_address_however_it_is_written() {
+        for address in ["127.0.0.1:11434", "http://127.0.0.1:11434/", "http://127.0.0.1:11434/v1", "http://127.0.0.1:11434/v1/"] {
+            assert_eq!(url(address, "/models"), "http://127.0.0.1:11434/v1/models", "{address}");
+        }
+    }
+
+    #[test]
+    fn instructions_carry_the_format_without_front_matter() {
+        let text = comic_script_instructions();
+        assert!(text.contains("Issue: <title>"));
+        assert!(!text.contains("name: promptwaffle-comic-script"));
+    }
+
+    #[test]
+    fn the_skills_own_example_is_what_the_importer_reads() {
+        // The instructions and the parser must not drift apart.
+        let script = script_in(&comic_script_instructions());
+        assert!(crate::comic_script::parse(&script).is_ok(), "{script}");
+    }
+
+    #[test]
+    fn reply_reads_the_text_and_drops_thinking() {
+        let answer = json!({"choices": [{"message": {"content": "<think>pages…</think>\nHere:\n```text\nIssue: A\n```"}}]});
+        assert_eq!(reply(&answer).unwrap(), "Here:\n```text\nIssue: A\n```");
+        assert_eq!(reply(&json!({"error": {"message": "model 'x' not found"}})).unwrap_err(), "model 'x' not found");
+        assert!(reply(&json!({"choices": [{"message": {"content": "<think>never closed"}}]})).is_err());
+    }
+
+    #[test]
+    fn script_is_taken_from_its_fence() {
+        assert_eq!(script_in("Sure.\n```text\nIssue: A\nPage 1\n```\nEnjoy."), "Issue: A\nPage 1");
+        assert_eq!(script_in("```json\n{}\n```\n```\nIssue: B\n```"), "Issue: B");
+        assert_eq!(script_in("Issue: C\nPage 1"), "Issue: C\nPage 1");
+    }
+
+    #[test]
+    fn library_note_names_the_cast_and_the_look() {
+        assert_eq!(library_note(&[], "  "), "");
+        let note = library_note(&[("Lan".into(), "male, 30s, short black hair".into()), ("Vexa".into(), String::new())], "Black ink, muted colours");
+        assert!(note.contains("- Lan: male, 30s, short black hair\n- Vexa\n"));
+        assert!(note.contains("Style line, word for word, unless they ask for another:\nBlack ink, muted colours"));
+    }
+
+    #[test]
+    fn a_name_is_found_only_as_a_word() {
+        assert!(named_in("Lan [left]: Are you hearing this?", "Lan"));
+        assert!(named_in("Close on LAN!", "lan"));
+        assert!(named_in("Wide shot of Mara Vey's desk", "Mara Vey"));
+        assert!(!named_in("Landing on the plan", "Lan"));
+        assert!(!named_in("anything", " "));
+    }
+
+    #[test]
+    fn a_page_written_as_a_script_reads_back_the_same() {
+        let script = crate::comic_script::parse(crate::comic_script::EXAMPLE).unwrap();
+        for page in &script.pages {
+            let written = crate::comic_script::write_page(&script.title, &script.style, page);
+            let back = crate::comic_script::parse(&written).unwrap_or_else(|e| panic!("{e}\n{written}"));
+            let mut copy = page.clone();
+            crate::comic_script::revise(&mut copy, &back.pages[0]).unwrap();
+            assert_eq!(&copy, page, "{written}");
+        }
+    }
+
+    #[test]
+    fn a_revision_changes_words_and_keeps_the_placement() {
+        use crate::comic::LetteringPoint;
+        let mut page = crate::comic_script::parse("Issue: A\nPage 1\nPanel 1: Lan at the console.\nLan [left]: Hello?\nSFX: KZZT").unwrap().pages.remove(0);
+        let place = LetteringPoint { x: 0.25, y: 0.5 };
+        page.edit_lettering(0, |rows| rows[0].position = Some(place));
+        let revised = crate::comic_script::parse("Issue: A\nPage 1\nPanel 1: Lan leans over the console, lit from below.\nLan: Is anyone there?\nCaption: No one was.").unwrap().pages.remove(0);
+        let layout = page.layout.clone();
+        crate::comic_script::revise(&mut page, &revised).unwrap();
+        assert_eq!(page.layout, layout);
+        assert_eq!(page.text(0), "Lan leans over the console, lit from below.");
+        let rows = page.lettering(0);
+        assert_eq!((rows[0].text.as_str(), rows[0].position, rows[0].tail), ("Is anyone there?", Some(place), crate::comic::TailSide::Left));
+        // The second row changed kind: it comes in as written, unplaced.
+        assert_eq!((rows[1].kind, rows[1].text.as_str(), rows[1].position), (crate::comic::LetteringKind::Caption, "No one was.", None));
+    }
+
+    #[test]
+    fn a_revision_with_another_panel_count_is_refused() {
+        let mut page = crate::comic_script::parse("Issue: A\nPage 1\nPanel 1: One.").unwrap().pages.remove(0);
+        let before = page.clone();
+        let revised = crate::comic_script::parse("Issue: A\nPage 1\nPanel 1: One.\nPanel 2: Two.").unwrap().pages.remove(0);
+        assert!(crate::comic_script::revise(&mut page, &revised).unwrap_err().contains("2 panels and the page has 1"));
+        assert_eq!(page, before);
+    }
+
+    #[test]
+    fn a_stream_is_read_line_by_line() {
+        assert_eq!(piece(r#"data: {"choices":[{"delta":{"content":"Issue: A"}}]}"#), Some(Piece::Text("Issue: A".into())));
+        assert_eq!(piece("data: [DONE]"), Some(Piece::Done));
+        assert_eq!(piece(r#"data: {"error":{"message":"context too long"}}"#), Some(Piece::Problem("context too long".into())));
+        assert_eq!(piece(r#"data: {"choices":[{"delta":{"role":"assistant","reasoning_content":"hm"}}]}"#), Some(Piece::Thinking("hm".into())));
+        // Nothing to show: the role chunk, a comment, a blank, plain JSON.
+        for line in [r#"data: {"choices":[{"delta":{"role":"assistant"}}]}"#, ": keep-alive", "", r#"{"choices":[]}"#] {
+            assert_eq!(piece(line), None, "{line}");
+        }
+        assert_eq!(request("m", &[], true, None)["stream"], true);
+        assert_eq!(request("m", &[], true, None).get("reasoning_effort"), None);
+        assert_eq!(request("m", &[], false, None)["reasoning_effort"], "none");
+        assert_eq!(request("m", &[], false, None).get("temperature"), None);
+        assert_eq!(request("m", &[], false, Some(0.4))["temperature"], 0.4);
+        // Words alone go as a string; with a picture, as parts.
+        let seen = request("m", &[Message { role: "user", content: "Check it.".into(), image: Some("data:image/png;base64,AAAA".into()) }, Message { role: "user", content: "x".into(), image: None }], false, None);
+        assert_eq!(seen["messages"][0]["content"][0]["text"], "Check it.");
+        assert_eq!(seen["messages"][0]["content"][1]["image_url"]["url"], "data:image/png;base64,AAAA");
+        assert_eq!(seen["messages"][1]["content"], "x");
+        assert_eq!(without_thinking("<think>still thinking"), "");
+    }
+
+    #[test]
+    fn a_miscounted_layout_line_is_dropped_not_refused() {
+        let script = "Issue: A\nPage 1\nLayout: 1 / 2\nPanel 1: One.\nPanel 2: Two.\nPage 2\nLayout: 2\nPanel 1: One.\nPanel 2: Two.";
+        assert!(crate::comic_script::parse(script).is_err());
+        let (fixed, dropped) = without_bad_layouts(script);
+        assert_eq!(dropped, 1);
+        assert_eq!(fixed, "Issue: A\nPage 1\nPanel 1: One.\nPanel 2: Two.\nPage 2\nLayout: 2\nPanel 1: One.\nPanel 2: Two.");
+        assert!(crate::comic_script::parse(&fixed).is_ok());
+        // A good script, and one refused for another reason, are left as they are.
+        assert_eq!(without_bad_layouts("Issue: A\nPage 1\nPanel 1: One."), ("Issue: A\nPage 1\nPanel 1: One.".to_string(), 0));
+        assert_eq!(without_bad_layouts("Page 1\nPanel 1: One.").1, 0);
+        // A layout the importer cannot read at all goes the same way.
+        let (fixed, dropped) = without_bad_layouts("Issue: A\nPage 1\nLayout: one wide, then two\nPanel 1: One.");
+        assert_eq!((dropped, crate::comic_script::parse(&fixed).is_ok()), (1, true));
+    }
+
+    #[test]
+    fn tasks_are_seeded_once_and_read_from_their_files() {
+        let dir = std::env::temp_dir().join(format!("pw-assistant-tasks-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(tasks(&dir).is_empty());
+        seed_tasks(&dir).unwrap();
+        let titles: Vec<String> = tasks(&dir).into_iter().map(|t| t.title).collect();
+        assert_eq!(titles, ["Improve the prompt", "Shorten the prompt", "Tags to sentences"]);
+        // A deleted task stays deleted; the user's own is listed; a file with no instructions is not.
+        std::fs::remove_file(tasks_dir(&dir).join("shorten-prompt.md")).unwrap();
+        std::fs::write(tasks_dir(&dir).join("mine.md"), "# A haiku\nTurn the prompt into a haiku.").unwrap();
+        std::fs::write(tasks_dir(&dir).join("empty.md"), "# Nothing").unwrap();
+        seed_tasks(&dir).unwrap();
+        let titles: Vec<String> = tasks(&dir).into_iter().map(|t| t.title).collect();
+        assert_eq!(titles, ["A haiku", "Improve the prompt", "Tags to sentences"]);
+        // The script rules are the built-in until the user writes their own.
+        assert_eq!(script_rules(&dir), comic_script_instructions());
+        std::fs::write(tasks_dir(&dir).join("comic-script.md"), "My rules.\n").unwrap();
+        assert_eq!(script_rules(&dir), "My rules.");
+        assert_eq!(tasks(&dir).len(), 3);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_task_sends_the_prompt_and_its_answer_is_cleaned() {
+        let t = task("x", "# Shorten\n\nCut it.\n").unwrap();
+        assert_eq!((t.title.as_str(), t.instructions.as_str()), ("Shorten", "Cut it."));
+        assert_eq!(task_instructions(&t, " a fox, snow "), "Cut it.\n\nThe user's prompt:\n```\na fox, snow\n```");
+        assert!(task_instructions(&t, " ").contains("no prompt on the board yet"));
+        assert_eq!(answer_text("```\na fox in snow\n```"), "a fox in snow");
+        assert_eq!(answer_text("\"a fox in snow\""), "a fox in snow");
+        assert_eq!(answer_text("a \"red\" fox"), "a \"red\" fox");
+        assert_eq!(answer_text("\"red\" fox, \"blue\" sky"), "\"red\" fox, \"blue\" sky");
+    }
+
+    #[test]
+    fn servers_are_remembered_once_and_a_key_stays_off_plain_http() {
+        let mut s = Settings { address: "127.0.0.1:1234/".into(), model: "a".into(), ..Default::default() };
+        s.remember();
+        s.model = "b".into();
+        s.address = "http://127.0.0.1:1234".into();
+        s.remember();
+        assert_eq!(s.servers, [("http://127.0.0.1:1234".to_string(), "b".to_string())]);
+        assert_eq!(s.model_at("127.0.0.1:1234"), Some("b"));
+        s.forget("127.0.0.1:1234");
+        assert!(s.servers.is_empty());
+
+        assert_eq!(temperature(" 0,7 "), Some(0.7));
+        for bad in ["", "hot", "-1", "2.5"] {
+            assert_eq!(temperature(bad), None, "{bad}");
+        }
+
+        for ok in ["https://api.example.com/v1", "127.0.0.1:11434", "http://localhost:1234/v1", "http://[::1]:8080"] {
+            assert!(key_allowed(ok), "{ok}");
+        }
+        for no in ["http://192.168.1.20:1234", "http://api.example.com", "example.com", "http://localhost.evil.com"] {
+            assert!(!key_allowed(no), "{no}");
+        }
+    }
+
+    #[test]
+    fn a_loaded_model_is_found_for_unloading() {
+        assert_eq!(server_root("127.0.0.1:1234/v1/"), "http://127.0.0.1:1234");
+        assert_eq!(server_root("http://localhost:11434"), "http://localhost:11434");
+        let listed = json!({"models": [
+            {"key": "a", "loaded_instances": [{"id": "a"}, {"id": "a:2"}]},
+            {"key": "b", "loaded_instances": []},
+        ]});
+        assert_eq!(loaded_instances(&listed, "a"), ["a", "a:2"]);
+        assert!(loaded_instances(&listed, "b").is_empty());
+        assert!(loaded_instances(&json!({"data": []}), "a").is_empty());
+        assert!(render_check_instructions(" Page 1 ").contains("```\nPage 1\n```"));
+    }
+
+    #[test]
+    fn models_are_listed_by_id() {
+        let answer = json!({"object": "list", "data": [{"id": "llama3.2"}, {"id": "qwen2.5:14b"}]});
+        assert_eq!(models(&answer), ["llama3.2", "qwen2.5:14b"]);
+        assert!(models(&json!({})).is_empty());
+    }
+}

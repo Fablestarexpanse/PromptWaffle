@@ -4,6 +4,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod assistant;
 mod backup;
 mod board;
 mod board_markup;
@@ -11,6 +12,7 @@ mod characters;
 mod comic;
 mod comic_lettering;
 mod comic_production;
+mod comic_proof;
 mod dialogs;
 mod generate;
 mod icons;

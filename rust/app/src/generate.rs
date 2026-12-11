@@ -478,11 +478,17 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
     }
     save_settings(ui);
     let address = g.settings.address.clone();
+    let unload = crate::assistant::unload_before_generate(ui);
     say(ui, if upload.is_some() { "Uploading page to ComfyUI…" } else { "Sending to ComfyUI…" }, false);
     // Run for the lifetime of the owning app state, even if the view closes.
     dioxus::core::Runtime::current().spawn(ui.gen.origin_scope(), async move {
         let a = address.clone();
         let sent = tokio::task::spawn_blocking(move || {
+            // The language model leaves the graphics card first; if that
+            // fails the picture is still made.
+            if let Some((server, model)) = unload {
+                let _ = crate::assistant::unload(&server, &model);
+            }
             if let Some((node, file, mime, filename)) = upload {
                 let image = upload_page(&a, &file, mime, &filename)?;
                 if !comfy::put_input_image(&mut prepared, &node, &image) {

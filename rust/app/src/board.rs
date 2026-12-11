@@ -402,6 +402,8 @@ fn BoardCard(props: BoardCardProps) -> Element {
     let snippet_path = c.snippet_path.clone();
     let promptkit = props.promptkit;
     let (id_k, path_k) = (c.id.clone(), c.snippet_path.clone());
+    let (id_a, text_a) = (c.id.clone(), props.text.clone());
+    let assist = ui.assistant.read().settings.enabled;
     let excerpt: String = props.text.chars().take(60).collect();
     let label = match props.order {
         Some(n) => format!("Card {n} of {}: {excerpt}", props.total),
@@ -507,6 +509,20 @@ fn BoardCard(props: BoardCardProps) -> Element {
             }
             div { class: "card-actions",
                 onkeydown: move |e: KeyboardEvent| e.stop_propagation(),
+                // Only with LLM assist on: no card grows a button for a
+                // feature that is off.
+                if assist {
+                    button {
+                        class: "card-assist",
+                        title: "Rewrite this card with the Assistant",
+                        aria_label: "Rewrite with the Assistant",
+                        onclick: move |e: MouseEvent| {
+                            e.stop_propagation();
+                            crate::assistant::ask_about_card(ui, &id_a, &text_a);
+                        },
+                        Icon { name: "message-square" }
+                    }
+                }
                 button {
                     title: color_title,
                     aria_label: "Card color",
@@ -900,6 +916,22 @@ fn plural(n: usize, one: &str, many: &str) -> String {
 }
 
 /// removeCardFromBoard: a locked card stays.
+/// Give a card its own text in place of its snippet's (the snippet file is
+/// not touched). One undo step. False if the card is locked or gone.
+pub(crate) fn set_card_text(mut ui: Ui, id: &str, text: &str) -> bool {
+    if card(ui, id).is_some_and(|c| c.locked) {
+        ui.toast("warning", "Card is locked. Unlock it to change its text.");
+        return false;
+    }
+    if !edit_card(ui, id, |c| {
+        c.insert("customText".into(), json!(text));
+    }) {
+        ui.toast("error", "That card is no longer on this board.");
+        return false;
+    }
+    save(ui)
+}
+
 fn remove_card(mut ui: Ui, id: &str) {
     if card(ui, id).is_some_and(|c| c.locked) {
         ui.toast("warning", "Cannot remove locked card. Unlock it first.");

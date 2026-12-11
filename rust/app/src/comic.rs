@@ -43,7 +43,7 @@ async fn export_comic(mut ui: Ui, data: std::path::PathBuf, title: String, appro
     }
 }
 
-fn render_url(project: &str, page: &str, render: &str) -> String {
+pub(crate) fn render_url(project: &str, page: &str, render: &str) -> String {
     if project == comic_projects::DEFAULT {
         format!("/comic-render/{page}/{render}")
     } else {
@@ -121,6 +121,13 @@ pub fn ComicView() -> Element {
     let mut ui = use_context::<Ui>();
     use_render_assets(ui);
     let mut project = use_signal(|| comic_projects::active(&ui.data.peek()));
+    // A comic made elsewhere (the Assistant's import) asks to be shown.
+    use_effect(move || {
+        if let Some(id) = ui.open_comic.cloned() {
+            project.set(id);
+            ui.open_comic.set(None);
+        }
+    });
     if !*ui.comic_view.read() { return rsx! {} }
     rsx! {
         for id in [project()] {
@@ -179,6 +186,8 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let mut full_size = use_signal(|| false);
     let mut applying = use_signal(|| false);
     let mut lettering_preview = use_signal(|| false);
+    // Every page at once, in place of the canvas.
+    let mut final_proof = use_signal(|| false);
     // The take held on the left while another is looked at beside it.
     let mut compare = use_signal(|| None::<String>);
     // Undo for the open page: what it was before each saved change. Changes
@@ -273,6 +282,24 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
             rail_version.with_mut(|version| *version = version.wrapping_add(1));
         }
     };
+    // A revision the Assistant wrote for this page: its words go on the page
+    // through the same save as a hand edit, so Undo takes it back.
+    use_effect(move || {
+        let Some((id, revised, turn)) = ui.page_revision.cloned() else { return };
+        ui.page_revision.set(None);
+        if page.peek().id() != id {
+            return ui.toast("error", "Open the page this revision was written for, then apply it again.");
+        }
+        let result = pw_core::comic_script::revise(&mut page.write(), &revised);
+        match result {
+            Ok(()) => {
+                save_page();
+                crate::assistant::applied(ui, turn);
+                ui.toast("success", "Page revised. Undo puts it back.");
+            }
+            Err(e) => ui.toast("error", e),
+        }
+    });
     // One step back (or forward again). The page keeps its present name: a
     // rename moved its file, and undo must not write the old one back.
     let mut step = move |back: bool| {
@@ -831,25 +858,33 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                         Icon { name: "rotate-cw" }
                     }
                     div { class: "comic-view-toggle", role: "group", aria_label: "Canvas view",
-                        button { id: "comicLayoutViewBtn", class: "control-btn", aria_pressed: "{!show_render}",
-                            onclick: move |_| render_view.set(Some(false)), "Layout" }
-                        button { id: "comicRenderViewBtn", class: "control-btn", aria_pressed: "{show_render && !lettering_preview()}",
+                        button { id: "comicLayoutViewBtn", class: "control-btn", aria_pressed: "{!show_render && !final_proof()}",
+                            onclick: move |_| { render_view.set(Some(false)); final_proof.set(false); }, "Layout" }
+                        button { id: "comicRenderViewBtn", class: "control-btn", aria_pressed: "{show_render && !lettering_preview() && !final_proof()}",
                             onclick: move |_| {
                                 render_view.set(Some(true));
                                 lettering_preview.set(false);
+                                final_proof.set(false);
                             }, "Render" }
                         if show_render && lettering_stage.is_some() {
                             button {
                                 id: "comicLetteringPreviewBtn", class: "control-btn",
-                                aria_pressed: "{lettering_preview()}",
+                                aria_pressed: "{lettering_preview() && !final_proof()}",
                                 title: "Add and arrange lettering on the page. Drag a kind onto the art; drag a piece to move it, its square for the tail origin and its circle for the tip.",
                                 onclick: move |_| {
-                                    lettering_preview.toggle();
+                                    if final_proof() { final_proof.set(false); lettering_preview.set(true); } else { lettering_preview.toggle(); }
                                     // Lettering is placed on one picture; a comparison would hide it.
                                     if lettering_preview() { compare.set(None); }
                                 },
                                 "Place lettering"
                             }
+                        }
+                        button {
+                            id: "comicFinalProofBtn", class: "control-btn",
+                            aria_pressed: "{final_proof()}",
+                            title: "Every page at once: order them, leave notes, add book details and export the book",
+                            onclick: move |_| final_proof.set(true),
+                            "Final proof"
                         }
                     }
                     if show_render && image.is_some() {
@@ -863,6 +898,19 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                             Icon { name: zoom_icon }
                             if zoom { "100%" } else { "Fit" }
                         }
+                    }
+                }
+                if final_proof() {
+                    crate::comic_proof::FinalProof {
+                        data: scope.peek().clone(),
+                        project: project.peek().clone(),
+                        title: title.clone(),
+                        shared, page, version: rail_version,
+                        open: move |name: String| {
+                            final_proof.set(false);
+                            choose_page(&name);
+                        },
+                        changed: move |_| names.set(page_names()),
                     }
                 }
                 div { class: "comic-layout-tools", aria_label: "Panel tools",

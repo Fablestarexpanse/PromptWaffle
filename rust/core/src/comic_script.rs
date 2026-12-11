@@ -413,3 +413,95 @@ pub fn parse(input: &str) -> Result<Script, ScriptError> {
     script.pages.push(draft.expect("a page exists").finish()?);
     Ok(script)
 }
+
+/// What stands in for a panel that has no shot yet in `write_page`.
+const NO_SHOT: &str = "(no shot written yet)";
+
+/// One page as a script the importer reads back: its panels in reading
+/// order with their shots and lettering. The layout is left out; a revision
+/// changes words, not the page's shape.
+pub fn write_page(title: &str, style: &str, page: &Page) -> String {
+    let line = |text: &str| text.trim().lines().map(str::trim).collect::<Vec<_>>().join("\n| ");
+    let one = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let built_ins = comic_styles::built_ins();
+    let mut out = format!("Issue: {}\n", if title.trim().is_empty() { "Untitled".into() } else { one(title) });
+    if !style.trim().is_empty() {
+        out.push_str(&format!("Style: {}\n", one(style)));
+    }
+    out.push_str("Page 1\n");
+    for (number, panel) in page.layout.reading_order().into_iter().enumerate() {
+        let shot = page.text(panel).trim();
+        out.push_str(&format!("Panel {}: {}\n", number + 1, if shot.is_empty() { NO_SHOT.into() } else { line(shot) }));
+        for item in page.lettering(panel) {
+            if item.text.trim().is_empty() {
+                continue;
+            }
+            // The built-in the item was made from names its line; a restyled
+            // item falls back on its kind.
+            let named = built_ins.iter().find(|preset| preset.kind == item.kind && preset.style == item.style).map(|preset| preset.name.as_str());
+            let speaker = item.speaker.replace([':', '[', ']'], " ");
+            let speaker = one(&speaker);
+            let mut label = match (named, item.kind) {
+                (Some("Title"), _) => "Title".to_string(),
+                (Some("Radio"), _) if speaker.is_empty() => "Radio".into(),
+                (Some("Radio"), _) => format!("{speaker} [radio]"),
+                (_, comic::LetteringKind::Sfx) => "SFX".into(),
+                (_, comic::LetteringKind::Caption) if speaker.is_empty() => "Caption".into(),
+                (_, comic::LetteringKind::Caption) => format!("{speaker} [caption]"),
+                (_, comic::LetteringKind::Thought) if speaker.is_empty() => "Thought".into(),
+                (_, comic::LetteringKind::Thought) => format!("{speaker} [thought]"),
+                _ if speaker.is_empty() => "Voice".into(),
+                _ => speaker,
+            };
+            if item.kind.has_tail() {
+                label.push_str(match item.tail {
+                    TailSide::Left => " [left]",
+                    TailSide::Right => " [right]",
+                    TailSide::Center => " [center]",
+                    TailSide::Auto => "",
+                });
+            }
+            out.push_str(&format!("{label}: {}\n", line(&item.text)));
+        }
+    }
+    out
+}
+
+/// Put a revised page's words on `page`: each panel's shot and lettering,
+/// panel for panel in reading order. The layout, the cast and everything
+/// else stay. A lettering item keeps its place and look when the revision
+/// has one of the same kind in the same row; others come in unplaced.
+/// Refused when the panel counts differ.
+pub fn revise(page: &mut Page, revised: &Page) -> Result<(), String> {
+    let (old, new) = (page.layout.reading_order(), revised.layout.reading_order());
+    if old.len() != new.len() {
+        return Err(format!(
+            "The revision has {} panel{} and the page has {}. Change the panels on the page first, or ask for the same number.",
+            new.len(),
+            if new.len() == 1 { "" } else { "s" },
+            old.len()
+        ));
+    }
+    for (to, from) in old.into_iter().zip(new) {
+        let shot = revised.text(from).trim();
+        page.set_text(to, if shot == NO_SHOT { String::new() } else { shot.to_string() });
+        let rows: Vec<Lettering> = revised.lettering(from).to_vec();
+        page.edit_lettering(to, |kept| {
+            let before = std::mem::take(kept);
+            *kept = rows
+                .into_iter()
+                .enumerate()
+                .map(|(row, fresh)| match before.get(row) {
+                    Some(was) if was.kind == fresh.kind => Lettering {
+                        text: fresh.text,
+                        speaker: fresh.speaker,
+                        tail: if fresh.tail == TailSide::Auto { was.tail } else { fresh.tail },
+                        ..was.clone()
+                    },
+                    _ => fresh,
+                })
+                .collect();
+        });
+    }
+    Ok(())
+}
