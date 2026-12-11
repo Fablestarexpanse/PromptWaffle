@@ -444,6 +444,13 @@ pub fn server_root(address: &str) -> String {
     at.strip_suffix("/v1").unwrap_or(&at).to_string()
 }
 
+/// Whether Ollama's `GET /api/ps` lists `model` as loaded. A name given
+/// without a tag means its "latest".
+pub fn ollama_has_loaded(running: &Value, model: &str) -> bool {
+    let tagged = format!("{model}:latest");
+    running["models"].as_array().into_iter().flatten().any(|m| [&m["name"], &m["model"]].iter().any(|name| name.as_str().is_some_and(|name| name == model || name == tagged)))
+}
+
 /// The loaded instances of `model` in LM Studio's `GET /api/v1/models`.
 pub fn loaded_instances(listed: &Value, model: &str) -> Vec<String> {
     listed["models"]
@@ -693,6 +700,11 @@ mod tests {
         assert_eq!(loaded_instances(&listed, "a"), ["a", "a:2"]);
         assert!(loaded_instances(&listed, "b").is_empty());
         assert!(loaded_instances(&json!({"data": []}), "a").is_empty());
+        let running = json!({"models": [{"name": "smollm2:135m", "model": "smollm2:135m"}, {"name": "qwen:latest"}]});
+        assert!(ollama_has_loaded(&running, "smollm2:135m"));
+        assert!(ollama_has_loaded(&running, "qwen"));
+        assert!(!ollama_has_loaded(&running, "smollm2"));
+        assert!(!ollama_has_loaded(&json!({"models": []}), "qwen"));
         assert!(render_check_instructions(" Page 1 ", true).contains("```\nPage 1\n```"));
         assert!(render_check_instructions("", true).contains("The page is lettered"));
         assert!(render_check_instructions("", false).contains("absence is not a problem"));
