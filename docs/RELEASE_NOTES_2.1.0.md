@@ -93,6 +93,6 @@ One dialog (**⋯ ▸ Settings…**) for the ComfyUI address, the Assistant, the
 
 ## More
 
-- User guide: https://github.com/Fablestarexpanse/PromptWaffle#user-guide
+- User guide: https://github.com/Fablestarexpanse/PromptWaffle/wiki
 - Every change: [CHANGELOG.md](https://github.com/Fablestarexpanse/PromptWaffle/blob/main/CHANGELOG.md)
 - Problems: https://github.com/Fablestarexpanse/PromptWaffle/issues

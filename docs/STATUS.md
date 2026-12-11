@@ -5,7 +5,7 @@ Where the project stands, for someone picking it up. Written 2026-12-11. Keep th
 ## Released
 
 - **Nothing from the Rust rewrite has been published.** The newest release on GitHub is 1.5.1 (Electron).
-- `main` and `redesign` hold the same code (through PR #52). Work happens on `redesign` and reaches `main` by pull request.
+- `main` and `redesign` hold the same code (through PR #53). Work happens on `redesign` and reaches `main` by pull request.
 - The version is **2.1.0** (owner, 2026-12-11: "update the release number"). `[2.0.0] - 2026-12-04` in `CHANGELOG.md` is the Rust rewrite as run from source, never published; everything since is `[2.1.0]`.
 - **There is no updater** (owner, 2026-12-11: removed for security; people download a new version themselves). The app opens the releases page and does nothing else.
 
@@ -52,7 +52,7 @@ In rough order of value (details in the audit, sections 2.3 and 3):
 ## Housekeeping the owner should decide
 
 - (Cleaned up 2026-12-11: `dist/` and `CLEANUP_AUDIT.md` went to the Recycle Bin; the agent tool folders, `*.mp4` and `PRODUCT.md` (a private brief, out of date) are ignored.)
-- The GitHub wiki is meant to mirror `docs/wiki/` and has not been published yet.
+- The GitHub wiki mirrors `docs/wiki/` (first published 2026-12-11). `docs/wiki/` is the source: after changing a page there, copy the folder into a clone of `PromptWaffle.wiki.git` (branch `master`) and push.
 - There is no CI.
 
 ## Working rules used so far
