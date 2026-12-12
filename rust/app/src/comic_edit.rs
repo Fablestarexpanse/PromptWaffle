@@ -105,7 +105,16 @@ pub struct Recipe {
     /// Whether it was made with a reference picture, kept as `<id>-ref.png`.
     #[serde(default)]
     pub reference: bool,
+    /// A Detail pass rather than a Fix.
+    #[serde(default)]
+    pub detail: bool,
 }
+
+/// How hard a Detail pass redraws. At 25% the test face and cat stayed
+/// themselves with finer ink; at 40% the face's expression changed.
+const DETAIL_STRENGTH: f64 = 0.25;
+/// Said to Krea 2 on a Detail pass; the user's words go in front.
+const DETAIL_WORDS: &str = "comic book art, clean black ink lines, sharp detail";
 
 fn full() -> f64 { 100.0 }
 
@@ -142,6 +151,7 @@ pub struct FixResult {
     pub guide: Guide,
     pub guide_strength: f64,
     pub reference: Option<Reference>,
+    pub detail: bool,
     /// The changed square, small.
     pub thumb: String,
 }
@@ -447,9 +457,9 @@ fn keep(mut edit: EditState, result: FixResult) {
     let words: String = result.prompt.split_whitespace().take(5).collect::<Vec<_>>().join(" ");
     let mut layers = layers;
     layers.push(EditLayer {
-        id: id.clone(), name: format!("Fix {}: {words}", result.number), visible: true, opacity: 1.0, mask: false,
+        id: id.clone(), name: format!("{} {}{}", if result.detail { "Detail" } else { "Fix" }, result.number, if words.is_empty() { String::new() } else { format!(": {words}") }), visible: true, opacity: 1.0, mask: false,
         locked: false, blend: String::new(),
-        recipe: Some(Recipe { prompt: result.prompt.clone(), model: result.model, strength: result.strength, guide: result.guide, guide_strength: result.guide_strength, reference: result.reference.is_some() }),
+        recipe: Some(Recipe { prompt: result.prompt.clone(), model: result.model, strength: result.strength, guide: result.guide, guide_strength: result.guide_strength, reference: result.reference.is_some(), detail: result.detail }),
     });
     if let Err(e) = write_layers(&target, &layers) {
         edit.status.set(Some((e, true)));
@@ -465,17 +475,31 @@ fn keep(mut edit: EditState, result: FixResult) {
 /// from what is visible, ComfyUI fills it in once per answer asked for
 /// (each with its own seed), and the canvas pastes each answer back inside
 /// the selection as it was when Fix was pressed.
-pub fn run_fix(ui: Ui, mut edit: EditState) {
+pub fn run_fix(ui: Ui, edit: EditState) {
+    start_fix(ui, edit, false)
+}
+
+/// Draw the selected part again at four times the size and put it back:
+/// finer lines and sharper eyes, same drawing. Always Krea 2, at 25%.
+pub fn run_detail(ui: Ui, edit: EditState) {
+    start_fix(ui, edit, true)
+}
+
+fn start_fix(ui: Ui, mut edit: EditState, detail: bool) {
     if *edit.busy.peek() || edit.target.peek().is_none() {
         return;
     }
     let prompt = edit.prompt.peek().trim().to_string();
-    if prompt.is_empty() {
+    if prompt.is_empty() && !detail {
         edit.status.set(Some(("Say what the selected part should become.".into(), true)));
         return;
     }
-    let (strength, model, answers) = (*edit.strength.peek() / 100.0, *edit.model.peek(), (*edit.answers.peek()).clamp(1, 4));
-    let guide = if model == Model::Krea { *edit.guide.peek() } else { Guide::Off };
+    let (strength, model, answers) = if detail {
+        (DETAIL_STRENGTH, Model::Krea, (*edit.answers.peek()).clamp(1, 4))
+    } else {
+        (*edit.strength.peek() / 100.0, *edit.model.peek(), (*edit.answers.peek()).clamp(1, 4))
+    };
+    let guide = if model == Model::Krea && !detail { *edit.guide.peek() } else { Guide::Off };
     let guide_strength = *edit.guide_strength.peek();
     let reference = if model == Model::Ideogram { edit.reference.peek().clone() } else { None };
     edit.busy.set(true);
@@ -484,7 +508,7 @@ pub fn run_fix(ui: Ui, mut edit: EditState) {
     let address = ui.gen.peek().settings.address.clone();
     spawn(async move {
         let started = std::time::Instant::now();
-        let outcome = fix(address, &prompt, strength, model, (guide, guide_strength), reference, answers, edit).await;
+        let outcome = fix(address, &prompt, strength, model, (guide, guide_strength), reference, detail, answers, edit).await;
         match outcome {
             Ok(0) => {}
             Ok(n) => edit.status.set(Some((format!(
@@ -501,11 +525,13 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + 
 }
 
 /// Run a Fix and put each answer in the results strip as it comes; how many came.
-async fn fix(address: String, prompt: &str, strength: f64, model: Model, (guide, guide_strength): (Guide, f64), reference: Option<Reference>, answers: usize, mut edit: EditState) -> Result<usize, String> {
+async fn fix(address: String, prompt: &str, strength: f64, model: Model, (guide, guide_strength): (Guide, f64), reference: Option<Reference>, detail: bool, answers: usize, mut edit: EditState) -> Result<usize, String> {
     let mut prepare = document::eval(r#"
+        const detail = await dioxus.recv();
         const layer = document.getElementById("comicEditLayer");
-        try { dioxus.send(layer.editPrepare()); } catch (e) { dioxus.send({error: e.message || String(e)}); }
+        try { dioxus.send(layer.editPrepare(detail)); } catch (e) { dioxus.send({error: e.message || String(e)}); }
     "#);
+    let _ = prepare.send(detail);
     let prepared: Value = prepare.recv().await.map_err(|e| e.to_string())?;
     if let Some(why) = prepared["error"].as_str() {
         return Err(why.to_string());
@@ -525,8 +551,17 @@ async fn fix(address: String, prompt: &str, strength: f64, model: Model, (guide,
     }
     let mut workflow = Value::Object(graph);
     if model == Model::Krea {
-        workflow["5"]["inputs"]["text"] = json!(prompt);
+        workflow["5"]["inputs"]["text"] = json!(match (detail, prompt.is_empty()) {
+            (false, _) => prompt.to_string(),
+            (true, true) => DETAIL_WORDS.to_string(),
+            (true, false) => format!("{prompt}, {DETAIL_WORDS}"),
+        });
         workflow["11"]["inputs"]["denoise"] = json!(strength.clamp(0.05, 1.0));
+        if detail {
+            let a = address.clone();
+            let upscaler = blocking(move || upscale_model(&a)).await?;
+            add_upscale(&mut workflow, &upscaler);
+        }
         if guide != Guide::Off {
             let a = address.clone();
             let found = blocking(move || guide_file(&a, guide)).await?;
@@ -586,7 +621,7 @@ async fn fix(address: String, prompt: &str, strength: f64, model: Model, (guide,
             let number = { let mut runs = edit.runs.write(); *runs += 1; *runs };
             edit.results.write().push(FixResult {
                 number, prompt: prompt.to_string(), seed, src: src.to_string(), thumb: thumb.to_string(),
-                sel: sel.clone(), model, strength: strength * 100.0, guide, guide_strength, reference: reference.clone(),
+                sel: sel.clone(), model, strength: strength * 100.0, guide, guide_strength, reference: reference.clone(), detail,
             });
             if n == 0 { preview(Some(src.to_string())); }
             done += 1;
@@ -606,6 +641,33 @@ async fn fix(address: String, prompt: &str, strength: f64, model: Model, (guide,
 }
 
 const CANCELLED: &str = "Cancelled.";
+
+/// The upscale model a Detail pass uses: a 4x one if ComfyUI has one.
+fn upscale_model(address: &str) -> Result<String, String> {
+    let info = crate::generate::get_json(address, "/object_info/UpscaleModelLoader")
+        .map_err(|_| "ComfyUI did not answer. Is it running?".to_string())?;
+    let input = &info["UpscaleModelLoader"]["input"]["required"]["model_name"];
+    // Older ComfyUI: [[names]]; newer: ["COMBO", {"options": [names]}].
+    let listed = input[0].as_array().or_else(|| input[1]["options"].as_array());
+    let names: Vec<String> = listed.into_iter().flatten().filter_map(Value::as_str)
+        // Latent upscalers belong to video models and take no picture.
+        .filter(|n| !n.to_lowercase().contains("latent")).map(String::from).collect();
+    pick_upscaler(&names).ok_or_else(|| "Detail needs an upscale model in ComfyUI's models/upscale_models folder (for example 4x_NMKD-Superscale or OmniSR_X4).".into())
+}
+
+fn pick_upscaler(names: &[String]) -> Option<String> {
+    let four = |n: &&String| { let l = n.to_lowercase(); l.contains("4x") || l.contains("x4") };
+    names.iter().find(four).or(names.first()).cloned()
+}
+
+/// Enlarge the crop with the upscale model, then fit it to the 1024 square
+/// Krea 2 draws in, so the model has the small part's pixels to work with.
+fn add_upscale(workflow: &mut Value, model: &str) {
+    workflow["30"] = json!({"class_type": "UpscaleModelLoader", "inputs": {"model_name": model}});
+    workflow["31"] = json!({"class_type": "ImageUpscaleWithModel", "inputs": {"upscale_model": ["30", 0], "image": ["7", 0]}});
+    workflow["32"] = json!({"class_type": "ImageScale", "inputs": {"image": ["31", 0], "upscale_method": "lanczos", "width": 1024, "height": 1024, "crop": "disabled"}});
+    workflow["9"]["inputs"]["pixels"] = json!(["32", 0]);
+}
 
 /// Make a picture the reference, or say why not.
 fn set_reference(mut edit: EditState, name: String, bytes: Vec<u8>) {
@@ -741,11 +803,12 @@ fn redo_layer(ui: Ui, mut edit: EditState, index: usize) {
     edit.guide.set(recipe.guide);
     edit.guide_strength.set(recipe.guide_strength);
     edit.reference.set(reference);
+    let detail = recipe.detail;
     spawn(async move {
         let mut load = document::eval(r#"const src = await dioxus.recv(); await document.getElementById("comicEditLayer")?.editLoadSel(src, "replace"); dioxus.send(true);"#);
         let _ = load.send(data_url(&sel));
         let _ = load.recv::<bool>().await;
-        run_fix(ui, edit);
+        start_fix(ui, edit, detail);
     });
 }
 
@@ -1171,6 +1234,13 @@ fn EditFix(edit: EditState, selected: bool) -> Element {
                 onclick: move |_| run_fix(ui, edit),
                 if busy { "Working…" } else if strength() < 100.0 && model() == Model::Krea { "Refine" } else { "Fix" }
             }
+            button {
+                id: "editDetailBtn", r#type: "button", class: "control-btn",
+                disabled: busy || !selected,
+                title: "Draw the selected part again at four times the size, for finer lines and sharper eyes; the drawing stays the same. Uses Krea 2 at 25%; the prompt is optional (say what it is, like \"a woman's face\").",
+                onclick: move |_| run_detail(ui, edit),
+                "Detail"
+            }
             if let Some((text, failed)) = status {
                 p { class: if failed { "comic-edit-status failed" } else { "comic-edit-status" }, role: "status", "{text}" }
             }
@@ -1369,5 +1439,16 @@ pub fn EditLayers(edit: EditState) -> Element {
                 title: "Save the page as you see it as a new take",
                 onclick: move |_| make_take(ui, edit), "Make take" }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn detail_prefers_a_4x_upscaler() {
+        let names = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(super::pick_upscaler(&names(&["OmniSR_X2.safetensors", "OmniSR_X4_DIV2K.safetensors"])).as_deref(), Some("OmniSR_X4_DIV2K.safetensors"));
+        assert_eq!(super::pick_upscaler(&names(&["RealESRGAN_2x.pth"])).as_deref(), Some("RealESRGAN_2x.pth"));
+        assert_eq!(super::pick_upscaler(&[]), None);
     }
 }
