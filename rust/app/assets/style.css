@@ -11038,3 +11038,19 @@ button.comic-page-entry:hover,
 .comic-edit-wipe b::before { content: "\2194"; display: grid; place-items: center; height: 100%; color: #111; font: 700 12px/1 sans-serif; }
 .comic-edit-wipe span { position: absolute; top: -20px; padding: 1px 6px; border-radius: 3px; background: #000b; color: #fff; font-size: 10px; white-space: nowrap; }
 .comic-edit-wipe span.l { right: 6px; } .comic-edit-wipe span.r { left: 6px; }
+
+/* Comic Edit: the options row shows only what the chosen tool uses (the
+   canvas carries the tool in data-tool). */
+.comic-edit-options :is(.comic-edit-opt-colour-tools, .comic-edit-opt-brush, .comic-edit-opt-words, .comic-edit-opt-paint, .comic-edit-opt-shape) { display: none; }
+.comic-pane:has(.comic-edit-view:is([data-tool="wand"], [data-tool="similar"])) .comic-edit-opt-colour-tools,
+.comic-pane:has(.comic-edit-view:is([data-tool="brush"], [data-tool="erase"], [data-tool="paint"], [data-tool="rub"])) .comic-edit-opt-brush,
+.comic-pane:has(.comic-edit-view[data-tool="words"]) .comic-edit-opt-words,
+.comic-pane:has(.comic-edit-view[data-tool="paint"]) .comic-edit-opt-paint,
+.comic-pane:has(.comic-edit-view:is([data-tool="rect"], [data-tool="ellipse"], [data-tool="polygon"], [data-tool="lasso"], [data-tool="curve"], [data-tool="magnetic"])) .comic-edit-opt-shape { display: flex; }
+.comic-pane:has(.comic-edit-view:is([data-tool="paint"], [data-tool="rub"])) .comic-edit-opt-select { display: none; }
+.comic-edit-modes .control-btn { display: grid; place-items: center; width: 38px; height: 32px; padding: 0; }
+.comic-edit-options label { white-space: nowrap; }
+.comic-edit-modes .control-btn[aria-pressed="true"] { color: var(--text-primary); }
+.comic-edit-options { flex-wrap: nowrap; min-width: 0; }
+.comic-edit-options .comic-readout { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.comic-edit-modes .control-btn svg { width: 25px; height: 20px; }

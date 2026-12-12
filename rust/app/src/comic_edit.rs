@@ -1105,12 +1105,17 @@ pub fn EditCanvas(plan: ReadSignal<EditPlan>, edit: EditState, target: Target) -
 #[component]
 pub fn EditOptions(edit: EditState) -> Element {
     let selection = edit.selection;
+    // Each mode drawn as the old selection (left square) and the new shape
+    // (right square), filled where the result is.
+    const A: &str = "M1 1h11v9H1z";
+    const B: &str = "M7 5h11v9H7z";
+    const BOTH: &str = "M7 5h5v5H7z";
     let modes = [
-        ("replace", "Replace", "A new selection replaces the old one"),
-        ("add", "Add", "Add to the selection (or hold Shift)"),
-        ("subtract", "Subtract", "Take away from the selection (or hold Alt)"),
-        ("intersect", "Intersect", "Keep only where both overlap (or hold Shift+Alt)"),
-        ("either", "Either", "Keep where one or the other is, not both"),
+        ("replace", "Replace", "A new selection replaces the old one", B.to_string()),
+        ("add", "Add", "Add to the selection (or hold Shift)", format!("{A}M12 5h6v9H7v-4h5z")),
+        ("subtract", "Subtract", "Take away from the selection (or hold Alt)", format!("{A}{BOTH}")),
+        ("intersect", "Intersect", "Keep only where both overlap (or hold Shift+Alt)", BOTH.to_string()),
+        ("either", "Either", "Keep where one or the other is, not both", format!("{A}{B}")),
     ];
     let menu: &[(&str, &str, &str)] = &[
         ("all", "Select all", "Ctrl+A"),
@@ -1133,34 +1138,39 @@ pub fn EditOptions(edit: EditState) -> Element {
     };
     rsx! {
         div { class: "comic-edit-options",
-            div { class: "comic-edit-modes", role: "group", aria_label: "Selection mode",
-                for (mode, name, how) in modes {
+            div { class: "comic-edit-modes comic-edit-opt-select", role: "group", aria_label: "Selection mode",
+                for (mode, name, how, fill) in modes {
                     button { key: "{mode}", r#type: "button", class: "control-btn", "data-edit-mode": mode,
-                        aria_pressed: if mode == "replace" { "true" } else { "false" }, title: how, "{name}" }
+                        aria_pressed: if mode == "replace" { "true" } else { "false" }, aria_label: name, title: "{name}: {how}",
+                        svg { view_box: "0 0 19 15", width: "25", height: "20", "aria-hidden": "true",
+                            path { d: "{fill}", fill: "currentColor", fill_rule: "evenodd", opacity: "0.85" }
+                            path { d: "{A}{B}", fill: "none", stroke: "currentColor", stroke_width: "0.9" }
+                        }
+                    }
                 }
             }
-            label { title: "Soft edge given to each new shape, in pixels", "Feather"
+            label { class: "comic-edit-opt-select", title: "Soft edge given to each new shape, in pixels", "Feather"
                 input { id: "editFeather", class: "comic-input", r#type: "number", min: "0", max: "200", value: "0" }
             }
-            label { title: "What the colour tools read: the page as seen, or only the chosen layer", "Sample"
+            label { class: "comic-edit-opt-colour-tools", title: "What the colour tools read: the page as seen, or only the chosen layer", "Sample"
                 select { id: "editSample", class: "comic-input",
                     option { value: "page", "Page" }
                     option { value: "layer", "Chosen layer" }
                 }
             }
-            label { title: "How far a colour may be from the clicked one (0-255), for the colour tools", "Threshold"
+            label { class: "comic-edit-opt-colour-tools", title: "How far a colour may be from the clicked one (0-255), for the colour tools", "Threshold"
                 input { id: "editThreshold", class: "comic-input", r#type: "number", min: "0", max: "255", value: "40" }
             }
-            label { title: "Selection brush size, in pixels", "Brush"
+            label { class: "comic-edit-opt-brush", title: "Brush size, in pixels", "Brush"
                 input { id: "editBrush", class: "comic-input", r#type: "number", min: "2", max: "600", value: "40" }
             }
-            label { title: "What By words looks for, e.g. cat, red mug, the woman's sweater", "Find"
+            label { class: "comic-edit-opt-words", title: "What By words looks for, e.g. cat, red mug, the woman's sweater", "Find"
                 input { id: "editWords", class: "comic-input comic-edit-words", r#type: "text", placeholder: "e.g. cat" }
             }
-            label { title: "The colour Paint uses", "Colour"
+            label { class: "comic-edit-opt-paint", title: "The colour Paint uses", "Colour"
                 input { id: "editColour", class: "comic-edit-colour", r#type: "color", value: "#1a1a1a" }
             }
-            label { class: "comic-edit-check", title: "Smooth (anti-aliased) edges on shapes",
+            label { class: "comic-edit-check comic-edit-opt-shape", title: "Smooth (anti-aliased) edges on shapes",
                 input { id: "editSmooth", r#type: "checkbox", checked: true }
                 "Smooth edges"
             }

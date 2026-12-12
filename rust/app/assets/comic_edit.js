@@ -131,7 +131,7 @@ function startComicEdit(layer, plan) {
     };
     const view = document.createElement("canvas");
     view.width = w; view.height = h;
-    view.className = "comic-edit-view";
+    view.className = "comic-edit-view"; view.dataset.tool = "rect";
     // Under the selection: the edit layers, drawn over the take.
     const comp = document.createElement("canvas");
     comp.width = w; comp.height = h;
