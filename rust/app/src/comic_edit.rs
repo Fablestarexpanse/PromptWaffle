@@ -1161,6 +1161,10 @@ pub fn EditLayers(edit: EditState) -> Element {
                     input { r#type: "range", min: "0", max: "100", value: "{(layer.opacity * 100.0).round()}",
                         title: "Opacity", aria_label: "Opacity of {layer.name}",
                         onclick: move |e: MouseEvent| e.stop_propagation(),
+                        oninput: { let id = layer.id.clone(); move |e: FormEvent| if let Ok(v) = e.value().parse::<f32>() {
+                            let eval = document::eval(r#"const [id, v] = await dioxus.recv(); document.getElementById("comicEditLayer")?.editOpacity(id, v);"#);
+                            let _ = eval.send((id.clone(), (v / 100.0).clamp(0.0, 1.0)));
+                        } },
                         onchange: move |e| if let Ok(v) = e.value().parse::<f32>() { change_layers(edit, |l| l[index].opacity = (v / 100.0).clamp(0.0, 1.0)) } }
                     select { class: "comic-input comic-edit-blend", title: "How this layer mixes with what is under it", aria_label: "Blend of {layer.name}",
                         onclick: move |e: MouseEvent| e.stop_propagation(),

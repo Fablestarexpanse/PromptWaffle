@@ -99,6 +99,8 @@ The first version with the Comic view, the Assistant and Settings. 2.0.0 was the
 
 ### Fixed
 
+- Comic Edit: an answer shown on the page but not kept was sent to the next Fix as part of the page, so a second Fix changed the answer instead of the page. Fix, Object and the colour tools now see only the take and its layers. A layer's opacity slider now shows the change while it is dragged, not only when it is let go.
+
 - A damaged `boards/app-state.json` or `boards/boards.json` is no longer fatal or silent. It used to stop every board, setting and tour flag from being saved, with no word why. At start the file is now renamed `…damaged.json`, the app carries on as it does without it (boards from their own files, default settings), and a notice that stays on screen says so.
 - Comic: a page or layout file that cannot be read is named under the page count instead of the page just not being there, and a new page, a copy or an import can no longer take its file. Saving a page over such a file keeps the old one as `<name>.damaged.json`.
 - The toolbar is one row again in a window 1500 wide or more. Assistant sat under Generate at every width, and the row had outgrown the widths at which its labels shorten. The labels now follow the room the toolbar has, so they also fit with the library widened, and the Comic and Workflow views keep their labels in a narrower window.
