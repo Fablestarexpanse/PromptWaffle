@@ -1491,7 +1491,22 @@ fn make_take(ui: Ui, mut edit: EditState) {
     });
 }
 
-/// The layers over the take, top first, as in a paint program.
+/// What kind of layer it is, for its colour chip: a kept Fix, a kept Detail,
+/// paint, marks, or something else (a copy keeps its original's name and kind).
+fn layer_kind(layer: &EditLayer) -> (&'static str, &'static str) {
+    match &layer.recipe {
+        Some(r) if r.detail => ("detail", "Detail"),
+        Some(_) => ("fix", "Fix"),
+        None if layer.name.starts_with("Detail") => ("detail", "Detail"),
+        None if layer.name.starts_with("Fix") => ("fix", "Fix"),
+        None if layer.name.starts_with("Paint") => ("paint", "Paint"),
+        None if layer.name.to_lowercase().contains("mark") => ("marks", "Marks"),
+        None => ("other", "Layer"),
+    }
+}
+
+/// The layers over the take, top first, as in a paint program. Each is one
+/// row; the chosen one opens to show its strength, blend and buttons.
 #[component]
 pub fn EditLayers(edit: EditState) -> Element {
     let ui = use_context::<Ui>();
@@ -1510,8 +1525,12 @@ pub fn EditLayers(edit: EditState) -> Element {
                 p { class: "comic-hint", "Results you keep come here." }
             }
             for (index, layer) in layers.into_iter().enumerate().rev() {
+                {
+                let chosen = active.as_ref().is_some_and(|(id, _)| *id == layer.id);
+                let (kind, kind_name) = layer_kind(&layer);
+                rsx! {
                 div { key: "{layer.id}",
-                    class: if active.as_ref().is_some_and(|(id, _)| *id == layer.id) { "comic-edit-layer active" } else { "comic-edit-layer" },
+                    class: format!("comic-edit-layer {kind}{}", if chosen { " active" } else { "" }),
                     title: "Click to paint on this layer. Drag to move it.",
                     draggable: renaming_now.as_deref() != Some(layer.id.as_str()),
                     ondragstart: move |_| drag.set(Some(index)),
@@ -1528,6 +1547,7 @@ pub fn EditLayers(edit: EditState) -> Element {
                         title: "Show or hide this layer",
                         onclick: move |e: MouseEvent| { e.stop_propagation(); change_layers(edit, |l| l[index].visible = !l[index].visible) },
                         Icon { name: eye(layer.visible) } }
+                    span { class: "comic-edit-kind", title: "{kind_name}" }
                     if renaming_now.as_deref() == Some(layer.id.as_str()) {
                         input { class: "comic-input comic-edit-rename", r#type: "text", value: "{layer.name}", aria_label: "Layer name",
                             onmounted: move |e| { let el = e.data(); spawn(async move { let _ = el.set_focus(true).await; }); },
@@ -1548,6 +1568,15 @@ pub fn EditLayers(edit: EditState) -> Element {
                         aria_label: if layer.locked { "Unlock layer" } else { "Lock layer" },
                         onclick: move |e: MouseEvent| { e.stop_propagation(); change_layers(edit, |l| l[index].locked = !l[index].locked) },
                         Icon { name: lock_icon(layer.locked) } }
+                    if layer.mask || layer.opacity < 1.0 || !layer.blend.is_empty() {
+                        span { class: "comic-edit-layer-marks",
+                            if layer.mask { span { class: "comic-edit-mask-mark", title: "Has a mask" } }
+                            if layer.opacity < 1.0 { span { title: "Strength", "{(layer.opacity * 100.0).round()}%" } }
+                            if !layer.blend.is_empty() { span { title: "Blend", "{layer.blend}" } }
+                        }
+                    }
+                    if chosen {
+                    div { class: "comic-edit-layer-more",
                     input { r#type: "range", min: "0", max: "100", value: "{(layer.opacity * 100.0).round()}",
                         title: "Opacity", aria_label: "Opacity of {layer.name}",
                         onclick: move |e: MouseEvent| e.stop_propagation(),
@@ -1606,9 +1635,13 @@ pub fn EditLayers(edit: EditState) -> Element {
                             },
                             Icon { name: "trash-2" } }
                     }
+                    }
+                    }
+                }
+                }
                 }
             }
-            div { class: "comic-edit-layer base", Icon { name: "image" } span { class: "comic-edit-layer-name", "Take" } }
+            div { class: "comic-edit-layer base", span { class: "comic-edit-base-icon", Icon { name: "image" } } span { class: "comic-edit-kind" } span { class: "comic-edit-layer-name", "Take" } }
             if on_mask {
                 div { class: "comic-edit-mask-tools",
                     button { r#type: "button", class: "control-btn", "data-edit-cmd": "hide_sel", title: "Hide the selected part of this layer", "Hide selected" }
