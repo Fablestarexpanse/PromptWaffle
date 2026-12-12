@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 const IDEOGRAM_EDIT: &str = include_str!("../assets/ideogram46_lettering.json");
+const FIBO_EDIT: &str = include_str!("../assets/fibo2_edit.json");
 
 /// The models Fix can use.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -22,11 +23,13 @@ pub enum Model {
     Krea,
     /// Redraws the whole square; better at changes that keep the shape.
     Ideogram,
+    /// FIBO 2 Edit Turbo: follows an instruction like Ideogram, in 8 steps.
+    Fibo,
 }
 
 impl Model {
     fn name(self) -> &'static str {
-        match self { Model::Krea => "Krea 2", Model::Ideogram => "Ideogram 4.6" }
+        match self { Model::Krea => "Krea 2", Model::Ideogram => "Ideogram 4.6", Model::Fibo => "FIBO 2 Edit" }
     }
 }
 
@@ -263,6 +266,8 @@ pub struct EditState {
     pub file: Signal<String>,
     /// The redraw models ComfyUI has: (family, file).
     pub installed: Signal<Vec<(&'static str, String)>>,
+    /// The instruction model Remove uses: the last one picked in the list.
+    pub instruct: Signal<Model>,
 }
 
 pub fn use_edit_state() -> EditState {
@@ -277,6 +282,7 @@ pub fn use_edit_state() -> EditState {
         prompt: use_signal(String::new),
         strength: use_signal(|| 100.0),
         model: use_signal(|| Model::Krea),
+        instruct: use_signal(|| Model::Ideogram),
         answers: use_signal(|| 1),
         guide: use_signal(Guide::default),
         guide_strength: use_signal(full),
@@ -725,7 +731,7 @@ fn start_fix(ui: Ui, mut edit: EditState, detail: bool, remove: bool, live: Opti
     let (strength, model, answers) = if detail {
         (DETAIL_STRENGTH, Model::Krea, (*edit.answers.peek()).clamp(1, 8))
     } else if remove {
-        (1.0, Model::Ideogram, (*edit.answers.peek()).clamp(1, 8))
+        (1.0, *edit.instruct.peek(), (*edit.answers.peek()).clamp(1, 8))
     } else if live.is_some() {
         ((*edit.live_strength.peek()).clamp(10.0, 100.0) / 100.0, Model::Krea, 1)
     } else if extend.is_some() {
@@ -736,7 +742,7 @@ fn start_fix(ui: Ui, mut edit: EditState, detail: bool, remove: bool, live: Opti
     let guides = crate::edit_models::family_of(&file).is_some_and(|f| f.guide);
     let guide = if model == Model::Krea && guides && !detail && !remove && live.is_none() && extend.is_none() { *edit.guide.peek() } else { Guide::Off };
     let guide_strength = *edit.guide_strength.peek();
-    let reference = if model == Model::Ideogram && !remove { edit.reference.peek().clone() } else { None };
+    let reference = if model != Model::Krea && !remove { edit.reference.peek().clone() } else { None };
     edit.busy.set(true);
     edit.cancel.set(false);
     edit.status.set(Some(("Preparing the selection…".into(), false)));
@@ -791,11 +797,12 @@ async fn fix(address: String, prompt: &str, strength: f64, (model, file): (Model
     edit.status.set(Some(("Checking ComfyUI for the models…".into(), false)));
     let name = match model {
         Model::Krea => crate::edit_models::family_of(&file).map_or("The model", |f| f.name),
-        Model::Ideogram => model.name(),
+        Model::Ideogram | Model::Fibo => model.name(),
     };
     let graph = match model {
         Model::Krea => { let (a, f) = (address.clone(), file.clone()); blocking(move || crate::edit_models::graph(&a, &f)).await? }
         Model::Ideogram => serde_json::from_str(IDEOGRAM_EDIT).map_err(|e| e.to_string())?,
+        Model::Fibo => serde_json::from_str(FIBO_EDIT).map_err(|e| e.to_string())?,
     };
     let Value::Object(graph) = graph else { return Err("The graph was not an object.".into()) };
     let (graph, missing, reached) = crate::generate::resolve_models(address.clone(), graph).await;
@@ -848,8 +855,12 @@ async fn fix(address: String, prompt: &str, strength: f64, (model, file): (Model
             if let Some(reference) = reference_png {
                 let name = crate::generate::upload_bytes(&a, reference, "image/png", "edit-reference.png")?;
                 workflow["70"] = json!({"class_type": "LoadImage", "inputs": {"image": name}});
-                workflow["59"]["inputs"]["images.image1"] = json!(["70", 0]);
-                workflow["7"]["inputs"]["images.image2"] = json!(["70", 0]);
+                if model == Model::Fibo {
+                    workflow["9"]["inputs"]["images.image_2"] = json!(["70", 0]);
+                } else {
+                    workflow["59"]["inputs"]["images.image1"] = json!(["70", 0]);
+                    workflow["7"]["inputs"]["images.image2"] = json!(["70", 0]);
+                }
             }
         }
         Ok(workflow)
@@ -863,7 +874,7 @@ async fn fix(address: String, prompt: &str, strength: f64, (model, file): (Model
                 run["11"]["inputs"]["seed"] = json!(seed);
             } else {
                 run["11"]["inputs"]["noise_seed"] = json!(seed);
-                run["7"]["inputs"]["seed"] = json!(seed);
+                if model == Model::Ideogram { run["7"]["inputs"]["seed"] = json!(seed) }
             }
             let of = if answers > 1 { format!(" ({} of {answers})", n + 1) } else { String::new() };
             edit.status.set(Some((format!("{name} is working on it{of}…"), false)));
@@ -1062,6 +1073,7 @@ fn redo_layer(ui: Ui, mut edit: EditState, index: usize) {
     change_layers(edit, |l| l[index].visible = false);
     edit.prompt.set(recipe.prompt);
     edit.model.set(recipe.model);
+    if recipe.model != Model::Krea { edit.instruct.set(recipe.model) }
     if let Some(file) = recipe.file.clone() { edit.file.set(file) }
     edit.strength.set(recipe.strength);
     edit.guide.set(recipe.guide);
@@ -1480,8 +1492,10 @@ pub fn EditFix(edit: EditState) -> Element {
     let krea = model() == Model::Krea;
     let mut file = edit.file;
     let installed = edit.installed;
+    let mut instruct = edit.instruct;
     use_hook(move || {
-        let saved = pw_core::state::load_edit_model(&ui.data.peek());
+        let saved = pw_core::state::load_setting(&ui.data.peek(), "editModelFile");
+        if pw_core::state::load_setting(&ui.data.peek(), "editInstructModel") == "fibo" { instruct.set(Model::Fibo) }
         let address = ui.gen.peek().settings.address.clone();
         spawn(async move {
             let Ok(list) = blocking(move || crate::edit_models::installed(&address)).await else { return };
@@ -1496,10 +1510,11 @@ pub fn EditFix(edit: EditState) -> Element {
             installed.set(list);
         });
     });
+    let has_fibo = installed().iter().any(|(fam, _)| *fam == crate::edit_models::INSTRUCT_FIBO);
     // Families in order, each with its files; the chosen file is listed
     // even before ComfyUI has answered.
     let groups: Vec<(&'static str, Vec<String>)> = {
-        let list = installed();
+        let list: Vec<_> = installed().into_iter().filter(|(fam, _)| *fam != crate::edit_models::INSTRUCT_FIBO).collect();
         let mut groups: Vec<(&'static str, Vec<String>)> = Vec::new();
         for (fam, f) in list.iter() {
             match groups.last_mut() { Some((g, fs)) if g == fam => fs.push(f.clone()), _ => groups.push((fam, vec![f.clone()])) }
@@ -1516,12 +1531,17 @@ pub fn EditFix(edit: EditState) -> Element {
             div { class: "comic-edit-fix-head",
                 span { class: "comic-edit-group", "Fix" }
                 select { id: "editModel", class: "comic-input", aria_label: "Model",
-                    title: "Redraw models draw only inside the selection; Fix, Detail, Live and Extend use the one picked here. Ideogram 4.6 follows an instruction instead: it redraws the square round the selection and keeps what it changed, and can follow a reference picture.",
+                    title: "Redraw models draw only inside the selection; Fix, Detail, Live and Extend use the one picked here. Ideogram 4.6 and FIBO 2 Edit follow an instruction instead: they redraw the square round the selection and keep what changed, and can follow a reference picture. FIBO 2 Edit is several times quicker. Remove uses the one picked last.",
                     onchange: move |e| {
                         let v = e.value();
-                        if v == "ideogram" { model.set(Model::Ideogram) } else {
+                        if v == "ideogram" || v == "fibo" {
+                            let m = if v == "fibo" { Model::Fibo } else { Model::Ideogram };
+                            model.set(m);
+                            instruct.set(m);
+                            let _ = pw_core::state::save_setting(&ui.data.peek(), "editInstructModel", &v);
+                        } else {
                             model.set(Model::Krea);
-                            let _ = pw_core::state::save_edit_model(&ui.data.peek(), &v);
+                            let _ = pw_core::state::save_setting(&ui.data.peek(), "editModelFile", &v);
                             file.set(v);
                         }
                     },
@@ -1533,7 +1553,10 @@ pub fn EditFix(edit: EditState) -> Element {
                         }
                     }
                     optgroup { label: "Instruction edit",
-                        option { value: "ideogram", selected: !krea, "Ideogram 4.6" }
+                        option { value: "ideogram", selected: model() == Model::Ideogram, "Ideogram 4.6" }
+                        if has_fibo || model() == Model::Fibo {
+                            option { value: "fibo", selected: model() == Model::Fibo, "FIBO 2 Edit (fast)" }
+                        }
                     }
                 }
             }
@@ -1574,7 +1597,7 @@ pub fn EditFix(edit: EditState) -> Element {
                     button {
                         id: "editRemoveBtn", r#type: "button", class: "control-btn",
                         disabled: !selected,
-                        title: "Take the selected thing out and draw what is behind it. Uses Ideogram 4.6; the prompt is optional (name what to take out, like \"the rubber duck and its splash\").",
+                        title: "Take the selected thing out and draw what is behind it. Uses the instruction model picked last in the Model list (Ideogram 4.6 to start); the prompt is optional (name what to take out, like \"the rubber duck and its splash\").",
                         onclick: move |_| run_remove(ui, edit),
                         "Remove"
                     }
@@ -1638,7 +1661,7 @@ pub fn EditFix(edit: EditState) -> Element {
                             }
                         } else {
                             div { class: "comic-edit-reference", role: "group", aria_label: "Reference picture",
-                                title: "A picture Ideogram is shown beside the page, so what it draws looks like it: a character's sheet, a file, or a selected part of the page.",
+                                title: "A picture the instruction model is shown beside the page, so what it draws looks like it: a character's sheet, a file, or a selected part of the page.",
                                 span { class: "comic-edit-reference-label", "Reference" }
                                 if let (Some(r), Some(src)) = (reference(), reference_src()) {
                                     img { class: "comic-edit-reference-thumb", src: "{src}", alt: "{r.name}", title: "{r.name}" }
@@ -1715,7 +1738,8 @@ fn EditTry(edit: EditState) -> Element {
                     title: "More answers to the same prompt, on the selection as it is now",
                     onclick: {
                         let (prompt, detail, remove, live, extend, file) = (first.prompt.clone(), first.detail, first.remove, first.live.then_some(first.place), first.extend, first.file.clone());
-                        move |_| { let mut edit = edit; edit.prompt.set(prompt.clone()); if let Some(f) = file.clone() { edit.file.set(f) } if detail { run_detail(ui, edit) } else if remove { run_remove(ui, edit) } else if let Some(place) = live { run_live(ui, edit, place) } else if let Some(x) = extend { edit.extend.set(x); run_extend(ui, edit) } else { run_fix(ui, edit) } }
+                        let made_by = first.model;
+                        move |_| { let mut edit = edit; edit.prompt.set(prompt.clone()); if made_by != Model::Krea { edit.instruct.set(made_by) } if let Some(f) = file.clone() { edit.file.set(f) } if detail { run_detail(ui, edit) } else if remove { run_remove(ui, edit) } else if let Some(place) = live { run_live(ui, edit, place) } else if let Some(x) = extend { edit.extend.set(x); run_extend(ui, edit) } else { run_fix(ui, edit) } }
                     },
                     "Again" }
                 button { id: "editTryDrop", r#type: "button", class: "control-btn comic-icon-btn", title: "Throw these answers away", aria_label: "Throw this Try away",
