@@ -11094,3 +11094,33 @@ button.comic-page-entry:hover,
   .comic-edit-toolgroup .comic-edit-group { display: none; }
   .comic-edit-tools { gap: 6px; }
 }
+
+/* Comic Edit: compact layer rows (audit E). One 34 px row each: eye, a
+   chip for the kind, name, marks (mask, strength, blend), lock. The
+   chosen layer opens to show its slider, blend and buttons. */
+.comic-edit-layer {
+  --kind: #6b7280; grid-template-columns: 24px 9px minmax(0, 1fr) auto 24px; column-gap: 5px; row-gap: 4px;
+  align-items: center; min-height: 34px; padding: 2px 4px; box-sizing: border-box;
+}
+.comic-edit-layer.fix { --kind: #a78bfa; }
+.comic-edit-layer.detail { --kind: #2dd4bf; }
+.comic-edit-layer.paint { --kind: #fb923c; }
+.comic-edit-kind { width: 9px; height: 9px; border-radius: 3px; background: var(--kind); }
+.comic-edit-layer .comic-edit-layer-name, .comic-edit-layer .comic-edit-rename { grid-column: 3; font-size: 0.82rem; }
+.comic-edit-layer .comic-edit-rename { grid-column: 3 / 5; }
+.comic-edit-layer-marks { grid-column: 4; display: flex; align-items: center; gap: 5px; font-size: 0.7rem; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.comic-edit-mask-mark { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid currentColor; background: linear-gradient(90deg, currentColor 50%, transparent 50%); box-sizing: border-box; }
+.comic-edit-layer > .comic-edit-eye:last-of-type { grid-column: 5; }
+.comic-edit-layer.active { border-color: var(--kind); background: color-mix(in srgb, var(--kind) 12%, transparent); }
+.comic-edit-layer-more { grid-column: 1 / -1; display: grid; gap: 4px; padding: 2px 0 2px; }
+.comic-edit-layer-more input[type=range] { width: 100%; margin: 0; accent-color: var(--kind); }
+.comic-edit-layer-more .comic-edit-blend { height: 24px; font-size: 0.74rem; padding: 1px 4px; }
+.comic-edit-layer-more .comic-edit-layer-tools { display: flex; align-items: center; }
+.comic-edit-layer.base .comic-edit-base-icon { display: grid; place-items: center; }
+.comic-edit-layer.base .comic-edit-base-icon svg { width: 15px; height: 15px; }
+.comic-edit-layer > :not(.comic-edit-layer-more) { grid-row: 1; }
+.comic-edit-layer { flex: none; }
+.comic-edit-layer.marks { --kind: #f87171; }
+.comic-edit-layer > .comic-edit-layer-name { line-height: 24px; align-self: center; }
+.comic-edit-layer-marks span[title="Blend"] { text-transform: capitalize; }
+.comic-edit-layer > .comic-edit-eye { margin: 0; }
