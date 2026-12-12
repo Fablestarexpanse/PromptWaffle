@@ -185,3 +185,28 @@ fn settings_dialog_choices_are_kept_and_change_a_new_comics_first_page() {
     save_app_settings(data, &AppSettings { page_format: "Poster".into() }).unwrap();
     assert_eq!(pw_core::comic::first_layout(data).width, usual.width);
 }
+
+#[test]
+fn dragged_pane_widths_are_kept_and_junk_is_refused() {
+    use pw_core::state::{load_layout, save_layout, load_app_settings, save_app_settings, AppSettings};
+    use serde_json::{json, Map, Value};
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path();
+    assert!(load_layout(data).is_empty());
+    save_app_settings(data, &AppSettings { page_format: "Square".into() }).unwrap();
+    let mut widths = Map::new();
+    widths.insert("pages".into(), json!(210));
+    widths.insert("inspector".into(), json!(14));
+    widths.insert("editSide".into(), json!("wide"));
+    widths.insert("assistant".into(), json!(-5));
+    widths.insert("other".into(), json!(300));
+    save_layout(data, &widths).unwrap();
+    let back = load_layout(data);
+    assert_eq!(back.get("pages"), Some(&json!(210)));
+    assert_eq!(back.get("inspector"), Some(&json!(14)));
+    assert_eq!(back.len(), 2, "text, negative and unknown widths are dropped: {back:?}");
+    // Leaving a key out puts that pane back to its usual width.
+    save_layout(data, &Map::from_iter([("inspector".to_string(), Value::from(400))])).unwrap();
+    assert_eq!(load_layout(data), Map::from_iter([("inspector".to_string(), Value::from(400))]));
+    assert_eq!(load_app_settings(data).page_format, "Square");
+}

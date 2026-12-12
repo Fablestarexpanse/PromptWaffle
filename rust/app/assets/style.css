@@ -8365,7 +8365,7 @@ mark.search-hit {
   min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template: minmax(0, 1fr) / clamp(122px, 12%, 164px) minmax(0, 1fr) clamp(340px, 30%, 460px);
+  grid-template: minmax(0, 1fr) / var(--pw-pages, clamp(122px, 12%, 164px)) minmax(0, 1fr) var(--pw-inspector, clamp(340px, 30%, 460px));
   background: var(--bg-app);
 }
 .comic-run-toolbar {
@@ -9456,7 +9456,7 @@ button.comic-page-entry:hover,
 }
 @media (max-width: 1100px) {
   .comic-pane {
-    grid-template-columns: 130px minmax(0, 1fr) clamp(300px, 36%, 380px);
+    grid-template-columns: var(--pw-pages, 130px) minmax(0, 1fr) var(--pw-inspector, clamp(300px, 36%, 380px));
   }
   .comic-page-thumb { flex-basis: 23px; width: 23px; height: 35px; }
 }
@@ -10557,7 +10557,7 @@ button.comic-page-entry:hover,
 .board-layout.comic-view > .assistant-panel > * { direction: ltr; }
 .board-layout.comic-view > .generate-panel:not(.assistant-panel) { z-index: 5; }
 .comic-view:has(> .assistant-panel) .comic-pane {
-  grid-template-columns: minmax(95px, 13%) minmax(0, 1fr) minmax(220px, 29%);
+  grid-template-columns: var(--pw-pages, clamp(122px, 11%, 164px)) minmax(0, 1fr) var(--pw-inspector, clamp(260px, 26%, 400px));
 }
 .comic-pane:has(.in-style-lab) .comic-inspector { display: none; }
 .comic-workspace.in-style-lab {
@@ -10953,9 +10953,9 @@ button.comic-page-entry:hover,
 .comic-pane.edit-wide .comic-inspector { display: none; }
 .comic-pane.edit-wide .comic-workspace { grid-column: 2 / -1; }
 /* Comic Edit: the right column, Fix over Layers. */
-.comic-stage-fit:has(.comic-edit-side) { padding-right: 282px; }
+.comic-stage-fit:has(.comic-edit-side) { padding-right: calc(var(--pw-edit-side, 258px) + 24px); }
 .comic-edit-side {
-  position: absolute; right: 12px; top: 12px; bottom: 12px; z-index: 3; width: 258px;
+  position: absolute; right: 12px; top: 12px; bottom: 12px; z-index: 3; width: var(--pw-edit-side, 258px);
   display: flex; flex-direction: column; gap: 8px; min-height: 0;
 }
 .comic-edit-side .comic-edit-layers { position: static; width: auto; flex: 1 1 auto; min-height: 120px; max-height: none; overflow-y: auto; }
@@ -11054,3 +11054,21 @@ button.comic-page-entry:hover,
 .comic-edit-options { flex-wrap: nowrap; min-width: 0; }
 .comic-edit-options .comic-readout { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .comic-edit-modes .control-btn svg { width: 25px; height: 20px; }
+
+/* Drag handles between panes (assets/splits.js): a thin line that shows on hover. */
+.comic-pane, .comic-pages, .comic-inspector { position: relative; }
+.pw-split { position: absolute; top: 0; bottom: 0; width: 9px; z-index: 6; cursor: col-resize; touch-action: none; }
+.pw-split::after { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: transparent; transition: background .12s; }
+.pw-split:hover::after, .pw-splitting .pw-split::after { background: var(--accent-primary, #5d5cf0); width: 2px; left: 3px; }
+.comic-pages > .pw-split { right: -5px; }
+.comic-inspector > .pw-split, .comic-edit-side > .pw-split { left: -5px; }
+.comic-edit-side > .pw-split { left: -12px; }
+.pw-split-assistant { right: -5px; display: none; }
+.comic-view:has(> .assistant-panel) .pw-split-assistant { display: block; }
+.board-layout.comic-view > .assistant-panel { width: var(--pw-assistant, 400px); box-sizing: border-box; }
+.pw-splitting, .pw-splitting * { cursor: col-resize !important; user-select: none !important; }
+/* Shut to a strip: only the handle shows; drag it to open. */
+[data-pages-shut] .comic-pages > :not(.pw-split), [data-inspector-shut] .comic-inspector > :not(.pw-split) { visibility: hidden; }
+[data-pages-shut] .comic-pages, [data-inspector-shut] .comic-inspector { overflow: hidden; padding: 0; min-width: 0; background: var(--bg-panel); }
+[data-pages-shut] .comic-pages > .pw-split, [data-inspector-shut] .comic-inspector > .pw-split { left: 0; right: 0; width: auto; }
+[data-pages-shut] .comic-pages > .pw-split::after, [data-inspector-shut] .comic-inspector > .pw-split::after { left: 6px; width: 2px; background: var(--border-medium); }
