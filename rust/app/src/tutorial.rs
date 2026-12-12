@@ -197,8 +197,9 @@ pub fn Tutorial(shown: bool) -> Element {
                     "Close" | "ClosePanel" | "CloseTyping" => close_top(ui, key.as_str()),
                     "Copy" => crate::board::click("copyCompiledBtn"),
                     // In the Comic view the keys undo the open page, not the board.
-                    "Undo" if *ui.comic_view.peek() => { document::eval("document.getElementById('comicUndoBtn')?.click()"); }
-                    "Redo" if *ui.comic_view.peek() => { document::eval("document.getElementById('comicRedoBtn')?.click()"); }
+                    // In its Edit tab they undo the selection, painting and masks there.
+                    "Undo" if *ui.comic_view.peek() => { document::eval("const e = document.getElementById('comicEditLayer'); e?.editCommand ? e.editCommand('undo') : document.getElementById('comicUndoBtn')?.click()"); }
+                    "Redo" if *ui.comic_view.peek() => { document::eval("const e = document.getElementById('comicEditLayer'); e?.editCommand ? e.editCommand('redo') : document.getElementById('comicRedoBtn')?.click()"); }
                     "Undo" => crate::board::undo(ui),
                     "Redo" => crate::board::redo(ui),
                     "NewSnippet" => {

@@ -16,7 +16,8 @@ const KREA_INPAINT: &str = include_str!("../assets/krea2_inpaint.json");
 const IDEOGRAM_EDIT: &str = include_str!("../assets/ideogram46_lettering.json");
 
 /// The models Fix can use.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Model {
     /// True inpainting: only the selection is drawn. Quick and free with shapes.
     Krea,
@@ -28,6 +29,19 @@ impl Model {
     fn name(self) -> &'static str {
         match self { Model::Krea => "Krea 2", Model::Ideogram => "Ideogram 4.6" }
     }
+}
+
+/// What a Krea 2 Fix keeps from the picture under the selection, through a
+/// Krea 2 Control LoRA (node pack facok/comfyui-krea2-controlnet).
+#[derive(Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Guide {
+    #[default]
+    Off,
+    /// The depth of what is there: shapes and distances stay.
+    Depth,
+    /// The edges of what is there (Canny): outlines stay.
+    Lines,
 }
 
 const START_EDIT: &str = concat!(
@@ -63,7 +77,38 @@ pub struct EditLayer {
     pub name: String,
     pub visible: bool,
     pub opacity: f32,
+    /// Whether the layer has a mask (`<id>-mask.png`, white = shown).
+    #[serde(default)]
+    pub mask: bool,
+    /// A locked layer is not painted on, masked or merged into.
+    #[serde(default)]
+    pub locked: bool,
+    /// How it mixes with what is under it: a canvas blend name, "" = normal.
+    #[serde(default)]
+    pub blend: String,
+    /// How a kept result was made, so it can be made again on the page as
+    /// it is now; its selection is `<id>-sel.png`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipe: Option<Recipe>,
 }
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct Recipe {
+    pub prompt: String,
+    pub model: Model,
+    pub strength: f64,
+    #[serde(default)]
+    pub guide: Guide,
+}
+
+/// A selection kept with the take (`sel-NNNN.png`).
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct SavedSelection {
+    pub id: String,
+    pub name: String,
+}
+
+const BLENDS: [(&str, &str); 6] = [("", "Normal"), ("multiply", "Multiply"), ("screen", "Screen"), ("overlay", "Overlay"), ("darken", "Darken"), ("lighten", "Lighten")];
 
 /// A model's answer, not yet kept: shown in the results strip.
 #[derive(Clone, PartialEq)]
@@ -73,6 +118,11 @@ pub struct FixResult {
     pub seed: u64,
     /// The full-page layer, as a PNG data URL.
     pub src: String,
+    /// The selection it was made for, as a PNG data URL.
+    pub sel: String,
+    pub model: Model,
+    pub strength: f64,
+    pub guide: Guide,
     /// The changed square, small.
     pub thumb: String,
 }
@@ -101,6 +151,20 @@ pub struct EditState {
     pub status: Signal<Option<(String, bool)>>,
     pub busy: Signal<bool>,
     pub target: Signal<Option<Target>>,
+    /// The layer painting goes on, and whether on its mask.
+    pub active: Signal<Option<(String, bool)>>,
+    /// What Fix will ask for.
+    pub prompt: Signal<String>,
+    pub strength: Signal<f64>,
+    pub model: Signal<Model>,
+    pub answers: Signal<usize>,
+    pub guide: Signal<Guide>,
+    /// Set by Cancel; the running Fix stops at its next look at ComfyUI.
+    pub cancel: Signal<bool>,
+    pub selections: Signal<Vec<SavedSelection>>,
+    /// The layer row being dragged, and the one being renamed.
+    drag: Signal<Option<usize>>,
+    renaming: Signal<Option<String>>,
     runs: Signal<usize>,
 }
 
@@ -112,6 +176,16 @@ pub fn use_edit_state() -> EditState {
         status: use_signal(|| None),
         busy: use_signal(|| false),
         target: use_signal(|| None),
+        active: use_signal(|| None),
+        prompt: use_signal(String::new),
+        strength: use_signal(|| 100.0),
+        model: use_signal(|| Model::Krea),
+        answers: use_signal(|| 1),
+        guide: use_signal(Guide::default),
+        cancel: use_signal(|| false),
+        selections: use_signal(Vec::new),
+        drag: use_signal(|| None),
+        renaming: use_signal(|| None),
         runs: use_signal(|| 0),
     }
 }
@@ -151,10 +225,13 @@ fn from_data_url(url: &str) -> Option<Vec<u8>> {
 /// picture it does not have yet.
 fn layer_list(target: &Target, layers: &[EditLayer], with_pictures: &[String]) -> Value {
     Value::Array(layers.iter().map(|layer| {
-        let mut item = json!({"id": layer.id, "visible": layer.visible, "opacity": layer.opacity});
+        let mut item = json!({"id": layer.id, "visible": layer.visible, "opacity": layer.opacity, "mask": layer.mask, "locked": layer.locked, "blend": layer.blend});
         if with_pictures.contains(&layer.id) {
             if let Ok(bytes) = std::fs::read(target.folder().join(format!("{}.png", layer.id))) {
                 item["src"] = Value::String(data_url(&bytes));
+            }
+            if let Some(bytes) = std::fs::read(target.folder().join(format!("{}-mask.png", layer.id))).ok().filter(|_| layer.mask) {
+                item["maskSrc"] = Value::String(data_url(&bytes));
             }
         }
         item
@@ -171,6 +248,140 @@ fn preview(src: Option<String>) {
     let _ = eval.send(src);
 }
 
+fn read_selections(target: &Target) -> Vec<SavedSelection> {
+    std::fs::read_to_string(target.folder().join("selections.json")).ok()
+        .and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+/// Keep the selection with the take, as `sel-NNNN.png`.
+fn save_selection(mut edit: EditState) {
+    let Some(target) = edit.target.peek().clone() else { return };
+    spawn(async move {
+        let mut ask = document::eval(r#"dioxus.send(document.getElementById("comicEditLayer")?.editMaskPng() ?? null);"#);
+        let Some(bytes) = ask.recv::<Option<String>>().await.ok().flatten().as_deref().and_then(from_data_url) else { return };
+        let mut list = edit.selections.peek().clone();
+        let next = list.iter().filter_map(|s| s.id.strip_prefix("sel-")?.parse::<u32>().ok()).max().unwrap_or(0) + 1;
+        let id = format!("sel-{next:04}");
+        list.push(SavedSelection { id: id.clone(), name: format!("Selection {next}") });
+        let folder = target.folder();
+        let saved = std::fs::create_dir_all(&folder)
+            .and_then(|_| std::fs::write(folder.join(format!("{id}.png")), bytes))
+            .and_then(|_| std::fs::write(folder.join("selections.json"), serde_json::to_string_pretty(&list).unwrap_or_default()));
+        match saved {
+            Ok(()) => { edit.selections.set(list); edit.status.set(Some((format!("Kept as Selection {next}."), false))); }
+            Err(e) => edit.status.set(Some((format!("Could not keep the selection: {e}"), true))),
+        }
+    });
+}
+
+fn load_selection(edit: EditState, id: &str) {
+    let Some(target) = edit.target.peek().clone() else { return };
+    if !id.starts_with("sel-") || !valid_layer_id(&id.replacen("sel-", "layer-", 1)) { return; }
+    let Ok(bytes) = std::fs::read(target.folder().join(format!("{id}.png"))) else { return };
+    let load = document::eval(r#"const src = await dioxus.recv(); document.getElementById("comicEditLayer")?.editLoadSel(src);"#);
+    let _ = load.send(data_url(&bytes));
+}
+
+fn forget_selection(mut edit: EditState, id: &str) {
+    let Some(target) = edit.target.peek().clone() else { return };
+    let mut list = edit.selections.peek().clone();
+    list.retain(|s| s.id != id);
+    let folder = target.folder();
+    let _ = std::fs::remove_file(folder.join(format!("{id}.png")));
+    let _ = std::fs::write(folder.join("selections.json"), serde_json::to_string_pretty(&list).unwrap_or_default());
+    edit.selections.set(list);
+}
+
+/// A copy of a layer, mask and all, just above it.
+fn duplicate_layer(mut edit: EditState, index: usize) {
+    let Some(target) = edit.target.peek().clone() else { return };
+    let mut layers = edit.layers.peek().clone();
+    let Some(layer) = layers.get(index).cloned() else { return };
+    let id = next_layer_id(&layers);
+    let folder = target.folder();
+    let copied = std::fs::copy(folder.join(format!("{}.png", layer.id)), folder.join(format!("{id}.png")))
+        .and_then(|_| if layer.mask { std::fs::copy(folder.join(format!("{}-mask.png", layer.id)), folder.join(format!("{id}-mask.png"))).map(|_| ()) } else { Ok(()) })
+        .and_then(|_| match std::fs::copy(folder.join(format!("{}-sel.png", layer.id)), folder.join(format!("{id}-sel.png"))) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        });
+    if let Err(e) = copied {
+        edit.status.set(Some((format!("Could not copy the layer: {e}"), true)));
+        return;
+    }
+    layers.insert(index + 1, EditLayer { id: id.clone(), name: format!("{} copy", layer.name), locked: false, ..layer });
+    if let Err(e) = write_layers(&target, &layers) {
+        edit.status.set(Some((e, true)));
+        return;
+    }
+    show_layers(layer_list(&target, &layers, &[id]));
+    edit.layers.set(layers);
+}
+
+/// Merge a layer into the one under it; the lower one keeps its name.
+fn merge_down(mut edit: EditState, index: usize) {
+    let Some(target) = edit.target.peek().clone() else { return };
+    let layers = edit.layers.peek().clone();
+    if index == 0 || index >= layers.len() { return; }
+    let (upper, lower) = (layers[index].clone(), layers[index - 1].clone());
+    if lower.locked {
+        edit.status.set(Some((format!("{} is locked.", lower.name), true)));
+        return;
+    }
+    spawn(async move {
+        let mut merge = document::eval(r#"const [u, l] = await dioxus.recv(); dioxus.send(document.getElementById("comicEditLayer")?.editMerge(u, l) ?? false);"#);
+        let _ = merge.send((&upper.id, &lower.id));
+        if !matches!(merge.recv::<bool>().await, Ok(true)) { return; }
+        let folder = target.folder();
+        for file in [format!("{}.png", upper.id), format!("{}-mask.png", upper.id), format!("{}-sel.png", upper.id), format!("{}-mask.png", lower.id)] {
+            let _ = std::fs::remove_file(folder.join(file));
+        }
+        if edit.active.peek().as_ref().is_some_and(|(a, _)| *a == upper.id) { set_active(edit, Some((lower.id.clone(), false))); }
+        change_layers(edit, |l| {
+            l.remove(index);
+            let low = &mut l[index - 1];
+            (low.mask, low.opacity, low.recipe) = (false, 1.0, None);
+        });
+    });
+}
+
+/// Tell the canvas which layer (or mask) painting goes on.
+fn set_active(mut edit: EditState, active: Option<(String, bool)>) {
+    let eval = document::eval(r#"const [id, mask] = await dioxus.recv(); document.getElementById("comicEditLayer")?.editTarget(id, mask);"#);
+    let _ = eval.send(active.clone().unwrap_or_default());
+    edit.active.set(active);
+    edit.status.set(None);
+}
+
+/// Write a layer or its mask as the canvas now has it.
+fn save_layer_picture(mut edit: EditState, id: String, mask: bool) {
+    let Some(target) = edit.target.peek().clone() else { return };
+    if !valid_layer_id(&id) {
+        return;
+    }
+    spawn(async move {
+        let mut ask = document::eval(r#"const [id, mask] = await dioxus.recv(); dioxus.send(document.getElementById("comicEditLayer")?.editLayerPng(id, mask) ?? null);"#);
+        let _ = ask.send((&id, mask));
+        let picture: Option<String> = ask.recv().await.ok().flatten();
+        let Some(bytes) = picture.as_deref().and_then(from_data_url) else { return };
+        let folder = target.folder();
+        let file = folder.join(if mask { format!("{id}-mask.png") } else { format!("{id}.png") });
+        if let Err(e) = std::fs::create_dir_all(&folder).and_then(|_| std::fs::write(file, bytes)) {
+            edit.status.set(Some((format!("Could not save the layer: {e}"), true)));
+        }
+    });
+}
+
+/// A new empty layer on top, to paint on.
+fn new_paint_layer(edit: EditState) {
+    let layers = edit.layers.peek().clone();
+    let next = layers.iter().filter_map(|l| l.id.strip_prefix("layer-")?.parse::<u32>().ok()).max().unwrap_or(0) + 1;
+    let id = format!("layer-{next:04}");
+    let paints = layers.iter().filter(|l| l.name.starts_with("Paint ")).count() + 1;
+    change_layers(edit, |l| l.push(EditLayer { id: id.clone(), name: format!("Paint {paints}"), visible: true, opacity: 1.0, mask: false, locked: false, blend: String::new(), recipe: None }));
+    set_active(edit, Some((id, false)));
+}
+
 /// Save a changed layer list and show it.
 fn change_layers(mut edit: EditState, change: impl FnOnce(&mut Vec<EditLayer>)) {
     let Some(target) = edit.target.peek().clone() else { return };
@@ -184,21 +395,35 @@ fn change_layers(mut edit: EditState, change: impl FnOnce(&mut Vec<EditLayer>)) 
     edit.layers.set(layers);
 }
 
-/// Keep a result as the top layer.
+fn next_layer_id(layers: &[EditLayer]) -> String {
+    let next = layers.iter().filter_map(|l| l.id.strip_prefix("layer-")?.parse::<u32>().ok()).max().unwrap_or(0) + 1;
+    format!("layer-{next:04}")
+}
+
+/// Keep a result as the top layer, with how it was made.
 fn keep(mut edit: EditState, result: FixResult) {
     let Some(target) = edit.target.peek().clone() else { return };
     let Some(bytes) = from_data_url(&result.src) else { return };
     let layers = edit.layers.peek().clone();
-    let next = layers.iter().filter_map(|l| l.id.strip_prefix("layer-")?.parse::<u32>().ok()).max().unwrap_or(0) + 1;
-    let id = format!("layer-{next:04}");
+    let id = next_layer_id(&layers);
     let folder = target.folder();
-    if let Err(e) = std::fs::create_dir_all(&folder).and_then(|_| std::fs::write(folder.join(format!("{id}.png")), bytes)) {
+    let saved = std::fs::create_dir_all(&folder)
+        .and_then(|_| std::fs::write(folder.join(format!("{id}.png")), bytes))
+        .and_then(|_| match from_data_url(&result.sel) {
+            Some(sel) => std::fs::write(folder.join(format!("{id}-sel.png")), sel),
+            None => Ok(()),
+        });
+    if let Err(e) = saved {
         edit.status.set(Some((format!("Could not save the layer: {e}"), true)));
         return;
     }
     let words: String = result.prompt.split_whitespace().take(5).collect::<Vec<_>>().join(" ");
     let mut layers = layers;
-    layers.push(EditLayer { id: id.clone(), name: format!("Fix {}: {words}", result.number), visible: true, opacity: 1.0 });
+    layers.push(EditLayer {
+        id: id.clone(), name: format!("Fix {}: {words}", result.number), visible: true, opacity: 1.0, mask: false,
+        locked: false, blend: String::new(),
+        recipe: Some(Recipe { prompt: result.prompt.clone(), model: result.model, strength: result.strength, guide: result.guide }),
+    });
     if let Err(e) = write_layers(&target, &layers) {
         edit.status.set(Some((e, true)));
         return;
@@ -209,32 +434,33 @@ fn keep(mut edit: EditState, result: FixResult) {
     edit.results.write().retain(|r| r.number != result.number);
 }
 
-/// Change the selected part with Krea 2: the canvas cuts a square round the
-/// selection from what is visible, ComfyUI fills the selection in, and the
-/// canvas pastes the answer back inside the selection as it was.
-pub fn run_fix(ui: Ui, mut edit: EditState, prompt: String, strength: f64, model: Model) {
+/// Change the selected part: the canvas cuts a square round the selection
+/// from what is visible, ComfyUI fills it in once per answer asked for
+/// (each with its own seed), and the canvas pastes each answer back inside
+/// the selection as it was when Fix was pressed.
+pub fn run_fix(ui: Ui, mut edit: EditState) {
     if *edit.busy.peek() || edit.target.peek().is_none() {
         return;
     }
-    let prompt = prompt.trim().to_string();
+    let prompt = edit.prompt.peek().trim().to_string();
     if prompt.is_empty() {
         edit.status.set(Some(("Say what the selected part should become.".into(), true)));
         return;
     }
+    let (strength, model, answers) = (*edit.strength.peek() / 100.0, *edit.model.peek(), (*edit.answers.peek()).clamp(1, 4));
+    let guide = if model == Model::Krea { *edit.guide.peek() } else { Guide::Off };
     edit.busy.set(true);
+    edit.cancel.set(false);
     edit.status.set(Some(("Preparing the selection…".into(), false)));
     let address = ui.gen.peek().settings.address.clone();
     spawn(async move {
         let started = std::time::Instant::now();
-        let seed = crate::generate::random_seed() % (1 << 48);
-        let outcome = fix(address, &prompt, seed, strength, model, edit).await;
+        let outcome = fix(address, &prompt, strength, model, guide, answers, edit).await;
         match outcome {
-            Ok((src, thumb)) => {
-                let number = { let mut runs = edit.runs.write(); *runs += 1; *runs };
-                edit.results.write().push(FixResult { number, prompt, seed, src: src.clone(), thumb });
-                preview(Some(src));
-                edit.status.set(Some((format!("Fix {number} done in {} s. Keep it as a layer, or try again.", started.elapsed().as_secs()), false)));
-            }
+            Ok(0) => {}
+            Ok(n) => edit.status.set(Some((format!(
+                "{n} {} in {} s. Hover to see one on the page; Keep the best as a layer.",
+                if n == 1 { "answer" } else { "answers" }, started.elapsed().as_secs()), false))),
             Err(why) => edit.status.set(Some((why, true))),
         }
         edit.busy.set(false);
@@ -245,7 +471,8 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + 
     tokio::task::spawn_blocking(work).await.unwrap_or_else(|e| Err(e.to_string()))
 }
 
-async fn fix(address: String, prompt: &str, seed: u64, strength: f64, model: Model, mut edit: EditState) -> Result<(String, String), String> {
+/// Run a Fix and put each answer in the results strip as it comes; how many came.
+async fn fix(address: String, prompt: &str, strength: f64, model: Model, guide: Guide, answers: usize, mut edit: EditState) -> Result<usize, String> {
     let mut prepare = document::eval(r#"
         const layer = document.getElementById("comicEditLayer");
         try { dioxus.send(layer.editPrepare()); } catch (e) { dioxus.send({error: e.message || String(e)}); }
@@ -255,6 +482,7 @@ async fn fix(address: String, prompt: &str, seed: u64, strength: f64, model: Mod
         return Err(why.to_string());
     }
     let job = prepared["job"].as_str().unwrap_or_default().to_string();
+    let sel = prepared["sel"].as_str().unwrap_or_default().to_string();
     let image = prepared["image"].as_str().and_then(from_data_url).ok_or("The canvas gave no picture.")?;
     let mask = prepared["mask"].as_str().and_then(from_data_url).ok_or("The canvas gave no mask.")?;
     edit.status.set(Some(("Checking ComfyUI for the models…".into(), false)));
@@ -269,12 +497,14 @@ async fn fix(address: String, prompt: &str, seed: u64, strength: f64, model: Mod
     let mut workflow = Value::Object(graph);
     if model == Model::Krea {
         workflow["5"]["inputs"]["text"] = json!(prompt);
-        workflow["11"]["inputs"]["seed"] = json!(seed);
         workflow["11"]["inputs"]["denoise"] = json!(strength.clamp(0.05, 1.0));
+        if guide != Guide::Off {
+            let a = address.clone();
+            let lora = blocking(move || guide_file(&a, guide)).await?;
+            add_guide(&mut workflow, guide, &lora);
+        }
     } else {
         workflow["5"]["inputs"]["value"] = json!(prompt);
-        workflow["11"]["inputs"]["noise_seed"] = json!(seed);
-        workflow["7"]["inputs"]["seed"] = json!(seed);
         workflow["18"]["inputs"]["filename_prefix"] = json!("promptwaffle/edit");
     }
     edit.status.set(Some(("Sent to ComfyUI…".into(), false)));
@@ -289,24 +519,135 @@ async fn fix(address: String, prompt: &str, seed: u64, strength: f64, model: Mod
         }
         Ok(workflow)
     }).await?;
-    edit.status.set(Some((format!("{} is working on it…", model.name()), false)));
-    let bytes = run_graph(&address, workflow).await?;
-    let mut paste = document::eval(r#"
-        const [job, src, mode] = await dioxus.recv();
-        try { dioxus.send(await document.getElementById("comicEditLayer").editPaste(job, src, mode)); }
-        catch (e) { dioxus.send({error: e.message || String(e)}); }
-    "#);
-    let _ = paste.send((job, data_url(&bytes), if model == Model::Krea { "selection" } else { "changed" }));
-    let pasted: Value = paste.recv().await.map_err(|e| e.to_string())?;
-    match (pasted["layer"].as_str(), pasted["thumb"].as_str()) {
-        (Some(layer), Some(thumb)) => Ok((layer.to_string(), thumb.to_string())),
-        _ => Err(pasted["error"].as_str().unwrap_or("The answer could not be pasted back.").to_string()),
+    let mut done = 0;
+    let outcome = async {
+        for n in 0..answers {
+            let seed = crate::generate::random_seed() % (1 << 48);
+            let mut run = workflow.clone();
+            if model == Model::Krea {
+                run["11"]["inputs"]["seed"] = json!(seed);
+            } else {
+                run["11"]["inputs"]["noise_seed"] = json!(seed);
+                run["7"]["inputs"]["seed"] = json!(seed);
+            }
+            let of = if answers > 1 { format!(" ({} of {answers})", n + 1) } else { String::new() };
+            edit.status.set(Some((format!("{} is working on it{of}…", model.name()), false)));
+            let bytes = run_graph(&address, run, edit).await?;
+            let mut paste = document::eval(r#"
+                const [job, src, mode] = await dioxus.recv();
+                try { dioxus.send(await document.getElementById("comicEditLayer").editPaste(job, src, mode)); }
+                catch (e) { dioxus.send({error: e.message || String(e)}); }
+            "#);
+            let _ = paste.send((&job, data_url(&bytes), if model == Model::Krea { "selection" } else { "changed" }));
+            let pasted: Value = paste.recv().await.map_err(|e| e.to_string())?;
+            let (Some(src), Some(thumb)) = (pasted["layer"].as_str(), pasted["thumb"].as_str()) else {
+                return Err(pasted["error"].as_str().unwrap_or("The answer could not be pasted back.").to_string());
+            };
+            let number = { let mut runs = edit.runs.write(); *runs += 1; *runs };
+            edit.results.write().push(FixResult {
+                number, prompt: prompt.to_string(), seed, src: src.to_string(), thumb: thumb.to_string(),
+                sel: sel.clone(), model, strength: strength * 100.0, guide,
+            });
+            if n == 0 { preview(Some(src.to_string())); }
+            done += 1;
+        }
+        Ok(())
+    }.await;
+    let finished = document::eval(r#"const job = await dioxus.recv(); document.getElementById("comicEditLayer")?.editDone(job);"#);
+    let _ = finished.send(&job);
+    match outcome {
+        Err(why) if why == CANCELLED => {
+            edit.status.set(Some((format!("Cancelled after {done} {}.", if done == 1 { "answer" } else { "answers" }), false)));
+            Ok(0)
+        }
+        Err(why) => Err(why),
+        Ok(()) => Ok(done),
     }
+}
+
+const CANCELLED: &str = "Cancelled.";
+
+/// The Krea 2 Control LoRA in ComfyUI's loras folder for this guide, or why
+/// there is none. Any file with "control" and the guide's word in its name
+/// counts, so new control files work once they are there.
+fn guide_file(address: &str, guide: Guide) -> Result<String, String> {
+    let info = crate::generate::get_json(address, "/object_info/Krea2ControlLoRALoader")?;
+    let Some(files) = info["Krea2ControlLoRALoader"]["input"]["required"]["lora_name"][0].as_array() else {
+        return Err("Guides need the Krea 2 control nodes in ComfyUI: install facok/comfyui-krea2-controlnet and restart ComfyUI.".into());
+    };
+    if guide == Guide::Depth {
+        let depth = crate::generate::get_json(address, "/object_info/DepthAnythingV2Preprocessor")?;
+        if depth.get("DepthAnythingV2Preprocessor").is_none() {
+            return Err("The Depth guide needs the comfyui_controlnet_aux nodes in ComfyUI (Depth Anything V2).".into());
+        }
+    }
+    let words: &[&str] = if guide == Guide::Depth { &["depth"] } else { &["canny", "line"] };
+    files.iter().filter_map(Value::as_str)
+        .find(|f| { let f = f.to_lowercase(); f.contains("control") && words.iter().any(|w| f.contains(w)) })
+        .map(str::to_string)
+        .ok_or_else(|| if guide == Guide::Depth {
+            "ComfyUI has no Krea 2 depth control in its loras folder: put depth-control-lora.safetensors from Patil/Krea-2-depth-controlnet there.".into()
+        } else {
+            "ComfyUI has no Krea 2 lines control in its loras folder: a Krea 2 control LoRA with \"canny\" or \"line\" in its name.".into()
+        })
+}
+
+/// Make the control picture from the crop (node 7), encode it, and put the
+/// Control LoRA between the model and the sampler.
+fn add_guide(workflow: &mut Value, guide: Guide, lora: &str) {
+    workflow["20"] = if guide == Guide::Depth {
+        json!({"class_type": "DepthAnythingV2Preprocessor", "inputs": {"image": ["7", 0], "ckpt_name": "depth_anything_v2_vits.pth", "resolution": 1024}})
+    } else {
+        json!({"class_type": "Canny", "inputs": {"image": ["7", 0], "low_threshold": 0.4, "high_threshold": 0.8}})
+    };
+    let depth = guide == Guide::Depth;
+    workflow["21"] = json!({"class_type": "Krea2ControlImageEncode", "inputs": {
+        "control_image": ["20", 0], "vae": ["3", 0], "resize": "match_latent_size", "upscale_method": "lanczos",
+        "crop": "disabled", "channel_mode": if depth { "grayscale" } else { "rgb" },
+        "normalize": if depth { "per_image_minmax" } else { "none" }, "invert": false,
+        "batch_mode": "independent_images", "latent": ["9", 0]}});
+    workflow["22"] = json!({"class_type": "Krea2ControlLoRALoader", "inputs": {"model": ["1", 0], "lora_name": lora, "strength": 1.0}});
+    workflow["23"] = json!({"class_type": "Krea2ControlApply", "inputs": {"model": ["22", 0], "control_latent": ["21", 0]}});
+    workflow["4"]["inputs"]["model"] = json!(["23", 0]);
+}
+
+/// Stop the running Fix: ComfyUI is told to stop what it is doing.
+fn cancel_fix(ui: Ui, mut edit: EditState) {
+    edit.cancel.set(true);
+    edit.status.set(Some(("Cancelling…".into(), false)));
+    let address = ui.gen.peek().settings.address.clone();
+    spawn(async move {
+        let _ = blocking(move || crate::generate::post_json(&address, "/interrupt", &json!({})).map(|_| ())).await;
+    });
+}
+
+/// Make a kept result again with its prompt and selection, on the page as
+/// it is now: the layer itself is hidden first, so the model sees what is
+/// under it today, not what was under it then.
+fn redo_layer(ui: Ui, mut edit: EditState, index: usize) {
+    let Some(target) = edit.target.peek().clone() else { return };
+    let Some(layer) = edit.layers.peek().get(index).cloned() else { return };
+    let Some(recipe) = layer.recipe.clone() else { return };
+    let Ok(sel) = std::fs::read(target.folder().join(format!("{}-sel.png", layer.id))) else {
+        edit.status.set(Some(("This layer's selection was not kept, so it cannot be redone.".into(), true)));
+        return;
+    };
+    change_layers(edit, |l| l[index].visible = false);
+    edit.prompt.set(recipe.prompt);
+    edit.model.set(recipe.model);
+    edit.strength.set(recipe.strength);
+    edit.guide.set(recipe.guide);
+    spawn(async move {
+        let mut load = document::eval(r#"const src = await dioxus.recv(); await document.getElementById("comicEditLayer")?.editLoadSel(src, "replace"); dioxus.send(true);"#);
+        let _ = load.send(data_url(&sel));
+        let _ = load.recv::<bool>().await;
+        run_fix(ui, edit);
+    });
 }
 
 /// Queue a graph in ComfyUI, wait for it, and fetch the first picture it
 /// saved. A run ComfyUI loses (restart, cleared queue) is an error.
-async fn run_graph(address: &str, workflow: Value) -> Result<Vec<u8>, String> {
+async fn run_graph(address: &str, workflow: Value, edit: EditState) -> Result<Vec<u8>, String> {
     let a = address.to_string();
     let id = blocking(move || {
         let (status, answer) = crate::generate::post_json(&a, "/prompt", &json!({"prompt": workflow, "client_id": "promptwaffle"}))?;
@@ -317,6 +658,11 @@ async fn run_graph(address: &str, workflow: Value) -> Result<Vec<u8>, String> {
     }).await?;
     let images = loop {
         tokio::time::sleep(Duration::from_millis(1000)).await;
+        if *edit.cancel.peek() {
+            let (a, body) = (address.to_string(), json!({"delete": [id.clone()]}));
+            let _ = blocking(move || crate::generate::post_json(&a, "/queue", &body).map(|_| ())).await;
+            return Err(CANCELLED.into());
+        }
         let (a, i) = (address.to_string(), id.clone());
         let (history, queue) = blocking(move || Ok((
             crate::generate::get_json(&a, &format!("/history/{i}"))?,
@@ -381,7 +727,7 @@ fn run_sam(ui: Ui, mut edit: EditState, note: Value) {
                 workflow["2"]["inputs"]["image"] = json!(crate::generate::upload_bytes(&a, image, "image/png", "edit-find.png")?);
                 Ok(workflow)
             }).await?;
-            run_graph(&address, workflow).await
+            run_graph(&address, workflow, edit).await
         }.await;
         match found {
             Ok(mask) => {
@@ -430,14 +776,21 @@ const TOOLS: &[(&str, &[(&str, &str, &str, &str)])] = &[
         ("ellipse", "circle", "Ellipse", "Drag. Hold Shift while dragging for a circle."),
         ("polygon", "triangle", "Polygon", "Click each corner. Click the first point, double-click or press Enter to close; Esc cancels."),
         ("lasso", "edit-3", "Lasso", "Draw round the area; letting go closes it."),
+        ("curve", "git-commit", "Bezier", "Click for a corner, press and drag for a curve. Click the first point, double-click or press Enter to close."),
+        ("magnetic", "link", "Magnetic lasso", "Click points round a shape: the line between them follows its edges. Close as with the polygon."),
+        ("transform", "move", "Move selection", "Drag inside the selection to move it; drag a corner of its box to scale it (Shift keeps its shape)."),
     ]),
-    ("By colour", &[
+    ("By colour (Sample)", &[
         ("wand", "zap", "Magic wand", "Click a colour: selects the touching area within the threshold."),
         ("similar", "droplet", "Similar colour", "Click a colour: selects it everywhere on the page."),
     ]),
-    ("Paint", &[
+    ("Brush select", &[
         ("brush", "edit-2", "Selection brush", "Paint the selection on."),
         ("erase", "delete", "Selection eraser", "Paint the selection off."),
+    ]),
+    ("Paint", &[
+        ("paint", "pen-tool", "Paint", "Paint on the chosen layer in the Colour. On a mask it hides. A selection keeps strokes inside it."),
+        ("rub", "minus-circle", "Eraser", "Rub out the chosen layer. On a mask it shows again."),
     ]),
     ("Comic", &[
         ("panel", "columns", "Panel", "Click a panel: selects it inside its drawn frame."),
@@ -484,7 +837,9 @@ pub fn EditCanvas(plan: ReadSignal<EditPlan>, edit: EditState, target: Target) -
         edit.runs.set(last);
         edit.results.set(Vec::new());
         edit.layers.set(layers);
+        edit.selections.set(read_selections(&target));
         edit.target.set(Some(target));
+        edit.active.set(None);
     });
     use_effect(move || {
         let mut sent = serde_json::to_value(&*plan.read()).unwrap_or_default();
@@ -502,8 +857,14 @@ pub fn EditCanvas(plan: ReadSignal<EditPlan>, edit: EditState, target: Target) -
                 hidden: true,
                 oninput: move |event: FormEvent| {
                     let value = event.value();
-                    if value.starts_with(r#"{"kind":"sam""#) {
-                        if let Ok(request) = serde_json::from_str::<Value>(&value) { run_sam(ui, edit, request); }
+                    if !value.starts_with(r#"{"kind":"selection""#) {
+                        let Ok(note) = serde_json::from_str::<Value>(&value) else { return };
+                        match note["kind"].as_str() {
+                            Some("sam") => run_sam(ui, edit, note),
+                            Some("layer_changed") => save_layer_picture(edit, note["id"].as_str().unwrap_or_default().to_string(), note["mask"] == true),
+                            Some("say") => { let mut edit = edit; edit.status.set(Some((note["text"].as_str().unwrap_or_default().to_string(), true))); }
+                            _ => {}
+                        }
                         return;
                     }
                     if let Ok(report) = serde_json::from_str::<Report>(&value) {
@@ -538,7 +899,9 @@ pub fn EditOptions(edit: EditState) -> Element {
         ("feather", "Feather", "by Amount"),
         ("smooth", "Smooth", ""),
         ("overlay", "Show as mask", "Ctrl+H"),
+        ("from_layer", "From chosen layer", "what it covers"),
     ];
+    let saved = (edit.selections)();
     let s = selection();
     let readout = match s.box_ {
         Some([x0, y0, x1, y1]) => format!("{} × {} px selected", x1 - x0, y1 - y0),
@@ -555,6 +918,12 @@ pub fn EditOptions(edit: EditState) -> Element {
             label { title: "Soft edge given to each new shape, in pixels", "Feather"
                 input { id: "editFeather", class: "comic-input", r#type: "number", min: "0", max: "200", value: "0" }
             }
+            label { title: "What the colour tools read: the page as seen, or only the chosen layer", "Sample"
+                select { id: "editSample", class: "comic-input",
+                    option { value: "page", "Page" }
+                    option { value: "layer", "Chosen layer" }
+                }
+            }
             label { title: "How far a colour may be from the clicked one (0-255), for the colour tools", "Threshold"
                 input { id: "editThreshold", class: "comic-input", r#type: "number", min: "0", max: "255", value: "40" }
             }
@@ -564,16 +933,19 @@ pub fn EditOptions(edit: EditState) -> Element {
             label { title: "What By words looks for, e.g. cat, red mug, the woman's sweater", "Find"
                 input { id: "editWords", class: "comic-input comic-edit-words", r#type: "text", placeholder: "e.g. cat" }
             }
+            label { title: "The colour Paint uses", "Colour"
+                input { id: "editColour", class: "comic-edit-colour", r#type: "color", value: "#1a1a1a" }
+            }
             label { class: "comic-edit-check", title: "Smooth (anti-aliased) edges on shapes",
                 input { id: "editSmooth", r#type: "checkbox", checked: true }
                 "Smooth edges"
             }
             span { class: "comic-edit-spacer" }
             button { r#type: "button", class: "control-btn comic-icon-btn", "data-edit-cmd": "undo",
-                title: "Undo the last selection change", aria_label: "Undo selection", disabled: s.undo == 0,
+                title: "Undo the last selection, paint or mask change", aria_label: "Undo in Edit", disabled: s.undo == 0,
                 Icon { name: "rotate-ccw" } }
             button { r#type: "button", class: "control-btn comic-icon-btn", "data-edit-cmd": "redo",
-                title: "Redo the selection change", aria_label: "Redo selection", disabled: s.redo == 0,
+                title: "Redo", aria_label: "Redo in Edit", disabled: s.redo == 0,
                 Icon { name: "rotate-cw" } }
             details { class: "comic-edit-menu",
                 summary { class: "control-btn", "Select" }
@@ -584,6 +956,19 @@ pub fn EditOptions(edit: EditState) -> Element {
                     for (cmd, name, key) in menu.iter() {
                         button { key: "{cmd}", r#type: "button", role: "menuitem", "data-edit-cmd": *cmd,
                             span { "{name}" } span { class: "comic-edit-key", "{key}" } }
+                    }
+                    button { r#type: "button", role: "menuitem", disabled: s.pixels == 0,
+                        onclick: move |e: MouseEvent| { e.stop_propagation(); save_selection(edit); document::eval("document.querySelector('.comic-edit-menu')?.removeAttribute('open')"); },
+                        span { "Keep selection" } span { class: "comic-edit-key", "with this take" } }
+                    for sel in saved {
+                        div { key: "{sel.id}", class: "comic-edit-saved", role: "menuitem",
+                            button { r#type: "button", title: "Put this selection back (the mode says how it combines)",
+                                onclick: { let id = sel.id.clone(); move |_| { load_selection(edit, &id); document::eval("document.querySelector('.comic-edit-menu')?.removeAttribute('open')"); } },
+                                "{sel.name}" }
+                            button { r#type: "button", class: "comic-icon-btn", title: "Forget this selection", aria_label: "Forget {sel.name}",
+                                onclick: { let id = sel.id.clone(); move |_| forget_selection(edit, &id) },
+                                Icon { name: "x" } }
+                        }
                     }
                 }
             }
@@ -597,9 +982,7 @@ pub fn EditOptions(edit: EditState) -> Element {
 #[component]
 fn EditFix(edit: EditState, selected: bool) -> Element {
     let ui = use_context::<Ui>();
-    let mut prompt = use_signal(String::new);
-    let mut strength = use_signal(|| 100.0_f64);
-    let mut model = use_signal(|| Model::Krea);
+    let (mut prompt, mut strength, mut model, mut answers, mut guide) = (edit.prompt, edit.strength, edit.model, edit.answers, edit.guide);
     let busy = (edit.busy)();
     let results = (edit.results)();
     let status = (edit.status)();
@@ -610,7 +993,7 @@ fn EditFix(edit: EditState, selected: bool) -> Element {
                 placeholder: "What the selected part should become, e.g. a rubber duck",
                 value: "{prompt}",
                 oninput: move |e| prompt.set(e.value()),
-                onkeydown: move |e| if e.key() == Key::Enter && selected && !busy { run_fix(ui, edit, prompt(), strength() / 100.0, model()) },
+                onkeydown: move |e| if e.key() == Key::Enter && selected && !busy { run_fix(ui, edit) },
             }
             label { title: "Krea 2 draws only inside the selection and is quick. Ideogram 4.6 redraws the square round it and keeps what it changed; slower, better at keeping shapes.", "Model"
                 select { id: "editModel", class: "comic-input",
@@ -624,11 +1007,31 @@ fn EditFix(edit: EditState, selected: bool) -> Element {
                     oninput: move |e| if let Ok(v) = e.value().parse::<f64>() { strength.set(v.clamp(5.0, 100.0)) } }
                 "%"
             }
+            label { hidden: model() == Model::Ideogram,
+                title: "Keep the shape of what is there while it is redrawn: Depth keeps shapes and distances, Lines keeps outlines. Needs the Krea 2 control nodes and files in ComfyUI.",
+                "Guide"
+                select { id: "editGuide", class: "comic-input",
+                    onchange: move |e| guide.set(match e.value().as_str() { "depth" => Guide::Depth, "lines" => Guide::Lines, _ => Guide::Off }),
+                    option { value: "off", selected: guide() == Guide::Off, "None" }
+                    option { value: "depth", selected: guide() == Guide::Depth, "Depth" }
+                    option { value: "lines", selected: guide() == Guide::Lines, "Lines" }
+                }
+            }
+            label { title: "How many answers to make, each with its own seed; they come one after another", "Answers"
+                select { id: "editAnswers", class: "comic-input",
+                    onchange: move |e| answers.set(e.value().parse().unwrap_or(1)),
+                    for n in 1..=4usize { option { key: "{n}", value: "{n}", selected: answers() == n, "{n}" } }
+                }
+            }
+            if busy {
+                button { id: "editCancelBtn", r#type: "button", class: "control-btn", disabled: (edit.cancel)(),
+                    title: "Stop this Fix; answers already made stay", onclick: move |_| cancel_fix(ui, edit), "Cancel" }
+            }
             button {
                 id: "editFixBtn", r#type: "button", class: "control-btn primary",
                 disabled: busy || !selected || prompt.read().trim().is_empty(),
                 title: if !selected { "Select a part of the page first" } else { "Change the selected part" },
-                onclick: move |_| run_fix(ui, edit, prompt(), strength() / 100.0, model()),
+                onclick: move |_| run_fix(ui, edit),
                 if busy { "Working…" } else if strength() < 100.0 && model() == Model::Krea { "Refine" } else { "Fix" }
             }
             if let Some((text, failed)) = status {
@@ -654,6 +1057,10 @@ fn EditFix(edit: EditState, selected: bool) -> Element {
             }
         }
     }
+}
+
+fn lock_icon(locked: bool) -> &'static str {
+    if locked { "lock" } else { "unlock" }
 }
 
 fn eye(visible: bool) -> &'static str {
@@ -703,6 +1110,10 @@ pub fn EditLayers(edit: EditState) -> Element {
     let layers = (edit.layers)();
     let count = layers.len();
     let can_take = !(edit.busy)() && layers.iter().any(|l| l.visible && l.opacity > 0.0);
+    let active = (edit.active)();
+    let on_mask = active.as_ref().is_some_and(|(_, mask)| *mask);
+    let (mut drag, mut renaming) = (edit.drag, edit.renaming);
+    let renaming_now = renaming();
     rsx! {
         div { class: "comic-edit-layers", aria_label: "Layers",
             span { class: "comic-edit-group", "Layers" }
@@ -710,27 +1121,93 @@ pub fn EditLayers(edit: EditState) -> Element {
                 p { class: "comic-hint", "Results you keep come here." }
             }
             for (index, layer) in layers.into_iter().enumerate().rev() {
-                div { key: "{layer.id}", class: "comic-edit-layer",
+                div { key: "{layer.id}",
+                    class: if active.as_ref().is_some_and(|(id, _)| *id == layer.id) { "comic-edit-layer active" } else { "comic-edit-layer" },
+                    title: "Click to paint on this layer. Drag to move it.",
+                    draggable: renaming_now.as_deref() != Some(layer.id.as_str()),
+                    ondragstart: move |_| drag.set(Some(index)),
+                    ondragend: move |_| drag.set(None),
+                    ondragover: move |e| e.prevent_default(),
+                    ondrop: move |e| {
+                        e.prevent_default();
+                        if let Some(from) = drag.take().filter(|from| *from != index) {
+                            change_layers(edit, |l| { let moved = l.remove(from); l.insert(index, moved); });
+                        }
+                    },
+                    onclick: { let id = layer.id.clone(); move |_| set_active(edit, Some((id.clone(), false))) },
                     button { r#type: "button", class: "comic-edit-eye", aria_pressed: "{layer.visible}",
                         title: "Show or hide this layer",
-                        onclick: move |_| change_layers(edit, |l| l[index].visible = !l[index].visible),
+                        onclick: move |e: MouseEvent| { e.stop_propagation(); change_layers(edit, |l| l[index].visible = !l[index].visible) },
                         Icon { name: eye(layer.visible) } }
-                    span { class: "comic-edit-layer-name", title: "{layer.name}", "{layer.name}" }
+                    if renaming_now.as_deref() == Some(layer.id.as_str()) {
+                        input { class: "comic-input comic-edit-rename", r#type: "text", value: "{layer.name}", aria_label: "Layer name",
+                            onmounted: move |e| { let el = e.data(); spawn(async move { let _ = el.set_focus(true).await; }); },
+                            onclick: move |e: MouseEvent| e.stop_propagation(),
+                            onkeydown: move |e| if e.key() == Key::Escape { renaming.set(None) },
+                            onchange: move |e| {
+                                let name = e.value().trim().to_string();
+                                if !name.is_empty() { change_layers(edit, |l| l[index].name = name); }
+                                renaming.set(None);
+                            } }
+                    } else {
+                        span { class: "comic-edit-layer-name", title: "{layer.name} (double-click to rename)",
+                            ondoubleclick: { let id = layer.id.clone(); move |e: MouseEvent| { e.stop_propagation(); renaming.set(Some(id.clone())) } },
+                            "{layer.name}" }
+                    }
+                    button { r#type: "button", class: "comic-edit-eye", aria_pressed: "{layer.locked}",
+                        title: if layer.locked { "Locked: no painting, masking or merging into it. Click to unlock." } else { "Lock this layer" },
+                        aria_label: if layer.locked { "Unlock layer" } else { "Lock layer" },
+                        onclick: move |e: MouseEvent| { e.stop_propagation(); change_layers(edit, |l| l[index].locked = !l[index].locked) },
+                        Icon { name: lock_icon(layer.locked) } }
                     input { r#type: "range", min: "0", max: "100", value: "{(layer.opacity * 100.0).round()}",
                         title: "Opacity", aria_label: "Opacity of {layer.name}",
+                        onclick: move |e: MouseEvent| e.stop_propagation(),
                         onchange: move |e| if let Ok(v) = e.value().parse::<f32>() { change_layers(edit, |l| l[index].opacity = (v / 100.0).clamp(0.0, 1.0)) } }
+                    select { class: "comic-input comic-edit-blend", title: "How this layer mixes with what is under it", aria_label: "Blend of {layer.name}",
+                        onclick: move |e: MouseEvent| e.stop_propagation(),
+                        onchange: move |e| { let v = e.value(); change_layers(edit, |l| l[index].blend = v) },
+                        for (value, name) in BLENDS {
+                            option { key: "{value}", value: value, selected: layer.blend == value, "{name}" }
+                        }
+                    }
                     div { class: "comic-edit-layer-tools",
+                        button { r#type: "button", class: "comic-edit-mask-btn", disabled: layer.locked,
+                            aria_pressed: "{active.as_ref().is_some_and(|(id, mask)| *id == layer.id && *mask)}",
+                            title: if layer.mask { "Paint on this layer's mask: Paint hides, Eraser shows" } else { "Add a mask, to hide parts of this layer without rubbing them out" },
+                            onclick: {
+                                let (id, has) = (layer.id.clone(), layer.mask);
+                                move |e: MouseEvent| {
+                                    e.stop_propagation();
+                                    if !has { change_layers(edit, |l| l[index].mask = true); }
+                                    set_active(edit, Some((id.clone(), true)));
+                                }
+                            },
+                            if layer.mask { "Mask" } else { "+ Mask" } }
+                        if layer.recipe.is_some() {
+                            button { r#type: "button", title: "Redo: make this again with its prompt and selection, on the page as it is now (this layer is hidden first)",
+                                aria_label: "Redo on what is visible now", disabled: (edit.busy)(),
+                                onclick: move |e: MouseEvent| { e.stop_propagation(); redo_layer(ui, edit, index) },
+                                Icon { name: "refresh-cw" } }
+                        }
+                        button { r#type: "button", title: "Duplicate this layer", aria_label: "Duplicate layer",
+                            onclick: move |e: MouseEvent| { e.stop_propagation(); duplicate_layer(edit, index) }, Icon { name: "copy" } }
+                        button { r#type: "button", title: "Merge into the layer under it", aria_label: "Merge down", disabled: index == 0,
+                            onclick: move |e: MouseEvent| { e.stop_propagation(); merge_down(edit, index) }, Icon { name: "layers" } }
                         button { r#type: "button", title: "Move up", aria_label: "Move up", disabled: index + 1 == count,
-                            onclick: move |_| change_layers(edit, |l| l.swap(index, index + 1)), Icon { name: "chevron-up" } }
+                            onclick: move |e: MouseEvent| { e.stop_propagation(); change_layers(edit, |l| l.swap(index, index + 1)) }, Icon { name: "chevron-up" } }
                         button { r#type: "button", title: "Move down", aria_label: "Move down", disabled: index == 0,
-                            onclick: move |_| change_layers(edit, |l| l.swap(index, index - 1)), Icon { name: "chevron-down" } }
-                        button { r#type: "button", title: "Delete this layer", aria_label: "Delete layer",
+                            onclick: move |e: MouseEvent| { e.stop_propagation(); change_layers(edit, |l| l.swap(index, index - 1)) }, Icon { name: "chevron-down" } }
+                        button { r#type: "button", title: "Delete this layer", aria_label: "Delete layer", disabled: layer.locked,
                             onclick: {
                                 let id = layer.id.clone();
-                                move |_| {
+                                move |e: MouseEvent| {
+                                    e.stop_propagation();
                                     if let Some(target) = edit.target.peek().as_ref() {
-                                        let _ = std::fs::remove_file(target.folder().join(format!("{id}.png")));
+                                        for file in [format!("{id}.png"), format!("{id}-mask.png"), format!("{id}-sel.png")] {
+                                            let _ = std::fs::remove_file(target.folder().join(file));
+                                        }
                                     }
+                                    if edit.active.peek().as_ref().is_some_and(|(a, _)| *a == id) { set_active(edit, None); }
                                     change_layers(edit, |l| { l.remove(index); });
                                 }
                             },
@@ -739,6 +1216,14 @@ pub fn EditLayers(edit: EditState) -> Element {
                 }
             }
             div { class: "comic-edit-layer base", Icon { name: "image" } span { class: "comic-edit-layer-name", "Take" } }
+            if on_mask {
+                div { class: "comic-edit-mask-tools",
+                    button { r#type: "button", class: "control-btn", "data-edit-cmd": "hide_sel", title: "Hide the selected part of this layer", "Hide selected" }
+                    button { r#type: "button", class: "control-btn", "data-edit-cmd": "show_sel", title: "Show the selected part of this layer again", "Show selected" }
+                }
+            }
+            button { id: "editNewPaintBtn", r#type: "button", class: "control-btn", title: "A new empty layer on top, to paint on",
+                onclick: move |_| new_paint_layer(edit), "New paint layer" }
             button { id: "editMakeTakeBtn", r#type: "button", class: "control-btn", disabled: !can_take,
                 title: "Save the page as you see it as a new take",
                 onclick: move |_| make_take(ui, edit), "Make take" }
