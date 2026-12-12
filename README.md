@@ -51,6 +51,8 @@ The Comic view, with a generated page:
 2. Add **PromptWaffle > PromptWaffle Prompt** to your workflow and connect its `prompt` output to your prompt text input.
 3. Or skip the node: in PromptWaffle click **Generate**, then **Use the open workflow**. It takes the workflow open in the Workflow tab; you do not have to run it first.
 
+The same install brings the nodes the Comic Edit tab's **Guide** uses (PromptWaffle Krea 2 Guide, PromptWaffle Depth); PromptWaffle needs no other node pack.
+
 Details are in the [ComfyUI guide](docs/wiki/ComfyUI.md).
 
 ## User guide

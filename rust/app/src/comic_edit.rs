@@ -32,7 +32,7 @@ impl Model {
 }
 
 /// What a Krea 2 Fix keeps from the picture under the selection, through a
-/// Krea 2 Control LoRA (node pack facok/comfyui-krea2-controlnet).
+/// Krea 2 control file and PromptWaffle's own ComfyUI node (comfyui-node/).
 #[derive(Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Guide {
@@ -500,8 +500,8 @@ async fn fix(address: String, prompt: &str, strength: f64, model: Model, guide: 
         workflow["11"]["inputs"]["denoise"] = json!(strength.clamp(0.05, 1.0));
         if guide != Guide::Off {
             let a = address.clone();
-            let lora = blocking(move || guide_file(&a, guide)).await?;
-            add_guide(&mut workflow, guide, &lora);
+            let found = blocking(move || guide_file(&a, guide)).await?;
+            add_guide(&mut workflow, guide, &found);
         }
     } else {
         workflow["5"]["inputs"]["value"] = json!(prompt);
@@ -567,48 +567,47 @@ async fn fix(address: String, prompt: &str, strength: f64, model: Model, guide: 
 
 const CANCELLED: &str = "Cancelled.";
 
-/// The Krea 2 Control LoRA in ComfyUI's loras folder for this guide, or why
-/// there is none. Any file with "control" and the guide's word in its name
-/// counts, so new control files work once they are there.
-fn guide_file(address: &str, guide: Guide) -> Result<String, String> {
-    let info = crate::generate::get_json(address, "/object_info/Krea2ControlLoRALoader")?;
-    let Some(files) = info["Krea2ControlLoRALoader"]["input"]["required"]["lora_name"][0].as_array() else {
-        return Err("Guides need the Krea 2 control nodes in ComfyUI: install facok/comfyui-krea2-controlnet and restart ComfyUI.".into());
+/// What PromptWaffle's own guide nodes need, found in ComfyUI: the Krea 2
+/// control file (in its loras folder) and, for Depth, the depth model; or
+/// why they are not there. Any control file with "control" and the guide's
+/// word in its name counts, so new ones work once they are there.
+fn guide_file(address: &str, guide: Guide) -> Result<(String, String), String> {
+    let info = crate::generate::get_json(address, "/object_info/PromptWaffleKrea2Guide")?;
+    let Some(files) = info["PromptWaffleKrea2Guide"]["input"]["required"]["control_file"][0].as_array() else {
+        return Err("Guides need PromptWaffle's own ComfyUI nodes: run install-comfyui-node.bat, then restart ComfyUI.".into());
     };
+    let names = |list: &Value| list.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>();
+    let mut depth_model = String::new();
     if guide == Guide::Depth {
-        let depth = crate::generate::get_json(address, "/object_info/DepthAnythingV2Preprocessor")?;
-        if depth.get("DepthAnythingV2Preprocessor").is_none() {
-            return Err("The Depth guide needs the comfyui_controlnet_aux nodes in ComfyUI (Depth Anything V2).".into());
-        }
+        let info = crate::generate::get_json(address, "/object_info/PromptWaffleDepth")?;
+        let models = names(&info["PromptWaffleDepth"]["input"]["required"]["depth_model"][0]);
+        depth_model = models.iter().find(|m| m.to_lowercase().contains("large")).or(models.first()).cloned().ok_or(
+            "The Depth guide needs a Depth Anything V2 model in ComfyUI's models/depth_anything folder: the folder of depth-anything/Depth-Anything-V2-Large-hf from Hugging Face.")?;
     }
     let words: &[&str] = if guide == Guide::Depth { &["depth"] } else { &["canny", "line"] };
-    files.iter().filter_map(Value::as_str)
+    let file = names(&Value::Array(files.clone())).into_iter()
         .find(|f| { let f = f.to_lowercase(); f.contains("control") && words.iter().any(|w| f.contains(w)) })
-        .map(str::to_string)
         .ok_or_else(|| if guide == Guide::Depth {
-            "ComfyUI has no Krea 2 depth control in its loras folder: put depth-control-lora.safetensors from Patil/Krea-2-depth-controlnet there.".into()
+            "ComfyUI has no Krea 2 depth control in its loras folder: put depth-control-lora.safetensors from Patil/Krea-2-depth-controlnet there.".to_string()
         } else {
-            "ComfyUI has no Krea 2 lines control in its loras folder: a Krea 2 control LoRA with \"canny\" or \"line\" in its name.".into()
-        })
+            "ComfyUI has no Krea 2 lines control in its loras folder: a Krea 2 control file with \"canny\" or \"line\" in its name.".to_string()
+        })?;
+    Ok((file, depth_model))
 }
 
-/// Make the control picture from the crop (node 7), encode it, and put the
-/// Control LoRA between the model and the sampler.
-fn add_guide(workflow: &mut Value, guide: Guide, lora: &str) {
-    workflow["20"] = if guide == Guide::Depth {
-        json!({"class_type": "DepthAnythingV2Preprocessor", "inputs": {"image": ["7", 0], "ckpt_name": "depth_anything_v2_vits.pth", "resolution": 1024}})
+/// Make the control picture from the crop (node 7) and put PromptWaffle's
+/// Krea 2 Guide node between the model and the sampler.
+fn add_guide(workflow: &mut Value, guide: Guide, (file, depth_model): &(String, String)) {
+    let depth = guide == Guide::Depth;
+    workflow["20"] = if depth {
+        json!({"class_type": "PromptWaffleDepth", "inputs": {"image": ["7", 0], "depth_model": depth_model}})
     } else {
         json!({"class_type": "Canny", "inputs": {"image": ["7", 0], "low_threshold": 0.4, "high_threshold": 0.8}})
     };
-    let depth = guide == Guide::Depth;
-    workflow["21"] = json!({"class_type": "Krea2ControlImageEncode", "inputs": {
-        "control_image": ["20", 0], "vae": ["3", 0], "resize": "match_latent_size", "upscale_method": "lanczos",
-        "crop": "disabled", "channel_mode": if depth { "grayscale" } else { "rgb" },
-        "normalize": if depth { "per_image_minmax" } else { "none" }, "invert": false,
-        "batch_mode": "independent_images", "latent": ["9", 0]}});
-    workflow["22"] = json!({"class_type": "Krea2ControlLoRALoader", "inputs": {"model": ["1", 0], "lora_name": lora, "strength": 1.0}});
-    workflow["23"] = json!({"class_type": "Krea2ControlApply", "inputs": {"model": ["22", 0], "control_latent": ["21", 0]}});
-    workflow["4"]["inputs"]["model"] = json!(["23", 0]);
+    workflow["21"] = json!({"class_type": "PromptWaffleKrea2Guide", "inputs": {
+        "model": ["1", 0], "vae": ["3", 0], "latent": ["9", 0], "control_image": ["20", 0],
+        "control_file": file, "strength": 1.0, "depth": depth}});
+    workflow["4"]["inputs"]["model"] = json!(["21", 0]);
 }
 
 /// Stop the running Fix: ComfyUI is told to stop what it is doing.
@@ -1008,7 +1007,7 @@ fn EditFix(edit: EditState, selected: bool) -> Element {
                 "%"
             }
             label { hidden: model() == Model::Ideogram,
-                title: "Keep the shape of what is there while it is redrawn: Depth keeps shapes and distances, Lines keeps outlines. Needs the Krea 2 control nodes and files in ComfyUI.",
+                title: "Keep the shape of what is there while it is redrawn: Depth keeps shapes and distances, Lines keeps outlines. Needs PromptWaffle's ComfyUI nodes and a Krea 2 control file.",
                 "Guide"
                 select { id: "editGuide", class: "comic-input",
                     onchange: move |e| guide.set(match e.value().as_str() { "depth" => Guide::Depth, "lines" => Guide::Lines, _ => Guide::Off }),
