@@ -229,7 +229,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let mut final_proof = use_signal(|| false);
     // The Edit tab: select part of a take and change it.
     let mut edit_view = use_signal(|| false);
-    let edit_selection = use_signal(crate::comic_edit::Selection::default);
+    let edit_tab = crate::comic_edit::use_edit_state();
     let mut style_lab = ui.comic_style_lab;
     // The take held on the left while another is looked at beside it.
     let mut compare = use_signal(|| None::<String>);
@@ -1221,7 +1221,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                     }
                     if edit_view() {
                         if image.is_some() {
-                            crate::comic_edit::EditOptions { selection: edit_selection }
+                            crate::comic_edit::EditOptions { edit: edit_tab }
                         } else {
                             p { class: "comic-hint", "Edit needs page art. Generate or import art in Render first." }
                         }
@@ -1353,9 +1353,15 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                                 width: layout.width, height: layout.height,
                                                 panels: layout.panels.iter().map(|p| crate::comic_edit::EditPanel { x: p.x, y: p.y, w: p.w, h: p.h }).collect(),
                                             },
-                                            selection: edit_selection,
+                                            edit: edit_tab,
+                                            target: crate::comic_edit::Target {
+                                                data: scope.peek().clone(),
+                                                page: page_id.peek().clone(),
+                                                render: chosen.map(|r| r.id.clone()).unwrap_or_default(),
+                                            },
                                         }
                                         crate::comic_edit::EditTools {}
+                                        crate::comic_edit::EditLayers { edit: edit_tab }
                                     }
                                 }
                             }

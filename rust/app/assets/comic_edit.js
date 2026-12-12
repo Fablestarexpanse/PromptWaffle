@@ -118,13 +118,28 @@ function startComicEdit(layer, plan) {
     const read = document.createElement("canvas");
     read.width = w; read.height = h;
     const rctx = read.getContext("2d", { willReadFrequently: true });
-    rctx.drawImage(image, 0, 0);
-    const pixels = rctx.getImageData(0, 0, w, h).data;
+    // The colour tools and Panel read what is seen: the take and its layers.
+    let seen = null;
+    const pixels = () => {
+      if (!seen) {
+        rctx.clearRect(0, 0, w, h);
+        rctx.drawImage(image, 0, 0, w, h);
+        rctx.drawImage(comp, 0, 0);
+        seen = rctx.getImageData(0, 0, w, h).data;
+      }
+      return seen;
+    };
     const view = document.createElement("canvas");
     view.width = w; view.height = h;
     view.className = "comic-edit-view";
+    // Under the selection: the edit layers, drawn over the take.
+    const comp = document.createElement("canvas");
+    comp.width = w; comp.height = h;
+    comp.className = "comic-edit-comp";
+    comp.setAttribute("aria-hidden", "true");
     layer.querySelectorAll("canvas").forEach(c => c.remove());
     layer.prepend(view);
+    layer.prepend(comp);
     const ctx = view.getContext("2d");
     const xf = w / plan.width, yf = h / plan.height;
     const state = layer.editState = {
@@ -205,7 +220,7 @@ function startComicEdit(layer, plan) {
         return redraw();
       }
       if (tool === "wand" || tool === "similar") {
-        return apply(editColourSelect(pixels, w, h, Math.floor(x), Math.floor(y), num("editThreshold", 40), tool === "wand"), mode);
+        return apply(editColourSelect(pixels(), w, h, Math.floor(x), Math.floor(y), num("editThreshold", 40), tool === "wand"), mode);
       }
       if (tool === "panel") {
         const f = plan.panels.reduce((best, p) => {
@@ -214,7 +229,7 @@ function startComicEdit(layer, plan) {
           return !best || d < best.d ? { d, cx: px + pw / 2, cy: py + ph / 2 } : best;
         }, null);
         if (!f) return;
-        const [l, t, r, b] = editSnapPanel(pixels, w, h, Math.round(f.cx), Math.round(f.cy));
+        const [l, t, r, b] = editSnapPanel(pixels(), w, h, Math.round(f.cx), Math.round(f.cy));
         return apply(shapeMask(g => g.fillRect(l + 2, t + 2, r - l - 4, b - t - 4)), mode);
       }
       view.setPointerCapture(e.pointerId);
@@ -317,7 +332,90 @@ function startComicEdit(layer, plan) {
         if (cmd) { e.preventDefault(); e.stopPropagation(); layer.editCommand(cmd); }
       }, true);
     }
+    // Layers: [{id, visible, opacity, src?}], bottom first. A picture is
+    // sent once; later lists only say how to show it.
+    const images = layer.editImages ??= new Map();
+    let shown = [], preview = null;
+    const drawComp = () => {
+      seen = null;
+      const g = comp.getContext("2d");
+      g.clearRect(0, 0, w, h);
+      for (const l of shown) {
+        const img = images.get(l.id);
+        if (l.visible && img) { g.globalAlpha = l.opacity; g.drawImage(img, 0, 0, w, h); }
+      }
+      g.globalAlpha = 1;
+      if (preview) g.drawImage(preview, 0, 0, w, h);
+    };
+    const load = src => new Promise((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => fail(new Error("A layer picture would not load")); i.src = src; });
+    layer.editLayers = async list => {
+      for (const l of list) if (l.src) images.set(l.id, await load(l.src));
+      shown = list; drawComp();
+    };
+    layer.editPreview = async src => { preview = src ? await load(src) : null; drawComp(); };
+    // What the model sees: the take with the visible layers, round the
+    // selection. The square is padded as Krita AI Diffusion does it.
+    const bounds = sel => {
+      let x0 = w, y0 = h, x1 = -1, y1 = -1;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (sel[y * w + x] >= 128) {
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      }
+      return x1 < 0 ? null : [x0, y0, x1 + 1, y1 + 1];
+    };
+    const maskCanvas = (mask, size) => {
+      const c = document.createElement("canvas"); c.width = c.height = size;
+      const g = c.getContext("2d"), out = g.createImageData(size, size);
+      for (let i = 0; i < size * size; i++) { out.data[i * 4] = out.data[i * 4 + 1] = out.data[i * 4 + 2] = mask[i]; out.data[i * 4 + 3] = 255; }
+      g.putImageData(out, 0, 0); return c;
+    };
+    const cropMask = (mask, bx, by, side) => {
+      const out = new Uint8Array(side * side);
+      for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) out[y * side + x] = mask[(by + y) * w + bx + x];
+      return out;
+    };
+    const jobs = layer.editJobs ??= new Map();
+    layer.editPrepare = () => {
+      const sel = state.sel, b = bounds(sel);
+      if (!b) throw new Error("Select the part to change first.");
+      const [x0, y0, x1, y1] = b, bw = x1 - x0, bh = y1 - y0;
+      const pad = Math.max(Math.max(w, h) / 16, (bw + bh) / 4);
+      let side = Math.floor(Math.min(Math.min(w, h), Math.max(512, Math.max(bw, bh) + 2 * pad)));
+      side -= side % 16;
+      const cx = (x0 + x1) >> 1, cy = (y0 + y1) >> 1;
+      const bx = Math.min(Math.max(0, cx - (side >> 1)), w - side), by = Math.min(Math.max(0, cy - (side >> 1)), h - side);
+      const full = document.createElement("canvas"); full.width = w; full.height = h;
+      const fg = full.getContext("2d");
+      fg.drawImage(image, 0, 0, w, h); fg.drawImage(comp, 0, 0);
+      const size = 1024, crop = document.createElement("canvas"); crop.width = crop.height = size;
+      const cg = crop.getContext("2d"); cg.imageSmoothingQuality = "high";
+      cg.drawImage(full, bx, by, side, side, 0, 0, size, size);
+      const soft = maskCanvas(cropMask(editFeather(editGrow(sel, w, h, 8), w, h, 6), bx, by, side), side);
+      const m = document.createElement("canvas"); m.width = m.height = size;
+      const mg = m.getContext("2d"); mg.imageSmoothingQuality = "high"; mg.drawImage(soft, 0, 0, size, size);
+      const id = String(Date.now()) + Math.random().toString(16).slice(2, 6);
+      // Pasted back with the selection as it was when Fix was pressed.
+      jobs.set(id, { bx, by, side, alpha: editFeather(editGrow(sel, w, h, 6), w, h, 3) });
+      return { job: id, image: crop.toDataURL("image/png"), mask: m.toDataURL("image/png") };
+    };
+    layer.editPaste = async (id, src) => {
+      const job = jobs.get(id);
+      if (!job) throw new Error("This result's selection is gone.");
+      jobs.delete(id);
+      const img = await load(src);
+      const c = document.createElement("canvas"); c.width = w; c.height = h;
+      const g = c.getContext("2d"); g.imageSmoothingQuality = "high";
+      g.drawImage(img, job.bx, job.by, job.side, job.side);
+      const data = g.getImageData(0, 0, w, h);
+      for (let i = 0; i < w * h; i++) data.data[i * 4 + 3] = Math.min(data.data[i * 4 + 3], job.alpha[i]);
+      g.putImageData(data, 0, 0);
+      // A small picture of the changed square, over what is under it.
+      const t = document.createElement("canvas"); t.width = t.height = 96;
+      const tg = t.getContext("2d"); tg.imageSmoothingQuality = "high";
+      for (const source of [image, comp, c]) tg.drawImage(source, job.bx, job.by, job.side, job.side, 0, 0, 96, 96);
+      return { layer: c.toDataURL("image/png"), thumb: t.toDataURL("image/png") };
+    };
     layer.editTool(state.tool); layer.editMode(state.mode);
+    layer.editLayers(plan.layers || []);
     redraw(); report();
   });
 }
