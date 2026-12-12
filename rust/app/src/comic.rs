@@ -139,6 +139,11 @@ const HANDLES: [(&str, [bool; 4]); 8] = [
 pub fn ComicView() -> Element {
     let mut ui = use_context::<Ui>();
     use_render_assets(ui);
+    // Pane widths dragged earlier (assets/splits.js).
+    use_hook(move || {
+        let eval = document::eval(concat!(include_str!("../assets/splits.js"), "\nstartSplits(await dioxus.recv());"));
+        let _ = eval.send(pw_core::state::load_layout(&ui.data.peek()));
+    });
     let mut project = use_signal(|| comic_projects::active(&ui.data.peek()));
     // A comic made elsewhere (the Assistant's import) asks to be shown.
     use_effect(move || {
@@ -757,7 +762,18 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                     save_page();
                 }
             },
+            textarea { id: "comicSplitsInput", hidden: true, aria_hidden: "true",
+                oninput: move |e| {
+                    let Ok(widths) = serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&e.value()) else { return };
+                    let saved = pw_core::state::save_layout(&ui.data.peek(), &widths);
+                    if let Err(err) = saved {
+                        ui.toast("error", format!("The pane widths could not be saved: {err}"));
+                    }
+                },
+            }
+            div { class: "pw-split pw-split-assistant", "data-split": "assistant", title: "Drag to resize the Assistant; double-click for its usual width" }
             nav { class: "comic-pages", aria_label: "Comic pages",
+                div { class: "pw-split", "data-split": "pages", title: "Drag to resize the pages list, or to the left to shut it; double-click for its usual width" }
                 if importing() {
                     crate::comic_production::ImportScript {
                         library: ui.data.peek().clone(),
@@ -1376,6 +1392,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                         }
                                         crate::comic_edit::EditTools {}
                                         div { class: "comic-edit-side",
+                                            div { class: "pw-split", "data-split": "editSide", title: "Drag to resize Fix and Layers; double-click for the usual width" }
                                             crate::comic_edit::EditFix { edit: edit_tab }
                                             crate::comic_edit::EditLayers { edit: edit_tab }
                                         }
@@ -1569,6 +1586,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                 }
             }
             aside { class: "comic-inspector", aria_label: "Comic inspector",
+                div { class: "pw-split", "data-split": "inspector", title: "Drag to resize the inspector, or to the right to shut it; double-click for its usual width" }
                 div { class: "comic-inspector-tabs", role: "group", aria_label: "Inspector sections",
                     for (tab, label) in [(Inspector::Page, "Page"), (Inspector::Panel, "Panel"), (Inspector::Output, "Output")] {
                         button { key: "{label}", class: "control-btn", aria_pressed: "{inspector() == tab}",

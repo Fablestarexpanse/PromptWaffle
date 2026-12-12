@@ -140,6 +140,29 @@ pub fn save_app_settings(data: &Path, s: &AppSettings) -> std::io::Result<()> {
     save_fields(data, "settings", &[("comicPageFormat", json!(s.page_format))])
 }
 
+/// The widths the panes were dragged to (app-state.json's `layout` object):
+/// `pages`, `inspector`, `editSide`, `assistant`, in pixels; a missing one
+/// keeps its usual width.
+pub fn load_layout(data: &Path) -> Map<String, Value> {
+    Store::read_object(&app_state_path(data)).ok()
+        .and_then(|mut root| root.remove("layout"))
+        .and_then(|v| match v { Value::Object(m) => Some(m), _ => None })
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(k, v)| LAYOUT_KEYS.contains(&k.as_str()) && v.as_f64().is_some_and(|w| (0.0..=4000.0).contains(&w)))
+        .collect()
+}
+
+const LAYOUT_KEYS: [&str; 4] = ["pages", "inspector", "editSide", "assistant"];
+
+/// Keep the dragged widths; a key not in `widths` goes back to its usual width.
+pub fn save_layout(data: &Path, widths: &Map<String, Value>) -> std::io::Result<()> {
+    let fields: Vec<(&str, Value)> = LAYOUT_KEYS.iter()
+        .map(|k| (*k, widths.get(*k).filter(|v| v.as_f64().is_some_and(|w| (0.0..=4000.0).contains(&w))).cloned().unwrap_or(Value::Null)))
+        .collect();
+    save_fields(data, "layout", &fields)
+}
+
 fn save_tutorial(data: &Path, fields: &[(&str, Value)]) -> std::io::Result<()> {
     save_fields(data, "tutorial", fields)
 }
