@@ -129,6 +129,12 @@ fn remove_instruction(words: &str) -> String {
     format!("Remove {what} and show the background behind it. Keep everything else unchanged, same comic art style.")
 }
 
+/// Live's strength to start with, in percent: enough to turn a rough
+/// stroke into drawing, little enough to keep where it was put.
+const LIVE_STRENGTH: f64 = 60.0;
+/// Said to Krea 2 on a Live run with no prompt.
+const LIVE_WORDS: &str = "comic book art, clean black ink lines, flat colours";
+
 fn full() -> f64 { 100.0 }
 
 /// A picture Ideogram is shown beside the page, so what it draws looks
@@ -170,6 +176,8 @@ pub struct FixResult {
     pub reference: Option<Reference>,
     pub detail: bool,
     pub remove: bool,
+    /// Made by Live from a paint stroke; `place` is the area it redrew.
+    pub live: bool,
     /// The changed square, small.
     pub thumb: String,
 }
@@ -218,6 +226,10 @@ pub struct EditState {
     run_seq: Signal<usize>,
     /// The answer shown on the page, by number; None shows the page as it is.
     pub chosen: Signal<Option<usize>>,
+    /// How hard Live redraws a stroke's area, in percent.
+    pub live_strength: Signal<f64>,
+    /// A stroke's area waiting for the Live run in progress to end.
+    live_next: Signal<Option<[f64; 4]>>,
 }
 
 pub fn use_edit_state() -> EditState {
@@ -243,6 +255,8 @@ pub fn use_edit_state() -> EditState {
         runs: use_signal(|| 0),
         run_seq: use_signal(|| 0),
         chosen: use_signal(|| None),
+        live_strength: use_signal(|| LIVE_STRENGTH),
+        live_next: use_signal(|| None),
     }
 }
 
@@ -363,6 +377,8 @@ struct SavedTry {
     detail: bool,
     #[serde(default)]
     remove: bool,
+    #[serde(default)]
+    live: bool,
 }
 
 /// The take's unkept answers, oldest first. One whose picture is missing is left out.
@@ -377,7 +393,7 @@ fn read_tries(target: &Target) -> Vec<FixResult> {
             src: png(format!("{n}.png"))?, sel: png(format!("{n}-sel.png"))?, thumb: png(format!("{n}-thumb.png")).unwrap_or_default(),
             reference: t.reference.and_then(|name| Some(Reference { name, png: std::fs::read(folder.join(format!("{n}-ref.png"))).ok()? })),
             number: n, run: t.run, place: t.place, prompt: t.prompt, seed: t.seed, model: t.model, strength: t.strength,
-            guide: t.guide, guide_strength: t.guide_strength, detail: t.detail, remove: t.remove,
+            guide: t.guide, guide_strength: t.guide_strength, detail: t.detail, remove: t.remove, live: t.live,
         })
     }).collect()
 }
@@ -407,7 +423,7 @@ fn write_tries(target: &Target, results: &[FixResult]) -> Result<(), String> {
     }
     let list: Vec<SavedTry> = results.iter().map(|r| SavedTry {
         number: r.number, run: r.run, place: r.place, prompt: r.prompt.clone(), seed: r.seed, model: r.model, strength: r.strength,
-        guide: r.guide, guide_strength: r.guide_strength, reference: r.reference.as_ref().map(|x| x.name.clone()), detail: r.detail, remove: r.remove,
+        guide: r.guide, guide_strength: r.guide_strength, reference: r.reference.as_ref().map(|x| x.name.clone()), detail: r.detail, remove: r.remove, live: r.live,
     }).collect();
     let text = serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?;
     std::fs::write(folder.join("tries.json"), text).map_err(|e| format!("Could not keep the answers: {e}"))?;
@@ -615,27 +631,46 @@ fn keep(mut edit: EditState, result: FixResult) {
 /// (each with its own seed), and the canvas pastes each answer back inside
 /// the selection as it was when Fix was pressed.
 pub fn run_fix(ui: Ui, edit: EditState) {
-    start_fix(ui, edit, false, false)
+    start_fix(ui, edit, false, false, None)
+}
+
+/// Live: draw a paint stroke's area again from the prompt, as one answer
+/// that replaces the last Live answer. A stroke made while a run is going
+/// waits, its area joined to any other waiting one.
+fn run_live(ui: Ui, mut edit: EditState, place: [f64; 4]) {
+    let join = |p: [f64; 4], q: [f64; 4]| {
+        let (x0, y0) = (p[0].min(q[0]), p[1].min(q[1]));
+        let (x1, y1) = ((p[0] + p[2]).max(q[0] + q[2]), (p[1] + p[3]).max(q[1] + q[3]));
+        [x0, y0, x1 - x0, y1 - y0]
+    };
+    if *edit.busy.peek() {
+        let waiting = *edit.live_next.peek();
+        edit.live_next.set(Some(waiting.map_or(place, |p| join(p, place))));
+        return;
+    }
+    // The answer replaces the last Live one, so it covers that one's area too.
+    let last = edit.results.peek().iter().rev().find(|r| r.live).map(|r| r.place);
+    start_fix(ui, edit, false, false, Some(last.map_or(place, |p| join(p, place))))
 }
 
 /// Take the selected thing out and draw what is behind it, with Ideogram
 /// 4.6. The prompt is optional: it names what to take out.
 pub fn run_remove(ui: Ui, edit: EditState) {
-    start_fix(ui, edit, false, true)
+    start_fix(ui, edit, false, true, None)
 }
 
 /// Draw the selected part again at four times the size and put it back:
 /// finer lines and sharper eyes, same drawing. Always Krea 2, at 25%.
 pub fn run_detail(ui: Ui, edit: EditState) {
-    start_fix(ui, edit, true, false)
+    start_fix(ui, edit, true, false, None)
 }
 
-fn start_fix(ui: Ui, mut edit: EditState, detail: bool, remove: bool) {
+fn start_fix(ui: Ui, mut edit: EditState, detail: bool, remove: bool, live: Option<[f64; 4]>) {
     if *edit.busy.peek() || edit.target.peek().is_none() {
         return;
     }
     let prompt = edit.prompt.peek().trim().to_string();
-    if prompt.is_empty() && !detail && !remove {
+    if prompt.is_empty() && !detail && !remove && live.is_none() {
         edit.status.set(Some(("Say what the selected part should become.".into(), true)));
         return;
     }
@@ -643,10 +678,12 @@ fn start_fix(ui: Ui, mut edit: EditState, detail: bool, remove: bool) {
         (DETAIL_STRENGTH, Model::Krea, (*edit.answers.peek()).clamp(1, 8))
     } else if remove {
         (1.0, Model::Ideogram, (*edit.answers.peek()).clamp(1, 8))
+    } else if live.is_some() {
+        ((*edit.live_strength.peek()).clamp(10.0, 100.0) / 100.0, Model::Krea, 1)
     } else {
         (*edit.strength.peek() / 100.0, *edit.model.peek(), (*edit.answers.peek()).clamp(1, 8))
     };
-    let guide = if model == Model::Krea && !detail && !remove { *edit.guide.peek() } else { Guide::Off };
+    let guide = if model == Model::Krea && !detail && !remove && live.is_none() { *edit.guide.peek() } else { Guide::Off };
     let guide_strength = *edit.guide_strength.peek();
     let reference = if model == Model::Ideogram && !remove { edit.reference.peek().clone() } else { None };
     edit.busy.set(true);
@@ -655,7 +692,12 @@ fn start_fix(ui: Ui, mut edit: EditState, detail: bool, remove: bool) {
     let address = ui.gen.peek().settings.address.clone();
     spawn(async move {
         let started = std::time::Instant::now();
-        let outcome = fix(address, &prompt, strength, model, (guide, guide_strength), reference, (detail, remove), answers, edit).await;
+        let outcome = fix(address, &prompt, strength, model, (guide, guide_strength), reference, (detail, remove, live), answers, edit).await;
+        // One Live answer at a time: the newest replaces the others.
+        if live.is_some() && matches!(outcome, Ok(n) if n > 0) {
+            let newest = *edit.run_seq.peek();
+            edit.results.write().retain(|r| !r.live || r.run == newest);
+        }
         match outcome {
             Ok(0) => {}
             Ok(n) => edit.status.set(Some((format!(
@@ -665,6 +707,8 @@ fn start_fix(ui: Ui, mut edit: EditState, detail: bool, remove: bool) {
             Err(why) => edit.status.set(Some((why, true))),
         }
         edit.busy.set(false);
+        let waiting = edit.live_next.take();
+        if let Some(place) = waiting { run_live(ui, edit, place) }
     });
 }
 
@@ -673,13 +717,13 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + 
 }
 
 /// Run a Fix and put each answer in the results strip as it comes; how many came.
-async fn fix(address: String, prompt: &str, strength: f64, model: Model, (guide, guide_strength): (Guide, f64), reference: Option<Reference>, (detail, remove): (bool, bool), answers: usize, mut edit: EditState) -> Result<usize, String> {
+async fn fix(address: String, prompt: &str, strength: f64, model: Model, (guide, guide_strength): (Guide, f64), reference: Option<Reference>, (detail, remove, live): (bool, bool, Option<[f64; 4]>), answers: usize, mut edit: EditState) -> Result<usize, String> {
     let mut prepare = document::eval(r#"
-        const detail = await dioxus.recv();
+        const [detail, region] = await dioxus.recv();
         const layer = document.getElementById("comicEditLayer");
-        try { dioxus.send(layer.editPrepare(detail)); } catch (e) { dioxus.send({error: e.message || String(e)}); }
+        try { dioxus.send(layer.editPrepare(detail, region)); } catch (e) { dioxus.send({error: e.message || String(e)}); }
     "#);
-    let _ = prepare.send(detail);
+    let _ = prepare.send((detail, live));
     let prepared: Value = prepare.recv().await.map_err(|e| e.to_string())?;
     if let Some(why) = prepared["error"].as_str() {
         return Err(why.to_string());
@@ -705,6 +749,7 @@ async fn fix(address: String, prompt: &str, strength: f64, model: Model, (guide,
     let mut workflow = Value::Object(graph);
     if model == Model::Krea {
         workflow["5"]["inputs"]["text"] = json!(match (detail, prompt.is_empty()) {
+            (false, true) if live.is_some() => LIVE_WORDS.to_string(),
             (false, _) => prompt.to_string(),
             (true, true) => DETAIL_WORDS.to_string(),
             (true, false) => format!("{prompt}, {DETAIL_WORDS}"),
@@ -775,7 +820,7 @@ async fn fix(address: String, prompt: &str, strength: f64, model: Model, (guide,
             let number = { let mut runs = edit.runs.write(); *runs += 1; *runs };
             edit.results.write().push(FixResult {
                 number, run: try_run, place, prompt: prompt.to_string(), seed, src: src.to_string(), thumb: thumb.to_string(),
-                sel: sel.clone(), model, strength: strength * 100.0, guide, guide_strength, reference: reference.clone(), detail, remove,
+                sel: sel.clone(), model, strength: strength * 100.0, guide, guide_strength, reference: reference.clone(), detail, remove, live: live.is_some(),
             });
             if n == 0 { choose(edit, Some(number)); }
             done += 1;
@@ -965,7 +1010,7 @@ fn redo_layer(ui: Ui, mut edit: EditState, index: usize) {
         let mut load = document::eval(r#"const src = await dioxus.recv(); await document.getElementById("comicEditLayer")?.editLoadSel(src, "replace"); dioxus.send(true);"#);
         let _ = load.send(data_url(&sel));
         let _ = load.recv::<bool>().await;
-        start_fix(ui, edit, detail, remove);
+        start_fix(ui, edit, detail, remove, None);
     });
 }
 
@@ -1208,6 +1253,10 @@ pub fn EditCanvas(plan: ReadSignal<EditPlan>, edit: EditState, target: Target) -
                         let Ok(note) = serde_json::from_str::<Value>(&value) else { return };
                         match note["kind"].as_str() {
                             Some("sam") => run_sam(ui, edit, note),
+                            Some("live") => {
+                                let p = |i: usize| note["place"][i].as_f64().unwrap_or_default();
+                                run_live(ui, edit, [p(0), p(1), p(2), p(3)]);
+                            }
                             Some("layer_changed") => save_layer_picture(edit, note["id"].as_str().unwrap_or_default().to_string(), note["mask"] == true),
                             Some("say") => { let mut edit = edit; edit.status.set(Some((note["text"].as_str().unwrap_or_default().to_string(), true))); }
                             _ => {}
@@ -1229,6 +1278,7 @@ pub fn EditCanvas(plan: ReadSignal<EditPlan>, edit: EditState, target: Target) -
 #[component]
 pub fn EditOptions(edit: EditState) -> Element {
     let selection = edit.selection;
+    let live_strength = (edit.live_strength)();
     // Each mode drawn as the old selection (left square) and the new shape
     // (right square), filled where the result is.
     const A: &str = "M1 1h11v9H1z";
@@ -1293,6 +1343,16 @@ pub fn EditOptions(edit: EditState) -> Element {
             }
             label { class: "comic-edit-opt-paint", title: "The colour Paint uses", "Colour"
                 input { id: "editColour", class: "comic-edit-colour", r#type: "color", value: "#1a1a1a" }
+            }
+            label { class: "comic-edit-check comic-edit-opt-paint",
+                title: "Live: each time you let go of a paint stroke, Krea 2 draws the area round it again from the Fix prompt (or as plain comic art with none). The answer waits on the page; Enter keeps it, and the next stroke's answer replaces it.",
+                input { id: "editLive", r#type: "checkbox" }
+                "Live"
+            }
+            label { class: "comic-edit-opt-paint", title: "How much Live redraws: lower keeps more of the strokes as painted", "Strength"
+                input { id: "editLiveStrength", class: "comic-input", r#type: "number", min: "10", max: "100", step: "5", value: "{live_strength}",
+                    oninput: move |e| if let Ok(v) = e.value().parse::<f64>() { let mut s = edit.live_strength; s.set(v.clamp(10.0, 100.0)) } }
+                "%"
             }
             label { class: "comic-edit-check comic-edit-opt-shape", title: "Smooth (anti-aliased) edges on shapes",
                 input { id: "editSmooth", r#type: "checkbox", checked: true }
@@ -1484,16 +1544,16 @@ fn EditTry(edit: EditState) -> Element {
     for r in results.iter().rev().filter(|r| r.run != run) {
         match runs.iter_mut().find(|(id, _, _)| *id == r.run) {
             Some(found) => found.2 += 1,
-            None => runs.push((r.run, if !r.prompt.is_empty() { r.prompt.clone() } else if r.remove { "Remove".into() } else { "Detail".into() }, 1)),
+            None => runs.push((r.run, if !r.prompt.is_empty() { r.prompt.clone() } else if r.remove { "Remove".into() } else if r.live { "Live".into() } else { "Detail".into() }, 1)),
         }
     }
     let busy = (edit.busy)();
-    let label = if !first.prompt.is_empty() { first.prompt.clone() } else if first.remove { "Remove".to_string() } else { "Detail".to_string() };
+    let label = if !first.prompt.is_empty() { first.prompt.clone() } else if first.remove { "Remove".to_string() } else if first.live { "Live".to_string() } else { "Detail".to_string() };
     rsx! {
         div { class: if first.detail { "comic-edit-try detail" } else if first.remove { "comic-edit-try remove" } else { "comic-edit-try" }, role: "group", aria_label: "Try: {label}",
             div { class: "comic-edit-try-head",
                 span { class: "comic-edit-try-chip" }
-                b { if first.detail { "Detail" } else if first.remove { "Remove" } else { "Try" } }
+                b { if first.detail { "Detail" } else if first.remove { "Remove" } else if first.live { "Live" } else { "Try" } }
                 span { class: "comic-edit-layer-name", title: "{label}", "{label}" }
                 span { class: "comic-edit-try-count", if let Some(i) = at { "{i + 1}/{answers.len()}" } else { "{answers.len()}" } }
             }
@@ -1513,8 +1573,8 @@ fn EditTry(edit: EditState) -> Element {
                 button { id: "editTryAgain", r#type: "button", class: "control-btn", disabled: busy || (edit.selection)().pixels == 0,
                     title: "More answers to the same prompt, on the selection as it is now",
                     onclick: {
-                        let (prompt, detail, remove) = (first.prompt.clone(), first.detail, first.remove);
-                        move |_| { let mut edit = edit; edit.prompt.set(prompt.clone()); if detail { run_detail(ui, edit) } else if remove { run_remove(ui, edit) } else { run_fix(ui, edit) } }
+                        let (prompt, detail, remove, live) = (first.prompt.clone(), first.detail, first.remove, first.live.then_some(first.place));
+                        move |_| { let mut edit = edit; edit.prompt.set(prompt.clone()); if detail { run_detail(ui, edit) } else if remove { run_remove(ui, edit) } else if let Some(place) = live { run_live(ui, edit, place) } else { run_fix(ui, edit) } }
                     },
                     "Again" }
                 button { id: "editTryDrop", r#type: "button", class: "control-btn comic-icon-btn", title: "Throw these answers away", aria_label: "Throw this Try away",
