@@ -11153,3 +11153,9 @@ button.comic-page-entry:hover,
 .comic-edit-try.remove { --try: #f472b6; }
 .comic-edit-layer.remove { --kind: #f472b6; }
 .comic-edit-fix > .comic-edit-fix-run { flex-wrap: wrap; row-gap: 8px; }
+/* Extend (amber): its Try card, layers and settings. */
+.comic-edit-try.extend { --try: #fbbf24; }
+.comic-edit-layer.extend { --kind: #fbbf24; }
+.comic-edit-extend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border, #333); margin-bottom: 4px; }
+.comic-edit-extend .comic-edit-reference-label { flex-basis: 100%; }
+.comic-edit-extend .comic-input { width: 56px; }

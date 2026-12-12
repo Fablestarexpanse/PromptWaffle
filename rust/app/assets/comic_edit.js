@@ -804,8 +804,57 @@ function startComicEdit(layer, plan) {
     // detail: a tight square at the page's own pixels, which ComfyUI
     // enlarges before Krea 2 draws it (a Detail pass); otherwise a roomy
     // square scaled to 1024 here.
+    // Extend: what is in the selection's box is made smaller,
+    // the room goes to the sides asked for (split evenly on an axis with
+    // none), and the model draws the new strips. The smaller original is
+    // laid back over the answer so it stays sharp.
+    const extendPrepare = ({ left, right, top, bottom, amount }) => {
+      // A whole page of panels is not extended: Krea 2 took it for a sheet
+      // of paper and drew a giant face behind it. Ctrl+A still asks for it.
+      if (!hasSel()) throw new Error("Select a panel to extend first (the Panel tool, F), or Ctrl+A for a one-picture page.");
+      const sel = state.sel;
+      const [x0, y0, x1, y1] = bounds(sel), bw = x1 - x0, bh = y1 - y0;
+      const f = 1 - Math.min(0.5, Math.max(0.05, amount));
+      const cw = bw * f, ch = bh * f;
+      const cx = left && !right ? bw - cw : right && !left ? 0 : (bw - cw) / 2;
+      const cy = top && !bottom ? bh - ch : bottom && !top ? 0 : (bh - ch) / 2;
+      const box = document.createElement("canvas"); box.width = bw; box.height = bh;
+      const bg = box.getContext("2d"); bg.drawImage(image, x0, y0, bw, bh, 0, 0, bw, bh); bg.drawImage(clean, x0, y0, bw, bh, 0, 0, bw, bh);
+      // The model works near a megapixel, in steps of 16.
+      const s = Math.sqrt(1024 * 1024 / (bw * bh)), mw = Math.round(bw * s / 16) * 16, mh = Math.round(bh * s / 16) * 16;
+      const k = mw / bw, edge = Math.max(12, Math.round(Math.min(cw, ch) * 0.08));
+      // The room starts as the picture's own edges pulled outwards and
+      // blurred, so the sky and the floor carry on into it; a blurred copy
+      // of the whole read as a picture in a frame, and the model drew one.
+      const crop = document.createElement("canvas"); crop.width = mw; crop.height = mh;
+      const cg = crop.getContext("2d"); cg.imageSmoothingQuality = "high";
+      const [px, py, pw, ph] = [cx * k, cy * k, cw * k, ch * k], R = mw, B = mh;
+      const pull = (sx, sy, sw, sh, dx, dy, dw, dh) => { if (dw > 0 && dh > 0) cg.drawImage(box, sx, sy, sw, sh, dx, dy, dw, dh); };
+      pull(0, 0, 1, bh, 0, py, px, ph); pull(bw - 1, 0, 1, bh, px + pw, py, R - px - pw, ph);
+      pull(0, 0, bw, 1, px, 0, pw, py); pull(0, bh - 1, bw, 1, px, py + ph, pw, B - py - ph);
+      pull(0, 0, 1, 1, 0, 0, px, py); pull(bw - 1, 0, 1, 1, px + pw, 0, R - px - pw, py);
+      pull(0, bh - 1, 1, 1, 0, py + ph, px, B - py - ph); pull(bw - 1, bh - 1, 1, 1, px + pw, py + ph, R - px - pw, B - py - ph);
+      cg.drawImage(box, px, py, pw, ph);
+      const soft = document.createElement("canvas"); soft.width = mw; soft.height = mh;
+      const sg2 = soft.getContext("2d"); sg2.filter = "blur(16px)"; sg2.drawImage(crop, 0, 0);
+      cg.drawImage(soft, 0, 0); cg.drawImage(box, px, py, pw, ph);
+      const m = document.createElement("canvas"); m.width = mw; m.height = mh;
+      const mg = m.getContext("2d"); mg.fillStyle = "#fff"; mg.fillRect(0, 0, mw, mh);
+      mg.filter = `blur(${Math.round(edge * k / 2)}px)`; mg.fillStyle = "#000";
+      mg.fillRect((cx + edge) * k, (cy + edge) * k, (cw - 2 * edge) * k, (ch - 2 * edge) * k); mg.filter = "none";
+      // The smaller original at page size, fading out over the same band.
+      const inner = document.createElement("canvas"); inner.width = w; inner.height = h;
+      const ig = inner.getContext("2d"); ig.imageSmoothingQuality = "high";
+      ig.drawImage(box, x0 + cx, y0 + cy, cw, ch);
+      ig.globalCompositeOperation = "destination-in"; ig.filter = `blur(${Math.round(edge / 2)}px)`; ig.fillStyle = "#000";
+      ig.fillRect(x0 + cx + edge, y0 + cy + edge, cw - 2 * edge, ch - 2 * edge); ig.filter = "none";
+      const id = String(Date.now()) + Math.random().toString(16).slice(2, 6);
+      jobs.set(id, { bx: x0, by: y0, dw: bw, dh: bh, alpha: editFeather(sel, w, h, 2), inner, crop });
+      return { job: id, image: crop.toDataURL("image/png"), mask: m.toDataURL("image/png"), sel: layer.editMaskPng(sel), place: [x0 / w, y0 / h, bw / w, bh / h] };
+    };
     // `region` (shares of the page) stands in for the selection: Live.
-    layer.editPrepare = (detail, region) => {
+    layer.editPrepare = (detail, region, extend) => {
+      if (extend) return extendPrepare(extend);
       let sel = state.sel;
       if (region) {
         sel = new Uint8Array(w * h);
@@ -878,14 +927,15 @@ function startComicEdit(layer, plan) {
       const alpha = mode === "changed" ? changedNear(job, img) : job.alpha;
       const c = document.createElement("canvas"); c.width = w; c.height = h;
       const g = c.getContext("2d"); g.imageSmoothingQuality = "high";
-      g.drawImage(img, job.bx, job.by, job.side, job.side);
+      g.drawImage(img, job.bx, job.by, job.dw ?? job.side, job.dh ?? job.side);
+      if (job.inner) g.drawImage(job.inner, 0, 0);
       const data = g.getImageData(0, 0, w, h);
       for (let i = 0; i < w * h; i++) data.data[i * 4 + 3] = Math.min(data.data[i * 4 + 3], alpha[i]);
       g.putImageData(data, 0, 0);
       // A small picture of the changed square, over what is under it.
       const t = document.createElement("canvas"); t.width = t.height = 96;
       const tg = t.getContext("2d"); tg.imageSmoothingQuality = "high";
-      for (const source of [image, comp, c]) tg.drawImage(source, job.bx, job.by, job.side, job.side, 0, 0, 96, 96);
+      for (const source of [image, comp, c]) tg.drawImage(source, job.bx, job.by, job.dw ?? job.side, job.dh ?? job.side, 0, 0, 96, 96);
       return { layer: c.toDataURL("image/png"), thumb: t.toDataURL("image/png") };
     };
     // The page as seen, for a new take: the picture with its visible layers.
