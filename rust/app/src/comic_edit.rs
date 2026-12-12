@@ -992,8 +992,11 @@ struct Report {
 }
 
 /// Every selection tool, grouped as in the tool box: (group, tool, icon, name, how).
-const TOOLS: &[(&str, &[(&str, &str, &str, &str)])] = &[
-    ("Shape", &[
+/// The tool box, by group: name, colour, tools (id, icon, name, how to use).
+/// The colour marks the group and the chosen tool: select blue, by colour and
+/// brush cyan, paint orange, comic green, find (AI) violet.
+const TOOLS: &[(&str, &str, &[(&str, &str, &str, &str)])] = &[
+    ("Select", "#60a5fa", &[
         ("rect", "square", "Rectangle", "Drag. Hold Shift while dragging for a square."),
         ("ellipse", "circle", "Ellipse", "Drag. Hold Shift while dragging for a circle."),
         ("polygon", "triangle", "Polygon", "Click each corner. Click the first point, double-click or press Enter to close; Esc cancels."),
@@ -1002,22 +1005,20 @@ const TOOLS: &[(&str, &[(&str, &str, &str, &str)])] = &[
         ("magnetic", "link", "Magnetic lasso", "Click points round a shape: the line between them follows its edges. Close as with the polygon."),
         ("transform", "move", "Move selection", "Drag inside the selection to move it; drag a corner of its box to scale it (Shift keeps its shape)."),
     ]),
-    ("By colour (Sample)", &[
+    ("Colour, brush", "#22d3ee", &[
         ("wand", "zap", "Magic wand", "Click a colour: selects the touching area within the threshold."),
         ("similar", "droplet", "Similar colour", "Click a colour: selects it everywhere on the page."),
-    ]),
-    ("Brush select", &[
         ("brush", "edit-2", "Selection brush", "Paint the selection on."),
         ("erase", "delete", "Selection eraser", "Paint the selection off."),
     ]),
-    ("Paint", &[
+    ("Paint", "#fb923c", &[
         ("paint", "pen-tool", "Paint", "Paint on the chosen layer in the Colour. On a mask it hides. A selection keeps strokes inside it."),
         ("rub", "minus-circle", "Eraser", "Rub out the chosen layer. On a mask it shows again."),
     ]),
-    ("Comic", &[
+    ("Comic", "#4ade80", &[
         ("panel", "columns", "Panel", "Click a panel: selects it inside its drawn frame."),
     ]),
-    ("Find", &[
+    ("Find", "#a78bfa", &[
         ("object", "crosshair", "Object", "Click a thing: SAM 3 finds all of it, inside that panel."),
         ("words", "search", "By words", "Type what to find in the Find box, then click the panel to search."),
     ]),
@@ -1028,8 +1029,9 @@ const TOOLS: &[(&str, &[(&str, &str, &str, &str)])] = &[
 pub fn EditTools() -> Element {
     rsx! {
         div { class: "comic-edit-tools", role: "toolbar", aria_label: "Selection tools",
-            for (group, tools) in TOOLS.iter() {
-                span { key: "{group}", class: "comic-edit-group", "{group}" }
+            for (group, colour, tools) in TOOLS.iter() {
+                div { key: "{group}", class: "comic-edit-toolgroup", style: "--group: {colour}", role: "group", aria_label: "{group}",
+                span { class: "comic-edit-group", "{group}" }
                 div { class: "comic-edit-grid",
                     for (tool, icon, name, how) in tools.iter() {
                         button {
@@ -1039,6 +1041,7 @@ pub fn EditTools() -> Element {
                             Icon { name: icon }
                         }
                     }
+                }
                 }
             }
         }
