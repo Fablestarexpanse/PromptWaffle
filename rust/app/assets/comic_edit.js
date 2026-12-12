@@ -756,12 +756,18 @@ function startComicEdit(layer, plan) {
       const size = 1024, crop = document.createElement("canvas"); crop.width = crop.height = size;
       const cg = crop.getContext("2d"); cg.imageSmoothingQuality = "high";
       cg.drawImage(full, bx, by, side, side, 0, 0, size, size);
-      const soft = maskCanvas(cropMask(editFeather(editGrow(sel, w, h, 8), w, h, 6), bx, by, side), side);
+      // A soft edge that grows with the selection, so a change fades into
+      // what is round it instead of ending in a seam (most seen at Refine).
+      // The model gets it (Differential Diffusion: less change towards the
+      // edge) and the answer is pasted back with the same one.
+      const edge = Math.round(Math.min(48, Math.max(6, Math.max(bw, bh) * 0.12)));
+      const fade = editFeather(editGrow(sel, w, h, Math.max(8, edge >> 1)), w, h, edge);
+      const soft = maskCanvas(cropMask(fade, bx, by, side), side);
       const m = document.createElement("canvas"); m.width = m.height = size;
       const mg = m.getContext("2d"); mg.imageSmoothingQuality = "high"; mg.drawImage(soft, 0, 0, size, size);
       const id = String(Date.now()) + Math.random().toString(16).slice(2, 6);
       // Pasted back with the selection as it was when Fix was pressed.
-      jobs.set(id, { bx, by, side, alpha: editFeather(editGrow(sel, w, h, 6), w, h, 3), near: editGrow(sel, w, h, 40), crop });
+      jobs.set(id, { bx, by, side, alpha: fade, near: editGrow(sel, w, h, 40), crop });
       // The selection as it was, kept with a result so it can be redone later.
       return { job: id, image: crop.toDataURL("image/png"), mask: m.toDataURL("image/png"), sel: layer.editMaskPng() };
     };
