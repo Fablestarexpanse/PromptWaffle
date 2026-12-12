@@ -137,7 +137,7 @@ function startComicEdit(layer, plan) {
     comp.width = w; comp.height = h;
     comp.className = "comic-edit-comp";
     comp.setAttribute("aria-hidden", "true");
-    layer.querySelectorAll("canvas").forEach(c => c.remove());
+    layer.querySelectorAll("canvas, .comic-edit-wipe").forEach(c => c.remove());
     layer.prepend(view);
     layer.prepend(comp);
     const ctx = view.getContext("2d");
@@ -613,6 +613,14 @@ function startComicEdit(layer, plan) {
         if (!layer.isConnected || e.target.closest?.("input,textarea,select,[contenteditable]")) return;
         if (e.key === "Escape" && (poly || curve || magnet)) { poly = curve = magnet = null; state.draft = null; redraw(); e.preventDefault(); return; }
         if (e.key === "Enter" && (poly || curve || magnet)) { poly ? finishPolygon() : curve ? finishCurve() : finishMagnet(); e.preventDefault(); return; }
+        // Answers on the page: 1-8 shows one, Enter keeps it, Esc goes back.
+        const reel = layer.querySelector(".comic-edit-reel");
+        if (reel && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          const hit = /^[1-8]$/.test(e.key) ? reel.querySelector(`[data-try-pick="${e.key}"]`)
+            : e.key === "Enter" ? document.getElementById("editTryKeep")
+            : e.key === "Escape" && reel.querySelector('[aria-pressed="true"]') ? document.getElementById("editTryBack") : null;
+          if (hit && !hit.disabled) { e.preventDefault(); e.stopPropagation(); hit.click(); return; }
+        }
         const key = (e.ctrlKey || e.metaKey) ? (e.shiftKey ? "S+" : "") + e.key.toLowerCase() : null;
         const cmd = { a: "all", "S+a": "none", "S+d": "reselect", i: "invert", h: "overlay" }[key];
         if (cmd) { e.preventDefault(); e.stopPropagation(); layer.editCommand(cmd); }
@@ -624,7 +632,7 @@ function startComicEdit(layer, plan) {
     // of its layer shows (saved as a grey PNG, white = shown).
     const images = new Map(), masks = new Map();
     const scratch = document.createElement("canvas"); scratch.width = w; scratch.height = h;
-    let shown = [], preview = null;
+    let shown = [], preview = null, wipe = null;
     // The layers without the answer being looked at: what Fix, Object and
     // the colour tools see. An answer not kept is not part of the page.
     const clean = document.createElement("canvas"); clean.width = w; clean.height = h;
@@ -652,7 +660,12 @@ function startComicEdit(layer, plan) {
       }
       g.globalAlpha = 1; g.globalCompositeOperation = "source-over";
       const cg = clean.getContext("2d"); cg.clearRect(0, 0, w, h); cg.drawImage(comp, 0, 0);
-      if (preview) g.drawImage(preview, 0, 0, w, h);
+      if (preview) {
+        if (wipe && wipe.at > 0) {
+          const cut = (wipe.place[0] + wipe.place[2] * wipe.at) * w;
+          g.save(); g.beginPath(); g.rect(cut, 0, w - cut, h); g.clip(); g.drawImage(preview, 0, 0, w, h); g.restore();
+        } else g.drawImage(preview, 0, 0, w, h);
+      }
     };
     const load = src => new Promise((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => fail(new Error("A layer picture would not load")); i.src = src; });
     const blank = () => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
@@ -719,7 +732,40 @@ function startComicEdit(layer, plan) {
       for (let i = 0; i < w * h; i++) m[i] = d[i * 4];
       set(editCombine(state.sel, m, mode || state.mode));
     };
-    layer.editPreview = async src => { preview = src ? await load(src) : null; drawComp(); };
+    // An answer shown on the page. place is its square as shares of the
+    // page; a line across it wipes between the page (left) and the answer.
+    const wipeLine = document.createElement("div");
+    wipeLine.className = "comic-edit-wipe"; wipeLine.hidden = true;
+    wipeLine.title = "Drag to compare: the page on the left, the answer on the right";
+    wipeLine.innerHTML = '<span class="l">page</span><span class="r">answer</span><b></b>';
+    layer.appendChild(wipeLine);
+    const placeWipe = () => {
+      wipeLine.hidden = !wipe;
+      if (!wipe) return;
+      const [x, y, pw, ph] = wipe.place;
+      wipeLine.style.left = ((x + pw * wipe.at) * 100) + "%";
+      wipeLine.style.top = (y * 100) + "%"; wipeLine.style.height = (ph * 100) + "%";
+    };
+    wipeLine.addEventListener("pointerdown", e => {
+      e.preventDefault(); e.stopPropagation(); wipeLine.setPointerCapture(e.pointerId);
+      const move = m => {
+        const r = layer.getBoundingClientRect(), [x, , pw] = wipe.place;
+        wipe.at = Math.min(1, Math.max(0, ((m.clientX - r.left) / r.width - x) / pw));
+        placeWipe(); drawComp();
+      };
+      const up = () => { wipeLine.removeEventListener("pointermove", move); wipeLine.removeEventListener("pointerup", up); };
+      wipeLine.addEventListener("pointermove", move); wipeLine.addEventListener("pointerup", up);
+    });
+    layer.editPreview = async (src, place) => {
+      preview = src ? await load(src) : null;
+      wipe = preview && place ? { place, at: wipe && wipe.place.join() === place.join() ? wipe.at : 0 } : null;
+      placeWipe(); drawComp();
+    };
+    // Over the page, the mouse wheel steps through the answers on it.
+    layer.addEventListener("wheel", e => {
+      const b = layer.querySelector(`[data-try-step="${e.deltaY > 0 ? 1 : -1}"]`);
+      if (b) { e.preventDefault(); b.click(); }
+    }, { passive: false });
     // What the model sees: the take with the visible layers, round the
     // selection. The square is padded as Krita AI Diffusion does it.
     const bounds = sel => {
@@ -772,7 +818,7 @@ function startComicEdit(layer, plan) {
       // Pasted back with the selection as it was when Fix was pressed.
       jobs.set(id, { bx, by, side, alpha: fade, near: editGrow(sel, w, h, 40), crop });
       // The selection as it was, kept with a result so it can be redone later.
-      return { job: id, image: crop.toDataURL("image/png"), mask: m.toDataURL("image/png"), sel: layer.editMaskPng() };
+      return { job: id, image: crop.toDataURL("image/png"), mask: m.toDataURL("image/png"), sel: layer.editMaskPng(), place: [x0 / w, y0 / h, bw / w, bh / h] };
     };
     // "changed": for a model that redraws the whole square (Ideogram), keep
     // only what it changed near the selection; otherwise cut at the selection.
