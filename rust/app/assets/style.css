@@ -11149,3 +11149,7 @@ button.comic-page-entry:hover,
   .comic-pages-head .comic-page-actions .control-btn { width: 20px; height: 22px; }
   .comic-pages-head .comic-page-actions .control-btn svg { width: 13px; height: 13px; }
 }
+/* Remove (rose): its Try card and layers. */
+.comic-edit-try.remove { --try: #f472b6; }
+.comic-edit-layer.remove { --kind: #f472b6; }
+.comic-edit-fix > .comic-edit-fix-run { flex-wrap: wrap; row-gap: 8px; }
