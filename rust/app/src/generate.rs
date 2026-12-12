@@ -408,7 +408,14 @@ pub(crate) fn use_bundled_art(mut ui: Ui, index: usize) {
 /// `address` keeps it: the graph, the files ComfyUI does not have, and
 /// whether ComfyUI answered at all.
 pub(crate) async fn bundled_art(address: String, index: usize) -> (Map<String, Value>, Vec<String>, bool) {
-    let mut workflow: Map<String, Value> = serde_json::from_str(ART_WORKFLOWS[index].2).expect("bundled art workflow");
+    let workflow: Map<String, Value> = serde_json::from_str(ART_WORKFLOWS[index].2).expect("bundled art workflow");
+    resolve_models(address, workflow).await
+}
+
+/// Point each model loader of a bundled graph at where ComfyUI at `address`
+/// keeps that file: the graph, the files ComfyUI does not have, and whether
+/// ComfyUI answered at all.
+pub(crate) async fn resolve_models(address: String, mut workflow: Map<String, Value>) -> (Map<String, Value>, Vec<String>, bool) {
     {
         const LOADERS: [(&str, &str); 3] = [("UNETLoader", "unet_name"), ("CLIPLoader", "clip_name"), ("VAELoader", "vae_name")];
         let listed = tokio::task::spawn_blocking(move || {

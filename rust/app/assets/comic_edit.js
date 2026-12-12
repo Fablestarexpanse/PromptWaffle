@@ -394,14 +394,32 @@ function startComicEdit(layer, plan) {
       const mg = m.getContext("2d"); mg.imageSmoothingQuality = "high"; mg.drawImage(soft, 0, 0, size, size);
       const id = String(Date.now()) + Math.random().toString(16).slice(2, 6);
       // Pasted back with the selection as it was when Fix was pressed.
-      jobs.set(id, { bx, by, side, alpha: editFeather(editGrow(sel, w, h, 6), w, h, 3) });
+      jobs.set(id, { bx, by, side, alpha: editFeather(editGrow(sel, w, h, 6), w, h, 3), near: editGrow(sel, w, h, 40), crop });
       return { job: id, image: crop.toDataURL("image/png"), mask: m.toDataURL("image/png") };
     };
-    layer.editPaste = async (id, src) => {
+    // "changed": for a model that redraws the whole square (Ideogram), keep
+    // only what it changed near the selection; otherwise cut at the selection.
+    const changedNear = (job, img) => {
+      const size = job.crop.width, c = document.createElement("canvas"); c.width = c.height = size;
+      const g = c.getContext("2d"); g.drawImage(img, 0, 0, size, size);
+      const after = g.getImageData(0, 0, size, size).data, before = job.crop.getContext("2d").getImageData(0, 0, size, size).data;
+      let diff = new Uint8Array(size * size);
+      for (let i = 0; i < size * size; i++) diff[i] = Math.max(Math.abs(after[i * 4] - before[i * 4]), Math.abs(after[i * 4 + 1] - before[i * 4 + 1]), Math.abs(after[i * 4 + 2] - before[i * 4 + 2]));
+      diff = editBoxBlur(diff, size, size, 2).map(v => v > 12 ? 255 : 0);
+      diff = editGrow(editGrow(diff, size, size, 5), size, size, -2);
+      // Back to page size, inside the square only.
+      const m = maskCanvas(diff, size), full = document.createElement("canvas"); full.width = w; full.height = h;
+      full.getContext("2d").drawImage(m, job.bx, job.by, job.side, job.side);
+      const d = full.getContext("2d").getImageData(0, 0, w, h).data, out = new Uint8Array(w * h);
+      for (let i = 0; i < w * h; i++) out[i] = Math.min(d[i * 4], job.near[i]);
+      return editFeather(out, w, h, 3);
+    };
+    layer.editPaste = async (id, src, mode) => {
       const job = jobs.get(id);
       if (!job) throw new Error("This result's selection is gone.");
       jobs.delete(id);
       const img = await load(src);
+      if (mode === "changed") job.alpha = changedNear(job, img);
       const c = document.createElement("canvas"); c.width = w; c.height = h;
       const g = c.getContext("2d"); g.imageSmoothingQuality = "high";
       g.drawImage(img, job.bx, job.by, job.side, job.side);
@@ -413,6 +431,13 @@ function startComicEdit(layer, plan) {
       const tg = t.getContext("2d"); tg.imageSmoothingQuality = "high";
       for (const source of [image, comp, c]) tg.drawImage(source, job.bx, job.by, job.side, job.side, 0, 0, 96, 96);
       return { layer: c.toDataURL("image/png"), thumb: t.toDataURL("image/png") };
+    };
+    // The page as seen, for a new take: the picture with its visible layers.
+    layer.editFlatten = () => {
+      preview = null; drawComp();
+      const c = document.createElement("canvas"); c.width = w; c.height = h;
+      const g = c.getContext("2d"); g.drawImage(image, 0, 0, w, h); g.drawImage(comp, 0, 0);
+      return c.toDataURL("image/png");
     };
     layer.editTool(state.tool); layer.editMode(state.mode);
     layer.editLayers(plan.layers || []);

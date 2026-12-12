@@ -105,6 +105,7 @@ fn take_label(render: &comic::Render, number: usize) -> String {
         Output::CharacterSwap => "Character swap",
         Output::Moss => "Moss art",
         Output::Imported => "Imported",
+        Output::ImageEdit => "Edited art",
         _ => "Prose art",
     };
     format!("{kind} {number}")
@@ -710,7 +711,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
         .filter(|plan| plan.editable || !plan.panels.is_empty());
     let can_letter = show_render && lettering_stage.is_some();
     let changed_since_render = chosen.is_some_and(|render| {
-        !matches!(render.output, Output::LetteringEdit | Output::LetteringOverlay | Output::CleanArt | Output::CharacterSwap | Output::Imported) &&
+        !matches!(render.output, Output::LetteringEdit | Output::LetteringOverlay | Output::CleanArt | Output::CharacterSwap | Output::Imported | Output::ImageEdit) &&
             page.read().prompt(render.output, &shared.read().style, &people.read()).as_deref() != Ok(render.prompt.as_str())
     });
     let active_panel = panel_texts.iter().find(|p| Some(p.0) == sel).cloned();

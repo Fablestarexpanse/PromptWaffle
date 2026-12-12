@@ -230,6 +230,10 @@ To change the selected part, type what it should become in the box under the too
 
 The **Layers** panel beside the page lists the kept answers, newest at the top, over the **Take**. The eye hides or shows a layer, the slider sets how strongly it shows, the arrows move it up or down, and the bin deletes it. The colour tools and **Panel** read the page with its visible layers. Layers are kept with the take and are there the next time you open it.
 
+**Model** picks who does the change. **Krea 2** draws only inside the selection and is quick. **Ideogram 4.6** redraws the square round the selection and only what it changed close to the selection is kept; it is slower and better at changes that keep a shape. Strength applies to Krea 2 only. Before a run the app asks ComfyUI for the model's files and names any that are missing.
+
+When the page looks right, press **Make take** under the layers. The page as you see it, with its visible layers, becomes a new take of the page, **Edited art N**, and opens. It keeps the seed and layout of the take it came from, so it can be lettered, cleaned and approved like any art take. Its prompt lists the layers that went into it. The layers stay with the take they were made on.
+
 ## Import finished pages
 
 If you already have finished pictures, open the **Comic** menu and choose **Import images**. Pick one or more PNG, JPEG, WebP, GIF or BMP files. Each becomes a page of the open comic, named after its file and added after the pages already there, in file-name order (`2` before `10`). The page is one panel shaped like the picture, and the picture is its preferred render, so it appears in the page list and in exports straight away. Files that are not images, or are larger than 64 MiB, are left out and named in the message. The whole picture counts as one panel even when it shows several.

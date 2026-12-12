@@ -13,6 +13,22 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 const KREA_INPAINT: &str = include_str!("../assets/krea2_inpaint.json");
+const IDEOGRAM_EDIT: &str = include_str!("../assets/ideogram46_lettering.json");
+
+/// The models Fix can use.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Model {
+    /// True inpainting: only the selection is drawn. Quick and free with shapes.
+    Krea,
+    /// Redraws the whole square; better at changes that keep the shape.
+    Ideogram,
+}
+
+impl Model {
+    fn name(self) -> &'static str {
+        match self { Model::Krea => "Krea 2", Model::Ideogram => "Ideogram 4.6" }
+    }
+}
 
 const START_EDIT: &str = concat!(
     include_str!("../assets/comic_edit.js"),
@@ -196,7 +212,7 @@ fn keep(mut edit: EditState, result: FixResult) {
 /// Change the selected part with Krea 2: the canvas cuts a square round the
 /// selection from what is visible, ComfyUI fills the selection in, and the
 /// canvas pastes the answer back inside the selection as it was.
-pub fn run_fix(ui: Ui, mut edit: EditState, prompt: String, strength: f64) {
+pub fn run_fix(ui: Ui, mut edit: EditState, prompt: String, strength: f64, model: Model) {
     if *edit.busy.peek() || edit.target.peek().is_none() {
         return;
     }
@@ -211,7 +227,7 @@ pub fn run_fix(ui: Ui, mut edit: EditState, prompt: String, strength: f64) {
     spawn(async move {
         let started = std::time::Instant::now();
         let seed = crate::generate::random_seed() % (1 << 48);
-        let outcome = fix(address, &prompt, seed, strength, edit).await;
+        let outcome = fix(address, &prompt, seed, strength, model, edit).await;
         match outcome {
             Ok((src, thumb)) => {
                 let number = { let mut runs = edit.runs.write(); *runs += 1; *runs };
@@ -229,7 +245,7 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + 
     tokio::task::spawn_blocking(work).await.unwrap_or_else(|e| Err(e.to_string()))
 }
 
-async fn fix(address: String, prompt: &str, seed: u64, strength: f64, mut edit: EditState) -> Result<(String, String), String> {
+async fn fix(address: String, prompt: &str, seed: u64, strength: f64, model: Model, mut edit: EditState) -> Result<(String, String), String> {
     let mut prepare = document::eval(r#"
         const layer = document.getElementById("comicEditLayer");
         try { dioxus.send(layer.editPrepare()); } catch (e) { dioxus.send({error: e.message || String(e)}); }
@@ -241,22 +257,43 @@ async fn fix(address: String, prompt: &str, seed: u64, strength: f64, mut edit: 
     let job = prepared["job"].as_str().unwrap_or_default().to_string();
     let image = prepared["image"].as_str().and_then(from_data_url).ok_or("The canvas gave no picture.")?;
     let mask = prepared["mask"].as_str().and_then(from_data_url).ok_or("The canvas gave no mask.")?;
+    edit.status.set(Some(("Checking ComfyUI for the models…".into(), false)));
+    let graph = serde_json::from_str(if model == Model::Krea { KREA_INPAINT } else { IDEOGRAM_EDIT }).map_err(|e| e.to_string())?;
+    let (graph, missing, reached) = crate::generate::resolve_models(address.clone(), graph).await;
+    if !reached {
+        return Err("ComfyUI did not answer. Is it running?".into());
+    }
+    if !missing.is_empty() {
+        return Err(format!("ComfyUI does not have what {} needs: {}.", model.name(), missing.join(", ")));
+    }
+    let mut workflow = Value::Object(graph);
+    if model == Model::Krea {
+        workflow["5"]["inputs"]["text"] = json!(prompt);
+        workflow["11"]["inputs"]["seed"] = json!(seed);
+        workflow["11"]["inputs"]["denoise"] = json!(strength.clamp(0.05, 1.0));
+    } else {
+        workflow["5"]["inputs"]["value"] = json!(prompt);
+        workflow["11"]["inputs"]["noise_seed"] = json!(seed);
+        workflow["7"]["inputs"]["seed"] = json!(seed);
+        workflow["18"]["inputs"]["filename_prefix"] = json!("promptwaffle/edit");
+    }
     edit.status.set(Some(("Sent to ComfyUI…".into(), false)));
-    let mut workflow: Value = serde_json::from_str(KREA_INPAINT).map_err(|e| e.to_string())?;
-    workflow["5"]["inputs"]["text"] = json!(prompt);
-    workflow["11"]["inputs"]["seed"] = json!(seed);
-    workflow["11"]["inputs"]["denoise"] = json!(strength.clamp(0.05, 1.0));
     let a = address.clone();
     let id = blocking(move || {
-        workflow["7"]["inputs"]["image"] = json!(crate::generate::upload_bytes(&a, image, "image/png", "edit-crop.png")?);
-        workflow["8"]["inputs"]["image"] = json!(crate::generate::upload_bytes(&a, mask, "image/png", "edit-mask.png")?);
+        let crop = crate::generate::upload_bytes(&a, image, "image/png", "edit-crop.png")?;
+        if model == Model::Krea {
+            workflow["7"]["inputs"]["image"] = json!(crop);
+            workflow["8"]["inputs"]["image"] = json!(crate::generate::upload_bytes(&a, mask, "image/png", "edit-mask.png")?);
+        } else {
+            workflow["55"]["inputs"]["image"] = json!(crop);
+        }
         let (status, answer) = crate::generate::post_json(&a, "/prompt", &json!({"prompt": workflow, "client_id": "promptwaffle"}))?;
         match answer["prompt_id"].as_str() {
             Some(id) if status == 200 && answer["node_errors"].as_object().is_none_or(|n| n.is_empty()) => Ok(id.to_string()),
             _ => Err(comfy::refusal(&answer)),
         }
     }).await?;
-    edit.status.set(Some(("Krea 2 is working on it…".into(), false)));
+    edit.status.set(Some((format!("{} is working on it…", model.name()), false)));
     let images = loop {
         tokio::time::sleep(Duration::from_millis(1000)).await;
         let (a, i) = (address.clone(), id.clone());
@@ -280,11 +317,11 @@ async fn fix(address: String, prompt: &str, seed: u64, strength: f64, mut edit: 
         r.body_mut().with_config().limit(64 * 1024 * 1024).read_to_vec().map_err(|e| e.to_string())
     }).await?;
     let mut paste = document::eval(r#"
-        const [job, src] = await dioxus.recv();
-        try { dioxus.send(await document.getElementById("comicEditLayer").editPaste(job, src)); }
+        const [job, src, mode] = await dioxus.recv();
+        try { dioxus.send(await document.getElementById("comicEditLayer").editPaste(job, src, mode)); }
         catch (e) { dioxus.send({error: e.message || String(e)}); }
     "#);
-    let _ = paste.send((job, data_url(&bytes)));
+    let _ = paste.send((job, data_url(&bytes), if model == Model::Krea { "selection" } else { "changed" }));
     let pasted: Value = paste.recv().await.map_err(|e| e.to_string())?;
     match (pasted["layer"].as_str(), pasted["thumb"].as_str()) {
         (Some(layer), Some(thumb)) => Ok((layer.to_string(), thumb.to_string())),
@@ -367,7 +404,6 @@ pub fn EditCanvas(plan: ReadSignal<EditPlan>, edit: EditState, target: Target) -
         let last = layers.iter().filter_map(|l| l.name.strip_prefix("Fix ")?.split(':').next()?.parse::<usize>().ok()).max().unwrap_or(0);
         edit.runs.set(last);
         edit.results.set(Vec::new());
-        edit.status.set(None);
         edit.layers.set(layers);
         edit.target.set(Some(target));
     });
@@ -476,6 +512,7 @@ fn EditFix(edit: EditState, selected: bool) -> Element {
     let ui = use_context::<Ui>();
     let mut prompt = use_signal(String::new);
     let mut strength = use_signal(|| 100.0_f64);
+    let mut model = use_signal(|| Model::Krea);
     let busy = (edit.busy)();
     let results = (edit.results)();
     let status = (edit.status)();
@@ -486,9 +523,16 @@ fn EditFix(edit: EditState, selected: bool) -> Element {
                 placeholder: "What the selected part should become, e.g. a rubber duck",
                 value: "{prompt}",
                 oninput: move |e| prompt.set(e.value()),
-                onkeydown: move |e| if e.key() == Key::Enter && selected && !busy { run_fix(ui, edit, prompt(), strength() / 100.0) },
+                onkeydown: move |e| if e.key() == Key::Enter && selected && !busy { run_fix(ui, edit, prompt(), strength() / 100.0, model()) },
             }
-            label { title: "100% draws the selection anew. Lower keeps more of what is there (Refine).", "Strength"
+            label { title: "Krea 2 draws only inside the selection and is quick. Ideogram 4.6 redraws the square round it and keeps what it changed; slower, better at keeping shapes.", "Model"
+                select { id: "editModel", class: "comic-input",
+                    onchange: move |e| model.set(if e.value() == "ideogram" { Model::Ideogram } else { Model::Krea }),
+                    option { value: "krea", selected: model() == Model::Krea, "Krea 2" }
+                    option { value: "ideogram", selected: model() == Model::Ideogram, "Ideogram 4.6" }
+                }
+            }
+            label { hidden: model() == Model::Ideogram, title: "100% draws the selection anew. Lower keeps more of what is there (Refine).", "Strength"
                 input { id: "editStrength", class: "comic-input", r#type: "number", min: "5", max: "100", step: "5", value: "{strength}",
                     oninput: move |e| if let Ok(v) = e.value().parse::<f64>() { strength.set(v.clamp(5.0, 100.0)) } }
                 "%"
@@ -496,9 +540,9 @@ fn EditFix(edit: EditState, selected: bool) -> Element {
             button {
                 id: "editFixBtn", r#type: "button", class: "control-btn primary",
                 disabled: busy || !selected || prompt.read().trim().is_empty(),
-                title: if !selected { "Select a part of the page first" } else { "Change the selected part with Krea 2" },
-                onclick: move |_| run_fix(ui, edit, prompt(), strength() / 100.0),
-                if busy { "Working…" } else if strength() < 100.0 { "Refine" } else { "Fix" }
+                title: if !selected { "Select a part of the page first" } else { "Change the selected part" },
+                onclick: move |_| run_fix(ui, edit, prompt(), strength() / 100.0, model()),
+                if busy { "Working…" } else if strength() < 100.0 && model() == Model::Krea { "Refine" } else { "Fix" }
             }
             if let Some((text, failed)) = status {
                 p { class: if failed { "comic-edit-status failed" } else { "comic-edit-status" }, role: "status", "{text}" }
@@ -529,14 +573,55 @@ fn eye(visible: bool) -> &'static str {
     if visible { "eye" } else { "eye-off" }
 }
 
+/// Save the page as it is seen, the take with its visible layers, as a
+/// new take of the page. Its layers stay with the old take.
+fn make_take(ui: Ui, mut edit: EditState) {
+    let Some(target) = edit.target.peek().clone() else { return };
+    if *edit.busy.peek() {
+        return;
+    }
+    let names: Vec<String> = edit.layers.peek().iter().filter(|l| l.visible && l.opacity > 0.0).map(|l| l.name.clone()).collect();
+    if names.is_empty() {
+        return;
+    }
+    edit.busy.set(true);
+    spawn(async move {
+        let mut flatten = document::eval(r#"dioxus.send(document.getElementById("comicEditLayer").editFlatten());"#);
+        let saved = async {
+            let picture: String = flatten.recv().await.map_err(|e| e.to_string())?;
+            let bytes = from_data_url(&picture).ok_or("The canvas gave no picture.")?;
+            let source = pw_core::comic::renders(&target.data, &target.page).into_iter().find(|r| r.id == target.render)
+                .ok_or("The take being edited is gone.")?;
+            pw_core::comic::save_render_with_workflow(
+                &target.data, &target.page, pw_core::comic::Output::ImageEdit, &names.join("; "), source.seed,
+                source.art_pass().cloned(), Some("Edit tab".into()), &bytes,
+            ).map_err(|e| format!("Could not save the new take: {e}"))
+        }.await;
+        edit.busy.set(false);
+        match saved {
+            Ok(render) => {
+                edit.status.set(Some(("Saved as a new take, now open. Its layers stay with the take they were made on.".into(), false)));
+                let mut ui = ui;
+                ui.gen.write().last_comic_render = Some((target.page.clone(), render.id));
+            }
+            Err(why) => edit.status.set(Some((why, true))),
+        }
+    });
+}
+
 /// The layers over the take, top first, as in a paint program.
 #[component]
 pub fn EditLayers(edit: EditState) -> Element {
+    let ui = use_context::<Ui>();
     let layers = (edit.layers)();
     let count = layers.len();
+    let can_take = !(edit.busy)() && layers.iter().any(|l| l.visible && l.opacity > 0.0);
     rsx! {
         div { class: "comic-edit-layers", aria_label: "Layers",
             span { class: "comic-edit-group", "Layers" }
+            if count == 0 {
+                p { class: "comic-hint", "Results you keep come here." }
+            }
             for (index, layer) in layers.into_iter().enumerate().rev() {
                 div { key: "{layer.id}", class: "comic-edit-layer",
                     button { r#type: "button", class: "comic-edit-eye", aria_pressed: "{layer.visible}",
@@ -567,6 +652,9 @@ pub fn EditLayers(edit: EditState) -> Element {
                 }
             }
             div { class: "comic-edit-layer base", Icon { name: "image" } span { class: "comic-edit-layer-name", "Take" } }
+            button { id: "editMakeTakeBtn", r#type: "button", class: "control-btn", disabled: !can_take,
+                title: "Save the page as you see it as a new take",
+                onclick: move |_| make_take(ui, edit), "Make take" }
         }
     }
 }

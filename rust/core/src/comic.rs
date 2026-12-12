@@ -211,6 +211,8 @@ pub enum Output {
     Moss,
     /// A finished picture brought in from a file.
     Imported,
+    /// A take changed in the Edit tab, flattened with its layers.
+    ImageEdit,
 }
 
 const OMIT_TEXT: &str = "Draw no speech balloons, captions, or dialogue text. Keep speaking characters' mouths closed.";
@@ -1840,9 +1842,14 @@ impl Render {
         self.art_pass.as_ref().map_or(&page.layout, |pass| &pass.layout)
     }
 
+    /// The layout and lettering choices the take was made with, if any.
+    pub fn art_pass(&self) -> Option<&ArtPass> {
+        self.art_pass.as_ref()
+    }
+
     pub fn cleanup_pass(&self) -> Option<&ArtPass> {
         self.art_pass.as_ref().filter(|pass| {
-            matches!(self.output, Output::Art | Output::Moss | Output::CleanArt) && !pass.text && !pass.sfx
+            matches!(self.output, Output::Art | Output::Moss | Output::CleanArt | Output::ImageEdit) && !pass.text && !pass.sfx
         })
     }
 }

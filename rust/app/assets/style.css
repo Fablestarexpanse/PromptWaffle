@@ -10939,3 +10939,4 @@ button.comic-page-entry:hover,
   background: repeating-conic-gradient(#3a3a44 0% 25%, #2a2a32 0% 50%) 0 0 / 12px 12px;
 }
 .comic-edit-result span { grid-column: 2 / 4; }
+.comic-edit-fix label[hidden] { display: none; }
