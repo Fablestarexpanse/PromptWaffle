@@ -1,4 +1,5 @@
-"""PromptWaffle's prompt node for ComfyUI.
+"""PromptWaffle's nodes for ComfyUI: the prompt node here, the Krea 2
+guide and depth nodes in krea2_guide.py.
 
 PromptWaffle posts the board's prompt, as coloured sections, to
 /promptwaffle/prompt whenever the board changes. That is passed on over
@@ -49,7 +50,9 @@ class PromptWafflePrompt:
         return (text,)
 
 
-NODE_CLASS_MAPPINGS = {"PromptWafflePrompt": PromptWafflePrompt}
-NODE_DISPLAY_NAME_MAPPINGS = {"PromptWafflePrompt": "PromptWaffle Prompt"}
+from . import krea2_guide
+
+NODE_CLASS_MAPPINGS = {"PromptWafflePrompt": PromptWafflePrompt, **krea2_guide.NODE_CLASS_MAPPINGS}
+NODE_DISPLAY_NAME_MAPPINGS = {"PromptWafflePrompt": "PromptWaffle Prompt", **krea2_guide.NODE_DISPLAY_NAME_MAPPINGS}
 WEB_DIRECTORY = "./web"
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS", "WEB_DIRECTORY"]

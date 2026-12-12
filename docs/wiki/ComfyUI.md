@@ -15,6 +15,8 @@ A ComfyUI node whose output is the prompt of the board you have open. It updates
 
 By hand: copy `comfyui-node\promptwaffle` into ComfyUI's `custom_nodes` folder and restart ComfyUI. `update.bat` brings an installed node up to date.
 
+The same install also brings **PromptWaffle Krea 2 Guide** and **PromptWaffle Depth**, which the Comic Edit tab's **Guide** uses. They need no other node pack. Krea 2 Guide loads a Krea 2 control file from the `loras` folder (such as `depth-control-lora.safetensors` from Patil/Krea-2-depth-controlnet) and takes the model, VAE, the latent being sampled and a control picture; its MODEL output goes to the sampler. Depth makes a depth picture (near = white) with a Depth Anything V2 model kept in Hugging Face form under `models/depth_anything`.
+
 ## The Generate panel
 
 **Generate** in the toolbar opens it.
