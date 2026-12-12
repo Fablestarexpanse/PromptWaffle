@@ -621,6 +621,11 @@ function startComicEdit(layer, plan) {
             : e.key === "Escape" && reel.querySelector('[aria-pressed="true"]') ? document.getElementById("editTryBack") : null;
           if (hit && !hit.disabled) { e.preventDefault(); e.stopPropagation(); hit.click(); return; }
         }
+        // A letter picks a tool (each tool's tip names its key).
+        if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && /^[a-z]$/i.test(e.key)) {
+          const tool = document.querySelector(`[data-edit-key="${e.key.toLowerCase()}"]`);
+          if (tool) { e.preventDefault(); e.stopPropagation(); tool.click(); return; }
+        }
         const key = (e.ctrlKey || e.metaKey) ? (e.shiftKey ? "S+" : "") + e.key.toLowerCase() : null;
         const cmd = { a: "all", "S+a": "none", "S+d": "reselect", i: "invert", h: "overlay" }[key];
         if (cmd) { e.preventDefault(); e.stopPropagation(); layer.editCommand(cmd); }

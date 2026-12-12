@@ -1097,32 +1097,34 @@ struct Report {
 /// The tool box, by group: name, colour, tools (id, icon, name, how to use).
 /// The colour marks the group and the chosen tool: select blue, by colour and
 /// brush cyan, paint orange, comic green, find (AI) violet.
-const TOOLS: &[(&str, &str, &[(&str, &str, &str, &str)])] = &[
+/// Each tool: name in the canvas, its key, icon, label, how to use it.
+/// L, R and P are taken (Layout, Render, Final proof; see tutorial.rs).
+const TOOLS: &[(&str, &str, &[(&str, &str, &str, &str, &str)])] = &[
     ("Select", "#60a5fa", &[
-        ("rect", "square", "Rectangle", "Drag. Hold Shift while dragging for a square."),
-        ("ellipse", "circle", "Ellipse", "Drag. Hold Shift while dragging for a circle."),
-        ("polygon", "triangle", "Polygon", "Click each corner. Click the first point, double-click or press Enter to close; Esc cancels."),
-        ("lasso", "edit-3", "Lasso", "Draw round the area; letting go closes it."),
-        ("curve", "git-commit", "Bezier", "Click for a corner, press and drag for a curve. Click the first point, double-click or press Enter to close."),
-        ("magnetic", "link", "Magnetic lasso", "Click points round a shape: the line between them follows its edges. Close as with the polygon."),
-        ("transform", "move", "Move selection", "Drag inside the selection to move it; drag a corner of its box to scale it (Shift keeps its shape)."),
+        ("rect", "M", "square", "Rectangle", "Drag. Hold Shift while dragging for a square."),
+        ("ellipse", "O", "circle", "Ellipse", "Drag. Hold Shift while dragging for a circle."),
+        ("polygon", "G", "triangle", "Polygon", "Click each corner. Click the first point, double-click or press Enter to close; Esc cancels."),
+        ("lasso", "A", "edit-3", "Lasso", "Draw round the area; letting go closes it."),
+        ("curve", "C", "git-commit", "Bezier", "Click for a corner, press and drag for a curve. Click the first point, double-click or press Enter to close."),
+        ("magnetic", "N", "link", "Magnetic lasso", "Click points round a shape: the line between them follows its edges. Close as with the polygon."),
+        ("transform", "T", "move", "Move selection", "Drag inside the selection to move it; drag a corner of its box to scale it (Shift keeps its shape)."),
     ]),
     ("Colour, brush", "#22d3ee", &[
-        ("wand", "zap", "Magic wand", "Click a colour: selects the touching area within the threshold."),
-        ("similar", "droplet", "Similar colour", "Click a colour: selects it everywhere on the page."),
-        ("brush", "edit-2", "Selection brush", "Paint the selection on."),
-        ("erase", "delete", "Selection eraser", "Paint the selection off."),
+        ("wand", "W", "zap", "Magic wand", "Click a colour: selects the touching area within the threshold."),
+        ("similar", "S", "droplet", "Similar colour", "Click a colour: selects it everywhere on the page."),
+        ("brush", "B", "edit-2", "Selection brush", "Paint the selection on."),
+        ("erase", "X", "delete", "Selection eraser", "Paint the selection off."),
     ]),
     ("Paint", "#fb923c", &[
-        ("paint", "pen-tool", "Paint", "Paint on the chosen layer in the Colour. On a mask it hides. A selection keeps strokes inside it."),
-        ("rub", "minus-circle", "Eraser", "Rub out the chosen layer. On a mask it shows again."),
+        ("paint", "D", "pen-tool", "Paint", "Paint on the chosen layer in the Colour. On a mask it hides. A selection keeps strokes inside it."),
+        ("rub", "E", "minus-circle", "Eraser", "Rub out the chosen layer. On a mask it shows again."),
     ]),
     ("Comic", "#4ade80", &[
-        ("panel", "columns", "Panel", "Click a panel: selects it inside its drawn frame."),
+        ("panel", "F", "columns", "Panel", "Click a panel: selects it inside its drawn frame."),
     ]),
     ("Find", "#a78bfa", &[
-        ("object", "crosshair", "Object", "Click a thing: SAM 3 finds all of it, inside that panel."),
-        ("words", "search", "By words", "Type what to find in the Find box, then click the panel to search."),
+        ("object", "Q", "crosshair", "Object", "Click a thing: SAM 3 finds all of it, inside that panel."),
+        ("words", "Y", "search", "By words", "Type what to find in the Find box, then click the panel to search."),
     ]),
 ];
 
@@ -1135,11 +1137,11 @@ pub fn EditTools() -> Element {
                 div { key: "{group}", class: "comic-edit-toolgroup", style: "--group: {colour}", role: "group", aria_label: "{group}",
                 span { class: "comic-edit-group", "{group}" }
                 div { class: "comic-edit-grid",
-                    for (tool, icon, name, how) in tools.iter() {
+                    for (tool, letter, icon, name, how) in tools.iter() {
                         button {
                             key: "{tool}", r#type: "button", class: "comic-edit-tool",
-                            "data-edit-tool": *tool, aria_pressed: "false",
-                            title: "{name}: {how}", aria_label: "{name}",
+                            "data-edit-tool": *tool, "data-edit-key": letter.to_ascii_lowercase(), aria_pressed: "false",
+                            title: "{name} ({letter}): {how}", aria_label: "{name}", aria_keyshortcuts: "{letter}",
                             Icon { name: icon }
                         }
                     }
