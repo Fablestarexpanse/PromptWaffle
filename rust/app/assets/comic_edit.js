@@ -200,6 +200,34 @@ function startComicEdit(layer, plan) {
     const modeFor = e => e.shiftKey && e.altKey ? "intersect" : e.shiftKey ? "add" : e.altKey ? "subtract" : state.mode;
     const toPage = e => { const b = layer.getBoundingClientRect(); return [(e.clientX - b.left) * w / b.width, (e.clientY - b.top) * h / b.height]; };
     let poly = null;
+    // The frame the art has round the layout panel nearest a point.
+    const panelBox = (x, y) => {
+      const f = plan.panels.reduce((best, p) => {
+        const px = p.x * xf, py = p.y * yf, pw = p.w * xf, ph = p.h * yf;
+        const d = Math.hypot(Math.max(px - x, 0, x - px - pw), Math.max(py - y, 0, y - py - ph));
+        return !best || d < best.d ? { d, cx: px + pw / 2, cy: py + ph / 2 } : best;
+      }, null);
+      return f && editSnapPanel(pixels(), w, h, Math.round(f.cx), Math.round(f.cy));
+    };
+    const samJobs = new Map();
+    // SAM 3's mask for one panel, put where the panel is and added to the
+    // selection; the number of pixels found.
+    layer.editSamRequest = id => samJobs.get(id)?.request ?? null;
+    layer.editSamResult = async (id, src) => {
+      view.classList.remove("finding");
+      const job = samJobs.get(id);
+      if (!job) return -1;
+      samJobs.delete(id);
+      const img = await load(src);
+      const [l, t, r, b] = job.box;
+      const c = document.createElement("canvas"); c.width = w; c.height = h;
+      c.getContext("2d").drawImage(img, l, t, r - l, b - t);
+      const d = c.getContext("2d").getImageData(0, 0, w, h).data, shape = new Uint8Array(w * h);
+      let n = 0;
+      for (let i = 0; i < w * h; i++) if (d[i * 4] > 127 && d[i * 4 + 3]) { shape[i] = 255; n++; }
+      if (n) apply(shape, job.mode);
+      return n;
+    };
     const finishPolygon = () => {
       if (!poly || poly.points.length < 3) { poly = null; state.draft = null; redraw(); return; }
       const pts = poly.points, mode = poly.mode; poly = null; state.draft = null;
@@ -223,14 +251,26 @@ function startComicEdit(layer, plan) {
         return apply(editColourSelect(pixels(), w, h, Math.floor(x), Math.floor(y), num("editThreshold", 40), tool === "wand"), mode);
       }
       if (tool === "panel") {
-        const f = plan.panels.reduce((best, p) => {
-          const px = p.x * xf, py = p.y * yf, pw = p.w * xf, ph = p.h * yf;
-          const d = Math.hypot(Math.max(px - x, 0, x - px - pw), Math.max(py - y, 0, y - py - ph));
-          return !best || d < best.d ? { d, cx: px + pw / 2, cy: py + ph / 2 } : best;
-        }, null);
-        if (!f) return;
-        const [l, t, r, b] = editSnapPanel(pixels(), w, h, Math.round(f.cx), Math.round(f.cy));
+        const box = panelBox(x, y);
+        if (!box) return;
+        const [l, t, r, b] = box;
         return apply(shapeMask(g => g.fillRect(l + 2, t + 2, r - l - 4, b - t - 4)), mode);
+      }
+      if (tool === "object" || tool === "words") {
+        const words = tool === "words" ? (opt("editWords")?.value || "").trim() : "";
+        if (tool === "words" && !words) { opt("editWords")?.focus(); return; }
+        // SAM 3 searches one panel: a whole page finds too little.
+        const box = panelBox(x, y) ?? [0, 0, w, h];
+        const [l, t, r, b] = box;
+        const c = document.createElement("canvas"); c.width = r - l; c.height = b - t;
+        const g = c.getContext("2d");
+        g.drawImage(image, l, t, r - l, b - t, 0, 0, r - l, b - t);
+        g.drawImage(comp, l, t, r - l, b - t, 0, 0, r - l, b - t);
+        const id = String(Date.now()) + Math.random().toString(16).slice(2, 6);
+        // The picture goes by eval when the app asks: too big for an input event.
+        samJobs.set(id, { box, mode, request: { image: c.toDataURL("image/png"), words, points: tool === "object" ? [[x - l, y - t]] : [] } });
+        view.classList.add("finding");
+        return send({ kind: "sam", job: id });
       }
       view.setPointerCapture(e.pointerId);
       const start = [x, y], path = [[x, y]];

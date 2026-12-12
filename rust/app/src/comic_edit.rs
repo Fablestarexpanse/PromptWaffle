@@ -279,7 +279,7 @@ async fn fix(address: String, prompt: &str, seed: u64, strength: f64, model: Mod
     }
     edit.status.set(Some(("Sent to ComfyUI…".into(), false)));
     let a = address.clone();
-    let id = blocking(move || {
+    let workflow = blocking(move || {
         let crop = crate::generate::upload_bytes(&a, image, "image/png", "edit-crop.png")?;
         if model == Model::Krea {
             workflow["7"]["inputs"]["image"] = json!(crop);
@@ -287,16 +287,37 @@ async fn fix(address: String, prompt: &str, seed: u64, strength: f64, model: Mod
         } else {
             workflow["55"]["inputs"]["image"] = json!(crop);
         }
+        Ok(workflow)
+    }).await?;
+    edit.status.set(Some((format!("{} is working on it…", model.name()), false)));
+    let bytes = run_graph(&address, workflow).await?;
+    let mut paste = document::eval(r#"
+        const [job, src, mode] = await dioxus.recv();
+        try { dioxus.send(await document.getElementById("comicEditLayer").editPaste(job, src, mode)); }
+        catch (e) { dioxus.send({error: e.message || String(e)}); }
+    "#);
+    let _ = paste.send((job, data_url(&bytes), if model == Model::Krea { "selection" } else { "changed" }));
+    let pasted: Value = paste.recv().await.map_err(|e| e.to_string())?;
+    match (pasted["layer"].as_str(), pasted["thumb"].as_str()) {
+        (Some(layer), Some(thumb)) => Ok((layer.to_string(), thumb.to_string())),
+        _ => Err(pasted["error"].as_str().unwrap_or("The answer could not be pasted back.").to_string()),
+    }
+}
+
+/// Queue a graph in ComfyUI, wait for it, and fetch the first picture it
+/// saved. A run ComfyUI loses (restart, cleared queue) is an error.
+async fn run_graph(address: &str, workflow: Value) -> Result<Vec<u8>, String> {
+    let a = address.to_string();
+    let id = blocking(move || {
         let (status, answer) = crate::generate::post_json(&a, "/prompt", &json!({"prompt": workflow, "client_id": "promptwaffle"}))?;
         match answer["prompt_id"].as_str() {
             Some(id) if status == 200 && answer["node_errors"].as_object().is_none_or(|n| n.is_empty()) => Ok(id.to_string()),
             _ => Err(comfy::refusal(&answer)),
         }
     }).await?;
-    edit.status.set(Some((format!("{} is working on it…", model.name()), false)));
     let images = loop {
         tokio::time::sleep(Duration::from_millis(1000)).await;
-        let (a, i) = (address.clone(), id.clone());
+        let (a, i) = (address.to_string(), id.clone());
         let (history, queue) = blocking(move || Ok((
             crate::generate::get_json(&a, &format!("/history/{i}"))?,
             crate::generate::get_json(&a, "/queue")?,
@@ -311,22 +332,75 @@ async fn fix(address: String, prompt: &str, seed: u64, strength: f64, model: Mod
         }
     };
     let picture = images.into_iter().next().ok_or("ComfyUI finished but saved no picture.")?;
-    let a = address.clone();
-    let bytes = blocking(move || {
+    let a = address.to_string();
+    blocking(move || {
         let mut r = crate::generate::agent().get(&comfy::view_url(&a, &picture)).call().map_err(|e| e.to_string())?;
         r.body_mut().with_config().limit(64 * 1024 * 1024).read_to_vec().map_err(|e| e.to_string())
-    }).await?;
-    let mut paste = document::eval(r#"
-        const [job, src, mode] = await dioxus.recv();
-        try { dioxus.send(await document.getElementById("comicEditLayer").editPaste(job, src, mode)); }
-        catch (e) { dioxus.send({error: e.message || String(e)}); }
-    "#);
-    let _ = paste.send((job, data_url(&bytes), if model == Model::Krea { "selection" } else { "changed" }));
-    let pasted: Value = paste.recv().await.map_err(|e| e.to_string())?;
-    match (pasted["layer"].as_str(), pasted["thumb"].as_str()) {
-        (Some(layer), Some(thumb)) => Ok((layer.to_string(), thumb.to_string())),
-        _ => Err(pasted["error"].as_str().unwrap_or("The answer could not be pasted back.").to_string()),
-    }
+    }).await
+}
+
+const SAM: &str = include_str!("../assets/sam3_select.json");
+
+/// Find what the canvas asked for in one panel with SAM 3: a clicked point
+/// (Object) or words (By words). The canvas gets the mask back and adds it
+/// to the selection in the mode that was on when the panel was clicked.
+fn run_sam(ui: Ui, mut edit: EditState, note: Value) {
+    let job = note["job"].as_str().unwrap_or_default().to_string();
+    let address = ui.gen.peek().settings.address.clone();
+    spawn(async move {
+        let mut ask = document::eval(r#"const job = await dioxus.recv(); dioxus.send(document.getElementById("comicEditLayer")?.editSamRequest(job) ?? null);"#);
+        let _ = ask.send(&job);
+        let request: Value = ask.recv().await.unwrap_or(Value::Null);
+        let Some(image) = request["image"].as_str().and_then(from_data_url) else { return };
+        let words = request["words"].as_str().unwrap_or_default().trim().to_string();
+        let points: Vec<Value> = request["points"].as_array().cloned().unwrap_or_default();
+        if words.is_empty() && points.is_empty() {
+            return;
+        }
+        edit.status.set(Some((if words.is_empty() { "Finding the object…".into() } else { format!("Finding “{words}”…") }, false)));
+        let found = async {
+            let graph = serde_json::from_str(SAM).map_err(|e| e.to_string())?;
+            let (graph, missing, reached) = crate::generate::resolve_models(address.clone(), graph).await;
+            if !reached {
+                return Err("ComfyUI did not answer. Is it running?".to_string());
+            }
+            if !missing.is_empty() {
+                return Err(format!("ComfyUI does not have what SAM 3 needs: {}.", missing.join(", ")));
+            }
+            let mut workflow = Value::Object(graph);
+            if words.is_empty() {
+                workflow.as_object_mut().map(|g| g.remove("3"));
+                if let Some(inputs) = workflow["4"]["inputs"].as_object_mut() { inputs.remove("conditioning"); }
+                let coords: Vec<Value> = points.iter().filter_map(|p| Some(json!({"x": p[0].as_f64()?.round(), "y": p[1].as_f64()?.round()}))).collect();
+                workflow["4"]["inputs"]["positive_coords"] = json!(Value::Array(coords).to_string());
+            } else {
+                workflow["3"]["inputs"]["text"] = json!(words);
+            }
+            let a = address.clone();
+            let workflow = blocking(move || {
+                workflow["2"]["inputs"]["image"] = json!(crate::generate::upload_bytes(&a, image, "image/png", "edit-find.png")?);
+                Ok(workflow)
+            }).await?;
+            run_graph(&address, workflow).await
+        }.await;
+        match found {
+            Ok(mask) => {
+                let mut give = document::eval(r#"
+                    const [job, src] = await dioxus.recv();
+                    try { dioxus.send(await document.getElementById("comicEditLayer").editSamResult(job, src)); }
+                    catch (e) { dioxus.send(-1); }
+                "#);
+                let _ = give.send((job, data_url(&mask)));
+                let pixels: i64 = give.recv().await.unwrap_or(-1);
+                edit.status.set(Some(match pixels {
+                    0 => ("SAM 3 found nothing there. Try other words, or click nearer the middle of it.".into(), true),
+                    n if n < 0 => ("The found area could not be added to the selection.".into(), true),
+                    _ => ("Found. Shift adds more, Alt takes away.".into(), false),
+                }));
+            }
+            Err(why) => edit.status.set(Some((why, true))),
+        }
+    });
 }
 
 /// What the canvas tells the app after each change to the selection.
@@ -368,6 +442,10 @@ const TOOLS: &[(&str, &[(&str, &str, &str, &str)])] = &[
     ("Comic", &[
         ("panel", "columns", "Panel", "Click a panel: selects it inside its drawn frame."),
     ]),
+    ("Find", &[
+        ("object", "crosshair", "Object", "Click a thing: SAM 3 finds all of it, inside that panel."),
+        ("words", "search", "By words", "Type what to find in the Find box, then click the panel to search."),
+    ]),
 ];
 
 /// The tool box beside the picture.
@@ -395,6 +473,7 @@ pub fn EditTools() -> Element {
 /// The canvas over the picture: it draws the selection and takes the clicks.
 #[component]
 pub fn EditCanvas(plan: ReadSignal<EditPlan>, edit: EditState, target: Target) -> Element {
+    let ui = use_context::<Ui>();
     let mut selection = edit.selection;
     // A new take: its own layers, no results from the last one.
     use_hook(move || {
@@ -422,7 +501,12 @@ pub fn EditCanvas(plan: ReadSignal<EditPlan>, edit: EditState, target: Target) -
             textarea {
                 hidden: true,
                 oninput: move |event: FormEvent| {
-                    if let Ok(report) = serde_json::from_str::<Report>(&event.value()) {
+                    let value = event.value();
+                    if value.starts_with(r#"{"kind":"sam""#) {
+                        if let Ok(request) = serde_json::from_str::<Value>(&value) { run_sam(ui, edit, request); }
+                        return;
+                    }
+                    if let Ok(report) = serde_json::from_str::<Report>(&value) {
                         selection.set(Selection { pixels: report.pixels, box_: report.bounds, undo: report.undo, redo: report.redo });
                     }
                 },
@@ -476,6 +560,9 @@ pub fn EditOptions(edit: EditState) -> Element {
             }
             label { title: "Selection brush size, in pixels", "Brush"
                 input { id: "editBrush", class: "comic-input", r#type: "number", min: "2", max: "600", value: "40" }
+            }
+            label { title: "What By words looks for, e.g. cat, red mug, the woman's sweater", "Find"
+                input { id: "editWords", class: "comic-input comic-edit-words", r#type: "text", placeholder: "e.g. cat" }
             }
             label { class: "comic-edit-check", title: "Smooth (anti-aliased) edges on shapes",
                 input { id: "editSmooth", r#type: "checkbox", checked: true }

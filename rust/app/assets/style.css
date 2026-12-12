@@ -10940,3 +10940,5 @@ button.comic-page-entry:hover,
 }
 .comic-edit-result span { grid-column: 2 / 4; }
 .comic-edit-fix label[hidden] { display: none; }
+#comicEditLayer canvas.comic-edit-view.finding { cursor: progress; }
+.comic-edit-options .comic-edit-words { width: 130px; }
