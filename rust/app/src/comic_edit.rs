@@ -642,7 +642,9 @@ async fn fix(address: String, prompt: &str, strength: f64, model: Model, (guide,
 
 const CANCELLED: &str = "Cancelled.";
 
-/// The upscale model a Detail pass uses: a 4x one if ComfyUI has one.
+/// The upscale model a Detail pass uses: OmniSR x4 if ComfyUI has it, else
+/// another 4x one, else any. 4x_NMKD-Superscale left scratchy light marks in
+/// hair at every strength and seed tried; OmniSR left none.
 fn upscale_model(address: &str) -> Result<String, String> {
     let info = crate::generate::get_json(address, "/object_info/UpscaleModelLoader")
         .map_err(|_| "ComfyUI did not answer. Is it running?".to_string())?;
@@ -657,7 +659,8 @@ fn upscale_model(address: &str) -> Result<String, String> {
 
 fn pick_upscaler(names: &[String]) -> Option<String> {
     let four = |n: &&String| { let l = n.to_lowercase(); l.contains("4x") || l.contains("x4") };
-    names.iter().find(four).or(names.first()).cloned()
+    let omni = |n: &&String| four(n) && n.to_lowercase().contains("omnisr");
+    names.iter().find(omni).or_else(|| names.iter().find(four)).or(names.first()).cloned()
 }
 
 /// Enlarge the crop with the upscale model, then fit it to the 1024 square
@@ -1447,6 +1450,8 @@ mod tests {
     #[test]
     fn detail_prefers_a_4x_upscaler() {
         let names = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(super::pick_upscaler(&names(&["4x_NMKD-Superscale-SP_178000_G.pth", "OmniSR_X2_DIV2K.safetensors", "OmniSR_X4_DIV2K.safetensors"])).as_deref(), Some("OmniSR_X4_DIV2K.safetensors"));
+        assert_eq!(super::pick_upscaler(&names(&["4x_NMKD-Superscale-SP_178000_G.pth", "OmniSR_X2_DIV2K.safetensors"])).as_deref(), Some("4x_NMKD-Superscale-SP_178000_G.pth"));
         assert_eq!(super::pick_upscaler(&names(&["OmniSR_X2.safetensors", "OmniSR_X4_DIV2K.safetensors"])).as_deref(), Some("OmniSR_X4_DIV2K.safetensors"));
         assert_eq!(super::pick_upscaler(&names(&["RealESRGAN_2x.pth"])).as_deref(), Some("RealESRGAN_2x.pth"));
         assert_eq!(super::pick_upscaler(&[]), None);
