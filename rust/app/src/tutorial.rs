@@ -543,6 +543,7 @@ pub const SHORTCUTS: [(&str, &[(&str, &str)]); 5] = [
             ("Alt+Page Up or Alt+Page Down", "Move the page earlier or later"),
             ("Ctrl+Shift+N", "New page"),
             ("Ctrl+D", "Duplicate the page"),
+            ("M, O, G, A, W, B, D, E …", "In Edit, pick a tool; each tool's tip names its key"),
             ("L, R or P", "Show the layout, the render or the final proof"),
             ("Delete", "Remove the selected panel (layout view)"),
             ("Ctrl+Enter", "Generate the page"),
