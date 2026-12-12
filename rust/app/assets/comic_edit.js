@@ -788,6 +788,17 @@ function startComicEdit(layer, plan) {
       for (let i = 0; i < w * h; i++) out[i] = Math.min(d[i * 4], job.near[i]);
       return editFeather(out, w, h, 3);
     };
+    // The selected part of the page as seen (kept layers, no unkept answer),
+    // cut to the selection's box: a reference picture for Ideogram.
+    layer.editSelectionPng = () => {
+      const b = bounds(state.sel);
+      if (!b) throw new Error("Select the part to use as the reference first.");
+      const [x0, y0, x1, y1] = b, c = document.createElement("canvas"); c.width = x1 - x0; c.height = y1 - y0;
+      const g = c.getContext("2d");
+      g.drawImage(image, x0, y0, c.width, c.height, 0, 0, c.width, c.height);
+      g.drawImage(clean, x0, y0, c.width, c.height, 0, 0, c.width, c.height);
+      return c.toDataURL("image/png");
+    };
     layer.editDone = id => jobs.delete(id);
     layer.editPaste = async (id, src, mode) => {
       const job = jobs.get(id);

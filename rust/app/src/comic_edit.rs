@@ -102,9 +102,21 @@ pub struct Recipe {
     /// How hard the guide holds, in percent.
     #[serde(default = "full")]
     pub guide_strength: f64,
+    /// Whether it was made with a reference picture, kept as `<id>-ref.png`.
+    #[serde(default)]
+    pub reference: bool,
 }
 
 fn full() -> f64 { 100.0 }
+
+/// A picture Ideogram is shown beside the page, so what it draws looks
+/// like it: a character's sheet, a file, or a part of the page.
+#[derive(Clone, PartialEq)]
+pub struct Reference {
+    pub name: String,
+    /// PNG, at most 1024 px on its longer side.
+    pub png: Vec<u8>,
+}
 
 /// A selection kept with the take (`sel-NNNN.png`).
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -129,6 +141,7 @@ pub struct FixResult {
     pub strength: f64,
     pub guide: Guide,
     pub guide_strength: f64,
+    pub reference: Option<Reference>,
     /// The changed square, small.
     pub thumb: String,
 }
@@ -166,6 +179,7 @@ pub struct EditState {
     pub answers: Signal<usize>,
     pub guide: Signal<Guide>,
     pub guide_strength: Signal<f64>,
+    pub reference: Signal<Option<Reference>>,
     /// Set by Cancel; the running Fix stops at its next look at ComfyUI.
     pub cancel: Signal<bool>,
     pub selections: Signal<Vec<SavedSelection>>,
@@ -190,6 +204,7 @@ pub fn use_edit_state() -> EditState {
         answers: use_signal(|| 1),
         guide: use_signal(Guide::default),
         guide_strength: use_signal(full),
+        reference: use_signal(|| None),
         cancel: use_signal(|| false),
         selections: use_signal(Vec::new),
         drag: use_signal(|| None),
@@ -309,10 +324,10 @@ fn duplicate_layer(mut edit: EditState, index: usize) {
     let folder = target.folder();
     let copied = std::fs::copy(folder.join(format!("{}.png", layer.id)), folder.join(format!("{id}.png")))
         .and_then(|_| if layer.mask { std::fs::copy(folder.join(format!("{}-mask.png", layer.id)), folder.join(format!("{id}-mask.png"))).map(|_| ()) } else { Ok(()) })
-        .and_then(|_| match std::fs::copy(folder.join(format!("{}-sel.png", layer.id)), folder.join(format!("{id}-sel.png"))) {
+        .and_then(|_| ["sel", "ref"].into_iter().try_for_each(|kind| match std::fs::copy(folder.join(format!("{}-{kind}.png", layer.id)), folder.join(format!("{id}-{kind}.png"))) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
             _ => Ok(()),
-        });
+        }));
     if let Err(e) = copied {
         edit.status.set(Some((format!("Could not copy the layer: {e}"), true)));
         return;
@@ -341,7 +356,7 @@ fn merge_down(mut edit: EditState, index: usize) {
         let _ = merge.send((&upper.id, &lower.id));
         if !matches!(merge.recv::<bool>().await, Ok(true)) { return; }
         let folder = target.folder();
-        for file in [format!("{}.png", upper.id), format!("{}-mask.png", upper.id), format!("{}-sel.png", upper.id), format!("{}-mask.png", lower.id)] {
+        for file in [format!("{}.png", upper.id), format!("{}-mask.png", upper.id), format!("{}-sel.png", upper.id), format!("{}-ref.png", upper.id), format!("{}-mask.png", lower.id)] {
             let _ = std::fs::remove_file(folder.join(file));
         }
         if edit.active.peek().as_ref().is_some_and(|(a, _)| *a == upper.id) { set_active(edit, Some((lower.id.clone(), false))); }
@@ -420,6 +435,10 @@ fn keep(mut edit: EditState, result: FixResult) {
         .and_then(|_| match from_data_url(&result.sel) {
             Some(sel) => std::fs::write(folder.join(format!("{id}-sel.png")), sel),
             None => Ok(()),
+        })
+        .and_then(|_| match &result.reference {
+            Some(reference) => std::fs::write(folder.join(format!("{id}-ref.png")), &reference.png),
+            None => Ok(()),
         });
     if let Err(e) = saved {
         edit.status.set(Some((format!("Could not save the layer: {e}"), true)));
@@ -430,7 +449,7 @@ fn keep(mut edit: EditState, result: FixResult) {
     layers.push(EditLayer {
         id: id.clone(), name: format!("Fix {}: {words}", result.number), visible: true, opacity: 1.0, mask: false,
         locked: false, blend: String::new(),
-        recipe: Some(Recipe { prompt: result.prompt.clone(), model: result.model, strength: result.strength, guide: result.guide, guide_strength: result.guide_strength }),
+        recipe: Some(Recipe { prompt: result.prompt.clone(), model: result.model, strength: result.strength, guide: result.guide, guide_strength: result.guide_strength, reference: result.reference.is_some() }),
     });
     if let Err(e) = write_layers(&target, &layers) {
         edit.status.set(Some((e, true)));
@@ -458,13 +477,14 @@ pub fn run_fix(ui: Ui, mut edit: EditState) {
     let (strength, model, answers) = (*edit.strength.peek() / 100.0, *edit.model.peek(), (*edit.answers.peek()).clamp(1, 4));
     let guide = if model == Model::Krea { *edit.guide.peek() } else { Guide::Off };
     let guide_strength = *edit.guide_strength.peek();
+    let reference = if model == Model::Ideogram { edit.reference.peek().clone() } else { None };
     edit.busy.set(true);
     edit.cancel.set(false);
     edit.status.set(Some(("Preparing the selection…".into(), false)));
     let address = ui.gen.peek().settings.address.clone();
     spawn(async move {
         let started = std::time::Instant::now();
-        let outcome = fix(address, &prompt, strength, model, (guide, guide_strength), answers, edit).await;
+        let outcome = fix(address, &prompt, strength, model, (guide, guide_strength), reference, answers, edit).await;
         match outcome {
             Ok(0) => {}
             Ok(n) => edit.status.set(Some((format!(
@@ -481,7 +501,7 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + 
 }
 
 /// Run a Fix and put each answer in the results strip as it comes; how many came.
-async fn fix(address: String, prompt: &str, strength: f64, model: Model, (guide, guide_strength): (Guide, f64), answers: usize, mut edit: EditState) -> Result<usize, String> {
+async fn fix(address: String, prompt: &str, strength: f64, model: Model, (guide, guide_strength): (Guide, f64), reference: Option<Reference>, answers: usize, mut edit: EditState) -> Result<usize, String> {
     let mut prepare = document::eval(r#"
         const layer = document.getElementById("comicEditLayer");
         try { dioxus.send(layer.editPrepare()); } catch (e) { dioxus.send({error: e.message || String(e)}); }
@@ -513,11 +533,16 @@ async fn fix(address: String, prompt: &str, strength: f64, model: Model, (guide,
             add_guide(&mut workflow, guide, guide_strength / 100.0, &found);
         }
     } else {
-        workflow["5"]["inputs"]["value"] = json!(prompt);
+        workflow["5"]["inputs"]["value"] = json!(match &reference {
+            // Ideogram follows a reference when the prompt names it as image 2.
+            Some(_) => format!("{prompt}\n\nImage 2 is a reference: draw it with the same look as in image 2 (face, hair, clothes, colours and details), in image 1's style. Keep everything else in image 1 unchanged."),
+            None => prompt.to_string(),
+        });
         workflow["18"]["inputs"]["filename_prefix"] = json!("promptwaffle/edit");
     }
     edit.status.set(Some(("Sent to ComfyUI…".into(), false)));
     let a = address.clone();
+    let reference_png = reference.as_ref().map(|r| r.png.clone());
     let workflow = blocking(move || {
         let crop = crate::generate::upload_bytes(&a, image, "image/png", "edit-crop.png")?;
         if model == Model::Krea {
@@ -525,6 +550,12 @@ async fn fix(address: String, prompt: &str, strength: f64, model: Model, (guide,
             workflow["8"]["inputs"]["image"] = json!(crate::generate::upload_bytes(&a, mask, "image/png", "edit-mask.png")?);
         } else {
             workflow["55"]["inputs"]["image"] = json!(crop);
+            if let Some(reference) = reference_png {
+                let name = crate::generate::upload_bytes(&a, reference, "image/png", "edit-reference.png")?;
+                workflow["70"] = json!({"class_type": "LoadImage", "inputs": {"image": name}});
+                workflow["59"]["inputs"]["images.image1"] = json!(["70", 0]);
+                workflow["7"]["inputs"]["images.image2"] = json!(["70", 0]);
+            }
         }
         Ok(workflow)
     }).await?;
@@ -555,7 +586,7 @@ async fn fix(address: String, prompt: &str, strength: f64, model: Model, (guide,
             let number = { let mut runs = edit.runs.write(); *runs += 1; *runs };
             edit.results.write().push(FixResult {
                 number, prompt: prompt.to_string(), seed, src: src.to_string(), thumb: thumb.to_string(),
-                sel: sel.clone(), model, strength: strength * 100.0, guide, guide_strength,
+                sel: sel.clone(), model, strength: strength * 100.0, guide, guide_strength, reference: reference.clone(),
             });
             if n == 0 { preview(Some(src.to_string())); }
             done += 1;
@@ -575,6 +606,60 @@ async fn fix(address: String, prompt: &str, strength: f64, model: Model, (guide,
 }
 
 const CANCELLED: &str = "Cancelled.";
+
+/// Make a picture the reference, or say why not.
+fn set_reference(mut edit: EditState, name: String, bytes: Vec<u8>) {
+    spawn(async move {
+        match blocking(move || pw_core::images::reference_png(&bytes, 1024)).await {
+            Ok(png) => {
+                edit.reference.set(Some(Reference { name, png }));
+                edit.status.set(None);
+            }
+            Err(why) => edit.status.set(Some((why, true))),
+        }
+    });
+}
+
+fn reference_from_file(edit: EditState) {
+    spawn(async move {
+        let Some(file) = rfd::AsyncFileDialog::new().set_title("Reference picture")
+            .add_filter("Pictures", &pw_core::images::EXTENSIONS).pick_file().await else { return };
+        set_reference(edit, file.file_name(), file.read().await);
+    });
+}
+
+fn reference_from_selection(mut edit: EditState) {
+    spawn(async move {
+        let mut grab = document::eval(r#"
+            try { dioxus.send(document.getElementById("comicEditLayer").editSelectionPng()); }
+            catch (e) { dioxus.send("error:" + (e.message || String(e))); }
+        "#);
+        match grab.recv::<String>().await {
+            Ok(src) => match src.strip_prefix("error:") {
+                Some(why) => edit.status.set(Some((why.to_string(), true))),
+                None => if let Some(bytes) = from_data_url(&src) { set_reference(edit, "Part of the page".into(), bytes) },
+            },
+            Err(e) => edit.status.set(Some((e.to_string(), true))),
+        }
+    });
+}
+
+/// The characters that have a saved reference sheet: (id, name).
+fn characters_with_sheets(library: &std::path::Path) -> Vec<(String, String)> {
+    pw_core::characters::load(library).iter()
+        .filter(|c| c.reference_sheet_file(library).is_some())
+        .map(|c| (c.id().to_string(), c.get("name").to_string()))
+        .collect()
+}
+
+fn reference_from_character(mut edit: EditState, library: std::path::PathBuf, id: String) {
+    let people = pw_core::characters::load(&library);
+    let Some(person) = people.iter().find(|c| c.id() == id) else { return };
+    match person.reference_sheet_file(&library).map(std::fs::read) {
+        Some(Ok(bytes)) => set_reference(edit, person.get("name").to_string(), bytes),
+        _ => edit.status.set(Some((format!("{} has no reference sheet to read.", person.get("name")), true))),
+    }
+}
 
 /// What PromptWaffle's own guide nodes need, found in ComfyUI: the Krea 2
 /// control file (in its loras folder) and, for Depth, the depth model; or
@@ -640,12 +725,22 @@ fn redo_layer(ui: Ui, mut edit: EditState, index: usize) {
         edit.status.set(Some(("This layer's selection was not kept, so it cannot be redone.".into(), true)));
         return;
     };
+    let reference = if recipe.reference {
+        let Ok(png) = std::fs::read(target.folder().join(format!("{}-ref.png", layer.id))) else {
+            edit.status.set(Some(("This layer's reference picture was not kept, so it cannot be redone.".into(), true)));
+            return;
+        };
+        Some(Reference { name: format!("{}'s reference", layer.name), png })
+    } else {
+        None
+    };
     change_layers(edit, |l| l[index].visible = false);
     edit.prompt.set(recipe.prompt);
     edit.model.set(recipe.model);
     edit.strength.set(recipe.strength);
     edit.guide.set(recipe.guide);
     edit.guide_strength.set(recipe.guide_strength);
+    edit.reference.set(reference);
     spawn(async move {
         let mut load = document::eval(r#"const src = await dioxus.recv(); await document.getElementById("comicEditLayer")?.editLoadSel(src, "replace"); dioxus.send(true);"#);
         let _ = load.send(data_url(&sel));
@@ -993,6 +1088,10 @@ fn EditFix(edit: EditState, selected: bool) -> Element {
     let ui = use_context::<Ui>();
     let (mut prompt, mut strength, mut model, mut answers, mut guide) = (edit.prompt, edit.strength, edit.model, edit.answers, edit.guide);
     let mut guide_strength = edit.guide_strength;
+    let mut reference = edit.reference;
+    let library = ui.data;
+    let people = use_memo(move || characters_with_sheets(&library()));
+    let reference_src = use_memo(move || reference.read().as_ref().map(|r| data_url(&r.png)));
     let busy = (edit.busy)();
     let results = (edit.results)();
     let status = (edit.status)();
@@ -1033,6 +1132,27 @@ fn EditFix(edit: EditState, selected: bool) -> Element {
                 input { id: "editGuideStrength", class: "comic-input", r#type: "number", min: "10", max: "150", step: "10", value: "{guide_strength}",
                     oninput: move |e| if let Ok(v) = e.value().parse::<f64>() { guide_strength.set(v.clamp(10.0, 150.0)) } }
                 "%"
+            }
+            if model() == Model::Ideogram {
+                div { class: "comic-edit-reference", role: "group", aria_label: "Reference picture",
+                    title: "A picture Ideogram is shown beside the page, so what it draws looks like it: a character's sheet, a file, or a selected part of the page.",
+                    span { class: "comic-edit-reference-label", "Reference" }
+                    if let (Some(r), Some(src)) = (reference(), reference_src()) {
+                        img { class: "comic-edit-reference-thumb", src: "{src}", alt: "{r.name}", title: "{r.name}" }
+                        button { id: "editReferenceClear", r#type: "button", class: "control-btn comic-icon-btn", title: "No reference",
+                            aria_label: "Remove the reference picture", onclick: move |_| reference.set(None), Icon { name: "x" } }
+                    }
+                    if !people().is_empty() {
+                        select { id: "editReferenceCharacter", class: "comic-input", aria_label: "Use a character's reference sheet",
+                            onchange: move |e| { let id = e.value(); if !id.is_empty() { reference_from_character(edit, library.peek().clone(), id) } },
+                            option { value: "", selected: true, "Character…" }
+                            for (id, name) in people() { option { key: "{id}", value: "{id}", "{name}" } }
+                        }
+                    }
+                    button { id: "editReferenceFile", r#type: "button", class: "control-btn", title: "Pick a picture file", onclick: move |_| reference_from_file(edit), "File…" }
+                    button { id: "editReferenceSelection", r#type: "button", class: "control-btn", disabled: !selected,
+                        title: "Use the selected part of the page as the reference; then select what to change", onclick: move |_| reference_from_selection(edit), "From selection" }
+                }
             }
             label { title: "How many answers to make, each with its own seed; they come one after another", "Answers"
                 select { id: "editAnswers", class: "comic-input",
@@ -1224,7 +1344,7 @@ pub fn EditLayers(edit: EditState) -> Element {
                                 move |e: MouseEvent| {
                                     e.stop_propagation();
                                     if let Some(target) = edit.target.peek().as_ref() {
-                                        for file in [format!("{id}.png"), format!("{id}-mask.png"), format!("{id}-sel.png")] {
+                                        for file in [format!("{id}.png"), format!("{id}-mask.png"), format!("{id}-sel.png"), format!("{id}-ref.png")] {
                                             let _ = std::fs::remove_file(target.folder().join(file));
                                         }
                                     }
