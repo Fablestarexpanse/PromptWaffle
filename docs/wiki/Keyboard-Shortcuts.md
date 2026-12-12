@@ -49,7 +49,7 @@ These work in the Comic view. The single letters and Delete do nothing while you
 | Delete | Remove the selected panel (layout view) |
 | Ctrl+Enter | Generate the page in Render |
 | Ctrl+Shift+Enter | Approve the page in Render |
-| Ctrl+Z or Ctrl+Y | Undo or redo a change to the page |
+| Ctrl+Z or Ctrl+Y | Undo or redo a change to the page; in the **Edit** tab, a selection, paint or mask change |
 
 ## Dialogs and app
 

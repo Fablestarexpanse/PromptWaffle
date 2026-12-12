@@ -417,7 +417,7 @@ pub(crate) async fn bundled_art(address: String, index: usize) -> (Map<String, V
 /// ComfyUI answered at all.
 pub(crate) async fn resolve_models(address: String, mut workflow: Map<String, Value>) -> (Map<String, Value>, Vec<String>, bool) {
     {
-        const LOADERS: [(&str, &str); 3] = [("UNETLoader", "unet_name"), ("CLIPLoader", "clip_name"), ("VAELoader", "vae_name")];
+        const LOADERS: [(&str, &str); 4] = [("UNETLoader", "unet_name"), ("CLIPLoader", "clip_name"), ("VAELoader", "vae_name"), ("CheckpointLoaderSimple", "ckpt_name")];
         let listed = tokio::task::spawn_blocking(move || {
             LOADERS.map(|(class, _)| get_json(&address, &format!("/object_info/{class}")))
         }).await;
