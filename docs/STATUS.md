@@ -5,7 +5,7 @@ Where the project stands, for someone picking it up. Written 2026-12-11. Keep th
 ## Released
 
 - **2.1.0 is published** (2026-12-11, on the owner's word): tag `v2.1.0` on main at `d97539b`, release text from `docs/RELEASE_NOTES_2.1.0.md`, no installer attached. It is the first release of the Rust rewrite; the one before it is 1.5.1 (Electron). Work after that tag is unreleased and goes under `[Unreleased]` in `CHANGELOG.md`.
-- `main` and `redesign` hold the same code (through PR #57). Work happens on `redesign` and reaches `main` by pull request.
+- `main` and `redesign` hold the same code (through PR #58). Work happens on `redesign` and reaches `main` by pull request.
 - The version is **2.1.0** (owner, 2026-12-11: "update the release number"). `[2.0.0] - 2026-12-04` in `CHANGELOG.md` is the Rust rewrite as run from source, never published; everything since is `[2.1.0]`.
 - **There is no updater** (owner, 2026-12-11: removed for security; people download a new version themselves). The app opens the releases page and does nothing else.
 
@@ -26,6 +26,7 @@ Each of these passes its unit tests, or was read, but nobody has done it by hand
 - Assistant: a real vision model; a hosted API with a key; "unload before Generate".
 - The embedded ComfyUI editor stepping aside for native dialogs (changed 2026-12-11).
 - Character swap (committed unfinished).
+- Comic Edit tab (PR #57, #58): every tool driven by script only. Guide (Depth/Lines) on Krea 2 Fix never run: it needs facok/comfyui-krea2-controlnet and a Krea 2 control file in ComfyUI's loras folder, which the owner will install.
 - From 2026-12-11: the "Page size not applied" notice; Escape with a lettering row picked; the Comic tour over the folded Page tab. The rest of that day's interface work was driven in the running app with `rust/app/tests/drive.mjs` (see the log), not by a person at the screen.
 
 ## Known problems
