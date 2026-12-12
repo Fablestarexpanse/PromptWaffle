@@ -27,7 +27,7 @@ pub struct Shot {
     pub seed: Option<u64>,
 }
 
-fn random_seed() -> u64 {
+pub(crate) fn random_seed() -> u64 {
     std::collections::hash_map::RandomState::new().build_hasher().finish()
 }
 
@@ -113,7 +113,7 @@ impl Gen {
 
 /// ComfyUI answers refusals with a JSON body and a 4xx status, so statuses
 /// are read, not turned into errors.
-fn agent() -> ureq::Agent {
+pub(crate) fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(30)))
         .http_status_as_error(false)
@@ -181,7 +181,7 @@ pub(crate) fn get_json(address: &str, path: &str) -> Result<Value, String> {
 }
 
 /// POST JSON; the status and the answer (Null when it is not JSON).
-fn post_json(address: &str, path: &str, body: &Value) -> Result<(u16, Value), String> {
+pub(crate) fn post_json(address: &str, path: &str, body: &Value) -> Result<(u16, Value), String> {
     let mut r = agent()
         .post(&format!("{}{path}", comfy::base(address)))
         .header("Content-Type", "application/json")
@@ -194,6 +194,11 @@ fn post_json(address: &str, path: &str, body: &Value) -> Result<(u16, Value), St
 
 fn upload_page(address: &str, file: &std::path::Path, mime: &str, filename: &str) -> Result<String, String> {
     let image = std::fs::read(file).map_err(|e| format!("Could not read the selected render: {e}"))?;
+    upload_bytes(address, image, mime, filename)
+}
+
+/// Put a picture in ComfyUI's input folder; the name a LoadImage node takes.
+pub(crate) fn upload_bytes(address: &str, image: Vec<u8>, mime: &str, filename: &str) -> Result<String, String> {
     let boundary = format!("promptwaffle-{:016x}", random_seed());
     let folder = "promptwaffle/comics";
     let mut body = format!(
@@ -403,7 +408,14 @@ pub(crate) fn use_bundled_art(mut ui: Ui, index: usize) {
 /// `address` keeps it: the graph, the files ComfyUI does not have, and
 /// whether ComfyUI answered at all.
 pub(crate) async fn bundled_art(address: String, index: usize) -> (Map<String, Value>, Vec<String>, bool) {
-    let mut workflow: Map<String, Value> = serde_json::from_str(ART_WORKFLOWS[index].2).expect("bundled art workflow");
+    let workflow: Map<String, Value> = serde_json::from_str(ART_WORKFLOWS[index].2).expect("bundled art workflow");
+    resolve_models(address, workflow).await
+}
+
+/// Point each model loader of a bundled graph at where ComfyUI at `address`
+/// keeps that file: the graph, the files ComfyUI does not have, and whether
+/// ComfyUI answered at all.
+pub(crate) async fn resolve_models(address: String, mut workflow: Map<String, Value>) -> (Map<String, Value>, Vec<String>, bool) {
     {
         const LOADERS: [(&str, &str); 3] = [("UNETLoader", "unet_name"), ("CLIPLoader", "clip_name"), ("VAELoader", "vae_name")];
         let listed = tokio::task::spawn_blocking(move || {

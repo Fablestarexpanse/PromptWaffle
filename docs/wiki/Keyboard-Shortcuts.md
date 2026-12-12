@@ -13,6 +13,7 @@
 | Ctrl+Y | Redo what Ctrl+Z undid |
 | F6 or Shift+F6 | Move between the library, toolbar, board and prompt |
 | Escape | Close the menu or dialog on top. With nothing on top: in the Comic view, close the **Comic ▾** menu or leave Compare, Lettering, Style Lab or Final proof; then hide the Generate or Assistant panel. In a text box it hides no panel and leaves no view, unless the box is in that panel. |
+| Ctrl+A, Ctrl+Shift+A, Ctrl+Shift+D, Ctrl+I, Ctrl+H | In the Comic **Edit** tab, outside a text box: select all, deselect, reselect, invert the selection, show it as a mask. Shift, Alt and Shift+Alt while making a shape add, subtract and intersect. |
 
 ## Library
 

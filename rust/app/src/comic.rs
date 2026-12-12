@@ -105,6 +105,7 @@ fn take_label(render: &comic::Render, number: usize) -> String {
         Output::CharacterSwap => "Character swap",
         Output::Moss => "Moss art",
         Output::Imported => "Imported",
+        Output::ImageEdit => "Edited art",
         _ => "Prose art",
     };
     format!("{kind} {number}")
@@ -227,6 +228,9 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let mut lettering_preview = use_signal(|| false);
     // Every page at once, in place of the canvas.
     let mut final_proof = use_signal(|| false);
+    // The Edit tab: select part of a take and change it.
+    let mut edit_view = use_signal(|| false);
+    let edit_tab = crate::comic_edit::use_edit_state();
     let mut style_lab = ui.comic_style_lab;
     // The take held on the left while another is looked at beside it.
     let mut compare = use_signal(|| None::<String>);
@@ -707,7 +711,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
         .filter(|plan| plan.editable || !plan.panels.is_empty());
     let can_letter = show_render && lettering_stage.is_some();
     let changed_since_render = chosen.is_some_and(|render| {
-        !matches!(render.output, Output::LetteringEdit | Output::LetteringOverlay | Output::CleanArt | Output::CharacterSwap | Output::Imported) &&
+        !matches!(render.output, Output::LetteringEdit | Output::LetteringOverlay | Output::CleanArt | Output::CharacterSwap | Output::Imported | Output::ImageEdit) &&
             page.read().prompt(render.output, &shared.read().style, &people.read()).as_deref() != Ok(render.prompt.as_str())
     });
     let active_panel = panel_texts.iter().find(|p| Some(p.0) == sel).cloned();
@@ -1085,9 +1089,9 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                     h2 { if style_lab() { "Style Lab" } else if final_proof() { "Final proof" } else { "{current}" } }
                     div { class: "comic-view-toggle", role: "group", aria_label: "Canvas view",
                         button { id: "comicStyleLabBtn", class: "control-btn", aria_pressed: "{style_lab()}",
-                            onclick: move |_| { style_lab.set(true); lettering_preview.set(false); final_proof.set(false); }, "Style Lab" }
+                            onclick: move |_| { style_lab.set(true); lettering_preview.set(false); final_proof.set(false); edit_view.set(false); }, "Style Lab" }
                         button { id: "comicLayoutViewBtn", class: "control-btn", aria_pressed: "{!style_lab() && !show_render && !final_proof() && !lettering_preview()}",
-                            onclick: move |_| { style_lab.set(false); render_view.set(Some(false)); lettering_preview.set(false); final_proof.set(false); }, "Layout" }
+                            onclick: move |_| { style_lab.set(false); render_view.set(Some(false)); lettering_preview.set(false); final_proof.set(false); edit_view.set(false); }, "Layout" }
                         button {
                             id: "comicLetteringPreviewBtn", class: "control-btn",
                             aria_pressed: "{!style_lab() && lettering_preview() && !final_proof()}",
@@ -1099,23 +1103,36 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                 full_size.set(false);
                                 render_choice.set(None);
                                 proof_row.set(None);
+                                edit_view.set(false);
                                 lettering_preview.set(true);
                                 inspector.set(Inspector::Panel);
                             },
                             "Lettering"
                         }
-                        button { id: "comicRenderViewBtn", class: "control-btn", aria_pressed: "{!style_lab() && show_render && !lettering_preview() && !final_proof()}",
+                        button { id: "comicRenderViewBtn", class: "control-btn", aria_pressed: "{!style_lab() && show_render && !lettering_preview() && !final_proof() && !edit_view()}",
                             onclick: move |_| {
                                 style_lab.set(false);
                                 render_view.set(Some(true));
                                 lettering_preview.set(false);
                                 final_proof.set(false);
+                                edit_view.set(false);
                             }, "Render" }
+                        button { id: "comicEditViewBtn", class: "control-btn", aria_pressed: "{!style_lab() && edit_view() && !final_proof()}",
+                            title: "Select part of the take and change it",
+                            onclick: move |_| {
+                                style_lab.set(false);
+                                render_view.set(Some(true));
+                                lettering_preview.set(false);
+                                final_proof.set(false);
+                                compare.set(None);
+                                full_size.set(false);
+                                edit_view.set(true);
+                            }, "Edit" }
                         button {
                             id: "comicFinalProofBtn", class: "control-btn",
                             aria_pressed: "{final_proof()}",
                             title: "Every page at once: order them, leave notes, add book details and export the book",
-                            onclick: move |_| { style_lab.set(false); lettering_preview.set(false); final_proof.set(true); },
+                            onclick: move |_| { style_lab.set(false); lettering_preview.set(false); edit_view.set(false); final_proof.set(true); },
                             "Final proof"
                         }
                     }
@@ -1201,6 +1218,13 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                 inspector.set(Inspector::Panel);
                                 let _ = document::eval("requestAnimationFrame(() => { const r = document.querySelector('.comic-lettering-row.proof-selected'); r?.querySelector('details')?.setAttribute('open', ''); r?.scrollIntoView({block: 'start'}); })");
                             },
+                        }
+                    }
+                    if edit_view() {
+                        if image.is_some() {
+                            crate::comic_edit::EditOptions { edit: edit_tab }
+                        } else {
+                            p { class: "comic-hint", "Edit needs page art. Generate or import art in Render first." }
                         }
                     }
                     if !show_render && !lettering_preview() {
@@ -1289,7 +1313,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                             } else {
                                 div { class: "comic-stage-fit",
                                     img { id: "comicRenderImage", src: "{src}", alt: "Rendered comic page: {current}" }
-                                    if !zoom && !lettering_preview() && compared.is_none() {
+                                    if !zoom && !lettering_preview() && !edit_view() && compared.is_none() {
                                         div {
                                             class: if inspector() == Inspector::Panel { "comic-render-panels picking" } else { "comic-render-panels" },
                                             style: "--comic-ratio: {layout.width / layout.height}; --comic-page-width: {layout.width}px;",
@@ -1322,6 +1346,23 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                                 proof_row.set(Some((panel, row)));
                                             }
                                         }
+                                    }
+                                    if edit_view() {
+                                        crate::comic_edit::EditCanvas {
+                                            key: "{src}",
+                                            plan: crate::comic_edit::EditPlan {
+                                                width: layout.width, height: layout.height,
+                                                panels: layout.panels.iter().map(|p| crate::comic_edit::EditPanel { x: p.x, y: p.y, w: p.w, h: p.h }).collect(),
+                                            },
+                                            edit: edit_tab,
+                                            target: crate::comic_edit::Target {
+                                                data: scope.peek().clone(),
+                                                page: page_id.peek().clone(),
+                                                render: chosen.map(|r| r.id.clone()).unwrap_or_default(),
+                                            },
+                                        }
+                                        crate::comic_edit::EditTools {}
+                                        crate::comic_edit::EditLayers { edit: edit_tab }
                                     }
                                 }
                             }

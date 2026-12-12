@@ -11,6 +11,7 @@ mod board_markup;
 mod characters;
 mod style_workflow;
 mod comic;
+mod comic_edit;
 mod comic_lettering;
 mod comic_production;
 mod comic_proof;
