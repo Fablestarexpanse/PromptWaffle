@@ -99,7 +99,12 @@ pub struct Recipe {
     pub strength: f64,
     #[serde(default)]
     pub guide: Guide,
+    /// How hard the guide holds, in percent.
+    #[serde(default = "full")]
+    pub guide_strength: f64,
 }
+
+fn full() -> f64 { 100.0 }
 
 /// A selection kept with the take (`sel-NNNN.png`).
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -123,6 +128,7 @@ pub struct FixResult {
     pub model: Model,
     pub strength: f64,
     pub guide: Guide,
+    pub guide_strength: f64,
     /// The changed square, small.
     pub thumb: String,
 }
@@ -159,6 +165,7 @@ pub struct EditState {
     pub model: Signal<Model>,
     pub answers: Signal<usize>,
     pub guide: Signal<Guide>,
+    pub guide_strength: Signal<f64>,
     /// Set by Cancel; the running Fix stops at its next look at ComfyUI.
     pub cancel: Signal<bool>,
     pub selections: Signal<Vec<SavedSelection>>,
@@ -182,6 +189,7 @@ pub fn use_edit_state() -> EditState {
         model: use_signal(|| Model::Krea),
         answers: use_signal(|| 1),
         guide: use_signal(Guide::default),
+        guide_strength: use_signal(full),
         cancel: use_signal(|| false),
         selections: use_signal(Vec::new),
         drag: use_signal(|| None),
@@ -422,7 +430,7 @@ fn keep(mut edit: EditState, result: FixResult) {
     layers.push(EditLayer {
         id: id.clone(), name: format!("Fix {}: {words}", result.number), visible: true, opacity: 1.0, mask: false,
         locked: false, blend: String::new(),
-        recipe: Some(Recipe { prompt: result.prompt.clone(), model: result.model, strength: result.strength, guide: result.guide }),
+        recipe: Some(Recipe { prompt: result.prompt.clone(), model: result.model, strength: result.strength, guide: result.guide, guide_strength: result.guide_strength }),
     });
     if let Err(e) = write_layers(&target, &layers) {
         edit.status.set(Some((e, true)));
@@ -449,13 +457,14 @@ pub fn run_fix(ui: Ui, mut edit: EditState) {
     }
     let (strength, model, answers) = (*edit.strength.peek() / 100.0, *edit.model.peek(), (*edit.answers.peek()).clamp(1, 4));
     let guide = if model == Model::Krea { *edit.guide.peek() } else { Guide::Off };
+    let guide_strength = *edit.guide_strength.peek();
     edit.busy.set(true);
     edit.cancel.set(false);
     edit.status.set(Some(("Preparing the selection…".into(), false)));
     let address = ui.gen.peek().settings.address.clone();
     spawn(async move {
         let started = std::time::Instant::now();
-        let outcome = fix(address, &prompt, strength, model, guide, answers, edit).await;
+        let outcome = fix(address, &prompt, strength, model, (guide, guide_strength), answers, edit).await;
         match outcome {
             Ok(0) => {}
             Ok(n) => edit.status.set(Some((format!(
@@ -472,7 +481,7 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + 
 }
 
 /// Run a Fix and put each answer in the results strip as it comes; how many came.
-async fn fix(address: String, prompt: &str, strength: f64, model: Model, guide: Guide, answers: usize, mut edit: EditState) -> Result<usize, String> {
+async fn fix(address: String, prompt: &str, strength: f64, model: Model, (guide, guide_strength): (Guide, f64), answers: usize, mut edit: EditState) -> Result<usize, String> {
     let mut prepare = document::eval(r#"
         const layer = document.getElementById("comicEditLayer");
         try { dioxus.send(layer.editPrepare()); } catch (e) { dioxus.send({error: e.message || String(e)}); }
@@ -501,7 +510,7 @@ async fn fix(address: String, prompt: &str, strength: f64, model: Model, guide: 
         if guide != Guide::Off {
             let a = address.clone();
             let found = blocking(move || guide_file(&a, guide)).await?;
-            add_guide(&mut workflow, guide, &found);
+            add_guide(&mut workflow, guide, guide_strength / 100.0, &found);
         }
     } else {
         workflow["5"]["inputs"]["value"] = json!(prompt);
@@ -546,7 +555,7 @@ async fn fix(address: String, prompt: &str, strength: f64, model: Model, guide: 
             let number = { let mut runs = edit.runs.write(); *runs += 1; *runs };
             edit.results.write().push(FixResult {
                 number, prompt: prompt.to_string(), seed, src: src.to_string(), thumb: thumb.to_string(),
-                sel: sel.clone(), model, strength: strength * 100.0, guide,
+                sel: sel.clone(), model, strength: strength * 100.0, guide, guide_strength,
             });
             if n == 0 { preview(Some(src.to_string())); }
             done += 1;
@@ -597,7 +606,7 @@ fn guide_file(address: &str, guide: Guide) -> Result<(String, String), String> {
 
 /// Make the control picture from the crop (node 7) and put PromptWaffle's
 /// Krea 2 Guide node between the model and the sampler.
-fn add_guide(workflow: &mut Value, guide: Guide, (file, depth_model): &(String, String)) {
+fn add_guide(workflow: &mut Value, guide: Guide, strength: f64, (file, depth_model): &(String, String)) {
     let depth = guide == Guide::Depth;
     workflow["20"] = if depth {
         json!({"class_type": "PromptWaffleDepth", "inputs": {"image": ["7", 0], "depth_model": depth_model}})
@@ -606,7 +615,7 @@ fn add_guide(workflow: &mut Value, guide: Guide, (file, depth_model): &(String, 
     };
     workflow["21"] = json!({"class_type": "PromptWaffleKrea2Guide", "inputs": {
         "model": ["1", 0], "vae": ["3", 0], "latent": ["9", 0], "control_image": ["20", 0],
-        "control_file": file, "strength": 1.0, "depth": depth}});
+        "control_file": file, "strength": strength.clamp(0.0, 2.0), "depth": depth}});
     workflow["4"]["inputs"]["model"] = json!(["21", 0]);
 }
 
@@ -636,6 +645,7 @@ fn redo_layer(ui: Ui, mut edit: EditState, index: usize) {
     edit.model.set(recipe.model);
     edit.strength.set(recipe.strength);
     edit.guide.set(recipe.guide);
+    edit.guide_strength.set(recipe.guide_strength);
     spawn(async move {
         let mut load = document::eval(r#"const src = await dioxus.recv(); await document.getElementById("comicEditLayer")?.editLoadSel(src, "replace"); dioxus.send(true);"#);
         let _ = load.send(data_url(&sel));
@@ -982,6 +992,7 @@ pub fn EditOptions(edit: EditState) -> Element {
 fn EditFix(edit: EditState, selected: bool) -> Element {
     let ui = use_context::<Ui>();
     let (mut prompt, mut strength, mut model, mut answers, mut guide) = (edit.prompt, edit.strength, edit.model, edit.answers, edit.guide);
+    let mut guide_strength = edit.guide_strength;
     let busy = (edit.busy)();
     let results = (edit.results)();
     let status = (edit.status)();
@@ -1015,6 +1026,13 @@ fn EditFix(edit: EditState, selected: bool) -> Element {
                     option { value: "depth", selected: guide() == Guide::Depth, "Depth" }
                     option { value: "lines", selected: guide() == Guide::Lines, "Lines" }
                 }
+            }
+            label { hidden: model() == Model::Ideogram || guide() == Guide::Off,
+                title: "How hard the guide holds the shape. 100% holds it; on the test mug it let go below about 70%. Above 100% holds harder at some cost to the picture.",
+                "Hold"
+                input { id: "editGuideStrength", class: "comic-input", r#type: "number", min: "10", max: "150", step: "10", value: "{guide_strength}",
+                    oninput: move |e| if let Ok(v) = e.value().parse::<f64>() { guide_strength.set(v.clamp(10.0, 150.0)) } }
+                "%"
             }
             label { title: "How many answers to make, each with its own seed; they come one after another", "Answers"
                 select { id: "editAnswers", class: "comic-input",
