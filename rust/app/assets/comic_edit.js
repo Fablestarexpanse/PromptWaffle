@@ -124,7 +124,7 @@ function startComicEdit(layer, plan) {
       if (!seen) {
         rctx.clearRect(0, 0, w, h);
         rctx.drawImage(image, 0, 0, w, h);
-        rctx.drawImage(comp, 0, 0);
+        rctx.drawImage(clean, 0, 0);
         seen = rctx.getImageData(0, 0, w, h).data;
       }
       return seen;
@@ -482,7 +482,7 @@ function startComicEdit(layer, plan) {
         const c = document.createElement("canvas"); c.width = r - l; c.height = b - t;
         const g = c.getContext("2d");
         g.drawImage(image, l, t, r - l, b - t, 0, 0, r - l, b - t);
-        g.drawImage(comp, l, t, r - l, b - t, 0, 0, r - l, b - t);
+        g.drawImage(clean, l, t, r - l, b - t, 0, 0, r - l, b - t);
         const id = String(Date.now()) + Math.random().toString(16).slice(2, 6);
         // The picture goes by eval when the app asks: too big for an input event.
         samJobs.set(id, { box, mode, request: { image: c.toDataURL("image/png"), words, points: tool === "object" ? [[x - l, y - t]] : [] } });
@@ -625,6 +625,9 @@ function startComicEdit(layer, plan) {
     const images = new Map(), masks = new Map();
     const scratch = document.createElement("canvas"); scratch.width = w; scratch.height = h;
     let shown = [], preview = null;
+    // The layers without the answer being looked at: what Fix, Object and
+    // the colour tools see. An answer not kept is not part of the page.
+    const clean = document.createElement("canvas"); clean.width = w; clean.height = h;
     const drawComp = () => {
       seen = null; edgeCost = null;
       const g = comp.getContext("2d");
@@ -648,11 +651,17 @@ function startComicEdit(layer, plan) {
         g.globalAlpha = l.opacity; g.drawImage(src, 0, 0, w, h);
       }
       g.globalAlpha = 1; g.globalCompositeOperation = "source-over";
+      const cg = clean.getContext("2d"); cg.clearRect(0, 0, w, h); cg.drawImage(comp, 0, 0);
       if (preview) g.drawImage(preview, 0, 0, w, h);
     };
     const load = src => new Promise((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => fail(new Error("A layer picture would not load")); i.src = src; });
     const blank = () => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
     const changed = (id, mask) => send({ kind: "layer_changed", id, mask: !!mask });
+    // While an opacity slider is dragged: show it, save nothing.
+    layer.editOpacity = (id, opacity) => {
+      const l = shown.find(l => l.id === id);
+      if (l) { l.opacity = opacity; drawComp(); }
+    };
     layer.editLayers = async list => {
       for (const l of list) {
         if (l.src) { const c = blank(); c.getContext("2d").drawImage(await load(l.src), 0, 0, w, h); images.set(l.id, c); }
@@ -743,7 +752,7 @@ function startComicEdit(layer, plan) {
       const bx = Math.min(Math.max(0, cx - (side >> 1)), w - side), by = Math.min(Math.max(0, cy - (side >> 1)), h - side);
       const full = document.createElement("canvas"); full.width = w; full.height = h;
       const fg = full.getContext("2d");
-      fg.drawImage(image, 0, 0, w, h); fg.drawImage(comp, 0, 0);
+      fg.drawImage(image, 0, 0, w, h); fg.drawImage(clean, 0, 0);
       const size = 1024, crop = document.createElement("canvas"); crop.width = crop.height = size;
       const cg = crop.getContext("2d"); cg.imageSmoothingQuality = "high";
       cg.drawImage(full, bx, by, side, side, 0, 0, size, size);
