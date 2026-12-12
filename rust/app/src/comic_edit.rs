@@ -341,6 +341,85 @@ fn drop_run(mut edit: EditState, run: usize) {
     if chosen.is_some_and(|n| !edit.results.peek().iter().any(|r| r.number == n)) { choose(edit, None); }
 }
 
+/// An unkept answer as kept on disk in the take's `edit/tries/`: everything
+/// but its pictures, which sit beside it as `<number>.png`, `-sel`, `-thumb`
+/// and `-ref`.
+#[derive(Serialize, Deserialize)]
+struct SavedTry {
+    number: usize,
+    run: usize,
+    place: [f64; 4],
+    prompt: String,
+    seed: u64,
+    model: Model,
+    strength: f64,
+    #[serde(default)]
+    guide: Guide,
+    #[serde(default = "full")]
+    guide_strength: f64,
+    #[serde(default)]
+    reference: Option<String>,
+    #[serde(default)]
+    detail: bool,
+    #[serde(default)]
+    remove: bool,
+}
+
+/// The take's unkept answers, oldest first. One whose picture is missing is left out.
+fn read_tries(target: &Target) -> Vec<FixResult> {
+    let folder = target.folder().join("tries");
+    let listed: Vec<SavedTry> = std::fs::read_to_string(folder.join("tries.json")).ok()
+        .and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+    let png = |name: String| std::fs::read(folder.join(name)).ok().map(|b| data_url(&b));
+    listed.into_iter().filter_map(|t| {
+        let n = t.number;
+        Some(FixResult {
+            src: png(format!("{n}.png"))?, sel: png(format!("{n}-sel.png"))?, thumb: png(format!("{n}-thumb.png")).unwrap_or_default(),
+            reference: t.reference.and_then(|name| Some(Reference { name, png: std::fs::read(folder.join(format!("{n}-ref.png"))).ok()? })),
+            number: n, run: t.run, place: t.place, prompt: t.prompt, seed: t.seed, model: t.model, strength: t.strength,
+            guide: t.guide, guide_strength: t.guide_strength, detail: t.detail, remove: t.remove,
+        })
+    }).collect()
+}
+
+/// Make the take's `edit/tries/` match the unkept answers: new pictures
+/// written, those of kept or thrown-away answers deleted. One at a time.
+fn write_tries(target: &Target, results: &[FixResult]) -> Result<(), String> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let folder = target.folder().join("tries");
+    if results.is_empty() && !folder.exists() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let mut keep = vec!["tries.json".to_string()];
+    for r in results {
+        let n = r.number;
+        let mut files = vec![(format!("{n}.png"), from_data_url(&r.src)), (format!("{n}-sel.png"), from_data_url(&r.sel)), (format!("{n}-thumb.png"), from_data_url(&r.thumb))];
+        if let Some(reference) = &r.reference { files.push((format!("{n}-ref.png"), Some(reference.png.clone()))); }
+        for (name, bytes) in files {
+            let path = folder.join(&name);
+            if let (false, Some(bytes)) = (path.is_file(), bytes) {
+                std::fs::write(&path, bytes).map_err(|e| format!("Could not keep the answers: {e}"))?;
+            }
+            keep.push(name);
+        }
+    }
+    let list: Vec<SavedTry> = results.iter().map(|r| SavedTry {
+        number: r.number, run: r.run, place: r.place, prompt: r.prompt.clone(), seed: r.seed, model: r.model, strength: r.strength,
+        guide: r.guide, guide_strength: r.guide_strength, reference: r.reference.as_ref().map(|x| x.name.clone()), detail: r.detail, remove: r.remove,
+    }).collect();
+    let text = serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?;
+    std::fs::write(folder.join("tries.json"), text).map_err(|e| format!("Could not keep the answers: {e}"))?;
+    for entry in std::fs::read_dir(&folder).map_err(|e| e.to_string())?.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.ends_with(".png") && !keep.contains(&name) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+    Ok(())
+}
+
 fn read_selections(target: &Target) -> Vec<SavedSelection> {
     std::fs::read_to_string(target.folder().join("selections.json")).ok()
         .and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
@@ -1076,19 +1155,36 @@ pub fn EditTools() -> Element {
 pub fn EditCanvas(plan: ReadSignal<EditPlan>, edit: EditState, target: Target) -> Element {
     let ui = use_context::<Ui>();
     let mut selection = edit.selection;
-    // A new take: its own layers, no results from the last one.
+    // A new take: its own layers and its own unkept answers.
     use_hook(move || {
         let mut edit = edit;
         let layers = read_layers(&target);
-        // Numbered on from the take's kept fixes, so names do not repeat.
-        let last = layers.iter().filter_map(|l| l.name.strip_prefix("Fix ")?.split(':').next()?.parse::<usize>().ok()).max().unwrap_or(0);
-        edit.runs.set(last);
-        edit.results.set(Vec::new());
+        let tries = read_tries(&target);
+        // Numbered on from the take's kept and unkept answers, so names do not repeat.
+        let kept = layers.iter().filter_map(|l| {
+            let rest = ["Fix ", "Detail ", "Remove "].iter().find_map(|p| l.name.strip_prefix(p))?;
+            rest.split(':').next()?.parse::<usize>().ok()
+        });
+        edit.runs.set(kept.chain(tries.iter().map(|t| t.number)).max().unwrap_or(0));
+        edit.run_seq.set(tries.iter().map(|t| t.run).max().unwrap_or(0));
+        edit.results.set(tries);
         edit.chosen.set(None);
         edit.layers.set(layers);
         edit.selections.set(read_selections(&target));
         edit.target.set(Some(target));
         edit.active.set(None);
+    });
+    // Unkept answers follow the take to disk, so switching takes, leaving
+    // Edit or closing the app does not lose them.
+    use_effect(move || {
+        let results = edit.results.read().clone();
+        let Some(target) = edit.target.peek().clone() else { return };
+        let mut ui = ui;
+        spawn(async move {
+            if let Err(why) = blocking(move || write_tries(&target, &results)).await {
+                ui.toast("error", why);
+            }
+        });
     });
     use_effect(move || {
         let mut sent = serde_json::to_value(&*plan.read()).unwrap_or_default();
