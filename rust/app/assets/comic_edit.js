@@ -241,6 +241,15 @@ function startComicEdit(layer, plan) {
       // On a layer, paint adds; on a mask, paint hides.
       putOnTarget(c, state.target.mask ? !paint : paint);
       redraw();
+      // Live: the stroke's area, with room round it, is drawn again from
+      // the prompt (as shares of the page, so Again can redo it).
+      if (paint && !state.target.mask && opt("editLive")?.checked) {
+        let x0 = w, y0 = h, x1 = 0, y1 = 0;
+        for (const [px, py] of path) { x0 = Math.min(x0, px); y0 = Math.min(y0, py); x1 = Math.max(x1, px); y1 = Math.max(y1, py); }
+        const room = size + Math.max(x1 - x0, y1 - y0) * 0.25;
+        x0 = Math.max(0, x0 - room); y0 = Math.max(0, y0 - room); x1 = Math.min(w, x1 + room); y1 = Math.min(h, y1 + room);
+        send({ kind: "live", place: [x0 / w, y0 / h, (x1 - x0) / w, (y1 - y0) / h] });
+      }
     };
     const fillMask = hide => {
       if (!state.target?.mask) return send({ kind: "say", text: "Choose a layer's mask first: its Mask button." });
@@ -593,10 +602,10 @@ function startComicEdit(layer, plan) {
     layer.editTool = tool => { if (poly) finishPolygon(); if (curve) finishCurve(); if (magnet) finishMagnet(); state.tool = tool; view.dataset.tool = tool; press("[data-edit-tool]", "editTool", tool); };
     layer.editMode = mode => { state.mode = mode; press("[data-edit-mode]", "editMode", mode); };
     // For the next step: the selection as a PNG mask, white = selected.
-    layer.editMaskPng = () => {
+    layer.editMaskPng = (sel = state.sel) => {
       const c = document.createElement("canvas"); c.width = w; c.height = h;
       const g = c.getContext("2d"), out = g.createImageData(w, h);
-      for (let i = 0; i < w * h; i++) { out.data[i * 4] = out.data[i * 4 + 1] = out.data[i * 4 + 2] = state.sel[i]; out.data[i * 4 + 3] = 255; }
+      for (let i = 0; i < w * h; i++) { out.data[i * 4] = out.data[i * 4 + 1] = out.data[i * 4 + 2] = sel[i]; out.data[i * 4 + 3] = 255; }
       g.putImageData(out, 0, 0); return c.toDataURL("image/png");
     };
     if (!layer.editWired) {
@@ -795,8 +804,15 @@ function startComicEdit(layer, plan) {
     // detail: a tight square at the page's own pixels, which ComfyUI
     // enlarges before Krea 2 draws it (a Detail pass); otherwise a roomy
     // square scaled to 1024 here.
-    layer.editPrepare = detail => {
-      const sel = state.sel, b = bounds(sel);
+    // `region` (shares of the page) stands in for the selection: Live.
+    layer.editPrepare = (detail, region) => {
+      let sel = state.sel;
+      if (region) {
+        sel = new Uint8Array(w * h);
+        const [rx, ry, rw, rh] = [region[0] * w, region[1] * h, region[2] * w, region[3] * h].map(Math.round);
+        for (let y = Math.max(0, ry); y < Math.min(h, ry + rh); y++) sel.fill(255, y * w + Math.max(0, rx), y * w + Math.min(w, rx + rw));
+      }
+      const b = bounds(sel);
       if (!b) throw new Error("Select the part to change first.");
       const [x0, y0, x1, y1] = b, bw = x1 - x0, bh = y1 - y0;
       const pad = detail ? Math.max(8, Math.max(bw, bh) * 0.15) : Math.max(Math.max(w, h) / 16, (bw + bh) / 4);
@@ -823,7 +839,7 @@ function startComicEdit(layer, plan) {
       // Pasted back with the selection as it was when Fix was pressed.
       jobs.set(id, { bx, by, side, alpha: fade, near: editGrow(sel, w, h, 40), crop });
       // The selection as it was, kept with a result so it can be redone later.
-      return { job: id, image: crop.toDataURL("image/png"), mask: m.toDataURL("image/png"), sel: layer.editMaskPng(), place: [x0 / w, y0 / h, bw / w, bh / h] };
+      return { job: id, image: crop.toDataURL("image/png"), mask: m.toDataURL("image/png"), sel: layer.editMaskPng(sel), place: [x0 / w, y0 / h, bw / w, bh / h] };
     };
     // "changed": for a model that redraws the whole square (Ideogram), keep
     // only what it changed near the selection; otherwise cut at the selection.
