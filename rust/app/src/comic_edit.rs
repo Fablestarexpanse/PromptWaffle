@@ -108,6 +108,9 @@ pub struct Recipe {
     /// A Detail pass rather than a Fix.
     #[serde(default)]
     pub detail: bool,
+    /// A Remove rather than a Fix.
+    #[serde(default)]
+    pub remove: bool,
 }
 
 /// How hard a Detail pass redraws. At 25% the test face and cat stayed
@@ -115,6 +118,16 @@ pub struct Recipe {
 const DETAIL_STRENGTH: f64 = 0.25;
 /// Said to Krea 2 on a Detail pass; the user's words go in front.
 const DETAIL_WORDS: &str = "comic book art, clean black ink lines, sharp detail";
+
+/// What Ideogram is told on a Remove. Krea 2 was tried first (2026-12-12,
+/// rubber duck on a table): at 50-80% over a fill of the colours round it,
+/// it drew a new object in the hole every time (a ball, a head, a shoe).
+/// Ideogram's instruction edit took the duck out in both of two answers.
+/// The square is centred on the selection, so "the centre" finds it.
+fn remove_instruction(words: &str) -> String {
+    let what = if words.is_empty() { "the object in the centre of the picture" } else { words };
+    format!("Remove {what} and show the background behind it. Keep everything else unchanged, same comic art style.")
+}
 
 fn full() -> f64 { 100.0 }
 
@@ -156,6 +169,7 @@ pub struct FixResult {
     pub guide_strength: f64,
     pub reference: Option<Reference>,
     pub detail: bool,
+    pub remove: bool,
     /// The changed square, small.
     pub thumb: String,
 }
@@ -503,9 +517,9 @@ fn keep(mut edit: EditState, result: FixResult) {
     let words: String = result.prompt.split_whitespace().take(5).collect::<Vec<_>>().join(" ");
     let mut layers = layers;
     layers.push(EditLayer {
-        id: id.clone(), name: format!("{} {}{}", if result.detail { "Detail" } else { "Fix" }, result.number, if words.is_empty() { String::new() } else { format!(": {words}") }), visible: true, opacity: 1.0, mask: false,
+        id: id.clone(), name: format!("{} {}{}", if result.remove { "Remove" } else if result.detail { "Detail" } else { "Fix" }, result.number, if words.is_empty() { String::new() } else { format!(": {words}") }), visible: true, opacity: 1.0, mask: false,
         locked: false, blend: String::new(),
-        recipe: Some(Recipe { prompt: result.prompt.clone(), model: result.model, strength: result.strength, guide: result.guide, guide_strength: result.guide_strength, reference: result.reference.is_some(), detail: result.detail }),
+        recipe: Some(Recipe { prompt: result.prompt.clone(), model: result.model, strength: result.strength, guide: result.guide, guide_strength: result.guide_strength, reference: result.reference.is_some(), detail: result.detail, remove: result.remove }),
     });
     if let Err(e) = write_layers(&target, &layers) {
         edit.status.set(Some((e, true)));
@@ -522,39 +536,47 @@ fn keep(mut edit: EditState, result: FixResult) {
 /// (each with its own seed), and the canvas pastes each answer back inside
 /// the selection as it was when Fix was pressed.
 pub fn run_fix(ui: Ui, edit: EditState) {
-    start_fix(ui, edit, false)
+    start_fix(ui, edit, false, false)
+}
+
+/// Take the selected thing out and draw what is behind it, with Ideogram
+/// 4.6. The prompt is optional: it names what to take out.
+pub fn run_remove(ui: Ui, edit: EditState) {
+    start_fix(ui, edit, false, true)
 }
 
 /// Draw the selected part again at four times the size and put it back:
 /// finer lines and sharper eyes, same drawing. Always Krea 2, at 25%.
 pub fn run_detail(ui: Ui, edit: EditState) {
-    start_fix(ui, edit, true)
+    start_fix(ui, edit, true, false)
 }
 
-fn start_fix(ui: Ui, mut edit: EditState, detail: bool) {
+fn start_fix(ui: Ui, mut edit: EditState, detail: bool, remove: bool) {
     if *edit.busy.peek() || edit.target.peek().is_none() {
         return;
     }
     let prompt = edit.prompt.peek().trim().to_string();
-    if prompt.is_empty() && !detail {
+    if prompt.is_empty() && !detail && !remove {
         edit.status.set(Some(("Say what the selected part should become.".into(), true)));
         return;
     }
     let (strength, model, answers) = if detail {
         (DETAIL_STRENGTH, Model::Krea, (*edit.answers.peek()).clamp(1, 8))
+    } else if remove {
+        (1.0, Model::Ideogram, (*edit.answers.peek()).clamp(1, 8))
     } else {
         (*edit.strength.peek() / 100.0, *edit.model.peek(), (*edit.answers.peek()).clamp(1, 8))
     };
-    let guide = if model == Model::Krea && !detail { *edit.guide.peek() } else { Guide::Off };
+    let guide = if model == Model::Krea && !detail && !remove { *edit.guide.peek() } else { Guide::Off };
     let guide_strength = *edit.guide_strength.peek();
-    let reference = if model == Model::Ideogram { edit.reference.peek().clone() } else { None };
+    let reference = if model == Model::Ideogram && !remove { edit.reference.peek().clone() } else { None };
     edit.busy.set(true);
     edit.cancel.set(false);
     edit.status.set(Some(("Preparing the selection…".into(), false)));
     let address = ui.gen.peek().settings.address.clone();
     spawn(async move {
         let started = std::time::Instant::now();
-        let outcome = fix(address, &prompt, strength, model, (guide, guide_strength), reference, detail, answers, edit).await;
+        let outcome = fix(address, &prompt, strength, model, (guide, guide_strength), reference, (detail, remove), answers, edit).await;
         match outcome {
             Ok(0) => {}
             Ok(n) => edit.status.set(Some((format!(
@@ -572,7 +594,7 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + 
 }
 
 /// Run a Fix and put each answer in the results strip as it comes; how many came.
-async fn fix(address: String, prompt: &str, strength: f64, model: Model, (guide, guide_strength): (Guide, f64), reference: Option<Reference>, detail: bool, answers: usize, mut edit: EditState) -> Result<usize, String> {
+async fn fix(address: String, prompt: &str, strength: f64, model: Model, (guide, guide_strength): (Guide, f64), reference: Option<Reference>, (detail, remove): (bool, bool), answers: usize, mut edit: EditState) -> Result<usize, String> {
     let mut prepare = document::eval(r#"
         const detail = await dioxus.recv();
         const layer = document.getElementById("comicEditLayer");
@@ -621,6 +643,7 @@ async fn fix(address: String, prompt: &str, strength: f64, model: Model, (guide,
         }
     } else {
         workflow["5"]["inputs"]["value"] = json!(match &reference {
+            _ if remove => remove_instruction(prompt),
             // Ideogram follows a reference when the prompt names it as image 2.
             Some(_) => format!("{prompt}\n\nImage 2 is a reference: draw it with the same look as in image 2 (face, hair, clothes, colours and details), in image 1's style. Keep everything else in image 1 unchanged."),
             None => prompt.to_string(),
@@ -673,7 +696,7 @@ async fn fix(address: String, prompt: &str, strength: f64, model: Model, (guide,
             let number = { let mut runs = edit.runs.write(); *runs += 1; *runs };
             edit.results.write().push(FixResult {
                 number, run: try_run, place, prompt: prompt.to_string(), seed, src: src.to_string(), thumb: thumb.to_string(),
-                sel: sel.clone(), model, strength: strength * 100.0, guide, guide_strength, reference: reference.clone(), detail,
+                sel: sel.clone(), model, strength: strength * 100.0, guide, guide_strength, reference: reference.clone(), detail, remove,
             });
             if n == 0 { choose(edit, Some(number)); }
             done += 1;
@@ -858,12 +881,12 @@ fn redo_layer(ui: Ui, mut edit: EditState, index: usize) {
     edit.guide.set(recipe.guide);
     edit.guide_strength.set(recipe.guide_strength);
     edit.reference.set(reference);
-    let detail = recipe.detail;
+    let (detail, remove) = (recipe.detail, recipe.remove);
     spawn(async move {
         let mut load = document::eval(r#"const src = await dioxus.recv(); await document.getElementById("comicEditLayer")?.editLoadSel(src, "replace"); dioxus.send(true);"#);
         let _ = load.send(data_url(&sel));
         let _ = load.recv::<bool>().await;
-        start_fix(ui, edit, detail);
+        start_fix(ui, edit, detail, remove);
     });
 }
 
@@ -1275,6 +1298,13 @@ pub fn EditFix(edit: EditState) -> Element {
                         onclick: move |_| run_detail(ui, edit),
                         "Detail"
                     }
+                    button {
+                        id: "editRemoveBtn", r#type: "button", class: "control-btn",
+                        disabled: !selected,
+                        title: "Take the selected thing out and draw what is behind it. Uses Ideogram 4.6; the prompt is optional (name what to take out, like \"the rubber duck and its splash\").",
+                        onclick: move |_| run_remove(ui, edit),
+                        "Remove"
+                    }
                 }
                 div { id: "editAnswers", class: "comic-edit-dots", role: "radiogroup", aria_label: "How many answers",
                     title: "How many answers to make, each with its own seed",
@@ -1356,16 +1386,16 @@ fn EditTry(edit: EditState) -> Element {
     for r in results.iter().rev().filter(|r| r.run != run) {
         match runs.iter_mut().find(|(id, _, _)| *id == r.run) {
             Some(found) => found.2 += 1,
-            None => runs.push((r.run, r.prompt.clone(), 1)),
+            None => runs.push((r.run, if !r.prompt.is_empty() { r.prompt.clone() } else if r.remove { "Remove".into() } else { "Detail".into() }, 1)),
         }
     }
     let busy = (edit.busy)();
-    let label = if first.prompt.is_empty() { "Detail".to_string() } else { first.prompt.clone() };
+    let label = if !first.prompt.is_empty() { first.prompt.clone() } else if first.remove { "Remove".to_string() } else { "Detail".to_string() };
     rsx! {
-        div { class: if first.detail { "comic-edit-try detail" } else { "comic-edit-try" }, role: "group", aria_label: "Try: {label}",
+        div { class: if first.detail { "comic-edit-try detail" } else if first.remove { "comic-edit-try remove" } else { "comic-edit-try" }, role: "group", aria_label: "Try: {label}",
             div { class: "comic-edit-try-head",
                 span { class: "comic-edit-try-chip" }
-                b { if first.detail { "Detail" } else { "Try" } }
+                b { if first.detail { "Detail" } else if first.remove { "Remove" } else { "Try" } }
                 span { class: "comic-edit-layer-name", title: "{label}", "{label}" }
                 span { class: "comic-edit-try-count", if let Some(i) = at { "{i + 1}/{answers.len()}" } else { "{answers.len()}" } }
             }
@@ -1385,8 +1415,8 @@ fn EditTry(edit: EditState) -> Element {
                 button { id: "editTryAgain", r#type: "button", class: "control-btn", disabled: busy || (edit.selection)().pixels == 0,
                     title: "More answers to the same prompt, on the selection as it is now",
                     onclick: {
-                        let (prompt, detail) = (first.prompt.clone(), first.detail);
-                        move |_| { let mut edit = edit; edit.prompt.set(prompt.clone()); if detail { run_detail(ui, edit) } else { run_fix(ui, edit) } }
+                        let (prompt, detail, remove) = (first.prompt.clone(), first.detail, first.remove);
+                        move |_| { let mut edit = edit; edit.prompt.set(prompt.clone()); if detail { run_detail(ui, edit) } else if remove { run_remove(ui, edit) } else { run_fix(ui, edit) } }
                     },
                     "Again" }
                 button { id: "editTryDrop", r#type: "button", class: "control-btn comic-icon-btn", title: "Throw these answers away", aria_label: "Throw this Try away",
@@ -1401,7 +1431,7 @@ fn EditTry(edit: EditState) -> Element {
                                 let first = edit.results.peek().iter().find(|r| r.run == id).map(|r| r.number);
                                 choose(edit, first);
                             },
-                            span { class: "comic-edit-layer-name", if prompt.is_empty() { "Detail" } else { "{prompt}" } }
+                            span { class: "comic-edit-layer-name", "{prompt}" }
                             span { class: "comic-edit-try-count", "{count}" }
                         }
                     }
@@ -1496,8 +1526,10 @@ fn make_take(ui: Ui, mut edit: EditState) {
 fn layer_kind(layer: &EditLayer) -> (&'static str, &'static str) {
     match &layer.recipe {
         Some(r) if r.detail => ("detail", "Detail"),
+        Some(r) if r.remove => ("remove", "Remove"),
         Some(_) => ("fix", "Fix"),
         None if layer.name.starts_with("Detail") => ("detail", "Detail"),
+        None if layer.name.starts_with("Remove") => ("remove", "Remove"),
         None if layer.name.starts_with("Fix") => ("fix", "Fix"),
         None if layer.name.starts_with("Paint") => ("paint", "Paint"),
         None if layer.name.to_lowercase().contains("mark") => ("marks", "Marks"),
