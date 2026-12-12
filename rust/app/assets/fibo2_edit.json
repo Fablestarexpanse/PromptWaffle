@@ -1,0 +1,18 @@
+{
+  "1": {"class_type": "UNETLoader", "inputs": {"unet_name": "fibo2_edit_turbo_int8_convrot.safetensors", "weight_dtype": "default"}},
+  "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": "qwen3vl_4b_bf16.safetensors", "type": "fibo2", "device": "default"}},
+  "3": {"class_type": "VAELoader", "inputs": {"vae_name": "flux2-vae.safetensors"}},
+  "5": {"class_type": "PrimitiveStringMultiline", "inputs": {"value": ""}},
+  "55": {"class_type": "LoadImage", "inputs": {"image": ""}},
+  "9": {"class_type": "TextEncodeFibo2", "inputs": {"clip": ["2", 0], "prompt": ["5", 0], "negative_prompt": "", "images.image_1": ["55", 0], "width": 0, "height": 0, "batch_size": 1, "vae": ["3", 0]}},
+  "10": {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler"}},
+  "11": {"class_type": "RandomNoise", "inputs": {"noise_seed": 0}},
+  "12": {"class_type": "CFGGuider", "inputs": {"model": ["1", 0], "positive": ["9", 0], "negative": ["9", 1], "cfg": 1}},
+  "15": {"class_type": "BasicScheduler", "inputs": {"model": ["1", 0], "scheduler": "simple", "steps": 8, "denoise": 1}},
+  "13": {"class_type": "SamplerCustomAdvanced", "inputs": {"noise": ["11", 0], "guider": ["12", 0], "sampler": ["10", 0], "sigmas": ["15", 0], "latent_image": ["9", 2]}},
+  "14": {"class_type": "VAEDecode", "inputs": {"samples": ["13", 0], "vae": ["3", 0]}},
+  "89": {"class_type": "GetImageSize", "inputs": {"image": ["55", 0]}},
+  "90": {"class_type": "ImageScale", "inputs": {"image": ["14", 0], "upscale_method": "lanczos", "width": ["89", 0], "height": ["89", 1], "crop": "disabled"}},
+  "61": {"class_type": "Ideogram46Snapback", "inputs": {"image": ["90", 0], "reference": ["55", 0], "change_threshold": 15, "blur": 8, "feather": 60, "shade_match": true}},
+  "18": {"class_type": "SaveImage", "inputs": {"images": ["61", 0], "filename_prefix": "promptwaffle/edit"}}
+}

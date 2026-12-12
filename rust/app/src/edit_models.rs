@@ -79,12 +79,20 @@ fn listed(address: &str, class: &str, input: &str) -> Result<Vec<String>, String
     Ok(list.into_iter().flatten().filter_map(Value::as_str).map(String::from).collect())
 }
 
+/// Listed by `installed` for the FIBO 2 Edit files, which follow an
+/// instruction (like Ideogram 4.6) rather than redraw a selection.
+pub const INSTRUCT_FIBO: &str = "FIBO 2 Edit";
+
 /// The diffusion models ComfyUI has that Edit can redraw with, by family,
-/// in the order of `FAMILIES`.
+/// Krea 2 first, plus FIBO 2 Edit files under `INSTRUCT_FIBO`.
 pub fn installed(address: &str) -> Result<Vec<(&'static str, String)>, String> {
     let files = listed(address, "UNETLoader", "unet_name")?;
     let mut out: Vec<(&'static str, String)> = files.into_iter()
-        .filter_map(|f| family_of(&f).map(|fam| (fam.name, f)))
+        .filter_map(|f| match family_of(&f) {
+            Some(fam) => Some((fam.name, f)),
+            None if file_name(&f).contains("fibo2_edit") => Some((INSTRUCT_FIBO, f)),
+            None => None,
+        })
         .collect();
     // Krea 2, the default, first; the rest in table order.
     let rank = |name: &str| if name == "Krea 2" { 0 } else { 1 + FAMILIES.iter().position(|f| f.name == name).unwrap_or(usize::MAX - 1) };
