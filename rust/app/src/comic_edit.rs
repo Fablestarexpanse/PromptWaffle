@@ -25,11 +25,13 @@ pub enum Model {
     Ideogram,
     /// FIBO 2 Edit Turbo: follows an instruction like Ideogram, in 8 steps.
     Fibo,
+    /// One of the user's own ComfyUI workflows (`EditState::mine`).
+    Mine,
 }
 
 impl Model {
     fn name(self) -> &'static str {
-        match self { Model::Krea => "Krea 2", Model::Ideogram => "Ideogram 4.6", Model::Fibo => "FIBO 2 Edit" }
+        match self { Model::Krea => "Krea 2", Model::Ideogram => "Ideogram 4.6", Model::Fibo => "FIBO 2 Edit", Model::Mine => "Your workflow" }
     }
 }
 
@@ -268,6 +270,10 @@ pub struct EditState {
     pub installed: Signal<Vec<(&'static str, String)>>,
     /// The instruction model Remove uses: the last one picked in the list.
     pub instruct: Signal<Model>,
+    /// The id of the user's own workflow picked in the list.
+    pub mine: Signal<String>,
+    /// The user's own workflows, as kept in comfyui/edit-workflows.json.
+    pub workflows: Signal<Vec<comfy::EditWorkflow>>,
 }
 
 pub fn use_edit_state() -> EditState {
@@ -283,6 +289,8 @@ pub fn use_edit_state() -> EditState {
         strength: use_signal(|| 100.0),
         model: use_signal(|| Model::Krea),
         instruct: use_signal(|| Model::Ideogram),
+        mine: use_signal(String::new),
+        workflows: use_signal(Vec::new),
         answers: use_signal(|| 1),
         guide: use_signal(Guide::default),
         guide_strength: use_signal(full),
@@ -728,28 +736,38 @@ fn start_fix(ui: Ui, mut edit: EditState, detail: bool, remove: bool, live: Opti
         return;
     }
     let file = edit.file.peek().clone();
+    let mine = edit.workflows.peek().iter().find(|w| w.id == *edit.mine.peek()).cloned();
+    // A workflow of the user's that masks can stand in for the redraw
+    // model; one that does not, for the instruction model.
+    let masks = mine.as_ref().map(|w| w.mask().is_some());
+    let redraw = if *edit.model.peek() == Model::Mine && masks == Some(true) { Model::Mine } else { Model::Krea };
     let (strength, model, answers) = if detail {
         (DETAIL_STRENGTH, Model::Krea, (*edit.answers.peek()).clamp(1, 8))
     } else if remove {
-        (1.0, *edit.instruct.peek(), (*edit.answers.peek()).clamp(1, 8))
+        let instruct = match *edit.instruct.peek() { Model::Mine if masks != Some(false) => Model::Ideogram, m => m };
+        (1.0, instruct, (*edit.answers.peek()).clamp(1, 8))
     } else if live.is_some() {
-        ((*edit.live_strength.peek()).clamp(10.0, 100.0) / 100.0, Model::Krea, 1)
+        ((*edit.live_strength.peek()).clamp(10.0, 100.0) / 100.0, redraw, 1)
     } else if extend.is_some() {
-        (1.0, Model::Krea, (*edit.answers.peek()).clamp(1, 8))
+        (1.0, redraw, (*edit.answers.peek()).clamp(1, 8))
+    } else if *edit.model.peek() == Model::Mine && mine.is_none() {
+        edit.status.set(Some(("That workflow is gone. Pick another in the Model list.".into(), true)));
+        return;
     } else {
         (*edit.strength.peek() / 100.0, *edit.model.peek(), (*edit.answers.peek()).clamp(1, 8))
     };
     let guides = crate::edit_models::family_of(&file).is_some_and(|f| f.guide);
     let guide = if model == Model::Krea && guides && !detail && !remove && live.is_none() && extend.is_none() { *edit.guide.peek() } else { Guide::Off };
     let guide_strength = *edit.guide_strength.peek();
-    let reference = if model != Model::Krea && !remove { edit.reference.peek().clone() } else { None };
+    let mine = mine.filter(|_| model == Model::Mine);
+    let reference = if model != Model::Krea && !remove && mine.as_ref().is_none_or(|w| w.reference().is_some()) { edit.reference.peek().clone() } else { None };
     edit.busy.set(true);
     edit.cancel.set(false);
     edit.status.set(Some(("Preparing the selection…".into(), false)));
     let address = ui.gen.peek().settings.address.clone();
     spawn(async move {
         let started = std::time::Instant::now();
-        let outcome = fix(address, &prompt, strength, (model, file), (guide, guide_strength), reference, (detail, remove, live, extend), answers, edit).await;
+        let outcome = fix(address, &prompt, strength, (model, file, mine), (guide, guide_strength), reference, (detail, remove, live, extend), answers, edit).await;
         // One Live answer at a time: the newest replaces the others.
         if live.is_some() && matches!(outcome, Ok(n) if n > 0) {
             let newest = *edit.run_seq.peek();
@@ -774,7 +792,7 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + 
 }
 
 /// Run a Fix and put each answer in the results strip as it comes; how many came.
-async fn fix(address: String, prompt: &str, strength: f64, (model, file): (Model, String), (guide, guide_strength): (Guide, f64), reference: Option<Reference>, (detail, remove, live, extend): (bool, bool, Option<[f64; 4]>, Option<Extend>), answers: usize, mut edit: EditState) -> Result<usize, String> {
+async fn fix(address: String, prompt: &str, strength: f64, (model, file, mine): (Model, String, Option<comfy::EditWorkflow>), (guide, guide_strength): (Guide, f64), reference: Option<Reference>, (detail, remove, live, extend): (bool, bool, Option<[f64; 4]>, Option<Extend>), answers: usize, mut edit: EditState) -> Result<usize, String> {
     let mut prepare = document::eval(r#"
         const [detail, region, extend] = await dioxus.recv();
         const layer = document.getElementById("comicEditLayer");
@@ -798,11 +816,15 @@ async fn fix(address: String, prompt: &str, strength: f64, (model, file): (Model
     let name = match model {
         Model::Krea => crate::edit_models::family_of(&file).map_or("The model", |f| f.name),
         Model::Ideogram | Model::Fibo => model.name(),
+        Model::Mine => mine.as_ref().map_or("Your workflow", |w| w.name.as_str()),
     };
+    let workflow = if let Some(wf) = &mine {
+        mine_workflow(&address, wf, (image, mask), reference.as_ref().map(|r| r.png.clone()), &mine_words(prompt, remove, live.is_some(), extend.is_some()), strength).await?
+    } else {
     let graph = match model {
-        Model::Krea => { let (a, f) = (address.clone(), file.clone()); blocking(move || crate::edit_models::graph(&a, &f)).await? }
         Model::Ideogram => serde_json::from_str(IDEOGRAM_EDIT).map_err(|e| e.to_string())?,
         Model::Fibo => serde_json::from_str(FIBO_EDIT).map_err(|e| e.to_string())?,
+        _ => { let (a, f) = (address.clone(), file.clone()); blocking(move || crate::edit_models::graph(&a, &f)).await? }
     };
     let Value::Object(graph) = graph else { return Err("The graph was not an object.".into()) };
     let (graph, missing, reached) = crate::generate::resolve_models(address.clone(), graph).await;
@@ -865,12 +887,21 @@ async fn fix(address: String, prompt: &str, strength: f64, (model, file): (Model
         }
         Ok(workflow)
     }).await?;
+    workflow
+    };
     let mut done = 0;
+    let selection_only = model == Model::Krea || mine.as_ref().is_some_and(|w| w.mask().is_some());
     let outcome = async {
         for n in 0..answers {
             let seed = crate::generate::random_seed() % (1 << 48);
             let mut run = workflow.clone();
-            if model == Model::Krea {
+            if model == Model::Mine {
+                for node in run.as_object_mut().into_iter().flat_map(|m| m.values_mut()) {
+                    for key in ["seed", "noise_seed"] {
+                        if node["inputs"][key].is_number() { node["inputs"][key] = json!(seed % (1 << 32)) }
+                    }
+                }
+            } else if model == Model::Krea {
                 run["11"]["inputs"]["seed"] = json!(seed);
             } else {
                 run["11"]["inputs"]["noise_seed"] = json!(seed);
@@ -884,7 +915,7 @@ async fn fix(address: String, prompt: &str, strength: f64, (model, file): (Model
                 try { dioxus.send(await document.getElementById("comicEditLayer").editPaste(job, src, mode)); }
                 catch (e) { dioxus.send({error: e.message || String(e)}); }
             "#);
-            let _ = paste.send((&job, data_url(&bytes), if model == Model::Krea { "selection" } else { "changed" }));
+            let _ = paste.send((&job, data_url(&bytes), if selection_only { "selection" } else { "changed" }));
             let pasted: Value = paste.recv().await.map_err(|e| e.to_string())?;
             let (Some(src), Some(thumb)) = (pasted["layer"].as_str(), pasted["thumb"].as_str()) else {
                 return Err(pasted["error"].as_str().unwrap_or("The answer could not be pasted back.").to_string());
@@ -892,7 +923,7 @@ async fn fix(address: String, prompt: &str, strength: f64, (model, file): (Model
             let number = { let mut runs = edit.runs.write(); *runs += 1; *runs };
             edit.results.write().push(FixResult {
                 number, run: try_run, place, prompt: prompt.to_string(), seed, src: src.to_string(), thumb: thumb.to_string(),
-                sel: sel.clone(), model, strength: strength * 100.0, guide, guide_strength, reference: reference.clone(), detail, remove, live: live.is_some(), extend, file: (model == Model::Krea).then(|| file.clone()),
+                sel: sel.clone(), model, strength: strength * 100.0, guide, guide_strength, reference: reference.clone(), detail, remove, live: live.is_some(), extend, file: match model { Model::Krea => Some(file.clone()), Model::Mine => mine.as_ref().map(|w| w.id.clone()), _ => None },
             });
             if n == 0 { choose(edit, Some(number)); }
             done += 1;
@@ -912,6 +943,44 @@ async fn fix(address: String, prompt: &str, strength: f64, (model, file): (Model
 }
 
 const CANCELLED: &str = "Cancelled.";
+
+/// What a workflow of the user's is told: the prompt, or for Remove, Live
+/// and Extend the words the built-in models get.
+fn mine_words(prompt: &str, remove: bool, live: bool, extend: bool) -> String {
+    match (prompt.is_empty(), remove, live, extend) {
+        (_, true, _, _) => remove_instruction(prompt),
+        (true, _, true, _) => LIVE_WORDS.to_string(),
+        (true, _, _, true) => EXTEND_WORDS.to_string(),
+        (false, _, _, true) => format!("{prompt}, {EXTEND_WORDS}"),
+        _ => prompt.to_string(),
+    }
+}
+
+/// A workflow of the user's with the selection in it: the picture (with
+/// the mask as its transparency when that is how it reads the mask), the
+/// mask, a reference and the prompt, sent to ComfyUI's input folder.
+async fn mine_workflow(address: &str, wf: &comfy::EditWorkflow, (image, mask): (Vec<u8>, Vec<u8>), reference: Option<Vec<u8>>, words: &str, strength: f64) -> Result<Value, String> {
+    if let Some(why) = wf.problem() {
+        return Err(format!("{}: {why}", wf.name));
+    }
+    let (a, wf, words) = (address.to_string(), wf.clone(), words.to_string());
+    blocking(move || {
+        let alpha = wf.mask() == Some(comfy::EditMask::Alpha);
+        let picture = if alpha { comfy::picture_with_mask(&image, &mask)? } else { image };
+        let picture = crate::generate::upload_bytes(&a, picture, "image/png", "edit-crop.png")?;
+        let mask = match wf.mask() {
+            Some(comfy::EditMask::Node(_)) => Some(crate::generate::upload_bytes(&a, mask, "image/png", "edit-mask.png")?),
+            _ => None,
+        };
+        let reference = match reference {
+            Some(png) => Some(crate::generate::upload_bytes(&a, png, "image/png", "edit-reference.png")?),
+            None => None,
+        };
+        wf.filled(&picture, mask.as_deref(), reference.as_deref(), &words, 0, strength)
+            .map(Value::Object)
+            .ok_or_else(|| format!("{} has no text input for the prompt (a CLIP Text Encode or a text node).", wf.name))
+    }).await
+}
 
 /// The upscale model a Detail pass uses: OmniSR x4 if ComfyUI has it, else
 /// another 4x one, else any. 4x_NMKD-Superscale left scratchy light marks in
@@ -1469,6 +1538,53 @@ pub fn EditOptions(edit: EditState) -> Element {
     }
 }
 
+/// Keep the user's own workflows as they are in the list now.
+fn save_workflows(ui: Ui, mut edit: EditState) {
+    if let Err(e) = comfy::save_edit_workflows(&ui.data.peek(), &edit.workflows.peek()) {
+        edit.status.set(Some((format!("Could not keep the workflow list: {e}"), true)));
+    }
+}
+
+/// Take the workflow ComfyUI last ran into Edit's Model list, if Edit can
+/// use it: a Load Image for the picture, a text input for the prompt and a
+/// Save Image for the answer.
+fn add_workflow(ui: Ui, mut edit: EditState) {
+    let address = ui.gen.peek().settings.address.clone();
+    edit.status.set(Some(("Asking ComfyUI for its last run…".into(), false)));
+    // "Add…" is an action, not a choice: show the current choice again.
+    document::eval(r#"const s = document.getElementById("editModel"); const o = [...s.options].find(o => o.defaultSelected); if (o) s.value = o.value;"#);
+    spawn(async move {
+        let got = blocking(move || crate::generate::get_json(&address, "/history?max_items=1")).await;
+        let nodes = match got.map(|h| comfy::workflow_from_history(&h)) {
+            Ok(Some(n)) => n,
+            Ok(None) => return edit.status.set(Some(("ComfyUI has no finished run yet. Run your edit workflow once in ComfyUI, then add it.".into(), true))),
+            Err(e) => return edit.status.set(Some((e, true))),
+        };
+        let id = format!("{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis()));
+        let wf = comfy::EditWorkflow { id: id.clone(), name: comfy::edit_workflow_name(&nodes), nodes };
+        let why = wf.problem().or(wf.prompt_target().is_none().then_some("It has no text input for the prompt."));
+        if let Some(why) = why {
+            return edit.status.set(Some((format!("ComfyUI's last run cannot be used in Edit. {why}"), true)));
+        }
+        if let Some(same) = edit.workflows.peek().iter().find(|w| w.nodes == wf.nodes) {
+            let (id, name) = (same.id.clone(), same.name.clone());
+            edit.mine.set(id);
+            edit.model.set(Model::Mine);
+            return edit.status.set(Some((format!("That workflow is in the list already, as {name}."), false)));
+        }
+        let kind = if wf.mask().is_some() { "it redraws the selection" } else { "it follows what you write" };
+        let name = wf.name.clone();
+        edit.workflows.write().push(wf);
+        save_workflows(ui, edit);
+        edit.mine.set(id.clone());
+        edit.model.set(Model::Mine);
+        let data = ui.data.peek().clone();
+        let _ = pw_core::state::save_setting(&data, "editMine", &format!("mine:{id}"));
+        let _ = pw_core::state::save_setting(&data, "editModelKind", "mine");
+        edit.status.set(Some((format!("Added {name}: {kind}. Rename it beside the list."), false)));
+    });
+}
+
 /// A model file's name without its folder and extension.
 fn short_name(path: &str) -> String {
     let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
@@ -1493,9 +1609,25 @@ pub fn EditFix(edit: EditState) -> Element {
     let mut file = edit.file;
     let installed = edit.installed;
     let mut instruct = edit.instruct;
+    let (mut mine, mut workflows) = (edit.mine, edit.workflows);
+    let picked = workflows().into_iter().find(|w| w.id == mine());
+    let mine_masks = picked.as_ref().is_some_and(|w| w.mask().is_some());
+    // Strength means something to models that redraw a masked part.
+    let redraws = krea || (model() == Model::Mine && mine_masks);
+    let mut naming = use_signal(|| false);
     use_hook(move || {
-        let saved = pw_core::state::load_setting(&ui.data.peek(), "editModelFile");
-        if pw_core::state::load_setting(&ui.data.peek(), "editInstructModel") == "fibo" { instruct.set(Model::Fibo) }
+        let data = ui.data.peek().clone();
+        workflows.set(comfy::load_edit_workflows(&data));
+        let saved = pw_core::state::load_setting(&data, "editModelFile");
+        if let Some(id) = pw_core::state::load_setting(&data, "editMine").strip_prefix("mine:").map(String::from) {
+            if workflows.peek().iter().any(|w| w.id == id) { mine.set(id) }
+        }
+        match pw_core::state::load_setting(&data, "editInstructModel").as_str() {
+            "fibo" => instruct.set(Model::Fibo),
+            "mine" if workflows.peek().iter().any(|w| w.id == *mine.peek() && w.mask().is_none()) => instruct.set(Model::Mine),
+            _ => {}
+        }
+        if pw_core::state::load_setting(&data, "editModelKind") == "mine" && !mine.peek().is_empty() { model.set(Model::Mine) }
         let address = ui.gen.peek().settings.address.clone();
         spawn(async move {
             let Ok(list) = blocking(move || crate::edit_models::installed(&address)).await else { return };
@@ -1534,14 +1666,29 @@ pub fn EditFix(edit: EditState) -> Element {
                     title: "Redraw models draw only inside the selection; Fix, Detail, Live and Extend use the one picked here. Ideogram 4.6 and FIBO 2 Edit follow an instruction instead: they redraw the square round the selection and keep what changed, and can follow a reference picture. FIBO 2 Edit is several times quicker. Remove uses the one picked last.",
                     onchange: move |e| {
                         let v = e.value();
-                        if v == "ideogram" || v == "fibo" {
+                        let data = ui.data.peek().clone();
+                        if v == "add" {
+                            add_workflow(ui, edit);
+                        } else if let Some(id) = v.strip_prefix("mine:") {
+                            let masks = workflows.peek().iter().find(|w| w.id == id).is_some_and(|w| w.mask().is_some());
+                            mine.set(id.to_string());
+                            model.set(Model::Mine);
+                            let _ = pw_core::state::save_setting(&data, "editMine", &v);
+                            let _ = pw_core::state::save_setting(&data, "editModelKind", "mine");
+                            if !masks {
+                                instruct.set(Model::Mine);
+                                let _ = pw_core::state::save_setting(&data, "editInstructModel", "mine");
+                            }
+                        } else if v == "ideogram" || v == "fibo" {
                             let m = if v == "fibo" { Model::Fibo } else { Model::Ideogram };
                             model.set(m);
                             instruct.set(m);
-                            let _ = pw_core::state::save_setting(&ui.data.peek(), "editInstructModel", &v);
+                            let _ = pw_core::state::save_setting(&data, "editInstructModel", &v);
+                            let _ = pw_core::state::save_setting(&data, "editModelKind", "");
                         } else {
                             model.set(Model::Krea);
-                            let _ = pw_core::state::save_setting(&ui.data.peek(), "editModelFile", &v);
+                            let _ = pw_core::state::save_setting(&data, "editModelFile", &v);
+                            let _ = pw_core::state::save_setting(&data, "editModelKind", "");
                             file.set(v);
                         }
                     },
@@ -1558,6 +1705,51 @@ pub fn EditFix(edit: EditState) -> Element {
                             option { value: "fibo", selected: model() == Model::Fibo, "FIBO 2 Edit (fast)" }
                         }
                     }
+                    optgroup { label: "Your workflows",
+                        for w in workflows() {
+                            option { value: "mine:{w.id}", selected: model() == Model::Mine && w.id == mine(), "{w.name}" }
+                        }
+                        option { value: "add", selected: false, "Add my ComfyUI workflow (last run)…" }
+                    }
+                }
+            }
+            if let (Some(w), true) = (picked.clone(), model() == Model::Mine) {
+                div { class: "comic-edit-mine",
+                    if naming() {
+                        input { id: "editMineName", class: "comic-input", value: "{w.name}", aria_label: "Workflow name",
+                            onmounted: move |e| { spawn(async move { let _ = e.set_focus(true).await; }); },
+                            onkeydown: move |e| if e.key() == Key::Enter || e.key() == Key::Escape { naming.set(false) },
+                            onchange: {
+                                let id = w.id.clone();
+                                move |e: Event<FormData>| {
+                                    let name = e.value().trim().to_string();
+                                    if !name.is_empty() {
+                                        if let Some(x) = workflows.write().iter_mut().find(|x| x.id == id) { x.name = name }
+                                        save_workflows(ui, edit);
+                                    }
+                                    naming.set(false);
+                                }
+                            },
+                        }
+                    } else {
+                        span { class: "comic-edit-mine-kind",
+                            if w.mask().is_some() { "Redraws the selection" } else { "Follows what you write" } }
+                        button { id: "editMineRename", r#type: "button", class: "control-btn", title: "Change this workflow's name",
+                            onclick: move |_| naming.set(true), "Rename" }
+                        button { id: "editMineDrop", r#type: "button", class: "control-btn comic-icon-btn",
+                            title: "Take this workflow out of the list (ComfyUI keeps it)", aria_label: "Take this workflow out of the list",
+                            onclick: {
+                                let id = w.id.clone();
+                                move |_| {
+                                    workflows.write().retain(|x| x.id != id);
+                                    save_workflows(ui, edit);
+                                    model.set(Model::Krea);
+                                    if *instruct.peek() == Model::Mine { instruct.set(Model::Ideogram) }
+                                    let _ = pw_core::state::save_setting(&ui.data.peek(), "editModelKind", "");
+                                }
+                            },
+                            Icon { name: "x" } }
+                    }
                 }
             }
             textarea {
@@ -1567,7 +1759,7 @@ pub fn EditFix(edit: EditState) -> Element {
                 oninput: move |e| prompt.set(e.value()),
                 onkeydown: move |e| if e.key() == Key::Enter && !e.modifiers().shift() && selected && !busy { e.prevent_default(); run_fix(ui, edit) },
             }
-            if krea {
+            if redraws {
                 label { class: "comic-edit-strength", title: "100% draws the selection anew. Lower keeps more of what is there (Refine).",
                     "Strength"
                     input { id: "editStrength", r#type: "range", min: "5", max: "100", step: "5", value: "{strength}",
@@ -1585,7 +1777,7 @@ pub fn EditFix(edit: EditState) -> Element {
                         disabled: !selected || prompt.read().trim().is_empty(),
                         title: if !selected { "Select a part of the page first" } else { "Change the selected part" },
                         onclick: move |_| run_fix(ui, edit),
-                        if strength() < 100.0 && krea { "Refine" } else { "Fix" }
+                        if strength() < 100.0 && redraws { "Refine" } else { "Fix" }
                     }
                     button {
                         id: "editDetailBtn", r#type: "button", class: "control-btn",

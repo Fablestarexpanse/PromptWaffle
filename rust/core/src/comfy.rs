@@ -481,6 +481,135 @@ pub fn save_lettering_workflow(data: &Path, workflow: &LetteringWorkflow) -> std
     Store::write_json(&dir(data).join("lettering-workflow.json"), &serde_json::to_value(workflow)?)
 }
 
+/// One of the user's own ComfyUI workflows that Comic Edit can run, taken
+/// from ComfyUI's last run. PromptWaffle finds its parts by node: the
+/// picture (the first Load Image), the mask (a Load Image Mask, or the
+/// picture's own transparency when its MASK output is used), the prompt
+/// (as Generate finds it) and the result (its saved image). Kept in
+/// `comfyui/edit-workflows.json`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EditWorkflow {
+    pub id: String,
+    pub name: String,
+    pub nodes: Map<String, Value>,
+}
+
+/// Where an edit workflow takes the selection from.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum EditMask<'a> {
+    /// A Load Image Mask node: the mask goes in as its own picture.
+    Node(&'a str),
+    /// The picture's transparency, ComfyUI's usual way to inpaint.
+    Alpha,
+}
+
+impl EditWorkflow {
+    /// The Load Image node the picture goes to.
+    pub fn picture(&self) -> Option<&str> {
+        ordered(&self.nodes).into_iter().find(|id| image_slot(&self.nodes[*id])).map(String::as_str)
+    }
+
+    /// A second Load Image, where a reference picture can go.
+    pub fn reference(&self) -> Option<&str> {
+        ordered(&self.nodes).into_iter().filter(|id| image_slot(&self.nodes[*id])).nth(1).map(String::as_str)
+    }
+
+    /// None: the workflow changes the whole picture from an instruction,
+    /// and only what changed near the selection is kept.
+    pub fn mask(&self) -> Option<EditMask<'_>> {
+        if let Some(id) = ordered(&self.nodes).into_iter().find(|id| {
+            self.nodes[*id]["class_type"] == "LoadImageMask" && self.nodes[*id]["inputs"]["image"].is_string()
+        }) {
+            return Some(EditMask::Node(id));
+        }
+        let picture = self.picture()?;
+        let uses_alpha = self.nodes.values().any(|node| {
+            node["inputs"].as_object().is_some_and(|inputs| inputs.values().any(|v| {
+                v.as_array().is_some_and(|a| a.len() == 2 && a[0] == picture && a[1] == 1)
+            }))
+        });
+        uses_alpha.then_some(EditMask::Alpha)
+    }
+
+    pub fn prompt_target(&self) -> Option<Target> {
+        default_target(&self.nodes)
+    }
+
+    /// Why Edit cannot use it, or None.
+    pub fn problem(&self) -> Option<&'static str> {
+        if !is_workflow(&self.nodes) {
+            Some("That is not a ComfyUI workflow.")
+        } else if self.picture().is_none() {
+            Some("It has no Load Image node for the picture.")
+        } else if !self.nodes.values().any(|n| n["class_type"] == "SaveImage") {
+            Some("It has no Save Image node, so its answer cannot be fetched.")
+        } else {
+            None
+        }
+    }
+
+    /// The workflow to queue: the picture, mask, reference and prompt in
+    /// their nodes, every seed set to `seed`, and every number input named
+    /// `denoise` set to `strength` (0-1) when it masks; None without a
+    /// place for the prompt.
+    pub fn filled(&self, picture: &str, mask: Option<&str>, reference: Option<&str>, prompt: &str, seed: u64, strength: f64) -> Option<Map<String, Value>> {
+        let mut nodes = self.nodes.clone();
+        put_input_image(&mut nodes, self.picture()?, picture);
+        if let (Some(EditMask::Node(id)), Some(mask)) = (self.mask(), mask) {
+            nodes[id]["inputs"]["image"] = json!(mask);
+            nodes[id]["inputs"]["channel"] = json!("red");
+        }
+        if let (Some(id), Some(reference)) = (self.reference(), reference) {
+            put_input_image(&mut nodes, id, reference);
+        }
+        if self.mask().is_some() {
+            for node in nodes.values_mut() {
+                if node["inputs"]["denoise"].is_number() {
+                    node["inputs"]["denoise"] = json!(strength.clamp(0.05, 1.0));
+                }
+            }
+        }
+        let target = self.prompt_target()?;
+        prepare(&nodes, &target, prompt, Some(seed))
+    }
+}
+
+/// A name for a new edit workflow: its diffusion model's file, if it has one.
+pub fn edit_workflow_name(nodes: &Map<String, Value>) -> String {
+    nodes.values()
+        .find_map(|n| n["inputs"]["unet_name"].as_str().or(n["inputs"]["ckpt_name"].as_str()))
+        .map(|f| f.rsplit(['/', '\\']).next().unwrap_or(f).trim_end_matches(".safetensors").to_string())
+        .map_or_else(|| "My workflow".to_string(), |m| format!("{m} workflow"))
+}
+
+/// The picture with the mask as its transparency, for a workflow that
+/// reads the selection from Load Image's MASK output (which is 1 where the
+/// picture is see-through): white in the mask becomes clear.
+pub fn picture_with_mask(picture: &[u8], mask: &[u8]) -> Result<Vec<u8>, String> {
+    let mut rgba = image::load_from_memory(picture).map_err(|e| e.to_string())?.to_rgba8();
+    let mask = image::load_from_memory(mask).map_err(|e| e.to_string())?.to_luma8();
+    let mask = image::imageops::resize(&mask, rgba.width(), rgba.height(), image::imageops::FilterType::Triangle);
+    for (p, m) in rgba.pixels_mut().zip(mask.pixels()) {
+        p.0[3] = 255 - m.0[0];
+    }
+    let mut out = std::io::Cursor::new(Vec::new());
+    rgba.write_to(&mut out, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+    Ok(out.into_inner())
+}
+
+pub fn load_edit_workflows(data: &Path) -> Vec<EditWorkflow> {
+    std::fs::read_to_string(dir(data).join("edit-workflows.json")).ok()
+        .and_then(|text| serde_json::from_str::<Vec<EditWorkflow>>(&text).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|w| is_workflow(&w.nodes))
+        .collect()
+}
+
+pub fn save_edit_workflows(data: &Path, list: &[EditWorkflow]) -> std::io::Result<()> {
+    Store::write_json(&dir(data).join("edit-workflows.json"), &serde_json::to_value(list)?)
+}
+
 pub fn image_targets(workflow: &Map<String, Value>) -> Vec<Target> {
     ordered(workflow).into_iter().filter_map(|id| {
         let node = &workflow[id];

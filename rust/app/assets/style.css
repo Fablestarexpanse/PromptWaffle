@@ -11159,3 +11159,7 @@ button.comic-page-entry:hover,
 .comic-edit-extend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border, #333); margin-bottom: 4px; }
 .comic-edit-extend .comic-edit-reference-label { flex-basis: 100%; }
 .comic-edit-extend .comic-input { width: 56px; }
+
+.comic-edit-mine { display: flex; align-items: center; gap: 6px; margin: -2px 0 6px; }
+.comic-edit-mine-kind { flex: 1; font-size: 12px; color: var(--text-muted, #9aa0aa); }
+.comic-edit-mine input { flex: 1; }
