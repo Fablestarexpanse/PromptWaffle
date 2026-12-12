@@ -1157,6 +1157,9 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                     }
                     // Always the same place and width, so the tabs never move.
                     div { class: "comic-head-tools",
+                        // Edit has its own undo and redo (selection, paint,
+                        // masks) in its options row; one pair, not two.
+                        if !(edit_view() && !style_lab() && !final_proof()) {
                         button {
                             id: "comicUndoBtn", class: "control-btn comic-icon-btn",
                             title: "Undo the last change to this page (Ctrl+Z)", aria_label: "Undo",
@@ -1170,6 +1173,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                             disabled: redo.read().is_empty(),
                             onclick: move |_| step(false),
                             Icon { name: "rotate-cw" }
+                        }
                         }
                         if edit_view() && !style_lab() && !final_proof() {
                             button {
@@ -1478,6 +1482,8 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                     }
                 }
                 div { class: "comic-renders", aria_label: "Page renders",
+                    // The heading and buttons keep their room; only the takes scroll.
+                    div { class: "comic-renders-tools",
                     h3 { "Renders" }
                     if let Some(chosen) = chosen.filter(|_| show_render && !lettering_preview()) {
                       {
@@ -1545,6 +1551,8 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                         }
                       }
                     }
+                    }
+                    div { class: "comic-render-takes",
                     if history.is_empty() {
                         span { class: "comic-note quiet", "No renders yet" }
                     }
@@ -1582,6 +1590,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                 }
                             }
                         }
+                    }
                     }
                 }
             }

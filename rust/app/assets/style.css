@@ -11051,7 +11051,7 @@ button.comic-page-entry:hover,
 .comic-edit-modes .control-btn { display: grid; place-items: center; width: 38px; height: 32px; padding: 0; }
 .comic-edit-options label { white-space: nowrap; }
 .comic-edit-modes .control-btn[aria-pressed="true"] { color: var(--text-primary); }
-.comic-edit-options { flex-wrap: nowrap; min-width: 0; }
+.comic-edit-options { flex-wrap: wrap; min-width: 0; }
 .comic-edit-options .comic-readout { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .comic-edit-modes .control-btn svg { width: 25px; height: 20px; }
 
@@ -11124,3 +11124,28 @@ button.comic-page-entry:hover,
 .comic-edit-layer > .comic-edit-layer-name { line-height: 24px; align-self: center; }
 .comic-edit-layer-marks span[title="Blend"] { text-transform: capitalize; }
 .comic-edit-layer > .comic-edit-eye { margin: 0; }
+
+/* Renders strip: heading and buttons in their own box, takes scroll beside it (audit F). */
+.comic-renders { overflow: hidden; }
+.comic-renders-tools { flex: none; display: flex; align-items: center; gap: 8px; }
+.comic-renders-tools > * { flex: none; }
+.comic-render-takes { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; overflow-x: auto; scrollbar-width: thin; padding: 2px 0; }
+
+/* Pages list (audit G): names on one line, page buttons one row of small
+   squares, and dragged narrow it shows thumbnails only. */
+.comic-pages { padding: 12px 8px; container: comic-pages / inline-size; }
+.comic-page-entry > .comic-page-label { display: block; white-space: nowrap; text-overflow: ellipsis; -webkit-line-clamp: unset; }
+.comic-pages-head .comic-page-actions { flex-wrap: nowrap; gap: 2px; }
+.comic-pages-head .comic-page-actions .control-btn { flex: none; width: 24px; height: 24px; padding: 0; display: grid; place-items: center; }
+.comic-pages-head .comic-page-actions .control-btn svg { width: 14px; height: 14px; }
+@container comic-pages (max-width: 90px) {
+  .comic-pages .comic-page-entry > span.comic-page-label, .comic-pages .comic-page-entry > .comic-page-approved, #comicApprovalCount { display: none; }
+  .comic-page-entry { justify-content: center; padding: 5px; }
+  .comic-pages-head .comic-page-actions { flex-wrap: wrap; justify-content: center; }
+  .comic-chapter-head { font-size: 0.6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+@container comic-pages (max-width: 120px) and (min-width: 91px) {
+  .comic-pages-head .comic-page-actions { gap: 1px; }
+  .comic-pages-head .comic-page-actions .control-btn { width: 20px; height: 22px; }
+  .comic-pages-head .comic-page-actions .control-btn svg { width: 13px; height: 13px; }
+}

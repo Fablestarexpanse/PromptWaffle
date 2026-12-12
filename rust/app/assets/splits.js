@@ -7,7 +7,7 @@
 function startSplits(saved) {
   const root = document.documentElement;
   const SPLITS = {
-    pages: { key: "pages", el: ".comic-pages", side: "left", min: 120, max: 360, shut: 70 },
+    pages: { key: "pages", el: ".comic-pages", side: "left", min: 76, max: 360, shut: 50 },
     inspector: { key: "inspector", el: ".comic-inspector", side: "right", min: 260, max: 720, shut: 160 },
     editSide: { key: "editSide", el: ".comic-edit-side", side: "right", min: 220, max: 520 },
     assistant: { key: "assistant", el: ".assistant-panel", side: "right", min: 300, max: () => window.innerWidth * 0.5 },
