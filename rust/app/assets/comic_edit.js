@@ -741,21 +741,24 @@ function startComicEdit(layer, plan) {
       return out;
     };
     const jobs = layer.editJobs ??= new Map();
-    layer.editPrepare = () => {
+    // detail: a tight square at the page's own pixels, which ComfyUI
+    // enlarges before Krea 2 draws it (a Detail pass); otherwise a roomy
+    // square scaled to 1024 here.
+    layer.editPrepare = detail => {
       const sel = state.sel, b = bounds(sel);
       if (!b) throw new Error("Select the part to change first.");
       const [x0, y0, x1, y1] = b, bw = x1 - x0, bh = y1 - y0;
-      const pad = Math.max(Math.max(w, h) / 16, (bw + bh) / 4);
-      let side = Math.floor(Math.min(Math.min(w, h), Math.max(512, Math.max(bw, bh) + 2 * pad)));
+      const pad = detail ? Math.max(8, Math.max(bw, bh) * 0.15) : Math.max(Math.max(w, h) / 16, (bw + bh) / 4);
+      let side = Math.floor(Math.min(Math.min(w, h), Math.max(detail ? 64 : 512, Math.max(bw, bh) + 2 * pad)));
       side -= side % 16;
       const cx = (x0 + x1) >> 1, cy = (y0 + y1) >> 1;
       const bx = Math.min(Math.max(0, cx - (side >> 1)), w - side), by = Math.min(Math.max(0, cy - (side >> 1)), h - side);
       const full = document.createElement("canvas"); full.width = w; full.height = h;
       const fg = full.getContext("2d");
       fg.drawImage(image, 0, 0, w, h); fg.drawImage(clean, 0, 0);
-      const size = 1024, crop = document.createElement("canvas"); crop.width = crop.height = size;
+      const size = 1024, crop = document.createElement("canvas"); crop.width = crop.height = detail ? side : size;
       const cg = crop.getContext("2d"); cg.imageSmoothingQuality = "high";
-      cg.drawImage(full, bx, by, side, side, 0, 0, size, size);
+      cg.drawImage(full, bx, by, side, side, 0, 0, crop.width, crop.height);
       // A soft edge that grows with the selection, so a change fades into
       // what is round it instead of ending in a seam (most seen at Refine).
       // The model gets it (Differential Diffusion: less change towards the
