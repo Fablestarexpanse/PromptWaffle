@@ -163,6 +163,19 @@ pub fn save_layout(data: &Path, widths: &Map<String, Value>) -> std::io::Result<
     save_fields(data, "layout", &fields)
 }
 
+/// The model file Comic Edit redraws with (`settings.editModelFile`);
+/// empty when none was chosen.
+pub fn load_edit_model(data: &Path) -> String {
+    Store::read_object(&app_state_path(data)).ok()
+        .and_then(|mut root| root.remove("settings"))
+        .and_then(|s| s["editModelFile"].as_str().map(String::from))
+        .unwrap_or_default()
+}
+
+pub fn save_edit_model(data: &Path, file: &str) -> std::io::Result<()> {
+    save_fields(data, "settings", &[("editModelFile", json!(file))])
+}
+
 fn save_tutorial(data: &Path, fields: &[(&str, Value)]) -> std::io::Result<()> {
     save_fields(data, "tutorial", fields)
 }

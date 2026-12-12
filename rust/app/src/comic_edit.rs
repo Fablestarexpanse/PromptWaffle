@@ -12,7 +12,6 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::time::Duration;
 
-const KREA_INPAINT: &str = include_str!("../assets/krea2_inpaint.json");
 const IDEOGRAM_EDIT: &str = include_str!("../assets/ideogram46_lettering.json");
 
 /// The models Fix can use.
@@ -114,6 +113,9 @@ pub struct Recipe {
     /// An Extend rather than a Fix.
     #[serde(default)]
     pub extend: Option<Extend>,
+    /// The model file that redrew it; None is the default Krea 2.
+    #[serde(default)]
+    pub file: Option<String>,
 }
 
 /// How hard a Detail pass redraws. At 25% the test face and cat stayed
@@ -202,6 +204,8 @@ pub struct FixResult {
     /// Made by Live from a paint stroke; `place` is the area it redrew.
     pub live: bool,
     pub extend: Option<Extend>,
+    /// The model file that redrew it, for the redraw path.
+    pub file: Option<String>,
     /// The changed square, small.
     pub thumb: String,
 }
@@ -255,6 +259,10 @@ pub struct EditState {
     /// A stroke's area waiting for the Live run in progress to end.
     live_next: Signal<Option<[f64; 4]>>,
     pub extend: Signal<Extend>,
+    /// The model file the redraw path uses (Fix, Detail, Live, Extend).
+    pub file: Signal<String>,
+    /// The redraw models ComfyUI has: (family, file).
+    pub installed: Signal<Vec<(&'static str, String)>>,
 }
 
 pub fn use_edit_state() -> EditState {
@@ -283,6 +291,8 @@ pub fn use_edit_state() -> EditState {
         live_strength: use_signal(|| LIVE_STRENGTH),
         live_next: use_signal(|| None),
         extend: use_signal(Extend::default),
+        file: use_signal(|| crate::edit_models::DEFAULT_FILE.to_string()),
+        installed: use_signal(Vec::new),
     }
 }
 
@@ -407,6 +417,8 @@ struct SavedTry {
     live: bool,
     #[serde(default)]
     extend: Option<Extend>,
+    #[serde(default)]
+    file: Option<String>,
 }
 
 /// The take's unkept answers, oldest first. One whose picture is missing is left out.
@@ -421,7 +433,7 @@ fn read_tries(target: &Target) -> Vec<FixResult> {
             src: png(format!("{n}.png"))?, sel: png(format!("{n}-sel.png"))?, thumb: png(format!("{n}-thumb.png")).unwrap_or_default(),
             reference: t.reference.and_then(|name| Some(Reference { name, png: std::fs::read(folder.join(format!("{n}-ref.png"))).ok()? })),
             number: n, run: t.run, place: t.place, prompt: t.prompt, seed: t.seed, model: t.model, strength: t.strength,
-            guide: t.guide, guide_strength: t.guide_strength, detail: t.detail, remove: t.remove, live: t.live, extend: t.extend,
+            guide: t.guide, guide_strength: t.guide_strength, detail: t.detail, remove: t.remove, live: t.live, extend: t.extend, file: t.file,
         })
     }).collect()
 }
@@ -451,7 +463,7 @@ fn write_tries(target: &Target, results: &[FixResult]) -> Result<(), String> {
     }
     let list: Vec<SavedTry> = results.iter().map(|r| SavedTry {
         number: r.number, run: r.run, place: r.place, prompt: r.prompt.clone(), seed: r.seed, model: r.model, strength: r.strength,
-        guide: r.guide, guide_strength: r.guide_strength, reference: r.reference.as_ref().map(|x| x.name.clone()), detail: r.detail, remove: r.remove, live: r.live, extend: r.extend,
+        guide: r.guide, guide_strength: r.guide_strength, reference: r.reference.as_ref().map(|x| x.name.clone()), detail: r.detail, remove: r.remove, live: r.live, extend: r.extend, file: r.file.clone(),
     }).collect();
     let text = serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?;
     std::fs::write(folder.join("tries.json"), text).map_err(|e| format!("Could not keep the answers: {e}"))?;
@@ -642,7 +654,7 @@ fn keep(mut edit: EditState, result: FixResult) {
     layers.push(EditLayer {
         id: id.clone(), name: format!("{} {}{}", if result.extend.is_some() { "Extend" } else if result.remove { "Remove" } else if result.detail { "Detail" } else { "Fix" }, result.number, if words.is_empty() { String::new() } else { format!(": {words}") }), visible: true, opacity: 1.0, mask: false,
         locked: false, blend: String::new(),
-        recipe: Some(Recipe { prompt: result.prompt.clone(), model: result.model, strength: result.strength, guide: result.guide, guide_strength: result.guide_strength, reference: result.reference.is_some(), detail: result.detail, remove: result.remove, extend: result.extend }),
+        recipe: Some(Recipe { prompt: result.prompt.clone(), model: result.model, strength: result.strength, guide: result.guide, guide_strength: result.guide_strength, reference: result.reference.is_some(), detail: result.detail, remove: result.remove, extend: result.extend, file: result.file.clone() }),
     });
     if let Err(e) = write_layers(&target, &layers) {
         edit.status.set(Some((e, true)));
@@ -709,6 +721,7 @@ fn start_fix(ui: Ui, mut edit: EditState, detail: bool, remove: bool, live: Opti
         edit.status.set(Some(("Say what the selected part should become.".into(), true)));
         return;
     }
+    let file = edit.file.peek().clone();
     let (strength, model, answers) = if detail {
         (DETAIL_STRENGTH, Model::Krea, (*edit.answers.peek()).clamp(1, 8))
     } else if remove {
@@ -720,7 +733,8 @@ fn start_fix(ui: Ui, mut edit: EditState, detail: bool, remove: bool, live: Opti
     } else {
         (*edit.strength.peek() / 100.0, *edit.model.peek(), (*edit.answers.peek()).clamp(1, 8))
     };
-    let guide = if model == Model::Krea && !detail && !remove && live.is_none() && extend.is_none() { *edit.guide.peek() } else { Guide::Off };
+    let guides = crate::edit_models::family_of(&file).is_some_and(|f| f.guide);
+    let guide = if model == Model::Krea && guides && !detail && !remove && live.is_none() && extend.is_none() { *edit.guide.peek() } else { Guide::Off };
     let guide_strength = *edit.guide_strength.peek();
     let reference = if model == Model::Ideogram && !remove { edit.reference.peek().clone() } else { None };
     edit.busy.set(true);
@@ -729,7 +743,7 @@ fn start_fix(ui: Ui, mut edit: EditState, detail: bool, remove: bool, live: Opti
     let address = ui.gen.peek().settings.address.clone();
     spawn(async move {
         let started = std::time::Instant::now();
-        let outcome = fix(address, &prompt, strength, model, (guide, guide_strength), reference, (detail, remove, live, extend), answers, edit).await;
+        let outcome = fix(address, &prompt, strength, (model, file), (guide, guide_strength), reference, (detail, remove, live, extend), answers, edit).await;
         // One Live answer at a time: the newest replaces the others.
         if live.is_some() && matches!(outcome, Ok(n) if n > 0) {
             let newest = *edit.run_seq.peek();
@@ -754,7 +768,7 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + 
 }
 
 /// Run a Fix and put each answer in the results strip as it comes; how many came.
-async fn fix(address: String, prompt: &str, strength: f64, model: Model, (guide, guide_strength): (Guide, f64), reference: Option<Reference>, (detail, remove, live, extend): (bool, bool, Option<[f64; 4]>, Option<Extend>), answers: usize, mut edit: EditState) -> Result<usize, String> {
+async fn fix(address: String, prompt: &str, strength: f64, (model, file): (Model, String), (guide, guide_strength): (Guide, f64), reference: Option<Reference>, (detail, remove, live, extend): (bool, bool, Option<[f64; 4]>, Option<Extend>), answers: usize, mut edit: EditState) -> Result<usize, String> {
     let mut prepare = document::eval(r#"
         const [detail, region, extend] = await dioxus.recv();
         const layer = document.getElementById("comicEditLayer");
@@ -775,24 +789,32 @@ async fn fix(address: String, prompt: &str, strength: f64, model: Model, (guide,
     let image = prepared["image"].as_str().and_then(from_data_url).ok_or("The canvas gave no picture.")?;
     let mask = prepared["mask"].as_str().and_then(from_data_url).ok_or("The canvas gave no mask.")?;
     edit.status.set(Some(("Checking ComfyUI for the models…".into(), false)));
-    let graph = serde_json::from_str(if model == Model::Krea { KREA_INPAINT } else { IDEOGRAM_EDIT }).map_err(|e| e.to_string())?;
+    let name = match model {
+        Model::Krea => crate::edit_models::family_of(&file).map_or("The model", |f| f.name),
+        Model::Ideogram => model.name(),
+    };
+    let graph = match model {
+        Model::Krea => { let (a, f) = (address.clone(), file.clone()); blocking(move || crate::edit_models::graph(&a, &f)).await? }
+        Model::Ideogram => serde_json::from_str(IDEOGRAM_EDIT).map_err(|e| e.to_string())?,
+    };
+    let Value::Object(graph) = graph else { return Err("The graph was not an object.".into()) };
     let (graph, missing, reached) = crate::generate::resolve_models(address.clone(), graph).await;
     if !reached {
         return Err("ComfyUI did not answer. Is it running?".into());
     }
     if !missing.is_empty() {
-        return Err(format!("ComfyUI does not have what {} needs: {}.", model.name(), missing.join(", ")));
+        return Err(format!("ComfyUI does not have what {name} needs: {}.", missing.join(", ")));
     }
     let mut workflow = Value::Object(graph);
     if model == Model::Krea {
-        workflow["5"]["inputs"]["text"] = json!(match (detail, prompt.is_empty()) {
+        workflow["5"]["inputs"]["text"] = json!(crate::edit_models::words(&file, &match (detail, prompt.is_empty()) {
             (false, true) if live.is_some() => LIVE_WORDS.to_string(),
             (false, true) if extend.is_some() => EXTEND_WORDS.to_string(),
             (false, false) if extend.is_some() => format!("{prompt}, {EXTEND_WORDS}"),
             (false, _) => prompt.to_string(),
             (true, true) => DETAIL_WORDS.to_string(),
             (true, false) => format!("{prompt}, {DETAIL_WORDS}"),
-        });
+        }));
         workflow["11"]["inputs"]["denoise"] = json!(strength.clamp(0.05, 1.0));
         if detail {
             let a = address.clone();
@@ -844,7 +866,7 @@ async fn fix(address: String, prompt: &str, strength: f64, model: Model, (guide,
                 run["7"]["inputs"]["seed"] = json!(seed);
             }
             let of = if answers > 1 { format!(" ({} of {answers})", n + 1) } else { String::new() };
-            edit.status.set(Some((format!("{} is working on it{of}…", model.name()), false)));
+            edit.status.set(Some((format!("{name} is working on it{of}…"), false)));
             let bytes = run_graph(&address, run, edit).await?;
             let mut paste = document::eval(r#"
                 const [job, src, mode] = await dioxus.recv();
@@ -859,7 +881,7 @@ async fn fix(address: String, prompt: &str, strength: f64, model: Model, (guide,
             let number = { let mut runs = edit.runs.write(); *runs += 1; *runs };
             edit.results.write().push(FixResult {
                 number, run: try_run, place, prompt: prompt.to_string(), seed, src: src.to_string(), thumb: thumb.to_string(),
-                sel: sel.clone(), model, strength: strength * 100.0, guide, guide_strength, reference: reference.clone(), detail, remove, live: live.is_some(), extend,
+                sel: sel.clone(), model, strength: strength * 100.0, guide, guide_strength, reference: reference.clone(), detail, remove, live: live.is_some(), extend, file: (model == Model::Krea).then(|| file.clone()),
             });
             if n == 0 { choose(edit, Some(number)); }
             done += 1;
@@ -1040,6 +1062,7 @@ fn redo_layer(ui: Ui, mut edit: EditState, index: usize) {
     change_layers(edit, |l| l[index].visible = false);
     edit.prompt.set(recipe.prompt);
     edit.model.set(recipe.model);
+    if let Some(file) = recipe.file.clone() { edit.file.set(file) }
     edit.strength.set(recipe.strength);
     edit.guide.set(recipe.guide);
     edit.guide_strength.set(recipe.guide_strength);
@@ -1434,6 +1457,12 @@ pub fn EditOptions(edit: EditState) -> Element {
     }
 }
 
+/// A model file's name without its folder and extension.
+fn short_name(path: &str) -> String {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    name.trim_end_matches(".safetensors").to_string()
+}
+
 /// Say what the selection should become and run it: the panel at the top of
 /// the Edit tab's right column. Its answers wait as a Try (see EditTry).
 #[component]
@@ -1449,16 +1478,63 @@ pub fn EditFix(edit: EditState) -> Element {
     let busy = (edit.busy)();
     let status = (edit.status)();
     let krea = model() == Model::Krea;
+    let mut file = edit.file;
+    let installed = edit.installed;
+    use_hook(move || {
+        let saved = pw_core::state::load_edit_model(&ui.data.peek());
+        let address = ui.gen.peek().settings.address.clone();
+        spawn(async move {
+            let Ok(list) = blocking(move || crate::edit_models::installed(&address)).await else { return };
+            let mut file = file;
+            let mut installed = installed;
+            if list.iter().any(|(_, f)| *f == saved) { file.set(saved) }
+            else if !list.iter().any(|(_, f)| *f == *file.peek()) {
+                // The tested Krea 2 file is missing: take the first Krea 2, else the first.
+                let pick = list.iter().find(|(fam, _)| *fam == "Krea 2").or(list.first()).map(|(_, f)| f.clone());
+                if let Some(f) = pick { file.set(f) }
+            }
+            installed.set(list);
+        });
+    });
+    // Families in order, each with its files; the chosen file is listed
+    // even before ComfyUI has answered.
+    let groups: Vec<(&'static str, Vec<String>)> = {
+        let list = installed();
+        let mut groups: Vec<(&'static str, Vec<String>)> = Vec::new();
+        for (fam, f) in list.iter() {
+            match groups.last_mut() { Some((g, fs)) if g == fam => fs.push(f.clone()), _ => groups.push((fam, vec![f.clone()])) }
+        }
+        if !list.iter().any(|(_, f)| *f == file()) {
+            let fam = crate::edit_models::family_of(&file()).map_or("Redraw", |f| f.name);
+            groups.insert(0, (fam, vec![file()]));
+        }
+        groups
+    };
     let extras = [krea && guide() != Guide::Off, !krea && reference().is_some()].iter().filter(|on| **on).count();
     rsx! {
         div { class: "comic-edit-fix", role: "group", aria_label: "Fix",
             div { class: "comic-edit-fix-head",
                 span { class: "comic-edit-group", "Fix" }
                 select { id: "editModel", class: "comic-input", aria_label: "Model",
-                    title: "Krea 2 draws only inside the selection and is quick. Ideogram 4.6 redraws the square round it and keeps what it changed; slower, better at keeping shapes, and can follow a reference picture.",
-                    onchange: move |e| model.set(if e.value() == "ideogram" { Model::Ideogram } else { Model::Krea }),
-                    option { value: "krea", selected: krea, "Krea 2" }
-                    option { value: "ideogram", selected: !krea, "Ideogram 4.6" }
+                    title: "Redraw models draw only inside the selection; Fix, Detail, Live and Extend use the one picked here. Ideogram 4.6 follows an instruction instead: it redraws the square round the selection and keeps what it changed, and can follow a reference picture.",
+                    onchange: move |e| {
+                        let v = e.value();
+                        if v == "ideogram" { model.set(Model::Ideogram) } else {
+                            model.set(Model::Krea);
+                            let _ = pw_core::state::save_edit_model(&ui.data.peek(), &v);
+                            file.set(v);
+                        }
+                    },
+                    for (family, files) in groups.iter().cloned() {
+                        optgroup { label: "{family}",
+                            for f in files {
+                                option { value: "{f}", selected: krea && f == file(), {short_name(&f)} }
+                            }
+                        }
+                    }
+                    optgroup { label: "Instruction edit",
+                        option { value: "ideogram", selected: !krea, "Ideogram 4.6" }
+                    }
                 }
             }
             textarea {
@@ -1638,8 +1714,8 @@ fn EditTry(edit: EditState) -> Element {
                 button { id: "editTryAgain", r#type: "button", class: "control-btn", disabled: busy || (edit.selection)().pixels == 0,
                     title: "More answers to the same prompt, on the selection as it is now",
                     onclick: {
-                        let (prompt, detail, remove, live, extend) = (first.prompt.clone(), first.detail, first.remove, first.live.then_some(first.place), first.extend);
-                        move |_| { let mut edit = edit; edit.prompt.set(prompt.clone()); if detail { run_detail(ui, edit) } else if remove { run_remove(ui, edit) } else if let Some(place) = live { run_live(ui, edit, place) } else if let Some(x) = extend { edit.extend.set(x); run_extend(ui, edit) } else { run_fix(ui, edit) } }
+                        let (prompt, detail, remove, live, extend, file) = (first.prompt.clone(), first.detail, first.remove, first.live.then_some(first.place), first.extend, first.file.clone());
+                        move |_| { let mut edit = edit; edit.prompt.set(prompt.clone()); if let Some(f) = file.clone() { edit.file.set(f) } if detail { run_detail(ui, edit) } else if remove { run_remove(ui, edit) } else if let Some(place) = live { run_live(ui, edit, place) } else if let Some(x) = extend { edit.extend.set(x); run_extend(ui, edit) } else { run_fix(ui, edit) } }
                     },
                     "Again" }
                 button { id: "editTryDrop", r#type: "button", class: "control-btn comic-icon-btn", title: "Throw these answers away", aria_label: "Throw this Try away",

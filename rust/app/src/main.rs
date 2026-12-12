@@ -12,6 +12,7 @@ mod characters;
 mod style_workflow;
 mod comic;
 mod comic_edit;
+mod edit_models;
 mod comic_lettering;
 mod comic_production;
 mod comic_proof;
