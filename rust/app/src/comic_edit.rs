@@ -140,6 +140,10 @@ const BLENDS: [(&str, &str); 6] = [("", "Normal"), ("multiply", "Multiply"), ("s
 #[derive(Clone, PartialEq)]
 pub struct FixResult {
     pub number: usize,
+    /// Which press of Fix or Detail made it; its answers are one Try.
+    pub run: usize,
+    /// The selection's box it was made for, as shares of the page: x, y, width, height.
+    pub place: [f64; 4],
     pub prompt: String,
     pub seed: u64,
     /// The full-page layer, as a PNG data URL.
@@ -197,6 +201,9 @@ pub struct EditState {
     drag: Signal<Option<usize>>,
     renaming: Signal<Option<String>>,
     runs: Signal<usize>,
+    run_seq: Signal<usize>,
+    /// The answer shown on the page, by number; None shows the page as it is.
+    pub chosen: Signal<Option<usize>>,
 }
 
 pub fn use_edit_state() -> EditState {
@@ -220,6 +227,8 @@ pub fn use_edit_state() -> EditState {
         drag: use_signal(|| None),
         renaming: use_signal(|| None),
         runs: use_signal(|| 0),
+        run_seq: use_signal(|| 0),
+        chosen: use_signal(|| None),
     }
 }
 
@@ -276,9 +285,46 @@ fn show_layers(list: Value) {
     let _ = eval.send(list);
 }
 
-fn preview(src: Option<String>) {
-    let eval = document::eval(r#"const src = await dioxus.recv(); await document.getElementById("comicEditLayer")?.editPreview(src);"#);
-    let _ = eval.send(src);
+fn preview(src: Option<String>, place: Option<[f64; 4]>) {
+    let eval = document::eval(r#"const [src, place] = await dioxus.recv(); await document.getElementById("comicEditLayer")?.editPreview(src, place);"#);
+    let _ = eval.send((src, place));
+}
+
+/// Show an answer on the page, or the page as it is.
+fn choose(mut edit: EditState, number: Option<usize>) {
+    let found = number.and_then(|n| edit.results.peek().iter().find(|r| r.number == n).map(|r| (r.src.clone(), r.place)));
+    edit.chosen.set(found.as_ref().and(number));
+    match found {
+        Some((src, place)) => preview(Some(src), Some(place)),
+        None => preview(None, None),
+    }
+}
+
+/// The Try being looked at: the chosen answer's, else the newest.
+fn current_run(results: &[FixResult], chosen: Option<usize>) -> Option<usize> {
+    chosen.and_then(|n| results.iter().find(|r| r.number == n)).or(results.last()).map(|r| r.run)
+}
+
+/// Step through the current Try's answers.
+fn step(edit: EditState, by: isize) {
+    let results = edit.results.peek().clone();
+    let chosen = *edit.chosen.peek();
+    let Some(run) = current_run(&results, chosen) else { return };
+    let numbers: Vec<usize> = results.iter().filter(|r| r.run == run).map(|r| r.number).collect();
+    let at = chosen.and_then(|n| numbers.iter().position(|m| *m == n));
+    let next = match at {
+        Some(i) => (i as isize + by).rem_euclid(numbers.len() as isize) as usize,
+        None if by < 0 => numbers.len() - 1,
+        None => 0,
+    };
+    choose(edit, numbers.get(next).copied());
+}
+
+/// Throw away a Try's answers.
+fn drop_run(mut edit: EditState, run: usize) {
+    edit.results.write().retain(|r| r.run != run);
+    let chosen = *edit.chosen.peek();
+    if chosen.is_some_and(|n| !edit.results.peek().iter().any(|r| r.number == n)) { choose(edit, None); }
 }
 
 fn read_selections(target: &Target) -> Vec<SavedSelection> {
@@ -465,7 +511,7 @@ fn keep(mut edit: EditState, result: FixResult) {
         edit.status.set(Some((e, true)));
         return;
     }
-    preview(None);
+    choose(edit, None);
     show_layers(layer_list(&target, &layers, &[id]));
     edit.layers.set(layers);
     edit.results.write().retain(|r| r.number != result.number);
@@ -495,9 +541,9 @@ fn start_fix(ui: Ui, mut edit: EditState, detail: bool) {
         return;
     }
     let (strength, model, answers) = if detail {
-        (DETAIL_STRENGTH, Model::Krea, (*edit.answers.peek()).clamp(1, 4))
+        (DETAIL_STRENGTH, Model::Krea, (*edit.answers.peek()).clamp(1, 8))
     } else {
-        (*edit.strength.peek() / 100.0, *edit.model.peek(), (*edit.answers.peek()).clamp(1, 4))
+        (*edit.strength.peek() / 100.0, *edit.model.peek(), (*edit.answers.peek()).clamp(1, 8))
     };
     let guide = if model == Model::Krea && !detail { *edit.guide.peek() } else { Guide::Off };
     let guide_strength = *edit.guide_strength.peek();
@@ -512,8 +558,9 @@ fn start_fix(ui: Ui, mut edit: EditState, detail: bool) {
         match outcome {
             Ok(0) => {}
             Ok(n) => edit.status.set(Some((format!(
-                "{n} {} in {} s. Hover to see one on the page; Keep the best as a layer.",
-                if n == 1 { "answer" } else { "answers" }, started.elapsed().as_secs()), false))),
+                "{n} {} in {} s, on the page now. {}Enter keeps it as a layer.",
+                if n == 1 { "answer" } else { "answers" }, started.elapsed().as_secs(),
+                if n == 1 { String::new() } else { format!("Keys 1-{n} or the mouse wheel step through them; ") }), false))),
             Err(why) => edit.status.set(Some((why, true))),
         }
         edit.busy.set(false);
@@ -537,6 +584,11 @@ async fn fix(address: String, prompt: &str, strength: f64, model: Model, (guide,
         return Err(why.to_string());
     }
     let job = prepared["job"].as_str().unwrap_or_default().to_string();
+    let place = {
+        let p = |i: usize| prepared["place"][i].as_f64().unwrap_or_default();
+        [p(0), p(1), p(2), p(3)]
+    };
+    let try_run = { let mut seq = edit.run_seq.write(); *seq += 1; *seq };
     let sel = prepared["sel"].as_str().unwrap_or_default().to_string();
     let image = prepared["image"].as_str().and_then(from_data_url).ok_or("The canvas gave no picture.")?;
     let mask = prepared["mask"].as_str().and_then(from_data_url).ok_or("The canvas gave no mask.")?;
@@ -620,10 +672,10 @@ async fn fix(address: String, prompt: &str, strength: f64, model: Model, (guide,
             };
             let number = { let mut runs = edit.runs.write(); *runs += 1; *runs };
             edit.results.write().push(FixResult {
-                number, prompt: prompt.to_string(), seed, src: src.to_string(), thumb: thumb.to_string(),
+                number, run: try_run, place, prompt: prompt.to_string(), seed, src: src.to_string(), thumb: thumb.to_string(),
                 sel: sel.clone(), model, strength: strength * 100.0, guide, guide_strength, reference: reference.clone(), detail,
             });
-            if n == 0 { preview(Some(src.to_string())); }
+            if n == 0 { choose(edit, Some(number)); }
             done += 1;
         }
         Ok(())
@@ -1006,6 +1058,7 @@ pub fn EditCanvas(plan: ReadSignal<EditPlan>, edit: EditState, target: Target) -
         let last = layers.iter().filter_map(|l| l.name.strip_prefix("Fix ")?.split(':').next()?.parse::<usize>().ok()).max().unwrap_or(0);
         edit.runs.set(last);
         edit.results.set(Vec::new());
+        edit.chosen.set(None);
         edit.layers.set(layers);
         edit.selections.set(read_selections(&target));
         edit.target.set(Some(target));
@@ -1042,6 +1095,7 @@ pub fn EditCanvas(plan: ReadSignal<EditPlan>, edit: EditState, target: Target) -
                     }
                 },
             }
+            EditReel { edit }
         }
     }
 }
@@ -1144,14 +1198,15 @@ pub fn EditOptions(edit: EditState) -> Element {
             }
             p { class: "comic-readout", role: "status", "{readout}" }
         }
-        EditFix { edit, selected: s.pixels > 0 }
     }
 }
 
-/// Say what the selection should become, run it, and keep what works.
+/// Say what the selection should become and run it: the panel at the top of
+/// the Edit tab's right column. Its answers wait as a Try (see EditTry).
 #[component]
-fn EditFix(edit: EditState, selected: bool) -> Element {
+pub fn EditFix(edit: EditState) -> Element {
     let ui = use_context::<Ui>();
+    let selected = (edit.selection)().pixels > 0;
     let (mut prompt, mut strength, mut model, mut answers, mut guide) = (edit.prompt, edit.strength, edit.model, edit.answers, edit.guide);
     let mut guide_strength = edit.guide_strength;
     let mut reference = edit.reference;
@@ -1159,112 +1214,222 @@ fn EditFix(edit: EditState, selected: bool) -> Element {
     let people = use_memo(move || characters_with_sheets(&library()));
     let reference_src = use_memo(move || reference.read().as_ref().map(|r| data_url(&r.png)));
     let busy = (edit.busy)();
-    let results = (edit.results)();
     let status = (edit.status)();
+    let krea = model() == Model::Krea;
+    let extras = [krea && guide() != Guide::Off, !krea && reference().is_some()].iter().filter(|on| **on).count();
     rsx! {
-        div { class: "comic-edit-fix",
-            input {
-                id: "editPrompt", class: "comic-input", r#type: "text",
+        div { class: "comic-edit-fix", role: "group", aria_label: "Fix",
+            div { class: "comic-edit-fix-head",
+                span { class: "comic-edit-group", "Fix" }
+                select { id: "editModel", class: "comic-input", aria_label: "Model",
+                    title: "Krea 2 draws only inside the selection and is quick. Ideogram 4.6 redraws the square round it and keeps what it changed; slower, better at keeping shapes, and can follow a reference picture.",
+                    onchange: move |e| model.set(if e.value() == "ideogram" { Model::Ideogram } else { Model::Krea }),
+                    option { value: "krea", selected: krea, "Krea 2" }
+                    option { value: "ideogram", selected: !krea, "Ideogram 4.6" }
+                }
+            }
+            textarea {
+                id: "editPrompt", class: "comic-input", rows: "2",
                 placeholder: "What the selected part should become, e.g. a rubber duck",
                 value: "{prompt}",
                 oninput: move |e| prompt.set(e.value()),
-                onkeydown: move |e| if e.key() == Key::Enter && selected && !busy { run_fix(ui, edit) },
+                onkeydown: move |e| if e.key() == Key::Enter && !e.modifiers().shift() && selected && !busy { e.prevent_default(); run_fix(ui, edit) },
             }
-            label { title: "Krea 2 draws only inside the selection and is quick. Ideogram 4.6 redraws the square round it and keeps what it changed; slower, better at keeping shapes.", "Model"
-                select { id: "editModel", class: "comic-input",
-                    onchange: move |e| model.set(if e.value() == "ideogram" { Model::Ideogram } else { Model::Krea }),
-                    option { value: "krea", selected: model() == Model::Krea, "Krea 2" }
-                    option { value: "ideogram", selected: model() == Model::Ideogram, "Ideogram 4.6" }
+            if krea {
+                label { class: "comic-edit-strength", title: "100% draws the selection anew. Lower keeps more of what is there (Refine).",
+                    "Strength"
+                    input { id: "editStrength", r#type: "range", min: "5", max: "100", step: "5", value: "{strength}",
+                        oninput: move |e| if let Ok(v) = e.value().parse::<f64>() { strength.set(v.clamp(5.0, 100.0)) } }
+                    span { class: "comic-edit-strength-value", "{strength}%" }
                 }
             }
-            label { hidden: model() == Model::Ideogram, title: "100% draws the selection anew. Lower keeps more of what is there (Refine).", "Strength"
-                input { id: "editStrength", class: "comic-input", r#type: "number", min: "5", max: "100", step: "5", value: "{strength}",
-                    oninput: move |e| if let Ok(v) = e.value().parse::<f64>() { strength.set(v.clamp(5.0, 100.0)) } }
-                "%"
-            }
-            label { hidden: model() == Model::Ideogram,
-                title: "Keep the shape of what is there while it is redrawn: Depth keeps shapes and distances, Lines keeps outlines. Needs PromptWaffle's ComfyUI nodes and a Krea 2 control file.",
-                "Guide"
-                select { id: "editGuide", class: "comic-input",
-                    onchange: move |e| guide.set(match e.value().as_str() { "depth" => Guide::Depth, "lines" => Guide::Lines, _ => Guide::Off }),
-                    option { value: "off", selected: guide() == Guide::Off, "None" }
-                    option { value: "depth", selected: guide() == Guide::Depth, "Depth" }
-                    option { value: "lines", selected: guide() == Guide::Lines, "Lines" }
-                }
-            }
-            label { hidden: model() == Model::Ideogram || guide() == Guide::Off,
-                title: "How hard the guide holds the shape. 100% holds it; on the test mug it let go below about 70%. Above 100% holds harder at some cost to the picture.",
-                "Hold"
-                input { id: "editGuideStrength", class: "comic-input", r#type: "number", min: "10", max: "150", step: "10", value: "{guide_strength}",
-                    oninput: move |e| if let Ok(v) = e.value().parse::<f64>() { guide_strength.set(v.clamp(10.0, 150.0)) } }
-                "%"
-            }
-            if model() == Model::Ideogram {
-                div { class: "comic-edit-reference", role: "group", aria_label: "Reference picture",
-                    title: "A picture Ideogram is shown beside the page, so what it draws looks like it: a character's sheet, a file, or a selected part of the page.",
-                    span { class: "comic-edit-reference-label", "Reference" }
-                    if let (Some(r), Some(src)) = (reference(), reference_src()) {
-                        img { class: "comic-edit-reference-thumb", src: "{src}", alt: "{r.name}", title: "{r.name}" }
-                        button { id: "editReferenceClear", r#type: "button", class: "control-btn comic-icon-btn", title: "No reference",
-                            aria_label: "Remove the reference picture", onclick: move |_| reference.set(None), Icon { name: "x" } }
+            div { class: "comic-edit-fix-run",
+                if busy {
+                    button { id: "editCancelBtn", r#type: "button", class: "control-btn", disabled: (edit.cancel)(),
+                        title: "Stop this run; answers already made stay", onclick: move |_| cancel_fix(ui, edit), "Cancel" }
+                } else {
+                    button {
+                        id: "editFixBtn", r#type: "button", class: "control-btn primary",
+                        disabled: !selected || prompt.read().trim().is_empty(),
+                        title: if !selected { "Select a part of the page first" } else { "Change the selected part" },
+                        onclick: move |_| run_fix(ui, edit),
+                        if strength() < 100.0 && krea { "Refine" } else { "Fix" }
                     }
-                    if !people().is_empty() {
-                        select { id: "editReferenceCharacter", class: "comic-input", aria_label: "Use a character's reference sheet",
-                            onchange: move |e| { let id = e.value(); if !id.is_empty() { reference_from_character(edit, library.peek().clone(), id) } },
-                            option { value: "", selected: true, "Character…" }
-                            for (id, name) in people() { option { key: "{id}", value: "{id}", "{name}" } }
+                    button {
+                        id: "editDetailBtn", r#type: "button", class: "control-btn",
+                        disabled: !selected,
+                        title: "Draw the selected part again at four times the size, for finer lines and sharper eyes; the drawing stays the same. Uses Krea 2 at 25%; the prompt is optional (say what it is, like \"a woman's face\").",
+                        onclick: move |_| run_detail(ui, edit),
+                        "Detail"
+                    }
+                }
+                div { id: "editAnswers", class: "comic-edit-dots", role: "radiogroup", aria_label: "How many answers",
+                    title: "How many answers to make, each with its own seed",
+                    for n in 1..=8usize {
+                        button { key: "{n}", r#type: "button", role: "radio", aria_checked: "{answers() == n}",
+                            class: if n <= answers() { "on" } else { "" },
+                            aria_label: "{n}", title: if n == 1 { "1 answer".to_string() } else { format!("{n} answers") },
+                            onclick: move |_| answers.set(n) }
+                    }
+                }
+                details { class: "comic-edit-menu comic-edit-more",
+                    summary { class: "control-btn comic-icon-btn", title: if krea { "Guide" } else { "Reference picture" },
+                        aria_label: "More settings", Icon { name: "settings" }
+                        if extras > 0 { span { class: "comic-edit-more-on" } } }
+                    div { class: "comic-edit-menu-list",
+                        if krea {
+                            label { title: "Keep the shape of what is there while it is redrawn: Depth keeps shapes and distances, Lines keeps outlines. Needs PromptWaffle's ComfyUI nodes and a Krea 2 control file.",
+                                "Guide"
+                                select { id: "editGuide", class: "comic-input",
+                                    onchange: move |e| guide.set(match e.value().as_str() { "depth" => Guide::Depth, "lines" => Guide::Lines, _ => Guide::Off }),
+                                    option { value: "off", selected: guide() == Guide::Off, "None" }
+                                    option { value: "depth", selected: guide() == Guide::Depth, "Depth" }
+                                    option { value: "lines", selected: guide() == Guide::Lines, "Lines" }
+                                }
+                            }
+                            label { hidden: guide() == Guide::Off,
+                                title: "How hard the guide holds the shape. 100% holds it; on the test mug it let go below about 70%. Above 100% holds harder at some cost to the picture.",
+                                "Hold"
+                                input { id: "editGuideStrength", class: "comic-input", r#type: "number", min: "10", max: "150", step: "10", value: "{guide_strength}",
+                                    oninput: move |e| if let Ok(v) = e.value().parse::<f64>() { guide_strength.set(v.clamp(10.0, 150.0)) } }
+                                "%"
+                            }
+                        } else {
+                            div { class: "comic-edit-reference", role: "group", aria_label: "Reference picture",
+                                title: "A picture Ideogram is shown beside the page, so what it draws looks like it: a character's sheet, a file, or a selected part of the page.",
+                                span { class: "comic-edit-reference-label", "Reference" }
+                                if let (Some(r), Some(src)) = (reference(), reference_src()) {
+                                    img { class: "comic-edit-reference-thumb", src: "{src}", alt: "{r.name}", title: "{r.name}" }
+                                    button { id: "editReferenceClear", r#type: "button", class: "control-btn comic-icon-btn", title: "No reference",
+                                        aria_label: "Remove the reference picture", onclick: move |_| reference.set(None), Icon { name: "x" } }
+                                }
+                            }
+                            if !people().is_empty() {
+                                select { id: "editReferenceCharacter", class: "comic-input", aria_label: "Use a character's reference sheet",
+                                    onchange: move |e| { let id = e.value(); if !id.is_empty() { reference_from_character(edit, library.peek().clone(), id) } },
+                                    option { value: "", selected: true, "Character…" }
+                                    for (id, name) in people() { option { key: "{id}", value: "{id}", "{name}" } }
+                                }
+                            }
+                            div { class: "comic-edit-fix-run",
+                                button { id: "editReferenceFile", r#type: "button", class: "control-btn", title: "Pick a picture file", onclick: move |_| reference_from_file(edit), "File…" }
+                                button { id: "editReferenceSelection", r#type: "button", class: "control-btn", disabled: !selected,
+                                    title: "Use the selected part of the page as the reference; then select what to change", onclick: move |_| reference_from_selection(edit), "From selection" }
+                            }
                         }
                     }
-                    button { id: "editReferenceFile", r#type: "button", class: "control-btn", title: "Pick a picture file", onclick: move |_| reference_from_file(edit), "File…" }
-                    button { id: "editReferenceSelection", r#type: "button", class: "control-btn", disabled: !selected,
-                        title: "Use the selected part of the page as the reference; then select what to change", onclick: move |_| reference_from_selection(edit), "From selection" }
                 }
-            }
-            label { title: "How many answers to make, each with its own seed; they come one after another", "Answers"
-                select { id: "editAnswers", class: "comic-input",
-                    onchange: move |e| answers.set(e.value().parse().unwrap_or(1)),
-                    for n in 1..=4usize { option { key: "{n}", value: "{n}", selected: answers() == n, "{n}" } }
-                }
-            }
-            if busy {
-                button { id: "editCancelBtn", r#type: "button", class: "control-btn", disabled: (edit.cancel)(),
-                    title: "Stop this Fix; answers already made stay", onclick: move |_| cancel_fix(ui, edit), "Cancel" }
-            }
-            button {
-                id: "editFixBtn", r#type: "button", class: "control-btn primary",
-                disabled: busy || !selected || prompt.read().trim().is_empty(),
-                title: if !selected { "Select a part of the page first" } else { "Change the selected part" },
-                onclick: move |_| run_fix(ui, edit),
-                if busy { "Working…" } else if strength() < 100.0 && model() == Model::Krea { "Refine" } else { "Fix" }
-            }
-            button {
-                id: "editDetailBtn", r#type: "button", class: "control-btn",
-                disabled: busy || !selected,
-                title: "Draw the selected part again at four times the size, for finer lines and sharper eyes; the drawing stays the same. Uses Krea 2 at 25%; the prompt is optional (say what it is, like \"a woman's face\").",
-                onclick: move |_| run_detail(ui, edit),
-                "Detail"
             }
             if let Some((text, failed)) = status {
                 p { class: if failed { "comic-edit-status failed" } else { "comic-edit-status" }, role: "status", "{text}" }
             }
         }
-        if !results.is_empty() {
-            div { class: "comic-edit-results", role: "list", aria_label: "Results",
-                for result in results {
-                    div { key: "{result.number}", class: "comic-edit-result", role: "listitem",
-                        title: "{result.prompt} (seed {result.seed}). Hover to see it on the page.",
-                        onmouseenter: { let src = result.src.clone(); move |_| preview(Some(src.clone())) },
-                        onmouseleave: move |_| preview(None),
-                        img { src: "{result.thumb}", alt: "Fix {result.number}" }
-                        span { "Fix {result.number}" }
-                        button { r#type: "button", class: "control-btn", title: "Keep as a layer",
-                            onclick: { let result = result.clone(); move |_| keep(edit, result.clone()) }, "Keep" }
-                        button { r#type: "button", class: "control-btn comic-icon-btn", title: "Throw this one away", aria_label: "Discard",
-                            onclick: { let n = result.number; let mut edit = edit; move |_| { preview(None); edit.results.write().retain(|r| r.number != n); } },
-                            Icon { name: "x" } }
+    }
+}
+
+/// The answers of one press of Fix, waiting at the top of Layers: step
+/// through them, keep one, make more, or throw them away. Earlier Tries
+/// fold up under it.
+#[component]
+fn EditTry(edit: EditState) -> Element {
+    let ui = use_context::<Ui>();
+    let results = (edit.results)();
+    let chosen = (edit.chosen)();
+    let Some(run) = current_run(&results, chosen) else { return rsx! {} };
+    let answers: Vec<FixResult> = results.iter().filter(|r| r.run == run).cloned().collect();
+    let Some(first) = answers.first().cloned() else { return rsx! {} };
+    let at = chosen.and_then(|n| answers.iter().position(|r| r.number == n));
+    let mut runs: Vec<(usize, String, usize)> = Vec::new();
+    for r in results.iter().rev().filter(|r| r.run != run) {
+        match runs.iter_mut().find(|(id, _, _)| *id == r.run) {
+            Some(found) => found.2 += 1,
+            None => runs.push((r.run, r.prompt.clone(), 1)),
+        }
+    }
+    let busy = (edit.busy)();
+    let label = if first.prompt.is_empty() { "Detail".to_string() } else { first.prompt.clone() };
+    rsx! {
+        div { class: if first.detail { "comic-edit-try detail" } else { "comic-edit-try" }, role: "group", aria_label: "Try: {label}",
+            div { class: "comic-edit-try-head",
+                span { class: "comic-edit-try-chip" }
+                b { if first.detail { "Detail" } else { "Try" } }
+                span { class: "comic-edit-layer-name", title: "{label}", "{label}" }
+                span { class: "comic-edit-try-count", if let Some(i) = at { "{i + 1}/{answers.len()}" } else { "{answers.len()}" } }
+            }
+            div { class: "comic-edit-try-dots", role: "group", aria_label: "Answers",
+                for (i, answer) in answers.iter().enumerate() {
+                    button { key: "{answer.number}", r#type: "button",
+                        aria_pressed: "{chosen == Some(answer.number)}", aria_label: "Answer {i + 1}",
+                        title: "Answer {i + 1} (seed {answer.seed}); keys 1-8 too",
+                        onclick: { let n = answer.number; move |_| choose(edit, if chosen == Some(n) { None } else { Some(n) }) } }
+                }
+            }
+            div { class: "comic-edit-try-run",
+                button { id: "editTryKeep", r#type: "button", class: "control-btn primary", disabled: at.is_none(),
+                    title: "Make the answer on the page a layer (Enter)",
+                    onclick: move |_| if let Some(r) = chosen.and_then(|n| edit.results.peek().iter().find(|r| r.number == n).cloned()) { keep(edit, r) },
+                    if let Some(i) = at { "Keep {i + 1}" } else { "Keep" } }
+                button { id: "editTryAgain", r#type: "button", class: "control-btn", disabled: busy || (edit.selection)().pixels == 0,
+                    title: "More answers to the same prompt, on the selection as it is now",
+                    onclick: {
+                        let (prompt, detail) = (first.prompt.clone(), first.detail);
+                        move |_| { let mut edit = edit; edit.prompt.set(prompt.clone()); if detail { run_detail(ui, edit) } else { run_fix(ui, edit) } }
+                    },
+                    "Again" }
+                button { id: "editTryDrop", r#type: "button", class: "control-btn comic-icon-btn", title: "Throw these answers away", aria_label: "Throw this Try away",
+                    onclick: move |_| drop_run(edit, run), Icon { name: "x" } }
+            }
+            if !runs.is_empty() {
+                details { class: "comic-edit-try-older",
+                    summary { if runs.len() == 1 { "1 earlier try" } else { "{runs.len()} earlier tries" } }
+                    for (id, prompt, count) in runs {
+                        button { key: "{id}", r#type: "button", title: "Look at this Try again",
+                            onclick: move |_| {
+                                let first = edit.results.peek().iter().find(|r| r.run == id).map(|r| r.number);
+                                choose(edit, first);
+                            },
+                            span { class: "comic-edit-layer-name", if prompt.is_empty() { "Detail" } else { "{prompt}" } }
+                            span { class: "comic-edit-try-count", "{count}" }
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+/// The Try's answers on the page, by the selection they were made for. The
+/// chosen one is drawn in place; a line across the selection wipes between the
+/// page and the answer.
+#[component]
+fn EditReel(edit: EditState) -> Element {
+    let results = (edit.results)();
+    let chosen = (edit.chosen)();
+    let Some(run) = current_run(&results, chosen) else { return rsx! {} };
+    let answers: Vec<FixResult> = results.into_iter().filter(|r| r.run == run).collect();
+    let Some(first) = answers.first() else { return rsx! {} };
+    let [x, y, w, h] = first.place;
+    // Under the selection if there is room, else over it; kept on the page.
+    let below = y + h < 0.82;
+    let top = if below { (y + h) * 100.0 } else { y * 100.0 };
+    let left = ((x + w / 2.0) * 100.0).clamp(12.0, 88.0);
+    rsx! {
+        div { class: if below { "comic-edit-reel below" } else { "comic-edit-reel above" },
+            style: "left: {left}%; top: {top}%;", role: "group", aria_label: "Answers on the page",
+            button { r#type: "button", class: "comic-edit-reel-step", "data-try-step": "-1", title: "Previous answer (mouse wheel)", aria_label: "Previous answer",
+                onclick: move |_| step(edit, -1), Icon { name: "chevron-left" } }
+            for (i, answer) in answers.iter().enumerate() {
+                button { key: "{answer.number}", r#type: "button", "data-try-pick": "{i + 1}",
+                    aria_pressed: "{chosen == Some(answer.number)}", aria_label: "Answer {i + 1}",
+                    title: "Answer {i + 1}: click to see it on the page, again to go back",
+                    onclick: { let n = answer.number; move |_| choose(edit, if chosen == Some(n) { None } else { Some(n) }) },
+                    img { src: "{answer.thumb}", alt: "" }
+                    span { "{i + 1}" }
+                }
+            }
+            button { r#type: "button", class: "comic-edit-reel-step", "data-try-step": "1", title: "Next answer (mouse wheel)", aria_label: "Next answer",
+                onclick: move |_| step(edit, 1), Icon { name: "chevron-right" } }
+            button { id: "editTryBack", r#type: "button", hidden: true, onclick: move |_| choose(edit, None) }
         }
     }
 }
@@ -1327,6 +1492,7 @@ pub fn EditLayers(edit: EditState) -> Element {
     rsx! {
         div { class: "comic-edit-layers", aria_label: "Layers",
             span { class: "comic-edit-group", "Layers" }
+            EditTry { edit }
             if count == 0 {
                 p { class: "comic-hint", "Results you keep come here." }
             }

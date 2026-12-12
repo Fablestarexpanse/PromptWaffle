@@ -230,6 +230,8 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let mut final_proof = use_signal(|| false);
     // The Edit tab: select part of a take and change it.
     let mut edit_view = use_signal(|| false);
+    // Edit hides the inspector to give the page room; this brings it back.
+    let mut edit_inspector = use_signal(|| false);
     let edit_tab = crate::comic_edit::use_edit_state();
     let mut style_lab = ui.comic_style_lab;
     // The take held on the left while another is looked at beside it.
@@ -725,7 +727,8 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
 
     rsx! {
         div {
-            class: if grab().is_some() { "comic-pane dragging" } else { "comic-pane" },
+            class: format!("comic-pane{}{}", if grab().is_some() { " dragging" } else { "" },
+                if edit_view() && !style_lab() && !final_proof() && !edit_inspector() { " edit-wide" } else { "" }),
             "data-comic-view": if style_lab() { "style" } else if final_proof() { "proof" }
                 else if lettering_preview() { "lettering" } else if show_render { "render" } else { "layout" },
             onmousemove: move |e: MouseEvent| {
@@ -1152,6 +1155,16 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                             onclick: move |_| step(false),
                             Icon { name: "rotate-cw" }
                         }
+                        if edit_view() && !style_lab() && !final_proof() {
+                            button {
+                                id: "comicEditInspectorBtn", class: "control-btn",
+                                title: if edit_inspector() { "Hide the inspector, to give the page more room" } else { "Show the inspector (Page, Panel, Output)" },
+                                aria_pressed: "{edit_inspector()}",
+                                onclick: move |_| edit_inspector.toggle(),
+                                Icon { name: "sidebar" }
+                                "Inspector"
+                            }
+                        }
                         // Kept, out of sight, where there is no picture to zoom.
                         button {
                             id: "comicRenderZoom",
@@ -1362,7 +1375,10 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                             },
                                         }
                                         crate::comic_edit::EditTools {}
-                                        crate::comic_edit::EditLayers { edit: edit_tab }
+                                        div { class: "comic-edit-side",
+                                            crate::comic_edit::EditFix { edit: edit_tab }
+                                            crate::comic_edit::EditLayers { edit: edit_tab }
+                                        }
                                     }
                                 }
                             }
