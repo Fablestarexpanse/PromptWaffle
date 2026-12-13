@@ -2078,7 +2078,9 @@ pub fn EditFix(edit: EditState) -> Element {
         groups
     };
     let regions = (edit.selections)();
-    let extras = [krea && guide() != Guide::Off, !krea && reference().is_some()].iter().filter(|on| **on).count();
+    // Guide works only with a family it was made for (Krea 2).
+    let guides = krea && crate::edit_models::family_of(&file()).is_some_and(|f| f.guide);
+    let extras = [guides && guide() != Guide::Off, !krea && reference().is_some()].iter().filter(|on| **on).count();
     rsx! {
         div { class: "comic-edit-fix", role: "group", aria_label: "Fix",
             div { class: "comic-edit-fix-head",
@@ -2232,7 +2234,7 @@ pub fn EditFix(edit: EditState) -> Element {
                     }
                 }
                 details { class: "comic-edit-menu comic-edit-more",
-                    summary { class: "control-btn comic-icon-btn", title: if krea { "Guide" } else { "Reference picture" },
+                    summary { class: "control-btn comic-icon-btn", title: if guides { "Extend and Guide" } else if krea { "Extend" } else { "Extend and Reference picture" },
                         aria_label: "More settings", Icon { name: "settings" }
                         if extras > 0 { span { class: "comic-edit-more-on" } } }
                     div { class: "comic-edit-menu-list",
@@ -2255,7 +2257,7 @@ pub fn EditFix(edit: EditState) -> Element {
                                 "%"
                             }
                         }
-                        if krea {
+                        if guides {
                             label { title: "Keep the shape of what is there while it is redrawn: Depth keeps shapes and distances, Lines keeps outlines. Needs PromptWaffle's ComfyUI nodes and a Krea 2 control file.",
                                 "Guide"
                                 select { id: "editGuide", class: "comic-input",
@@ -2272,7 +2274,7 @@ pub fn EditFix(edit: EditState) -> Element {
                                     oninput: move |e| if let Ok(v) = e.value().parse::<f64>() { guide_strength.set(v.clamp(10.0, 150.0)) } }
                                 "%"
                             }
-                        } else {
+                        } else if !krea {
                             div { class: "comic-edit-reference", role: "group", aria_label: "Reference picture",
                                 title: "A picture the instruction model is shown beside the page, so what it draws looks like it: a character's sheet, a file, or a selected part of the page.",
                                 span { class: "comic-edit-reference-label", "Reference" }
