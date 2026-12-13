@@ -19,8 +19,19 @@ if errorlevel 1 (
   echo - If PromptWaffle is open, close it and run this again.
   echo - If the messages above mention link.exe or MSVC, install the Visual Studio
   echo   Build Tools with "Desktop development with C++", then run this again.
+  echo - If they say a newer Rust is needed, run "rustup update", then run
+  echo   this again.
+  if exist "%EXE%" goto offer
   pause
   exit /b 1
 )
+goto run
+:offer
+rem The program built before is still here: offer it rather than nothing.
+echo.
+echo PromptWaffle from an earlier build is still here. It does not have the
+echo newest changes.
+choice /c YN /m "Start the earlier build"
+if errorlevel 2 exit /b 1
 :run
 start "" "%EXE%"

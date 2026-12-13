@@ -32,6 +32,8 @@ if errorlevel 1 (
   echo - If PromptWaffle is open, close it and run this again.
   echo - If the messages above mention link.exe or MSVC, install the Visual Studio
   echo   Build Tools with "Desktop development with C++", then run this again.
+  echo - If they say a newer Rust is needed, run "rustup update", then run
+  echo   this again.
   pause
   exit /b 1
 )
