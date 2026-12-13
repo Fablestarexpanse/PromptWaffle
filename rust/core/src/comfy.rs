@@ -712,6 +712,16 @@ pub fn is_workflow(workflow: &Map<String, Value>) -> bool {
             .all(|n| n["class_type"].is_string() && n["inputs"].is_object())
 }
 
+/// The choices ComfyUI's `/object_info` answer lists for a node's pick-one
+/// input: `[[choices…], {…}]`, or `["COMBO", {"options": [choices…]}]` as
+/// newer (V3) nodes give it. Empty when the input is not there.
+pub fn choices<'a>(object_info: &'a Value, class: &str, input: &str) -> Vec<&'a str> {
+    let inputs = &object_info[class]["input"];
+    let field = if inputs["required"][input].is_null() { &inputs["optional"][input] } else { &inputs["required"][input] };
+    let list = field[0].as_array().or_else(|| field[1]["options"].as_array());
+    list.into_iter().flatten().filter_map(Value::as_str).collect()
+}
+
 /// The nodes of `workflow` that ComfyUI's `/object_info` answer marks as
 /// paid partner nodes (they run on someone else's server and cost money):
 /// `api_node` true, or filed under ComfyUI's "api node" category. Each as

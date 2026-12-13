@@ -480,8 +480,7 @@ pub(crate) async fn resolve_models(address: String, mut workflow: Map<String, Va
             for ((class, input), info) in LOADERS.into_iter().zip(listed) {
                 let Ok(info) = info else { continue };
                 reached = true;
-                let known: Vec<&str> = info[class]["input"]["required"][input][0]
-                    .as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+                let known = comfy::choices(&info, class, input);
                 for node in workflow.values_mut().filter(|node| node["class_type"] == class && node["inputs"][input].is_string()) {
                     let wanted = node["inputs"][input].as_str().unwrap_or_default().to_string();
                     let file = |path: &str| path.rsplit(['/', '\\']).next().unwrap_or(path).to_lowercase();
