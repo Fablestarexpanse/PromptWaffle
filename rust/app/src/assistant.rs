@@ -515,13 +515,15 @@ fn open_render(library: &std::path::Path) -> Option<(String, bool)> {
 
 /// Ask the server to unload `model`, freeing its memory. LM Studio and
 /// Ollama each have their own way; other servers have none. Each request
-/// has a few seconds: Generate waits on this before it sends its run.
-pub(crate) fn unload(address: &str, model: &str) -> Result<&'static str, String> {
+/// has `limit`: a few seconds for Generate, which waits on this before it
+/// sends its run; longer for Settings' Unload now, as a big model can take
+/// a while to leave the graphics card.
+pub(crate) fn unload(address: &str, model: &str, limit: Duration) -> Result<&'static str, String> {
     let root = assistant::server_root(address);
     let key = key_for(address);
     let agent = || -> ureq::Agent {
         ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(5)))
+            .timeout_global(Some(limit))
             .http_status_as_error(false)
             .build()
             .into()
@@ -580,7 +582,7 @@ pub(crate) fn unload_now(ui: Ui) {
     let (address, model) = { let a = ui.assistant.peek(); (a.settings.address.clone(), a.settings.model.clone()) };
     say(ui, "Asking the server to unload the model…", false);
     spawn(async move {
-        match tokio::task::spawn_blocking(move || unload(&address, &model)).await {
+        match tokio::task::spawn_blocking(move || unload(&address, &model, Duration::from_secs(60))).await {
             Ok(Ok(done)) => say(ui, done, false),
             Ok(Err(e)) => say(ui, e, true),
             Err(e) => say(ui, e.to_string(), true),

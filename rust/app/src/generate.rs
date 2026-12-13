@@ -990,7 +990,7 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
             // The language model leaves the graphics card first; if that
             // fails the picture is still made.
             if let Some((server, model)) = unload {
-                let _ = crate::assistant::unload(&server, &model);
+                let _ = crate::assistant::unload(&server, &model, Duration::from_secs(5));
             }
             if let Some((node, file, mime, filename)) = upload {
                 let image = upload_page(&a, &file, mime, &filename)?;
