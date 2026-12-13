@@ -10401,7 +10401,7 @@ button.comic-page-entry:hover,
 }
 /* Always one row: a narrow canvas (1280 wide with the Assistant open)
    scrolls the tabs sideways rather than wrapping them over the page. */
-.comic-workspace-head .comic-view-toggle { flex-wrap: nowrap; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.comic-workspace-head .comic-view-toggle { flex-wrap: wrap; min-width: 0; row-gap: 4px; }
 .comic-workspace-head .comic-view-toggle .control-btn { flex: none; white-space: nowrap; }
 .comic-head-tools { display: flex; gap: 4px; }
 .comic-head-tools .comic-head-hidden,
@@ -11218,3 +11218,10 @@ button.comic-page-entry:hover,
 
 /* K11: the page's lettering list comes after the chosen panel, set off by a line. */
 .comic-panel-editor > .comic-letter-list { margin: 16px 0 0; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
+
+/* Layout audit 2026-12-12, after the pictures: tabs wrap rather than hide
+   behind a sideways scroll; a field heading keeps its label on one line and
+   its Copy/Clear on the same row when the inspector is narrow. */
+.comic-field-head { flex-wrap: wrap; gap: 4px 8px; }
+.comic-field-head > label { white-space: nowrap; }
+.comic-field-head > :last-child { margin-left: auto; display: flex; gap: 4px; flex-wrap: nowrap; }
