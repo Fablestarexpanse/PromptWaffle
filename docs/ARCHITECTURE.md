@@ -74,7 +74,7 @@ One file per view. State shared between views is one struct of signals, `Ui`, in
 | `characters.rs`, `wildcards.rs` | Character Builder; Wildcard Studio |
 | `generate.rs` | The Generate panel, every ComfyUI request, the embedded ComfyUI editor (Workflow view) |
 | `assistant.rs` | The Assistant panel |
-| `comic.rs` | **The whole Comic view in one component** (`ComicWorkspace`, about 2,400 lines): pages rail, canvas, inspector, the three steps, renders strip |
+| `comic.rs` | The Comic view. `ComicWorkspace` (about 520 lines) holds the state and lays out its parts, each its own component: `ComicMenu`, `ComicPageRail` (pages rail), `ComicHeader` (above the canvas), `ComicStage` (the page and its panels), `ComicRenderStrip` (renders strip), the inspector's `ComicPanelTab`, `ComicPageTab` and `ComicOutputTab`, and `ComicGenerateFooter`. `PageStore` keeps the open page and saves it. Also Style Lab, the lettering list and the comic trash |
 | `style_workflow.rs` | Style Lab: a ComfyUI workflow's settings and LoRAs for the comic |
 | `comic_edit.rs`, `edit_models.rs` | The Edit tab (select part of a take and change it; canvas work in `assets/comic_edit.js`); the model families Edit can redraw with |
 | `comic_lettering.rs` | The Place lettering tools |

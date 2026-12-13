@@ -93,6 +93,8 @@ pub enum Pending {
     ImportData,
     /// Rebuild the UI from the data folder after an import.
     Reload,
+    /// A restore is running: no buttons, cannot be closed.
+    Wait,
     /// A notice: one OK button, nothing to do.
     Nothing,
     /// Discard Character Builder's unsaved changes and start a new one.

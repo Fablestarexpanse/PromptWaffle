@@ -312,3 +312,53 @@ fn an_unreadable_board_file_is_kept_before_it_is_written_over() {
     boards.save(d, "b1", false).unwrap();
     assert_eq!(fs::read_dir(d.join("boards/damaged")).unwrap().count(), 1, "a sound file is not set aside");
 }
+
+#[cfg(windows)]
+#[test]
+fn an_unchanged_board_file_is_not_written_and_a_stuck_damaged_one_is_kept_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let board = json!({"id": "b1", "name": "Mine", "cards": [], "groups": [], "images": [], "tags": []});
+    write(d, "snippets/Work/Mine.json", &board);
+    let boards = load(d);
+    boards.save(d, "b1", false).unwrap();
+    let file = d.join("snippets/Work/Mine.json");
+    let read_only = |on: bool| {
+        let mut p = fs::metadata(&file).unwrap().permissions();
+        p.set_readonly(on);
+        fs::set_permissions(&file, p).unwrap();
+    };
+    // A read-only file cannot be replaced: the save works only if it
+    // leaves an unchanged board alone.
+    read_only(true);
+    boards.save(d, "b1", false).unwrap();
+    read_only(false);
+    // Damaged and stuck: each failed save kept a new copy.
+    fs::write(&file, "{\"id\": \"b1\", \"na").unwrap();
+    read_only(true);
+    let boards = load(d);
+    assert!(boards.save(d, "b1", false).is_err());
+    assert!(boards.save(d, "b1", false).is_err());
+    read_only(false);
+    assert_eq!(fs::read_dir(d.join("boards/damaged")).unwrap().count(), 1);
+    let tmp_left = fs::read_dir(d.join("snippets/Work")).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().ends_with(".tmp"));
+    assert!(!tmp_left, "a failed rename leaves no .tmp");
+}
+
+#[test]
+fn cards_whose_snippet_is_gone_are_taken_off_their_board() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    write(d, "snippets/Here.json", &snippet("here", &[]));
+    let board = json!({"id": "b1", "name": "Mine", "cards": [card("c1", "Here.json", 0, 0), card("c2", "Gone.json", 0, 0)], "groups": [], "images": [], "tags": []});
+    write(d, "snippets/Mine.json", &board);
+    let mut boards = load(d);
+    // With no state file the default board comes too, with its three
+    // Start Here cards, whose snippets are not in this library.
+    assert_eq!(boards.orphans.len(), 4);
+    assert_eq!(boards.remove_orphans(), [("Default Board".to_string(), 3), ("Mine".to_string(), 1)]);
+    assert!(boards.orphans.is_empty());
+    let ids: Vec<_> = pw_core::board::cards(boards.get("b1").unwrap()).into_iter().map(|c| c.id).collect();
+    assert_eq!(ids, ["c1"]);
+    assert!(boards.remove_orphans().is_empty());
+}

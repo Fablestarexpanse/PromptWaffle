@@ -342,3 +342,22 @@ fn startup_txt_conversion_skips_clashes_and_unreadable_files() {
     assert!(dir.join("kept.txt").exists() && dir.join("broken.txt").exists());
     assert!(dir.join("fine.json").exists());
 }
+
+#[test]
+fn a_held_data_folder_refuses_writes_except_the_restore_s_own() {
+    let (_dir, store) = store();
+    let file = store.data.join("boards").join("boards.json");
+    pw_core::store::hold_writes(&store.data);
+    assert!(Store::write_file(&file, b"[]").is_err(), "a save from the old library is refused");
+    assert!(!file.exists());
+    let (r, wrote) = pw_core::store::while_held(|| Store::write_file(&file, b"[1]"));
+    r.unwrap();
+    assert_eq!(wrote, 1);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "[1]");
+    assert!(Store::write_file(&file, b"[]").is_err(), "the restore's pass ends with it");
+    pw_core::store::release_writes(&store.data);
+    Store::write_file(&file, b"[]").unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), "[]");
+    let tmp_left = fs::read_dir(file.parent().unwrap()).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().ends_with(".tmp"));
+    assert!(!tmp_left);
+}

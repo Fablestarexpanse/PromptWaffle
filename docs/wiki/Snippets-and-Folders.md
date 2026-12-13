@@ -19,7 +19,7 @@ Right-click a snippet in the library (or press Shift+F10 on it):
 - **Edit snippet**: change text and tags. Cards that use the snippet change at once.
 - **Duplicate snippet**: a copy beside the original.
 - **Move to folder…**
-- **Delete snippet**: asks first. Deletes are permanent; there is no bin.
+- **Delete snippet**: asks first. Deletes are permanent; there is no bin. A card on a board whose snippet is gone (deleted here or outside the app) is taken off the board at the next start, and a notice says how many.
 
 ## Tags
 

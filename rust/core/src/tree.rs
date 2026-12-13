@@ -99,8 +99,10 @@ fn build(dir: &Path, rel: &str, errors: &mut Vec<String>) -> Vec<Entry> {
         if ft.is_dir() {
             // The app's own picture folders (characters/images,
             // boards/images) are not sidebar items. A folder of the user's
-            // named "images" anywhere else is.
-            if name == "images" && (rel == "characters" || rel == "boards") {
+            // named "images" anywhere else is. In any case: Windows
+            // folder names are, so "Images" is the same folder.
+            let app_folder = rel.eq_ignore_ascii_case("characters") || rel.eq_ignore_ascii_case("boards");
+            if name.eq_ignore_ascii_case("images") && app_folder {
                 continue;
             }
             let children = build(&item.path(), &path, errors);

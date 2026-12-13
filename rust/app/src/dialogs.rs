@@ -9,6 +9,9 @@ use dioxus::prelude::*;
 pub fn Dialogs() -> Element {
     let ui = use_context::<Ui>();
     let modal = ui.modal.read().clone();
+    // A restore's dialog stays whatever else sets `ui.modal` meanwhile: the
+    // old library must not be used or saved until Reload.
+    let modal = crate::backup::held().unwrap_or(modal);
     match modal {
         Modal::None => rsx! {},
         Modal::NewSnippet {
@@ -545,8 +548,9 @@ fn ConfirmModal(title: String, message: String, confirm: String, action: Pending
     let notice = action == Pending::Nothing;
     // After a restore the boards in memory are the old ones: closing this
     // without reloading let the next save write them over the restored
-    // files. Reload is the only way out.
-    let must = action == Pending::Reload;
+    // files. Reload is the only way out (and while it runs, no way out).
+    let must = matches!(action, Pending::Reload | Pending::Wait);
+    let wait = action == Pending::Wait;
     let danger = matches!(action, Pending::DeleteSnippet(_) | Pending::DeleteFolder(_) | Pending::DeleteComicPage(_) | Pending::ClearBoard(_) | Pending::DeleteCharacter(_) | Pending::RemoveCharacterImage(_) | Pending::ClearCharacter);
     let danger = danger || matches!(action, Pending::DeleteBoard { .. });
     let confirm = move |_| {
@@ -578,10 +582,12 @@ fn ConfirmModal(title: String, message: String, confirm: String, action: Pending
             Pending::RemoveCharacterImage(n) => crate::characters::remove_image(ui, *n),
             Pending::ImportData => crate::backup::import_now(ui),
             Pending::Reload => {
+                crate::board::cancel_nudges();
+                crate::backup::release(ui);
                 let mut generation = consume_context::<crate::Restart>().0;
                 generation += 1;
             }
-            Pending::Nothing => {}
+            Pending::Nothing | Pending::Wait => {}
             Pending::ClearCharacter => crate::characters::clear(ui),
             Pending::DeleteBoard { path, id } => crate::board::delete_board(ui, path, id),
         }
@@ -613,11 +619,11 @@ fn ConfirmModal(title: String, message: String, confirm: String, action: Pending
                         onclick: move |_| ui.modal.set(Modal::None),
                         "Cancel"
                     } }
-                    button { id: "confirmationConfirm",
+                    if !wait { button { id: "confirmationConfirm",
                         autofocus: !danger || notice,
                         onmounted: move |e: MountedEvent| async move { if !danger || notice { focus(e).await } },
                         class: if danger { "character-builder-btn character-builder-btn-danger" } else { "character-builder-btn character-builder-btn-primary" },
-                        onclick: confirm, "{label}" }
+                        onclick: confirm, "{label}" } }
                 }
             }
         }

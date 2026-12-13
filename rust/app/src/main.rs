@@ -106,6 +106,8 @@ pub struct AppData {
     /// What went wrong while reading or setting up the library, shown once
     /// as notices (it went only to a console nobody sees).
     pub notices: Vec<String>,
+    /// Shown once as information, not as errors.
+    pub infos: Vec<String>,
 }
 
 impl AppData {
@@ -124,18 +126,27 @@ impl AppData {
             }
             notices.push(format!("Some files in your library could not be read and are not shown: {}", errors.join("; ")));
         }
-        let boards = pw_core::board::Boards::load(&data, &tree);
-        if !boards.orphans.is_empty() {
-            // Electron deletes these cards at startup; they are kept, not drawn.
-            eprintln!(
-                "[pw] cards with no snippet (not drawn): {:?}",
-                boards.orphans
-            );
-            let n = boards.orphans.len();
-            notices.push(format!("{n} card{} on your boards point at snippets that are gone and are not shown.", if n == 1 { "" } else { "s" }));
+        let mut boards = pw_core::board::Boards::load(&data, &tree);
+        let mut infos = Vec::new();
+        // Cards whose snippet was deleted are never drawn, so they could
+        // not be removed by hand, and an error said so on every start. They
+        // are taken off (as Electron did) and saved, and said once. Not when
+        // some files could not be read: a snippet among them is not gone.
+        if !boards.orphans.is_empty() && errors.is_empty() {
+            eprintln!("[pw] cards with no snippet, removed: {:?}", boards.orphans);
+            let removed = boards.remove_orphans();
+            let n: usize = removed.iter().map(|(_, n)| n).sum();
+            let names: Vec<_> = removed.into_iter().map(|(name, _)| name).collect();
+            infos.push(format!("{n} card{} whose snippet was deleted {} removed from {}.", if n == 1 { "" } else { "s" }, if n == 1 { "was" } else { "were" }, names.join(", ")));
+            if let Err(e) = boards.save(&data, &boards.first_id(), boards.settings.compiled_expanded) {
+                eprintln!("[pw] could not save the boards after removing those cards: {e}");
+            }
+        } else if !boards.orphans.is_empty() {
+            eprintln!("[pw] cards with no snippet (not drawn): {:?}", boards.orphans);
         }
         AppData {
             notices,
+            infos,
             damaged,
             boards,
             startup: load_startup_state(&data),
@@ -302,6 +313,7 @@ fn Main(generation: u32) -> Element {
     });
     let damaged = app.damaged.clone();
     let notices = app.notices.clone();
+    let infos = app.infos.clone();
     let mut ui = use_context_provider(|| ui::Ui::new(app.data, app.tree, &app.startup, app.boards));
     // A state file that could not be read was loaded as if it were not
     // there. Say so once; an error notice stays until it is closed.
@@ -315,6 +327,9 @@ fn Main(generation: u32) -> Element {
         }
         for notice in notices {
             ui.toast("error", notice);
+        }
+        for info in infos {
+            ui.toast("info", info);
         }
     });
     generate::use_status_lights(ui);
