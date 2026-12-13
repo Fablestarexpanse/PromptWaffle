@@ -11,6 +11,10 @@ All notable changes to PromptWaffle will be documented in this file.
 - The Assistant, asked for pages while a comic is open, is told that comic's pages and writes a Place line on each page it writes, so "replace the cover" replaces it instead of adding a page.
 - Covers: `Subtitle:` and `Credits:` lines join `Title:`, each with its own look (big title, smaller subtitle, small credits) instead of plain captions. The Assistant writes a cover as one splash panel with only those, and never invents names for the credits.
 - The Lettering tab's right side shows two clear choices, **By hand** (Draw as placed: your words exactly, no model) and **With a model** (Letter with model: the model redraws them as comic lettering), each saying what it does. The rarer model jobs are folded under **Other model jobs**.
+- Edit: **Deselect** at the right of the row above the page, and Esc, drop the selection (Ctrl+Shift+A still does).
+- Edit: **Answers** is a labelled 1-8 row with a line saying what it does, instead of unexplained dots. While a Fix runs, the page shows a tile for every answer asked for: the one being made spins, the rest wait, and the selection glows; each answer fills its tile as it finishes.
+- Edit: **By words** opens a box where you click on the page; type what to find and press Enter.
+- Edit: **Panel**, **Object** and **By words** found only a sliver round the click on dark art (the frame search ran on through dark pixels), so Find returned nothing; the frame is now looked for only a frame's thickness inside the gutter.
 - Page fixes found by a new set of 55 page tests (rust/core/tests/page_stress.rs):
   - Pages from before pages had ids can be replaced, and a page can go after them; before, the import added a new page at the end instead.
   - Replacing a page that is no longer there is refused, with nothing written.
