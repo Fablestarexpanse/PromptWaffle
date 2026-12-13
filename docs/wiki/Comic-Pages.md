@@ -106,15 +106,15 @@ The **Assistant** stays beside the comic as you move between tabs. Drag its bott
 
 ## Comic style
 
-In the **Page** tab the right side shows the page's name and four closed sections, each with its current value beside its name: **Layout and format**, **Look**, **Cast** and **Chapter**. Press one to open it; it stays open as you move between pages.
+In the **Page** tab the right side shows the page's name, a **Look** line, and four closed sections, each with its current value beside its name: **Layout and format**, **Scene**, **Cast** and **Chapter**. **Look** shows the comic's style; pressing it opens **Style Lab**, the one place it is changed. Press one to open it; it stays open as you move between pages.
 
-Set the shared medium, linework, colors and gutters in **Page ▸ Look ▸ Comic style**. Each page uses that style by default.
+Set the shared medium, linework, colors and gutters in **Style Lab**: write it as the test prompt and press **Use prompt as comic style**. Every page uses it.
 
 ## Page art direction
 
-Open **Page ▸ Look** and use **Scene direction** to describe the setting, mood and composition shared by this page’s panels. Keep the individual camera angles and actions in their panel shot descriptions.
+Open **Page ▸ Scene** and use **Scene direction** to describe the setting, mood and composition shared by this page’s panels. Keep the individual camera angles and actions in their panel shot descriptions.
 
-Use **Page style override** when a page needs a different visual treatment or the shared style contains cast or scene notes that would be out of place on this page. Clear the override to inherit the comic style again. Switching pages preserves each page’s scene and override. A new page starts with both fields blank.
+A page made before this change may have its own style. It shows under **Scene** as **This page's own style (older pages)**; clear it to use the comic's look again. New pages have none. Switching pages keeps each page's scene.
 
 Use **Add a character** to pick someone from your Character Builder library. Their appearance comes from the library and updates when you edit it there. Use the field below their description for details specific to this page, such as an outfit, expression, or prop. Use the last field for a relationship the drawing should show, such as how tall the characters are relative to one another.
 
@@ -124,7 +124,7 @@ The **×** beside a character removes them from the page. Characters deleted fro
 
 ## Panel text
 
-Under them, **Panels**: use the numbered buttons to select the panel you want, or click its box on the page. The selected button and the panel outline highlight together. Each box in **Frames** shows the start of its shot and how many lettering rows it has; in **Art** you can click a panel on the picture to open it. Below the shot, **Words** holds what the panel says: pick **Speech**, **Thought**, **Caption** or **SFX** and type the words. Where they go and how they look is set in the **Lettering** tab. **Prompt sent**, folded at the foot, shows the prompt for the page.
+Under them, **Panels**: use the numbered buttons to select the panel you want, or click its box on the page. The selected button and the panel outline highlight together. Each box in **Frames** shows the start of its shot and how many lettering rows it has; in **Art** you can click a panel on the picture to open it. What a panel says is written in the **Lettering** tab, not here. **Prompt sent**, folded at the foot, shows the prompt for the page.
 
 Use **Copy** or **Clear** next to a writing field to copy its exact contents or empty it. Clearing a lettering field keeps its row and styling available for replacement text.
 

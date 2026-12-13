@@ -1145,7 +1145,7 @@ fn ComicPanelTab(
                     }
                 }
             }
-            if let Some((i, number, _, text)) = active_panel.filter(|_| !lettering_preview()) {
+            if let Some((i, _, _, text)) = active_panel.filter(|_| !lettering_preview()) {
                 div { key: "{i}", class: "comic-panel-content",
                     div { class: "comic-edit-field",
                         div { class: "comic-field-head",
@@ -1169,11 +1169,6 @@ fn ComicPanelTab(
                                 save_page();
                             },
                         }
-                    }
-                    ComicLettering { page, panel: i, number,
-                        scope, custom_styles, words_only: true,
-                        active: None, pin: false,
-                        save: move |_| save_page()
                     }
                 }
             } else if !lettering_preview() {
@@ -1280,6 +1275,10 @@ fn ComicPageTab(
     let change = move |f: &dyn Fn(&mut Page) -> bool| store.change(f);
     let add_to_cast = move |id: &str| store.add_to_cast(id);
     let page_names = move || store.page_names();
+    let scene_summary = match page.read().scene.trim() {
+        "" => "not set".to_string(),
+        scene => scene.chars().take(48).collect(),
+    };
     rsx! {
         section { class: "comic-card",
             div { class: "comic-row",
@@ -1454,30 +1453,16 @@ fn ComicPageTab(
                 }
             }
         }
-        {fold(folds, 1, "comicFoldLook", "Look", look_summary.clone())}
+        // The comic's look is set in Style Lab only; here it is a line.
+        button { id: "comicLookLine", class: "comic-fold comic-look-line",
+            title: "The look of every page. Change it in Style Lab.",
+            onclick: move |_| { let mut lab = ui.comic_style_lab; lab.set(true); },
+            Icon { name: "arrow-right" }
+            b { "Look" }
+            span { "{look_summary} · Style Lab" }
+        }
+        {fold(folds, 1, "comicFoldLook", "Scene", scene_summary)}
         if folds()[1] {
-            section { class: "comic-card",
-            div { class: "comic-field-head",
-                h3 { "Comic style" }
-                ComicTextActions {
-                    label: "comic style", text: shared.read().style.clone(),
-                    clear: move |_| { shared.write().style.clear(); save_shared(); }
-                }
-            }
-            textarea {
-                id: "comicStyle",
-                class: "comic-text",
-                rows: "6",
-                aria_label: "Comic style",
-                placeholder: "The look of every page, written once. For example: full-color comic page, clean soft lineart, bright even lighting.",
-                value: "{shared.read().style}",
-                oninput: move |e: FormEvent| {
-                    shared.write().style = e.value();
-                    save_shared();
-                },
-            }
-                p { class: "comic-hint", "The look shared by every page of the comic." }
-            }
             section { class: "comic-card",
             div { class: "comic-edit-field",
                 div { class: "comic-field-head",
@@ -1497,9 +1482,10 @@ fn ComicPageTab(
                     }
                 }
             }
+            if !page.read().style_override.trim().is_empty() {
             details {
-                class: "comic-page-style", open: !page.read().style_override.trim().is_empty(),
-                summary { "Page style override" }
+                class: "comic-page-style", open: true,
+                summary { "This page's own style (older pages)" }
                 div { class: "comic-edit-field",
                     div { class: "comic-field-head",
                         label { r#for: "comicPageStyle", "Visual style for this page" }
@@ -1517,8 +1503,9 @@ fn ComicPageTab(
                             save_page();
                         }
                     }
-                    p { class: "comic-hint", "Clear this field to use the comic style again." }
+                    p { class: "comic-hint", "Clear this field to use the comic's look from Style Lab again. New pages have none." }
                 }
+            }
             }
             }
         }
@@ -2037,6 +2024,7 @@ fn ComicGenerateFooter(
                     }
                     // Two plain choices, each saying what it does: draw it
                     // yourself as placed, or have a model letter it.
+                    div { class: "comic-letter-pair",
                     div { class: "comic-letter-path comic-letter-choice",
                         div { class: "comic-letter-choice-head",
                             Icon { name: "edit-3" }
@@ -2158,6 +2146,7 @@ fn ComicGenerateFooter(
                             }
                             span { class: "comic-letter-more-what", "Removes stray letters the art model drew, before you letter." }
                         }
+                    }
                     }
                     div { class: "comic-step comic-review-step",
                         span { class: "comic-step-number", "3" }
@@ -3032,7 +3021,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                     details { class: "comic-card comic-prompt-sent",
                         summary { if lettering_preview() { "Lettering prompt sent" } else { "Prompt sent" } }
                         ComicOutputTab {
-                            store, people, mode, prompt: prompt.clone(), prompt_meta: prompt_meta.clone(), can_output, edit: edit.clone(),
+                            store, people, mode, prompt: prompt.clone(), prompt_meta: prompt_meta.clone(), can_output, edit: edit.clone().filter(|_| lettering_preview()),
                         }
                     }
                 }
@@ -3493,7 +3482,7 @@ fn ComicLettering(mut page: Signal<Page>, panel: usize, number: usize, active: O
                 p { class: "comic-hint comic-lettering-where", "What this panel says. Place and style it in the Lettering tab." }
             }
             if only_active && rows.is_empty() {
-                p { class: "comic-hint", "Click a piece of lettering on the page or in the list to change it." }
+                p { class: "comic-hint", "Click a piece of lettering on the page or in the list to change it, or add words to this panel." }
             }
             for (index, row) in rows.into_iter() {
                 div { key: "{index}",
@@ -3653,16 +3642,19 @@ fn ComicLettering(mut page: Signal<Page>, panel: usize, number: usize, active: O
                     }
                 }
             }
-            // In Lettering the tools beside the page add new pieces.
-            if !only_active { button {
+            // Words are written here (Lettering), not in Page. The tools
+            // beside the page add a piece where you click; this adds one
+            // to the panel without placing it.
+            button {
                 class: "control-btn comic-add-lettering",
-                aria_label: "Add lettering to panel {number}",
+                aria_label: "Add words to panel {number}",
                 onclick: move |_| {
                     page.write().edit_lettering(panel, |rows| rows.push(Lettering::default()));
                     save.call(());
                 },
-                if words_only { "Add words" } else { "Add lettering" }
-            } }
+                Icon { name: "plus" }
+                " Add words to panel {number}"
+            }
         }
     }
 }

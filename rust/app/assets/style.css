@@ -11357,10 +11357,13 @@ button.comic-page-entry:hover,
 .comic-import-pages { gap: 8px; align-items: center; }
 .comic-import-pages > .comic-select { flex: 1; min-width: 0; }
 
-/* Lettering: Draw as placed and Letter with model at the top of the
-   inspector, where they are seen, not under the list. */
-.comic-pane[data-comic-view="lettering"] .comic-inspector { grid-template-rows: auto minmax(0, 1fr); }
-.comic-pane[data-comic-view="lettering"] .comic-generate { order: -1; border-top: 0; border-bottom: 1px solid var(--border-subtle); }
+/* Lettering: the list and the chosen piece scroll; Draw as placed and
+   Letter with model sit side by side at the foot, always in sight. */
+.comic-pane[data-comic-view="lettering"] .comic-letter-choice-what { display: none; }
+.comic-pane[data-comic-view="lettering"] .comic-letter-choice { margin: 0; }
+.comic-letter-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: start; margin: 6px 0; }
+/* Page: the comic's look as a line that opens Style Lab. */
+.comic-look-line span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Lettering: two plain choices, By hand and With a model, as cards. */
 .comic-letter-choice { display: grid !important; gap: 6px; margin: 8px 0; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-elevated, rgba(255,255,255,.03)); }
