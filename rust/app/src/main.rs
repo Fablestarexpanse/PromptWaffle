@@ -268,10 +268,10 @@ fn Main(generation: u32) -> Element {
     use_hook(move || {
         for name in damaged {
             let (lost, kept) = match name {
-                "app-state.json" => ("The board list was rebuilt from the board files, and settings are back to their defaults.", "app-state.damaged.json"),
-                _ => ("The board list was rebuilt from the board files.", "boards.damaged.json"),
+                "app-state.json" => ("The board list was rebuilt from the board files, and settings are back to their defaults.", "app-state"),
+                _ => ("The board list was rebuilt from the board files.", "boards"),
             };
-            ui.toast("error", format!("PromptWaffle found boards/{name} damaged and did not use it. {lost} The damaged file is now boards/{kept} in the data folder."));
+            ui.toast("error", format!("PromptWaffle found boards/{name} damaged and did not use it. {lost} The damaged file is kept in the boards folder of the data folder as \"{kept} (damaged …).txt\"."));
         }
     });
     generate::use_status_lights(ui);

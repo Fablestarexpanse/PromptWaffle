@@ -625,15 +625,15 @@ pub fn damaged_in(data: &Path) -> Vec<&'static str> {
     out
 }
 
-/// Renames each file `damaged_in` names to `<name>.damaged.json` and returns
-/// the names. Called at start, before anything is loaded: the app then
-/// starts as it does with the file missing (boards from their own files,
-/// default settings) and can save again, and the old file is still there.
+/// Moves each file `damaged_in` names to `<name> (damaged <time>).txt` in
+/// `boards/` (`Store::move_aside`) and returns the names. Called at start,
+/// before anything is loaded: the app then starts as it does with the file
+/// missing (boards from their own files, default settings) and can save
+/// again, and the old file is still there.
 pub fn set_aside_damaged(data: &Path) -> std::io::Result<Vec<&'static str>> {
     let found = damaged_in(data);
     for name in &found {
-        let file = data.join("boards").join(name);
-        std::fs::rename(&file, file.with_extension("damaged.json"))?;
+        crate::store::Store::move_aside(&data.join("boards").join(name), &data.join("boards"))?;
     }
     Ok(found)
 }

@@ -238,13 +238,25 @@ fn a_damaged_state_file_is_set_aside_and_saving_works_again() {
     fs::write(d.join("boards/boards.json"), "[{\"id\": \"b1\", \"name\": \"Mine\"").unwrap();
 
     assert_eq!(pw_core::board::set_aside_damaged(d).unwrap(), ["app-state.json", "boards.json"]);
-    for name in ["app-state.damaged.json", "boards.damaged.json"] {
-        assert!(fs::read_to_string(d.join("boards").join(name)).unwrap().contains("Mine"), "{name}");
+    let aside = |stem: &str| -> Vec<std::path::PathBuf> {
+        fs::read_dir(d.join("boards")).unwrap().map(|e| e.unwrap().path())
+            .filter(|p| p.file_name().unwrap().to_str().unwrap().starts_with(&format!("{stem} (damaged ")))
+            .collect()
+    };
+    for stem in ["app-state", "boards"] {
+        let kept = aside(stem);
+        assert_eq!(kept.len(), 1, "{stem}");
+        assert!(kept[0].extension().unwrap() == "txt");
+        assert!(fs::read_to_string(&kept[0]).unwrap().contains("Mine"), "{stem}");
     }
     assert!(!d.join("boards/app-state.json").exists());
     load(d).save(d, "board-default", false).unwrap();
     // The new files are sound: nothing more to set aside.
     assert!(pw_core::board::set_aside_damaged(d).unwrap().is_empty());
+    // Damaged again: the first copy stays, a second one is added.
+    fs::write(d.join("boards/boards.json"), "[{").unwrap();
+    pw_core::board::set_aside_damaged(d).unwrap();
+    assert_eq!(aside("boards").len(), 2);
 }
 
 #[test]

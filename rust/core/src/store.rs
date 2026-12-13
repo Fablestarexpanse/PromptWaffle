@@ -200,12 +200,40 @@ impl Store {
         fs::rename(&tmp, path)
     }
 
-    /// Copies `path` to `<name>.damaged.json` beside it, so a file the app
-    /// could not read is still there after the app writes a new one.
-    pub(crate) fn set_aside(path: &Path) -> Result<PathBuf> {
-        let to = path.with_extension("damaged.json");
+    /// Copies `path` into the folder `into` as `<name> (damaged <time>).txt`,
+    /// so a file the app could not read is still there after the app writes
+    /// a new one. Not `.json`, so nothing reads the copy as data (the comic's
+    /// "cannot be read" list, the backup check); the time (UTC) in the name,
+    /// so a later damage never replaces an earlier copy.
+    pub fn set_aside(path: &Path, into: &Path) -> Result<PathBuf> {
+        let to = Self::damaged_path(path, into)?;
         fs::copy(path, &to)?;
         Ok(to)
+    }
+
+    /// `set_aside`, moving the file instead of copying it.
+    pub fn move_aside(path: &Path, into: &Path) -> Result<PathBuf> {
+        let to = Self::damaged_path(path, into)?;
+        fs::rename(path, &to)?;
+        Ok(to)
+    }
+
+    fn damaged_path(path: &Path, into: &Path) -> Result<PathBuf> {
+        fs::create_dir_all(into)?;
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        let t = iso_time(now_ms());
+        let when = format!("{} {}", &t[..10], t[11..19].replace(':', "-"));
+        let mut n = 1;
+        loop {
+            let name = match n {
+                1 => format!("{stem} (damaged {when}).txt"),
+                _ => format!("{stem} (damaged {when}, {n}).txt"),
+            };
+            if !into.join(&name).exists() {
+                return Ok(into.join(name));
+            }
+            n += 1;
+        }
     }
 
     pub(crate) fn read_object(path: &Path) -> Result<Map<String, Value>> {

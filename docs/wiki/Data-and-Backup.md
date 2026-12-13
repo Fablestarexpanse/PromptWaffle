@@ -31,10 +31,10 @@ Deleting a snippet, folder or board is permanent. Back up first if you are unsur
 
 A file can be cut short by a crash or a full disk. PromptWaffle does not write over a file it cannot read:
 
-- `boards\app-state.json` or `boards\boards.json`: at start the file is renamed (`app-state.damaged.json`) and a notice says so. Your boards are rebuilt from their own files; settings go back to their defaults.
-- A comic page or saved layout: the Comic view names the file under the page count. The file stays in the comic's folder, and no new page can take its place.
+- `boards\app-state.json` or `boards\boards.json`: at start the file is renamed to a text file in the same folder, such as `app-state (damaged 2026-12-12 10-15-05).txt`, and a notice says so. Your boards are rebuilt from their own files; settings go back to their defaults.
+- A comic page or saved layout: the Comic view names the file under the page count. The file stays in the comic's folder, and no new page can take its place. If you then save a page under that name, the old file is first copied to `comics\damaged\` as `Page 2 (damaged <date> <time>).txt`, and the notice stops naming it. The same goes for a damaged `comics\comic.json`.
 
-The damaged file is plain text. Open it in a text editor to copy out what you need, or restore a backup.
+The time in the name means a second damaged copy never replaces the first. The damaged file is plain text. Open it in a text editor to copy out what you need, or restore a backup.
 
 ## Backup
 
