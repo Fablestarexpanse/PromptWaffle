@@ -86,7 +86,7 @@ pub fn create_with_pages(
 
 /// The title trimmed, or why it cannot be used: empty, too long, or taken
 /// by a comic other than `own`.
-fn free_title<'a>(library: &Path, title: &'a str, own: Option<&str>) -> io::Result<&'a str> {
+pub(crate) fn free_title<'a>(library: &Path, title: &'a str, own: Option<&str>) -> io::Result<&'a str> {
     let title = title.trim();
     if title.is_empty() || title.chars().count() > 120 || title.contains(['\r', '\n']) {
         return Err(io::Error::new(
