@@ -92,11 +92,17 @@ fn text<'a>(map: &'a Map<String, Value>, key: &str) -> &'a str {
 /// loadCharacters: every `.json` in `snippets/characters/` (made if
 /// missing), in directory order. New files hold the character under
 /// `characterData`; older ones are the character itself. A file that does
-/// not parse is skipped and logged.
+/// not parse is skipped.
 pub fn load(data: &Path) -> Vec<Character> {
+    load_reporting(data, &mut Vec::new())
+}
+
+/// `load`, with each file it skipped (and why) added to `skipped`, for the
+/// Character Builder to tell the user.
+pub fn load_reporting(data: &Path, skipped: &mut Vec<String>) -> Vec<Character> {
     let dir = data.join("snippets").join("characters");
     if let Err(e) = std::fs::create_dir_all(&dir) {
-        eprintln!("Error creating characters directory: {e}");
+        skipped.push(format!("the characters folder: {e}"));
     }
     let Ok(entries) = std::fs::read_dir(&dir) else {
         return Vec::new();
@@ -120,11 +126,11 @@ pub fn load(data: &Path) -> Vec<Character> {
                 None => map,
             },
             Ok(_) => {
-                eprintln!("Error loading character {name}: not an object");
+                skipped.push(format!("{name}: not a character"));
                 continue;
             }
             Err(e) => {
-                eprintln!("Error loading character {name}: {e}");
+                skipped.push(format!("{name}: {e}"));
                 continue;
             }
         };
@@ -367,25 +373,18 @@ pub fn save(
     for (slot, picked) in images.iter().enumerate() {
         let Some(p) = picked else { continue };
         let file = format!("{}_{}.{}", text(c, "id"), slot + 1, extension(&p.name));
-        // A failed image is logged and the character still saved, as in Electron.
-        let written = std::fs::create_dir_all(&images_dir).and_then(|_| {
-            match image_file(data, &format!("snippets/characters/images/{file}")) {
-                Some(path) => Store::write_file(&path, &p.bytes),
-                None => Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "bad image name",
-                )),
-            }
-        });
-        match written {
-            Ok(()) => {
-                c.insert(
-                    format!("imagePath{}", slot + 1),
-                    json!(format!("snippets/characters/images/{file}")),
-                );
-            }
-            Err(e) => eprintln!("Error saving character images: {e}"),
+        // A picture that cannot be written fails the save, so the user is
+        // told and can try again (Electron logged it and said "saved").
+        std::fs::create_dir_all(&images_dir)?;
+        match image_file(data, &format!("snippets/characters/images/{file}")) {
+            Some(path) => Store::write_file(&path, &p.bytes)
+                .map_err(|e| io::Error::new(e.kind(), format!("picture {} could not be saved: {e}", slot + 1)))?,
+            None => return Err(io::Error::new(io::ErrorKind::InvalidInput, "bad image name")),
         }
+        c.insert(
+            format!("imagePath{}", slot + 1),
+            json!(format!("snippets/characters/images/{file}")),
+        );
     }
     let created = match c.get("created") {
         Some(v)

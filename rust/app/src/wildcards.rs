@@ -60,7 +60,6 @@ pub fn open(mut ui: Ui) {
     let categories = match wc::load_categories(&data) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("wildcards: {e}");
             ui.toast("error", format!("Could not read the wildcards folder: {e}. Check that it exists in the data folder."));
             return;
         }
@@ -94,7 +93,11 @@ pub fn open(mut ui: Ui) {
             );
         }
     }
-    let profiles = wc::load_profiles(&data);
+    let mut skipped = Vec::new();
+    let profiles = wc::load_profiles_reporting(&data, &mut skipped);
+    if !skipped.is_empty() {
+        ui.toast("warning", format!("Some profile files could not be read and are not listed: {}. They are in the profiles folder of your library.", skipped.join(", ")));
+    }
     let mut s = ui.studio.write();
     // Closing keeps the work: if the wildcards are the same as last time
     // and something was picked, the picks come back with the studio.
@@ -243,7 +246,6 @@ fn save_snippet(mut ui: Ui, place: bool) {
             }
         }
         Err(e) => {
-            eprintln!("Error saving PromptKit snippet: {e}");
             ui.toast("error", format!("Could not save the snippet: {e}. Check that the folder is writable, then save again."));
         }
     }
@@ -280,7 +282,6 @@ fn create_profile(mut ui: Ui) {
             );
         }
         Err(e) => {
-            eprintln!("Error creating profile: {e}");
             ui.toast("error", format!("Could not create the profile: {e}."));
         }
     }

@@ -392,14 +392,14 @@ fn steps(ui: Ui) -> usize {
 /// Open the Comic view's tour at step 1 and save that it has been shown: the
 /// first time the view is shown, from Comic > Take the tour, and on Restart
 /// tour while the Comic view is open. Its steps point at the Layout view and the Page tab, so it opens both.
-pub fn start_comic(ui: Ui) {
+pub fn start_comic(mut ui: Ui) {
     let (mut step, mut comic) = (ui.tour, ui.tour_comic);
     document::eval("document.querySelector('.comic-inspector-tabs button')?.click(); document.getElementById('comicLayoutViewBtn')?.click();");
     comic.set(true);
     step.set(Some(0));
     let data = ui.data.peek().clone();
     if let Err(e) = pw_core::state::save_comic_tutorial_shown(&data) {
-        eprintln!("[pw] could not save the comic tour flag: {e}");
+        ui.toast("warning", format!("Could not save that the Comic tour was shown, so it may open again: {e}"));
     }
 }
 
@@ -407,7 +407,7 @@ pub fn start_comic(ui: Ui) {
 /// from the app menu's Restart Tour, and on Ctrl+Shift+T (which in 1.x only
 /// cleared the flag and asked for a restart). In the Comic view it is that
 /// view's tour, since the first-run tour's targets are not on screen there.
-pub fn start(ui: Ui) {
+pub fn start(mut ui: Ui) {
     if *ui.comic_view.peek() {
         return start_comic(ui);
     }
@@ -416,7 +416,7 @@ pub fn start(ui: Ui) {
     step.set(Some(0));
     let data = ui.data.peek().clone();
     if let Err(e) = pw_core::state::save_tutorial_shown(&data, true) {
-        eprintln!("[pw] could not save the tutorial flag: {e}");
+        ui.toast("warning", format!("Could not save that the tour was shown, so it may open again: {e}"));
     }
 }
 

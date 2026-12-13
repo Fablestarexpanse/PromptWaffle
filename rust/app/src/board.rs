@@ -966,10 +966,17 @@ pub(crate) fn compiled_text(ui: Ui) -> String {
 }
 
 /// navigator.clipboard.writeText. The system clipboard directly: the
-/// webview's clipboard API fails unless its page has focus.
-pub(crate) fn write_clipboard(text: &str) {
-    if let Err(e) = arboard::Clipboard::new().and_then(|mut c| c.set_text(text)) {
-        eprintln!("clipboard write failed: {e}");
+/// webview's clipboard API fails unless its page has focus. A failure is
+/// shown; false then, so the caller does not also say "copied".
+pub(crate) fn write_clipboard(text: &str) -> bool {
+    match arboard::Clipboard::new().and_then(|mut c| c.set_text(text)) {
+        Ok(()) => true,
+        Err(e) => {
+            if let Some(mut ui) = try_consume_context::<Ui>() {
+                ui.toast("error", format!("Could not copy to the clipboard: {e}"));
+            }
+            false
+        }
     }
 }
 
@@ -988,8 +995,9 @@ fn copy_compiled(mut ui: Ui) {
         ui.toast("warning", "The board is empty. Add a snippet to build a prompt.");
         return;
     }
-    write_clipboard(&text);
-    ui.toast("success", "Compiled prompt copied to clipboard");
+    if write_clipboard(&text) {
+        ui.toast("success", "Compiled prompt copied to clipboard");
+    }
 }
 
 /// toggleCompiledColors. Electron does not save the setting; this does.

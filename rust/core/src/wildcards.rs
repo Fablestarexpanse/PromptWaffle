@@ -255,6 +255,12 @@ pub fn parse_text_profile(text: &str, file: &str) -> Option<Profile> {
 /// loadProfiles: `profiles/*.json` and `*.txt` in directory order. A file
 /// that does not parse is skipped (Electron would stop loading the studio).
 pub fn load_profiles(data: &Path) -> Vec<Profile> {
+    load_profiles_reporting(data, &mut Vec::new())
+}
+
+/// `load_profiles`, with the names of the files it skipped added to
+/// `skipped`, for Wildcard Studio to tell the user.
+pub fn load_profiles_reporting(data: &Path, skipped: &mut Vec<String>) -> Vec<Profile> {
     let Ok(dir) = std::fs::read_dir(data.join("profiles")) else {
         return Vec::new();
     };
@@ -264,21 +270,23 @@ pub fn load_profiles(data: &Path) -> Vec<Profile> {
         if !f.file_type().is_ok_and(|t| t.is_file()) {
             continue;
         }
+        if !(name.ends_with(".json") || name.ends_with(".txt")) {
+            continue;
+        }
         let Ok(text) = std::fs::read_to_string(f.path()) else {
+            skipped.push(name);
             continue;
         };
         let profile = if name.ends_with(".json") {
             serde_json::from_str::<Value>(&text)
                 .ok()
                 .and_then(|v| Profile::from_json(&v))
-        } else if name.ends_with(".txt") {
-            parse_text_profile(&text, &name)
         } else {
-            continue;
+            parse_text_profile(&text, &name)
         };
         match profile {
             Some(p) => out.push(p),
-            None => eprintln!("profiles/{name}: not a profile, skipped"),
+            None => skipped.push(name),
         }
     }
     out

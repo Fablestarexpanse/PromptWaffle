@@ -91,6 +91,11 @@ fn profiles_from_json_and_text() {
     assert_eq!(ps[1].positive, ["dark", "rain"]);
     assert_eq!(ps[1].negative, ["sun"]);
     assert!(parse_text_profile("x\ny", "x.txt").is_none());
+    // The two it skipped are named, for the studio to show; README is not a profile file.
+    let mut skipped = Vec::new();
+    pw_core::wildcards::load_profiles_reporting(dir.path(), &mut skipped);
+    skipped.sort();
+    assert_eq!(skipped, ["c.txt", "d.json"]);
 }
 
 #[test]

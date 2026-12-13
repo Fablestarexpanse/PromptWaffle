@@ -26,6 +26,11 @@ fn loads_new_and_old_files() {
     fs::write(c.join("notes.txt"), "x").unwrap();
     let list = characters::load(dir.path());
     assert_eq!(list.len(), 2);
+    // The file it could not read is reported, for the builder to show.
+    let mut skipped = Vec::new();
+    characters::load_reporting(dir.path(), &mut skipped);
+    assert_eq!(skipped.len(), 1);
+    assert!(skipped[0].starts_with("broken.json: "), "{skipped:?}");
     assert_eq!(list[0].get("filePath"), "snippets/characters/a.json");
     let keys: Vec<_> = list[0].data.keys().cloned().collect();
     assert_eq!(
