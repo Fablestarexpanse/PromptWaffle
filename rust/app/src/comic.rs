@@ -13,6 +13,9 @@ use pw_core::{comic_book, comic_projects, comic_styles};
 use pw_core::comic::{self, Lettering, LetteringKind, Output, Page, Rect, TailSide};
 use pw_core::comfy::SeedMode;
 
+/// An Import images run is reading pictures; a second one waits.
+static IMPORTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// How near, in screen px, an edge is pulled onto a line.
 const NEAR: f64 = 7.0;
 
@@ -54,7 +57,7 @@ async fn export_comic(mut ui: Ui, data: std::path::PathBuf, title: String, appro
     let export = if approved { comic_book::export_approved } else { comic_book::export };
     match tokio::task::spawn_blocking(move || export(&data, &title, &out, comic_book::Format::Cbz)).await {
         Ok(Ok(count)) => ui.toast("success", format!("Exported {count} pages")),
-        Ok(Err(error)) => ui.toast("error", format!("Could not export comic: {error}")),
+        Ok(Err(error)) => ui.toast("error", format!("Could not export comic: {}", plain(&error))),
         Err(error) => ui.toast("error", format!("Could not export comic: {error}")),
     }
 }
@@ -244,7 +247,7 @@ impl PageStore {
         }
         let result = comic::save_page(&scope.peek(), &page.peek());
         if let Err(e) = result {
-            ui.toast("error", format!("The page could not be saved: {e}"));
+            ui.toast("error", format!("The page could not be saved: {}", plain(&e)));
         } else if had_approval {
             rail_version.with_mut(|version| *version = version.wrapping_add(1));
         }
@@ -261,7 +264,7 @@ impl PageStore {
         let current = page.peek().clone();
         to.write().push(current);
         if let Err(e) = comic::save_page(&scope.peek(), &restored) {
-            ui.toast("error", format!("The page could not be saved: {e}"));
+            ui.toast("error", format!("The page could not be saved: {}", plain(&e)));
         }
         name.set(restored.layout.name.clone());
         if selected.peek().is_some_and(|panel| panel >= restored.layout.panels.len()) {
@@ -308,7 +311,7 @@ impl PageStore {
         let Self { mut ui, scope, shared, .. } = self;
         let result = comic::save_comic(&scope.peek(), &shared.peek());
         if let Err(e) = result {
-            ui.toast("error", format!("The comic's settings could not be saved: {e}"));
+            ui.toast("error", format!("The comic's settings could not be saved: {}", plain(&e)));
         }
     }
 
@@ -356,7 +359,7 @@ impl PageStore {
                 rail_version.with_mut(|version| *version = version.wrapping_add(1));
             }
             Ok(None) => {}
-            Err(e) => ui.toast("error", format!("The page was not moved: {e}")),
+            Err(e) => ui.toast("error", format!("The page was not moved: {}", plain(&e))),
         }
     }
 
@@ -398,7 +401,7 @@ impl PageStore {
         let Self { mut ui, scope, page, mut shared, .. } = self;
         let data = scope.peek().clone();
         if let Err(e) = comic::save_page(&data, &page.peek()) {
-            return ui.toast("error", format!("The page could not be saved: {e}"));
+            return ui.toast("error", format!("The page could not be saved: {}", plain(&e)));
         }
         let made = comic::new_page(&data, &page.peek()).and_then(|made| {
             // At the end of the comic, even when it takes a number freed
@@ -412,7 +415,7 @@ impl PageStore {
         });
         match made {
             Ok(p) => self.open(p),
-            Err(e) => ui.toast("error", format!("The page was not made: {e}")),
+            Err(e) => ui.toast("error", format!("The page was not made: {}", plain(&e))),
         }
     }
 
@@ -420,7 +423,7 @@ impl PageStore {
         let Self { mut ui, scope, page, mut shared, .. } = self;
         let data = scope.peek().clone();
         if let Err(e) = comic::save_page(&data, &page.peek()) {
-            return ui.toast("error", format!("The page could not be saved: {e}"));
+            return ui.toast("error", format!("The page could not be saved: {}", plain(&e)));
         }
         let made = comic::duplicate_page(&data, &page.peek()).and_then(|copy| {
             // Straight after the page it copies, not at the end of the comic.
@@ -433,7 +436,7 @@ impl PageStore {
         });
         match made {
             Ok(copy) => self.open(copy),
-            Err(e) => ui.toast("error", format!("The page was not duplicated: {e}")),
+            Err(e) => ui.toast("error", format!("The page was not duplicated: {}", plain(&e))),
         }
     }
 }
@@ -500,7 +503,7 @@ fn ComicMenu(
                                 }
                                 let data = scope.peek().clone();
                                 if let Err(e) = comic::save_page(&data, &page.peek()) {
-                                    return ui.toast("error", format!("The page could not be saved: {e}"));
+                                    return ui.toast("error", format!("The page could not be saved: {}", plain(&e)));
                                 }
                                 names.set(page_names());
                                 let mode = if *output.peek() == Output::Moss { Output::Moss } else { Output::Art };
@@ -513,7 +516,11 @@ fn ComicMenu(
                                 if waiting.is_empty() {
                                     return ui.toast("info", format!("No page is waiting for art.{skipped} Pages that have a render are generated one at a time."));
                                 }
-                                let workflow = ui.gen.peek().workflow_label().unwrap_or_else(|| "no workflow yet".into());
+                                // A Style Lab setup in use is what runs, not Generate's workflow.
+                                let workflow = pw_core::comfy::StyleSetup::load(&data.join("style-lab/active-workflow.json"))
+                                    .map(|setup| setup.name.unwrap_or_else(|| "the Style Lab workflow".into()))
+                                    .or_else(|| ui.gen.peek().workflow_label())
+                                    .unwrap_or_else(|| "no workflow yet".into());
                                 let kind = if mode == Output::Moss { "Moss layout" } else { "Prose" };
                                 ui.modal.set(Modal::Confirm {
                                     title: "Generate all pages".into(),
@@ -529,6 +536,9 @@ fn ComicMenu(
                             title: "Add finished pictures as pages of this comic, in file-name order",
                             onclick: move |_| {
                                 menu.set(false);
+                                if IMPORTING.load(std::sync::atomic::Ordering::SeqCst) {
+                                    return ui.toast("info", "Pictures are still being imported. Wait until that is done.");
+                                }
                                 spawn(async move {
                                     let picked = rfd::AsyncFileDialog::new()
                                         .set_title("Import finished pages")
@@ -543,8 +553,11 @@ fn ComicMenu(
                                     let result = match saved {
                                         Ok(()) => {
                                             let into = data.clone();
-                                            tokio::task::spawn_blocking(move || comic::import_images(&into, &files)).await
-                                                .unwrap_or_else(|e| Err(std::io::Error::other(e.to_string())))
+                                            IMPORTING.store(true, std::sync::atomic::Ordering::SeqCst);
+                                            let result = tokio::task::spawn_blocking(move || comic::import_images(&into, &files)).await
+                                                .unwrap_or_else(|e| Err(std::io::Error::other(e.to_string())));
+                                            IMPORTING.store(false, std::sync::atomic::Ordering::SeqCst);
+                                            result
                                         }
                                         Err(e) => Err(e),
                                     };
@@ -563,7 +576,7 @@ fn ComicMenu(
                                             let left_out = skipped.first().map(|(name, why)| format!(" {} left out ({name}: {why}).", skipped.len())).unwrap_or_default();
                                             ui.toast(if made.is_empty() { "error" } else { "success" }, format!("{} pages imported.{left_out}", made.len()));
                                         }
-                                        Err(e) => ui.toast("error", format!("The images were not imported: {e}")),
+                                        Err(e) => ui.toast("error", format!("The images were not imported: {}", plain(&e))),
                                     }
                                 });
                             },
@@ -1248,7 +1261,7 @@ fn ComicPageTab(
                                 names.set(page_names());
                             }
                             Err(e) => {
-                                ui.toast("error", format!("The page was not renamed: {e}"));
+                                ui.toast("error", format!("The page was not renamed: {}", plain(&e)));
                                 page_name.set(page.peek().name.clone());
                             }
                         }
@@ -1360,7 +1373,7 @@ fn ComicPageTab(
                                     true
                                 });
                             }
-                            Err(e) => ui.toast("error", format!("The layout was not saved: {e}")),
+                            Err(e) => ui.toast("error", format!("The layout was not saved: {}", plain(&e))),
                         }
                     },
                     Icon { name: "save" }
@@ -1386,7 +1399,7 @@ fn ComicPageTab(
                                         ui.toast("success", format!("Layout {n} deleted"));
                                         layouts.set(comic::layouts_for(&ui.data.peek(), page.peek().layout.width, page.peek().layout.height));
                                     }
-                                    Err(e) => ui.toast("error", format!("The layout was not deleted: {e}")),
+                                    Err(e) => ui.toast("error", format!("The layout was not deleted: {}", plain(&e))),
                                 }
                             })),
                         });
@@ -1794,7 +1807,7 @@ fn ComicGenerateFooter(
                                                 page.write().ensure_id();
                                                 let result = comic::save_page(&scope.peek(), &page.peek());
                                                 if let Err(e) = result {
-                                                    return ui.toast("error", format!("The page could not be saved: {e}"));
+                                                    return ui.toast("error", format!("The page could not be saved: {}", plain(&e)));
                                                 }
                                                 names.set(page_names());
                                                 let page = page.peek();
@@ -3065,7 +3078,7 @@ fn StyleLab(data: std::path::PathBuf, project: String, style: String, apply: Eve
                         let saved = draft_file.parent().map_or(Ok(()), std::fs::create_dir_all)
                             .and_then(|()| std::fs::write(&draft_file, event.value()));
                         if let Err(e) = saved {
-                            ui.toast("error", format!("Could not save the test prompt: {e}"));
+                            ui.toast("error", format!("Could not save the test prompt: {}", plain(&e)));
                         }
                     },
                 }

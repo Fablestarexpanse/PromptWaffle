@@ -1287,6 +1287,9 @@ pub fn unreadable(data: &Path) -> Vec<String> {
             .flatten()
             .map(|e| e.path())
             .filter(|p| p.extension().is_some_and(|e| e == "json"))
+            // 2.1.0 kept set-aside copies here as "Page 2.damaged.json": they
+            // are copies, not pages that failed to load.
+            .filter(|p| !p.to_string_lossy().ends_with(".damaged.json"))
             .filter(|p| std::fs::read_to_string(p).ok().and_then(|s| serde_json::from_str::<T>(&s).ok()).is_none())
             .filter_map(|p| Some(format!("{kind}/{}", p.file_name()?.to_str()?)))
             .collect();
@@ -1479,9 +1482,7 @@ pub const MAX_IMPORT_BYTES: u64 = 64 * 1024 * 1024;
 /// render. Returns the names of the pages made and, for each file left out,
 /// its name and why. Nothing already in the comic is changed.
 pub fn import_images(data: &Path, files: &[PathBuf]) -> io::Result<(Vec<String>, Vec<(String, String)>)> {
-    let existing = pages(data);
-    let mut taken = page_files(data);
-    let mut order = ids(data, existing)?;
+    let mut added = Vec::new();
     let (mut made, mut skipped) = (Vec::new(), Vec::new());
     let mut files = files.to_vec();
     files.sort_by_key(|file| natural(&file.file_name().unwrap_or_default().to_string_lossy()));
@@ -1498,6 +1499,9 @@ pub fn import_images(data: &Path, files: &[PathBuf]) -> io::Result<(Vec<String>,
         };
         let stem = file.file_stem().and_then(|n| n.to_str()).map(str::trim).filter(|n| !n.is_empty()).unwrap_or("Page");
         let stem: String = stem.chars().filter(|c| !c.is_control()).take(100).collect();
+        // Read again for each picture: the user may add or rename pages
+        // while big pictures are being read.
+        let taken = page_files(data);
         let name = (1..).map(|n| if n == 1 { stem.clone() } else { format!("{stem} {n}") })
             .find(|name| !taken.contains(&file_name(name).to_lowercase())).expect("a free name exists");
         // Page width as usual; height follows the picture, in steps of 16.
@@ -1525,11 +1529,14 @@ pub fn import_images(data: &Path, files: &[PathBuf]) -> io::Result<(Vec<String>,
         };
         page.preferred_render = Some(render.id);
         save_page(data, &page)?;
-        taken.push(file_name(&name).to_lowercase());
-        order.push(page.id);
+        added.push(page.id);
         made.push(name);
     }
     if !made.is_empty() {
+        // The order as it is now (pages moved or added meanwhile stay where
+        // they are), with the imported pages last.
+        let mut order: Vec<String> = ids(data, pages(data))?.into_iter().filter(|id| !added.contains(id)).collect();
+        order.extend(added);
         let mut comic = load_comic(data);
         comic.order = order;
         save_comic(data, &comic)?;

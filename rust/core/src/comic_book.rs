@@ -165,6 +165,10 @@ fn bundle(data: &Path, title: &str, destination: &Path, format: Format, approved
 fn folder(pages: &[Art], destination: &Path, part: &Path) -> io::Result<usize> {
     let ours = |entry: &fs::DirEntry| {
         let name = entry.file_name().to_string_lossy().to_lowercase();
+        // Windows and macOS put these into picture folders on their own.
+        if ["desktop.ini", "thumbs.db", ".ds_store"].contains(&name.as_str()) {
+            return true;
+        }
         let (stem, extension) = name.split_once('.').unwrap_or((&name, ""));
         entry.path().is_file() && stem.len() == 4 && stem.bytes().all(|b| b.is_ascii_digit())
             && ["png", "jpg", "jpeg", "webp", "gif", "bmp"].contains(&extension)
@@ -187,10 +191,20 @@ fn folder(pages: &[Art], destination: &Path, part: &Path) -> io::Result<usize> {
     }
     // From here the new pictures are whole in the ".part" folder, which is
     // left in place if the swap fails.
+    // The old export is moved aside before the new one goes in, so a picture
+    // held open in a viewer cannot leave it half deleted.
+    let old = part.with_extension("old");
     if destination.exists() {
-        fs::remove_dir_all(destination)?;
+        let _ = fs::remove_dir_all(&old);
+        fs::rename(destination, &old)?;
     }
-    fs::rename(part, destination)?;
+    if let Err(error) = fs::rename(part, destination) {
+        if old.exists() {
+            let _ = fs::rename(&old, destination);
+        }
+        return Err(error);
+    }
+    let _ = fs::remove_dir_all(&old);
     Ok(pages.len())
 }
 
