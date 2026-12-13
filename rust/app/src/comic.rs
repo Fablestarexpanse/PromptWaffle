@@ -38,7 +38,6 @@ fn fold(mut folds: Signal<[bool; 4]>, at: usize, id: &'static str, title: &'stat
 enum Inspector {
     Panel,
     Page,
-    Output,
 }
 
 async fn export_comic(mut ui: Ui, data: std::path::PathBuf, title: String, approved: bool) {
@@ -831,7 +830,6 @@ fn ComicHeader(
     mut style_lab: Signal<bool>,
     mut final_proof: Signal<bool>,
     mut edit_view: Signal<bool>,
-    mut edit_inspector: Signal<bool>,
     current: String,
     show_render: bool,
     image: Option<String>,
@@ -849,8 +847,12 @@ fn ComicHeader(
                 div { class: "comic-view-toggle", role: "group", aria_label: "Canvas view",
                     button { id: "comicStyleLabBtn", class: "control-btn", aria_pressed: "{style_lab()}",
                         onclick: move |_| { style_lab.set(true); lettering_preview.set(false); final_proof.set(false); edit_view.set(false); }, "Style Lab" }
-                    button { id: "comicLayoutViewBtn", class: "control-btn", aria_pressed: "{!style_lab() && !show_render && !final_proof() && !lettering_preview()}",
-                        onclick: move |_| { style_lab.set(false); render_view.set(Some(false)); lettering_preview.set(false); final_proof.set(false); edit_view.set(false); }, "Layout" }
+                    // Page: lay out the panels, describe them and make the art,
+                    // seeing it there (Frames or Art), before Lettering.
+                    button { id: "comicPageViewBtn", class: "control-btn",
+                        aria_pressed: "{!style_lab() && !final_proof() && !lettering_preview() && !edit_view()}",
+                        title: "Lay out the page, describe its panels and make its art",
+                        onclick: move |_| { style_lab.set(false); render_view.set(None); lettering_preview.set(false); final_proof.set(false); edit_view.set(false); }, "Page" }
                     button {
                         id: "comicLetteringPreviewBtn", class: "control-btn",
                         aria_pressed: "{!style_lab() && lettering_preview() && !final_proof()}",
@@ -868,14 +870,6 @@ fn ComicHeader(
                         },
                         "Lettering"
                     }
-                    button { id: "comicRenderViewBtn", class: "control-btn", aria_pressed: "{!style_lab() && show_render && !lettering_preview() && !final_proof() && !edit_view()}",
-                        onclick: move |_| {
-                            style_lab.set(false);
-                            render_view.set(Some(true));
-                            lettering_preview.set(false);
-                            final_proof.set(false);
-                            edit_view.set(false);
-                        }, "Render" }
                     button { id: "comicEditViewBtn", class: "control-btn", aria_pressed: "{!style_lab() && edit_view() && !final_proof()}",
                         title: "Select part of the take and change it",
                         onclick: move |_| {
@@ -896,7 +890,7 @@ fn ComicHeader(
                     }
                 }
                 // Always the same place and width, so the tabs never move:
-                // undo, redo and Fit in every tab, then Edit's Inspector.
+                // undo, redo and Fit in every tab.
                 div { class: "comic-head-tools",
                     // Edit's undo and redo (selection, paint, masks) take the
                     // same place; comic_edit.js picks up data-edit-cmd.
@@ -934,16 +928,6 @@ fn ComicHeader(
                         onclick: move |_| full_size.toggle(),
                         Icon { name: zoom_icon }
                         span { if zoom { "100%" } else { "Fit" } }
-                    }
-                    if edit_view() && !style_lab() && !final_proof() {
-                        button {
-                            id: "comicEditInspectorBtn", class: "control-btn",
-                            title: if edit_inspector() { "Hide the inspector, to give the page more room" } else { "Show the inspector (Page, Panel, Output)" },
-                            aria_pressed: "{edit_inspector()}",
-                            onclick: move |_| edit_inspector.toggle(),
-                            Icon { name: "sidebar" }
-                            span { "Inspector" }
-                        }
                     }
                 }
             }
@@ -1101,9 +1085,12 @@ fn ComicPanelTab(
 ) -> Element {
     let PageStore { scope, mut page, mut selected, mut proof_row, lettering_preview, .. } = store;
     let save_page = move || store.save_page();
+    // Lettering: the panel of the piece chosen, else the panel clicked.
+    let letter_panel = proof_row().map(|(panel, _)| panel).or(sel);
+    let letter_number = letter_panel.and_then(|panel| order.iter().position(|&o| o == panel)).map_or(1, |n| n + 1);
     rsx! {
         section { class: "comic-card comic-panel-editor",
-            if !order.is_empty() {
+            if !order.is_empty() && !lettering_preview() {
                 span { class: "comic-panel-picker-label", "Panels" }
                 div {
                     id: "comicPanelPicker", class: "comic-panel-buttons",
@@ -1123,7 +1110,7 @@ fn ComicPanelTab(
                     }
                 }
             }
-            if let Some((i, number, _, text)) = active_panel {
+            if let Some((i, number, _, text)) = active_panel.filter(|_| !lettering_preview()) {
                 div { key: "{i}", class: "comic-panel-content",
                     div { class: "comic-edit-field",
                         div { class: "comic-field-head",
@@ -1149,17 +1136,16 @@ fn ComicPanelTab(
                         }
                     }
                     ComicLettering { page, panel: i, number,
-                        scope, custom_styles,
-                        active: proof_row().filter(|(panel, _)| *panel == i).map(|(_, row)| row),
-                        pin: lettering_preview() && proof_editable,
+                        scope, custom_styles, words_only: true,
+                        active: None, pin: false,
                         save: move |_| save_page()
                     }
                 }
-            } else {
-                p { class: "comic-hint", "Add a panel in the Layout view to write a shot." }
+            } else if !lettering_preview() {
+                p { class: "comic-hint", "Click a panel on the page, or add one with Frames, to describe it." }
             }
-            // The whole page's lettering, after the chosen panel's own:
-            // the Panel tab starts with the panel.
+            // Lettering: the whole page's lettering first, then the piece
+            // chosen in it (below).
             if let Some(plan) = lettering_stage.as_ref().filter(|_| lettering_preview()) {
                 {
                     use pw_core::comic::LetteringKind as Kind;
@@ -1218,6 +1204,14 @@ fn ComicPanelTab(
                             }
                         }
                     }
+                }
+            }
+            if let Some(panel) = letter_panel.filter(|_| lettering_preview()) {
+                ComicLettering { key: "{panel}", page, panel, number: letter_number,
+                    scope, custom_styles, only_active: true,
+                    active: proof_row().filter(|(row_panel, _)| *row_panel == panel).map(|(_, row)| row),
+                    pin: proof_editable,
+                    save: move |_| save_page()
                 }
             }
         }
@@ -1796,7 +1790,7 @@ fn ComicGenerateFooter(
                     else if can_letter && lettering_preview() { "Use the tools beside the page to place lettering" }
                     else if can_letter { "Open Lettering to place text on the page" }
                     else { "Nothing to letter on this render" };
-                let approve_why = if !on_render { no_render } else if approve.is_none() { "Leave Place lettering to approve the render itself" } else if approved { "Reopen this page for review" } else { "Approve this exact render and make it preferred" };
+                let approve_why = if !on_render { no_render } else if approve.is_none() { "Approve the page from the Page tab" } else if approved { "Reopen this page for review" } else { "Approve this exact render and make it preferred" };
                 rsx! {
                     div { class: "comic-step comic-art-step",
                         span { class: "comic-step-number", "1" }
@@ -1980,9 +1974,9 @@ fn ComicGenerateFooter(
                             "SFX"
                         }
                         if art_only {
-                            span { class: "comic-step-hint", "Art only: lettering is saved for step 2." }
+                            span { class: "comic-step-hint", "Art only: the words are kept for the Lettering tab." }
                         } else if !art_text || !art_sfx {
-                            span { class: "comic-step-hint", "Unchecked lettering is saved for step 2." }
+                            span { class: "comic-step-hint", "Unchecked words are kept for the Lettering tab." }
                         }
                     }
                     }
@@ -2247,10 +2241,26 @@ fn ComicStage(
                 if image.is_some() {
                     crate::comic_edit::EditOptions { edit: edit_tab }
                 } else {
-                    p { class: "comic-hint", "Edit needs page art. Generate or import art in Render first." }
+                    p { class: "comic-hint", "Edit needs page art. Generate or import art in the Page tab first." }
                 }
             }
-            if !show_render && !lettering_preview() {
+            if !lettering_preview() && !edit_view() {
+                div { class: "comic-row comic-page-tools",
+                    div { class: "comic-view-toggle comic-frames-art", role: "group", aria_label: "Show the page as",
+                        button { id: "comicFramesBtn", class: "control-btn", aria_pressed: "{!show_render}",
+                            title: "The panel frames, to draw and split them",
+                            onclick: move |_| render_view.set(Some(false)), "Frames" }
+                        button { id: "comicArtBtn", class: "control-btn", aria_pressed: "{show_render}",
+                            disabled: chosen.is_none(),
+                            title: if chosen.is_some() { "The chosen render, to see the art before lettering" } else { "No art yet: Generate page first" },
+                            onclick: move |_| render_view.set(Some(true)), "Art" }
+                    }
+                    if show_render {
+                        span { class: "comic-hint", "Switch to Frames to change the panels." }
+                    }
+                }
+            }
+            if !show_render && !lettering_preview() && !edit_view() {
                 div { class: "comic-row",
                     button {
                         id: "comicAddPanelBtn",
@@ -2530,7 +2540,8 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let mut grab = use_signal(|| None::<Grab>);
     let name = use_signal(|| page.peek().layout.name.clone());
     let sheet: Signal<Option<std::rc::Rc<MountedData>>> = use_signal(|| None);
-    let mut inspector = use_signal(|| Inspector::Page);
+    // No inspector tabs any more: panel picking on the art is always on.
+    let inspector = use_signal(|| Inspector::Panel);
     // The Page tab's folded sections that are open: layout, look, cast, chapter.
     let folds = use_signal(|| [crate::ui::test_open("comic-open"); 4]);
     let mut render_view = use_signal(|| None::<bool>);
@@ -2543,7 +2554,6 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     // The Edit tab: select part of a take and change it.
     let edit_view = use_signal(|| false);
     // Edit hides the inspector to give the page room; this brings it back.
-    let edit_inspector = use_signal(|| false);
     let edit_tab = crate::comic_edit::use_edit_state();
     let mut style_lab = ui.comic_style_lab;
     // The take held on the left while another is looked at beside it.
@@ -2836,7 +2846,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     rsx! {
         div {
             class: format!("comic-pane{}{}", if grab().is_some() { " dragging" } else { "" },
-                if edit_view() && !style_lab() && !final_proof() && !edit_inspector() { " edit-wide" } else { "" }),
+                if edit_view() && !style_lab() && !final_proof() { " edit-wide" } else { "" }),
             "data-comic-view": if style_lab() { "style" } else if final_proof() { "proof" }
                 else if lettering_preview() { "lettering" } else if show_render { "render" } else { "layout" },
             onmousemove: move |e: MouseEvent| {
@@ -2913,7 +2923,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
             }
             section { class: if style_lab() { "comic-workspace in-style-lab" } else { "comic-workspace" }, aria_label: "Comic canvas",
                 ComicHeader {
-                    store, style_lab, final_proof, edit_view, edit_inspector,
+                    store, style_lab, final_proof, edit_view,
                     current: current.clone(), show_render, image: image.clone(),
                     edit_selection: edit_tab.selection,
                 }
@@ -2954,27 +2964,25 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
             }
             aside { class: "comic-inspector", aria_label: "Comic inspector",
                 div { class: "pw-split", "data-split": "inspector", title: "Drag to resize the inspector, or to the right to shut it; double-click for its usual width" }
-                div { class: "comic-inspector-tabs", role: "group", aria_label: "Inspector sections",
-                    for (tab, label) in [(Inspector::Page, "Page"), (Inspector::Panel, "Panel"), (Inspector::Output, "Output")] {
-                        button { key: "{label}", class: "control-btn", aria_pressed: "{inspector() == tab}",
-                            onclick: move |_| inspector.set(tab), "{label}" }
-                    }
-                }
-                div { class: if inspector() == Inspector::Page { "comic-inspector-body page-active" } else { "comic-inspector-body" },
+                // Each step shows only its own: Page has the page, the panel
+                // and its words, and what was sent; Lettering has the
+                // page's lettering and the piece chosen.
+                div { class: if lettering_preview() { "comic-inspector-body" } else { "comic-inspector-body page-active" },
                     div { class: "comic-inspector-detail",
-                    if inspector() == Inspector::Panel {
-                        ComicPanelTab {
-                            store, lettering_stage: lettering_stage.clone(), order: order.clone(), sel, places: places.clone(),
-                            active_panel: active_panel.clone(), proof_editable: proof.is_some_and(|p| p.editable), custom_styles,
-                        }
-                    } else if inspector() == Inspector::Page {
+                    if !lettering_preview() {
                         ComicPageTab {
                             store, project, layouts, folds, layout: layout.clone(), listed: listed.clone(), edited, can_delete,
                             cast: cast.clone(), cast_choices: cast_choices.clone(), other_choices: other_choices.clone(),
                             cast_folders: cast_folders.clone(), cast_summary: cast_summary.clone(), look_summary: look_summary.clone(),
                             no_people, relation: relation.clone(),
                         }
-                    } else {
+                    }
+                    ComicPanelTab {
+                        store, lettering_stage: lettering_stage.clone(), order: order.clone(), sel, places: places.clone(),
+                        active_panel: active_panel.clone(), proof_editable: proof.is_some_and(|p| p.editable), custom_styles,
+                    }
+                    details { class: "comic-card comic-prompt-sent",
+                        summary { if lettering_preview() { "Lettering prompt sent" } else { "Prompt sent" } }
                         ComicOutputTab {
                             store, people, mode, prompt: prompt.clone(), prompt_meta: prompt_meta.clone(), can_output, edit: edit.clone(),
                         }
@@ -3405,14 +3413,23 @@ fn ComicPromptDetails(title: &'static str, text: String) -> Element {
 
 #[component]
 fn ComicLettering(mut page: Signal<Page>, panel: usize, number: usize, active: Option<usize>, pin: bool,
-    scope: Memo<std::path::PathBuf>, custom_styles: Signal<Vec<comic_styles::Preset>>, save: EventHandler<()>) -> Element {
-    let rows = page.read().lettering(panel).to_vec();
+    scope: Memo<std::path::PathBuf>, custom_styles: Signal<Vec<comic_styles::Preset>>, save: EventHandler<()>,
+    /// Page: what the panel says, kind and words only; placing and styling
+    /// are Lettering's.
+    #[props(default)] words_only: bool,
+    /// Lettering: only the piece chosen on the page or in the list.
+    #[props(default)] only_active: bool,
+) -> Element {
+    let all_rows = page.read().lettering(panel).to_vec();
+    let has_text = all_rows.iter().any(|row| !row.text.trim().is_empty());
+    let rows: Vec<(usize, Lettering)> = all_rows.into_iter().enumerate()
+        .filter(|(index, _)| !only_active || active == Some(*index)).collect();
     let has_edit = use_context::<Ui>().gen.read().lettering.is_some();
     rsx! {
         section { class: "comic-lettering", aria_label: "Panel {number} lettering",
             div { class: "comic-row comic-lettering-head",
-                h4 { "Lettering" }
-                if pin && rows.iter().any(|row| !row.text.trim().is_empty()) {
+                h4 { if words_only { "Words" } else if only_active { "Chosen piece · panel {number}" } else { "Lettering" } }
+                if pin && has_text {
                     button {
                         id: "comicPinLettering",
                         class: "control-btn",
@@ -3424,8 +3441,13 @@ fn ComicLettering(mut page: Signal<Page>, panel: usize, number: usize, active: O
                     }
                 }
             }
-            p { class: "comic-hint comic-lettering-where", "What this panel says. Place it on the art in the Lettering tab." }
-            for (index, row) in rows.into_iter().enumerate() {
+            if words_only {
+                p { class: "comic-hint comic-lettering-where", "What this panel says. Place and style it in the Lettering tab." }
+            }
+            if only_active && rows.is_empty() {
+                p { class: "comic-hint", "Click a piece of lettering on the page or in the list to change it." }
+            }
+            for (index, row) in rows.into_iter() {
                 div { key: "{index}",
                     class: if active == Some(index) { "comic-lettering-row proof-selected" } else { "comic-lettering-row" },
                     "data-lettering-row": "{panel}-{index}",
@@ -3484,6 +3506,7 @@ fn ComicLettering(mut page: Signal<Page>, panel: usize, number: usize, active: O
                             save.call(());
                         },
                     }
+                    if !words_only {
                     if row.kind.has_tail() {
                         if pin && !row.text.trim().is_empty() && row.style.shape != "plain" && row.style.tail_style != "none" {
                             button {
@@ -3579,17 +3602,19 @@ fn ComicLettering(mut page: Signal<Page>, panel: usize, number: usize, active: O
                         }
                         }
                     }
+                    }
                 }
             }
-            button {
+            // In Lettering the tools beside the page add new pieces.
+            if !only_active { button {
                 class: "control-btn comic-add-lettering",
                 aria_label: "Add lettering to panel {number}",
                 onclick: move |_| {
                     page.write().edit_lettering(panel, |rows| rows.push(Lettering::default()));
                     save.call(());
                 },
-                "Add lettering"
-            }
+                if words_only { "Add words" } else { "Add lettering" }
+            } }
         }
     }
 }

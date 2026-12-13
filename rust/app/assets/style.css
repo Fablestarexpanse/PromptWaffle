@@ -8794,7 +8794,8 @@ button.comic-page-entry:hover,
 }
 .comic-inspector {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  /* The step's own panel, then its run controls (no sub-tabs row now). */
+  grid-template-rows: minmax(0, 1fr) auto;
   border-left: 1px solid var(--border-subtle);
   container-type: inline-size;
 }
@@ -10450,7 +10451,6 @@ button.comic-page-entry:hover,
 @media (max-width: 760px) {
   .comic-style-lab { grid-template-columns: minmax(0, 1fr) minmax(0, 48%); }
 }
-.comic-pane[data-comic-view="layout"] .comic-generate,
 .comic-pane[data-comic-view="layout"] .comic-renders,
 .comic-pane[data-comic-view="lettering"] .comic-art-step,
 .comic-pane[data-comic-view="lettering"] .comic-run-settings,
@@ -11331,3 +11331,17 @@ button.comic-page-entry:hover,
 .lora-chosen-text { display: flex; flex-direction: column; min-width: 0; }
 .lora-chosen-text strong { font-size: 0.82rem; overflow-wrap: anywhere; }
 .lora-chosen-text small { color: var(--text-muted); font-size: 0.7rem; }
+
+/* Comic steps: the tabs are the steps, so the footer's numbers go, and
+   the Page step (Frames or Art) keeps lettering for the Lettering tab. */
+.comic-step-number { display: none; }
+.comic-pane[data-comic-view="layout"] .comic-letter-step,
+.comic-pane[data-comic-view="layout"] .comic-letter-path,
+.comic-pane[data-comic-view="render"] .comic-letter-step,
+.comic-pane[data-comic-view="render"] .comic-letter-path,
+.comic-pane[data-comic-view="layout"] .comic-model-lettering,
+.comic-pane[data-comic-view="layout"] #comicApplyLetteringBtn { display: none; }
+.comic-page-tools { align-items: center; gap: 10px; }
+.comic-prompt-sent { margin-top: 8px; }
+.comic-prompt-sent > summary { cursor: pointer; font-weight: 600; color: var(--text-secondary); padding: 4px 0; }
+.comic-prompt-sent[open] > summary { margin-bottom: 6px; }

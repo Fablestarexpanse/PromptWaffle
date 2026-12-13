@@ -110,8 +110,15 @@ window.__pwKeys = e => {
       else if (e.ctrlKey && !e.shiftKey && (e.key === 'd' || e.key === 'D') && !writing) hit = document.getElementById('comicDuplicatePageBtn');
       else if (e.altKey && !writing && (e.key === 'PageUp' || e.key === 'PageDown')) hit = document.getElementById(e.key === 'PageUp' ? 'comicPageEarlier' : 'comicPageLater');
       else if (plain && (e.key === 'PageUp' || e.key === 'PageDown')) hit = turn(e.key === 'PageUp' ? -1 : 1);
-      else if (plain && (e.key === 'l' || e.key === 'L')) hit = document.getElementById('comicLayoutViewBtn');
-      else if (plain && (e.key === 'r' || e.key === 'R')) hit = document.getElementById('comicRenderViewBtn');
+      else if (plain && /^[lLrR]$/.test(e.key)) {
+        // L and R: the Page tab, as its frames or as its art.
+        e.preventDefault();
+        const page = document.getElementById('comicPageViewBtn');
+        if (page?.getAttribute('aria-pressed') === 'false') page.click();
+        const which = /[lL]/.test(e.key) ? 'comicFramesBtn' : 'comicArtBtn';
+        setTimeout(() => { const b = document.getElementById(which); if (b && !b.disabled) b.click(); }, 60);
+        return;
+      }
       else if (plain && (e.key === 'p' || e.key === 'P')) hit = document.getElementById('comicFinalProofBtn');
       else if (plain && e.key === 'Delete') hit = document.getElementById('comicRemovePanelBtn');
       if (hit && hit.getClientRects().length) {
@@ -224,8 +231,7 @@ pub fn Tutorial(shown: bool) -> Element {
             let tab = if comic {
                 match i {
                     2 => "comicStyleLabBtn",
-                    3 | 4 => "comicLayoutViewBtn",
-                    5 | 6 | 8 => "comicRenderViewBtn",
+                    3..=6 | 8 => "comicPageViewBtn",
                     7 => "comicLetteringPreviewBtn",
                     _ => "",
                 }
@@ -391,10 +397,10 @@ fn steps(ui: Ui) -> usize {
 
 /// Open the Comic view's tour at step 1 and save that it has been shown: the
 /// first time the view is shown, from Comic > Take the tour, and on Restart
-/// tour while the Comic view is open. Its steps point at the Layout view and the Page tab, so it opens both.
+/// tour while the Comic view is open. Its steps start in the Page tab, so it opens it.
 pub fn start_comic(mut ui: Ui) {
     let (mut step, mut comic) = (ui.tour, ui.tour_comic);
-    document::eval("document.querySelector('.comic-inspector-tabs button')?.click(); document.getElementById('comicLayoutViewBtn')?.click();");
+    document::eval("document.getElementById('comicPageViewBtn')?.click();");
     comic.set(true);
     step.set(Some(0));
     let data = ui.data.peek().clone();
@@ -444,12 +450,12 @@ const COMIC_STEPS: [(&str, &str); 10] = [
     ("A comic is a set of pages", "The list above this button switches between your comics. The Comic menu starts a new one, imports a script or finished pages, exports the book, and holds the trash."),
     ("Pages", "These buttons add, duplicate, move and delete a page; the list under them opens one. Page Up and Page Down turn the page."),
     ("Find the look", "Style Lab keeps test images and their workflow settings together. Choose a test and apply its setup when you are ready to render pages."),
-    ("Lay out the panels", "In Layout the page is its panels, numbered in reading order. Click a panel to select it and drag its edges to resize it; Add panel and the Split buttons are above. Ready-made layouts are on the right."),
-    ("Say what is on the page", "Page holds the format, the layout, the comic's style, the scene and the cast. Panel holds the selected panel's shot and its dialogue, captions and SFX. Output shows the prompt that will be sent."),
-    ("Step 1: the art", "Generate page sends the page to your ComfyUI and keeps the picture as a render. Under Prompt and run, Prose describes the page in words and Moss layout sends the panel boxes too. Comic ▸ Generate all pages does every page that has no render yet."),
+    ("Lay out the panels", "Page is where a page is made. Frames shows its panels, numbered in reading order: click one to select it and drag its edges to resize it; Add panel and the Split buttons are above. Art shows the picture made from it."),
+    ("Say what is on the page", "On the right: the page's format and layout, look, cast and chapter, then the chosen panel's shot and its words. Prompt sent, folded at the foot, shows what went to ComfyUI."),
+    ("The art", "Generate page sends the page to your ComfyUI and keeps the picture as a render. Under Prompt and run, Prose describes the page in words and Moss layout sends the panel boxes too. Comic ▸ Generate all pages does every page that has no render yet."),
     ("Every run is kept", "Each render of the page stays in this strip. Click one to look at it, and Compare puts two side by side."),
-    ("Step 2: the lettering", "Lettering puts the balloons, captions and SFX on the art for you to move and style; Draw as placed makes them part of the picture. Letter with model has an image model redraw them as comic lettering."),
-    ("Step 3: approve", "Approve page marks the open render as the one that goes in the book. The count over the pages list says how many pages are approved."),
+    ("The lettering", "The Lettering tab puts the balloons, captions and SFX on the art for you to move and style; Draw as placed makes them part of the picture. Letter with model has an image model redraw them as comic lettering."),
+    ("Approve", "Approve page marks the open render as the one that goes in the book. The count over the pages list says how many pages are approved."),
     ("Read it as a book", "Final proof shows every page in order. Drag pages to reorder them, fill in the book details, and export an EPUB, CBZ, PDF or image folder."),
 ];
 const COMIC_TARGETS: [&str; 10] = [
@@ -457,7 +463,7 @@ const COMIC_TARGETS: [&str; 10] = [
     ".comic-pages-head",
     "#comicStyleLabBtn",
     "#comicCanvas",
-    ".comic-inspector-tabs",
+    ".comic-inspector",
     "#comicGenerateBtn",
     ".comic-renders",
     "#comicLetteringPreviewBtn",
