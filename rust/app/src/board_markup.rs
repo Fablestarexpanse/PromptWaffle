@@ -126,6 +126,8 @@ pub fn MainContent() -> Element {
                                     }
                                 }
                             }
+                            // Wildcards are for prompts; the Comic view has no use for them.
+                            if !*ui.comic_view.read() {
                             " "
                             div {
                                 class: "control-group",
@@ -141,6 +143,7 @@ pub fn MainContent() -> Element {
                                         span { class: "label-short", "Wildcards" }
                                     }
                                 }
+                            }
                             }
                         }
                     }
