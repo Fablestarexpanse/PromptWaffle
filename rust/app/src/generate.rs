@@ -683,7 +683,10 @@ pub fn generate_comic(mut ui: Ui, data: std::path::PathBuf, page: String, output
 }
 
 /// Generate art for each page in turn, one run at a time. It stops at the
-/// first run that fails, and when the user stops it.
+/// first run that fails, and when the user stops it. Each page is read
+/// again from the library when its turn comes, so changes made to it while
+/// earlier pages were being made are used; a page deleted meanwhile is
+/// passed over.
 pub(crate) fn generate_comic_pages(mut ui: Ui, data: std::path::PathBuf, output: Output, pages: Vec<(pw_core::comic::Page, String)>) {
     if pages.is_empty() || ui.gen.peek().busy() || ui.gen.peek().batch.is_some() {
         return;
@@ -696,11 +699,23 @@ pub(crate) fn generate_comic_pages(mut ui: Ui, data: std::path::PathBuf, output:
                 tokio::time::sleep(Duration::from_millis(400)).await;
             }
         };
-        for (at, (page, prompt)) in pages.into_iter().enumerate() {
+        for (at, (page, _)) in pages.into_iter().enumerate() {
             if ui.gen.peek().batch.is_none() {
                 return;
             }
             ui.gen.write().batch = Some((at + 1, total));
+            let Some(page) = pw_core::comic::pages(&data).into_iter().find(|now| now.id() == page.id()) else {
+                continue;
+            };
+            let style = pw_core::comic::load_comic(&data).style;
+            let people = pw_core::characters::load(&ui.data.peek());
+            let prompt = match page.prompt(output, &style, &people) {
+                Ok(prompt) => prompt,
+                Err(why) => {
+                    ui.gen.write().batch = None;
+                    return say(ui, format!("Stopped at {} ({} of {total}): {why}", page.name, at + 1), true);
+                }
+            };
             generate_comic(ui, data.clone(), page.id().to_string(), output, prompt, page.art_pass(), page.negative_prompt.clone());
             // Not sent at all: the reason is already in the status line.
             let sent = ui.gen.peek().busy();
