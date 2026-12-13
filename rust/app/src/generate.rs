@@ -1499,8 +1499,9 @@ pub fn GeneratePanel() -> Element {
                                 title: "Copy the prompt that made this picture",
                                 aria_label: "Copy the prompt that made this picture",
                                 onclick: move |_| {
-                                    crate::board::write_clipboard(&shot.prompt);
-                                    ui.toast("success", "Prompt copied");
+                                    if crate::board::write_clipboard(&shot.prompt) {
+                                        ui.toast("success", "Prompt copied");
+                                    }
                                 },
                                 Icon { name: "copy" }
                                 "Copy"

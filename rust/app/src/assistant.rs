@@ -1215,8 +1215,9 @@ pub fn AssistantPanel() -> Element {
                                             button {
                                                 class: "generate-btn",
                                                 onclick: move |_| {
-                                                    crate::board::write_clipboard(&script);
-                                                    ui.toast("success", "Copied to clipboard");
+                                                    if crate::board::write_clipboard(&script) {
+                                                        ui.toast("success", "Copied to clipboard");
+                                                    }
                                                 },
                                                 "Copy"
                                             }

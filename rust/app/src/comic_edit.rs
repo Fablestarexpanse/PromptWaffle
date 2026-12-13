@@ -1622,7 +1622,7 @@ async fn run_graph(address: &str, workflow: Value, edit: EditState) -> Result<Ve
     let picture = images.into_iter().next().ok_or("ComfyUI finished but saved no picture.")?;
     let a = address.to_string();
     blocking(move || {
-        let mut r = crate::generate::agent().get(&comfy::view_url(&a, &picture)).call().map_err(|e| e.to_string())?;
+        let mut r = crate::generate::picture_agent().get(&comfy::view_url(&a, &picture)).call().map_err(|e| e.to_string())?;
         r.body_mut().with_config().limit(64 * 1024 * 1024).read_to_vec().map_err(|e| e.to_string())
     }).await
 }
@@ -1991,12 +1991,17 @@ fn add_workflow(ui: Ui, mut edit: EditState) {
     // "Add…" is an action, not a choice: show the current choice again.
     document::eval(r#"const s = document.getElementById("editModel"); const o = [...s.options].find(o => o.defaultSelected); if (o) s.value = o.value;"#);
     spawn(async move {
-        let got = blocking(move || crate::generate::get_json(&address, "/history?max_items=1")).await;
+        let a = address.clone();
+        let got = blocking(move || crate::generate::get_json(&a, "/history?max_items=1")).await;
         let nodes = match got.map(|h| comfy::workflow_from_history(&h)) {
             Ok(Some(n)) => n,
             Ok(None) => return edit.status.set(Some(("ComfyUI has no finished run yet. Run your edit workflow once in ComfyUI, then add it.".into(), true))),
             Err(e) => return edit.status.set(Some((e, true))),
         };
+        // A workflow with paid partner nodes costs money each run: refused.
+        if let Err(why) = crate::generate::refuse_paid_nodes(address, nodes.clone()).await {
+            return edit.status.set(Some((why, true)));
+        }
         let id = format!("{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis()));
         let wf = comfy::EditWorkflow { id: id.clone(), name: comfy::edit_workflow_name(&nodes), nodes };
         let why = wf.problem().or(wf.prompt_target().is_none().then_some("It has no text input for the prompt."));
