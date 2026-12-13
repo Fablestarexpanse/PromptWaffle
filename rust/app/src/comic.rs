@@ -527,7 +527,16 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
         if let Err(e) = comic::save_page(&data, &page.peek()) {
             return ui.toast("error", format!("The page could not be saved: {e}"));
         }
-        let made = comic::new_page(&data, &page.peek());
+        let made = comic::new_page(&data, &page.peek()).and_then(|made| {
+            // At the end of the comic, even when it takes a number freed
+            // by a deleted page ("Page 3" after Page 5).
+            let last = comic::pages(&data).len().saturating_sub(1);
+            if let Some(order) = comic::placed_order(&data, &made.name, last)? {
+                shared.write().order = order;
+                save_shared();
+            }
+            Ok(made)
+        });
         match made {
             Ok(p) => open(p),
             Err(e) => ui.toast("error", format!("The page was not made: {e}")),
