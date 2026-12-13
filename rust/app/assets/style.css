@@ -11417,3 +11417,8 @@ button.comic-page-entry:hover,
 .comic-edit-edge { display: inline-flex; align-items: center; gap: 6px; font-size: .8rem; color: var(--text-secondary); }
 .comic-edit-edge input { width: 110px; accent-color: #a78bfa; }
 .comic-edit-edge-value { min-width: 46px; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.comic-edit-reel-move { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+.comic-edit-reel-move .comic-edit-reel { pointer-events: auto; }
+.comic-edit-reel-grip { flex: none; display: grid; place-items: center; width: 18px; height: 40px; color: var(--text-muted); cursor: grab; touch-action: none; }
+.comic-edit-reel-grip:hover { color: var(--text-primary); }
+.comic-edit-reel-grip:active { cursor: grabbing; }

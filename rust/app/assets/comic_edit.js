@@ -668,6 +668,43 @@ function startComicEdit(layer, plan) {
         else layer.editCommand(t.dataset.editCmd);
         t.closest("details")?.removeAttribute("open");
       });
+      // The answers strip: dragged by its grip, and always kept inside the
+      // part of the page view that is on screen.
+      const keepIn = reel => {
+        const move = reel.parentElement;
+        let view = move.parentElement;
+        while (view && view !== document.body && getComputedStyle(view).overflow === "visible") view = view.parentElement;
+        const v = (view || document.body).getBoundingClientRect(), r = reel.getBoundingClientRect();
+        const [dx, dy] = (move.dataset.shift || "0,0").split(",").map(Number);
+        const nx = dx + Math.max(0, v.left + 6 - r.left) - Math.max(0, r.right - v.right + 6);
+        const ny = dy + Math.max(0, v.top + 6 - r.top) - Math.max(0, r.bottom - v.bottom + 6);
+        if (nx !== dx || ny !== dy) { move.dataset.shift = `${nx},${ny}`; move.style.translate = `${nx}px ${ny}px`; }
+      };
+      new MutationObserver(() => document.querySelectorAll(".comic-edit-reel").forEach(keepIn))
+        .observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "class"] });
+      document.addEventListener("pointerdown", e => {
+        const grip = e.target.closest(".comic-edit-reel-grip");
+        if (grip) {
+          e.preventDefault();
+          const move = grip.closest(".comic-edit-reel-move"), reel = grip.parentElement;
+          const [dx, dy] = (move.dataset.shift || "0,0").split(",").map(Number), sx = e.clientX, sy = e.clientY;
+          const drag = m => { move.dataset.shift = `${dx + m.clientX - sx},${dy + m.clientY - sy}`; move.style.translate = `${dx + m.clientX - sx}px ${dy + m.clientY - sy}px`; keepIn(reel); };
+          const stop = () => { removeEventListener("pointermove", drag); removeEventListener("pointerup", stop); };
+          addEventListener("pointermove", drag); addEventListener("pointerup", stop);
+          return;
+        }
+        // A slider, box or button in a layer row works as itself: the row
+        // is not dragged to a new place while one is held.
+        const row = e.target.closest(".comic-edit-layer[draggable='true']");
+        if (row && e.target.closest("input, select, textarea, button")) {
+          row.draggable = false;
+          addEventListener("pointerup", () => { row.draggable = true; }, { once: true });
+        }
+      }, true);
+      document.addEventListener("dblclick", e => {
+        const move = e.target.closest(".comic-edit-reel-grip")?.closest(".comic-edit-reel-move");
+        if (move) { move.dataset.shift = "0,0"; move.style.translate = ""; keepIn(move.firstElementChild); }
+      });
       document.addEventListener("input", e => {
         if (e.target.id === "editEdge" && layer.isConnected) layer.editEdge(parseInt(e.target.value, 10) || 0);
       });
