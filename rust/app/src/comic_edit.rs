@@ -140,7 +140,7 @@ fn workflow_apart(model: Model, file: &mut Option<String>, workflow: &mut Option
 /// How hard a Detail pass redraws. At 25% the test face and cat stayed
 /// themselves with finer ink; at 40% the face's expression changed.
 const DETAIL_STRENGTH: f64 = 0.25;
-/// Said to Krea 2 on a Detail pass; the user's words go in front.
+/// Said to the redraw model on a Detail pass; the user's words go in front.
 const DETAIL_WORDS: &str = "comic book art, clean black ink lines, sharp detail";
 
 /// What Ideogram is told on a Remove. Krea 2 was tried first (2026-12-12,
@@ -156,7 +156,7 @@ fn remove_instruction(words: &str) -> String {
 /// Live's strength to start with, in percent: enough to turn a rough
 /// stroke into drawing, little enough to keep where it was put.
 const LIVE_STRENGTH: f64 = 60.0;
-/// Said to Krea 2 on a Live run with no prompt.
+/// Said to the redraw model on a Live run with no prompt.
 const LIVE_WORDS: &str = "comic book art, clean black ink lines, flat colours";
 
 /// Extend: which sides get the room, and how much smaller what is there
@@ -174,7 +174,7 @@ impl Default for Extend {
     fn default() -> Self { Extend { left: false, right: false, top: false, bottom: false, amount: 0.2 } }
 }
 
-/// Said to Krea 2 on an Extend with no prompt.
+/// Said to the redraw model on an Extend with no prompt.
 /// Said after the prompt too: without "no frame" Krea 2 drew a border
 /// round the smaller picture.
 const EXTEND_WORDS: &str = "one single continuous illustration, the same scene seen wider, the background continues to the edges, same art style and colours, no panels, no frame, no border, no text, no new people";
@@ -917,8 +917,8 @@ pub fn run_fix(ui: Ui, edit: EditState) {
     start_fix(ui, edit, Kind::Fix)
 }
 
-/// Make what is in the selection's box smaller and let Krea 2 draw the
-/// room round it: show more of the scene in a panel.
+/// Make what is in the selection's box smaller and let the redraw model
+/// picked draw the room round it: show more of the scene in a panel.
 pub fn run_extend(ui: Ui, edit: EditState) {
     let extend = *edit.extend.peek();
     start_fix(ui, edit, Kind::Extend(extend))
@@ -943,14 +943,16 @@ fn run_live(ui: Ui, mut edit: EditState, place: [f64; 4]) {
     start_fix(ui, edit, Kind::Live(last.map_or(place, |p| join(p, place))))
 }
 
-/// Take the selected thing out and draw what is behind it, with Ideogram
-/// 4.6. The prompt is optional: it names what to take out.
+/// Take the selected thing out and draw what is behind it, with the
+/// instruction model picked last. The prompt is optional: it names what to
+/// take out.
 pub fn run_remove(ui: Ui, edit: EditState) {
     start_fix(ui, edit, Kind::Remove)
 }
 
 /// Draw the selected part again at four times the size and put it back:
-/// finer lines and sharper eyes, same drawing. Always Krea 2, at 25%.
+/// finer lines and sharper eyes, same drawing. With the redraw model
+/// picked, at 25%.
 pub fn run_detail(ui: Ui, edit: EditState) {
     start_fix(ui, edit, Kind::Detail)
 }
@@ -1908,7 +1910,7 @@ pub fn EditOptions(edit: EditState) -> Element {
                 input { id: "editColour", class: "comic-edit-colour", r#type: "color", value: "#1a1a1a" }
             }
             label { class: "comic-edit-check comic-edit-opt-paint",
-                title: "Live: each time you let go of a paint stroke, Krea 2 draws the area round it again from the Fix prompt (or as plain comic art with none). The answer waits on the page; Enter keeps it, and the next stroke's answer replaces it.",
+                title: "Live: each time you let go of a paint stroke, the redraw model picked in the Model list draws the area round it again from the Fix prompt (or as plain comic art with none). The answer waits on the page; Enter keeps it, and the next stroke's answer replaces it.",
                 input { id: "editLive", r#type: "checkbox" }
                 "Live"
             }
@@ -2205,7 +2207,7 @@ pub fn EditFix(edit: EditState) -> Element {
                     button {
                         id: "editDetailBtn", r#type: "button", class: "control-btn",
                         disabled: !selected,
-                        title: "Draw the selected part again at four times the size, for finer lines and sharper eyes; the drawing stays the same. Uses Krea 2 at 25%; the prompt is optional (say what it is, like \"a woman's face\").",
+                        title: "Draw the selected part again at four times the size, for finer lines and sharper eyes; the drawing stays the same. Uses the redraw model picked in the Model list, at 25%; the prompt is optional (say what it is, like \"a woman's face\").",
                         onclick: move |_| run_detail(ui, edit),
                         "Detail"
                     }
@@ -2219,7 +2221,7 @@ pub fn EditFix(edit: EditState) -> Element {
                     button {
                         id: "editExtendBtn", r#type: "button", class: "control-btn",
                         disabled: !selected,
-                        title: "Show more of the scene: what is in the selection's box is made smaller and Krea 2 draws the room round it. Select a panel with the Panel tool (F) to do it inside its frame; Ctrl+A for a one-picture page. Which sides and how much are under the gear; the prompt is optional (naming the place helps).",
+                        title: "Show more of the scene: what is in the selection's box is made smaller and the redraw model picked in the Model list draws the room round it. Select a panel with the Panel tool (F) to do it inside its frame; Ctrl+A for a one-picture page. Which sides and how much are under the gear; the prompt is optional (naming the place helps).",
                         onclick: move |_| run_extend(ui, edit),
                         "Extend"
                     }
