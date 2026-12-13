@@ -286,6 +286,15 @@ fn the_book_is_bundled_in_every_format_with_its_details() {
     let folder = out.path().join("pages");
     comic_book::export(&scope, "Working title", &folder, Format::Folder).unwrap();
     assert!(folder.join("0001.png").is_file() && folder.join("0002.png").is_file());
+    // A shorter export again: the earlier export's last page does not stay.
+    std::fs::write(folder.join("0003.png"), "from a longer export").unwrap();
+    assert_eq!(comic_book::export(&scope, "Working title", &folder, Format::Folder).unwrap(), 2);
+    assert!(folder.join("0002.png").is_file() && !folder.join("0003.png").exists());
+    assert!(!out.path().join("pages.part").exists());
+    // A folder holding anything else is refused and left alone.
+    std::fs::write(folder.join("notes.txt"), "mine").unwrap();
+    assert!(comic_book::export(&scope, "Working title", &folder, Format::Folder).is_err());
+    assert!(folder.join("notes.txt").is_file() && folder.join("0001.png").is_file());
 
     // With no title of its own the book takes the comic's.
     shared.book.title.clear();

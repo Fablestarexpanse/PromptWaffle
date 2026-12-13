@@ -113,19 +113,15 @@ pub fn export(data: &Path, title: &str, destination: &Path, format: Format) -> i
         book.title = title.to_owned();
     }
     let pages = art(data)?;
+    let mut name = destination.file_name().unwrap_or_default().to_owned();
+    name.push(".part");
+    let part = destination.with_file_name(name);
     if format == Format::Folder {
-        fs::create_dir_all(destination)?;
-        for (index, page) in pages.iter().enumerate() {
-            fs::copy(&page.path, destination.join(format!("{:04}.{}", index + 1, page.extension)))?;
-        }
-        return Ok(pages.len());
+        return folder(&pages, destination, &part);
     }
     // The save dialog has already asked before replacing a file. Written
     // beside the destination and renamed, so a failed export leaves the old
     // file as it was.
-    let mut name = destination.file_name().unwrap_or_default().to_owned();
-    name.push(".part");
-    let part = destination.with_file_name(name);
     let result = (|| {
         let file = File::create(&part)?;
         match format {
@@ -140,6 +136,41 @@ pub fn export(data: &Path, title: &str, destination: &Path, format: Format) -> i
         let _ = fs::remove_file(&part);
     }
     result.map(|()| pages.len())
+}
+
+/// The pictures in a fresh folder, swapped in for `destination` once all are
+/// written: a shorter export never leaves an earlier one's last pages behind.
+/// A folder that holds anything but an earlier export's pictures is refused.
+fn folder(pages: &[Art], destination: &Path, part: &Path) -> io::Result<usize> {
+    let ours = |entry: &fs::DirEntry| {
+        let name = entry.file_name().to_string_lossy().to_lowercase();
+        let (stem, extension) = name.split_once('.').unwrap_or((&name, ""));
+        entry.path().is_file() && stem.len() == 4 && stem.bytes().all(|b| b.is_ascii_digit())
+            && ["png", "jpg", "jpeg", "webp", "gif", "bmp"].contains(&extension)
+    };
+    if destination.exists() && !fs::read_dir(destination)?.flatten().all(|entry| ours(&entry)) {
+        return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!(
+            "{} already holds other files. Choose another place, or move them out first.", destination.display())));
+    }
+    let _ = fs::remove_dir_all(part);
+    let written = (|| {
+        fs::create_dir_all(part)?;
+        for (index, page) in pages.iter().enumerate() {
+            fs::copy(&page.path, part.join(format!("{:04}.{}", index + 1, page.extension)))?;
+        }
+        Ok(())
+    })();
+    if let Err(error) = written {
+        let _ = fs::remove_dir_all(part);
+        return Err(error);
+    }
+    // From here the new pictures are whole in the ".part" folder, which is
+    // left in place if the swap fails.
+    if destination.exists() {
+        fs::remove_dir_all(destination)?;
+    }
+    fs::rename(part, destination)?;
+    Ok(pages.len())
 }
 
 fn xml(text: &str) -> String {

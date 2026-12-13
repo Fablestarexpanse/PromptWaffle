@@ -276,6 +276,6 @@ The two arrows beside **Layout** and **Render** undo and redo changes to the ope
   - **EPUB**: a fixed-layout e-book, one page a screen, for e-readers, phones and tablets.
   - **CBZ**: a comic archive with a `ComicInfo.xml`, so reader apps show the details.
   - **PDF**: one page a sheet at 300 to the inch. Pictures are stored as high-quality JPEG to keep the file small.
-  - **Image folder**: numbered pictures in a folder named after the book, made inside the folder you pick.
+  - **Image folder**: numbered pictures in a folder named after the book, made inside the folder you pick. Exporting again replaces the pictures from last time. If that folder holds any other files, the export stops and leaves them alone.
 
 A page that is not approved is exported all the same, and the view says which ones are not. A page with no picture at all stops the export and is named. The **Export draft** and **Export approved** entries in the Comic menu still make a plain CBZ.
