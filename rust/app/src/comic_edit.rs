@@ -584,7 +584,9 @@ pub fn run_regions(ui: Ui, mut edit: EditState) {
         }
         edit.prompt.set(typed);
         let failed = edit.status.peek().as_ref().is_some_and(|(_, f)| *f);
-        if !failed {
+        if *edit.cancel.peek() {
+            edit.status.set(Some((format!("Cancelled after {kept} of {} regions.", list.len()), false)));
+        } else if !failed {
             edit.status.set(Some((format!("{kept} of {} {} fixed in {} s, each kept as a layer.", list.len(),
                 if list.len() == 1 { "region" } else { "regions" }, started.elapsed().as_secs()), false)));
         }
