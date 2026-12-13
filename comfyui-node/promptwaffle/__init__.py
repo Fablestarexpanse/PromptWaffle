@@ -50,9 +50,17 @@ class PromptWafflePrompt:
         return (text,)
 
 
-from . import krea2_guide
+NODE_CLASS_MAPPINGS = {"PromptWafflePrompt": PromptWafflePrompt}
+NODE_DISPLAY_NAME_MAPPINGS = {"PromptWafflePrompt": "PromptWaffle Prompt"}
 
-NODE_CLASS_MAPPINGS = {"PromptWafflePrompt": PromptWafflePrompt, **krea2_guide.NODE_CLASS_MAPPINGS}
-NODE_DISPLAY_NAME_MAPPINGS = {"PromptWafflePrompt": "PromptWaffle Prompt", **krea2_guide.NODE_DISPLAY_NAME_MAPPINGS}
+# The guide and depth nodes use parts of ComfyUI that an older ComfyUI may
+# not have; if they cannot load, the prompt node still does.
+try:
+    from . import krea2_guide
+except Exception as error:
+    print(f"[PromptWaffle] The Krea 2 guide and depth nodes could not load, so they are left out: {error}")
+else:
+    NODE_CLASS_MAPPINGS.update(krea2_guide.NODE_CLASS_MAPPINGS)
+    NODE_DISPLAY_NAME_MAPPINGS.update(krea2_guide.NODE_DISPLAY_NAME_MAPPINGS)
 WEB_DIRECTORY = "./web"
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS", "WEB_DIRECTORY"]
