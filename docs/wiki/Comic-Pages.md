@@ -22,7 +22,7 @@ In an exported EPUB the contents list groups the pages under their chapters; pag
 
 Deleting a page, a render, a saved layout or a whole comic moves it to a trash; nothing is removed yet. **Comic ▸ Trash…** lists what is there, newest first. **Put back** returns a thing to where it was: a page comes back with its renders and its place in the order. If something else has taken its name since, rename that first. A render can only go back to a page that exists, so put the page back before its render.
 
-**Empty trash…** asks once more, then removes everything in the list for good. The trash is the folder `comics/trash` in the library (and in each comic's own folder for its pages and renders); it takes disk space until it is emptied, and backups leave it out.
+**Empty trash…** asks once more, then removes everything in the list for good. The trash is the folder `comics/trash` in the library (and in each comic's own folder for its pages and renders); it takes disk space until it is emptied, and backups leave it out. In a comic other than the Original comic, the list also holds the Original comic's deleted pages and renders, marked "Original comic".
 
 ## Reading direction
 
@@ -60,7 +60,7 @@ To keep your own, type a name and press **Save layout**. It joins the list; savi
 
 The comic picker opens a separate set of pages and render histories for each project. Use **New comic** to create another one. Existing libraries appear under **Original comic**. The active project is remembered when the app closes.
 
-The **Pages** list on the left shows a render for each page. **New page** copies the layout, characters, their notes, the relationship line, and the art-pass switches. It starts with empty panel text and lettering. **Duplicate page**, beside it, copies everything on the page (layout, shots, lettering, cast and art direction) except its renders, approval and note, and places the copy straight after it. Rename the current page in the **Page** inspector. Use the trash button beside **New page** to delete the selected page. The confirmation names the page and explains that its saved renders will be removed. The next page opens after deletion, or the preceding page if you removed the last one.
+The **Pages** list on the left shows a render for each page. **New page** copies the layout, characters, their notes, the relationship line, and the art-pass switches. It starts with empty panel text and lettering. **Duplicate page**, beside it, copies everything on the page (layout, shots, lettering, cast and art direction) except its renders, approval and note, and places the copy straight after it. Rename the current page in the **Page** inspector. Use the trash button beside **New page** to delete the selected page. The confirmation names the page; the page and its saved renders go to the comic's trash (**Comic ▸ Trash**), where **Put back** restores them. The next page opens after deletion, or the preceding page if you removed the last one.
 
 ### Import a script
 
@@ -100,7 +100,7 @@ The repository has a skill, [`skills/promptwaffle-comic-script/SKILL.md`](https:
 
 Open **Style Lab** to try a workflow before laying out a page. Pick one in its **Workflow** list: **Ideogram 4.6** or **Moss**, which come with the app (ComfyUI is asked for their models first, and a missing one is named), or the workflow the **Generate** panel has. **Other…** opens the Generate panel to load another; pick **Generate panel’s workflow** afterwards. Picking here does not change the Generate panel’s own workflow. The page list is hidden while Style Lab is open, because tests belong to the whole comic. **Workflow settings** scrolls beside the preview, with test history below the image. Set the test seed and dimensions and edit the settings your workflow exposes, such as checkpoint, steps, CFG, denoise, sampler and scheduler. **Load options from ComfyUI** lists installed LoRAs and supported choices. Select a model branch to add a LoRA and adjust its strengths. Adjacent compatible LoRAs on a single chain can be reordered.
 
-**Generate test** saves the image and its workflow settings in this comic’s test history. Select a thumbnail, then **Restore test setup** to keep experimenting from it, or **Use this setup for the comic** to apply that saved workflow and prompt as the comic’s style. Page renders use the chosen workflow with the dimensions from Layout and the page generation seed controls. A workflow without editable dimensions can make a test image but cannot be applied to the comic. Test images stay separate from page renders and book exports.
+**Generate test** saves the image and its workflow settings in this comic’s test history. Select a thumbnail, then **Restore test setup** to keep experimenting from it, or **Use this setup for the comic** to apply that saved workflow and prompt as the comic’s style. Page renders use the chosen workflow with the dimensions from Layout and the page generation seed controls. A workflow without editable dimensions can make a test image but cannot be applied to the comic. While a Style Lab setup is in use, the workflow chosen in the Generate panel is not used for pages; **Stop using this setup**, beside the workflow name on the **Render** tab, goes back to it. Test images stay separate from page renders and book exports.
 
 The **Assistant** stays beside the comic as you move between tabs. Drag its bottom-left corner to resize it, or use the toolbar button to close it.
 
@@ -278,6 +278,6 @@ The two arrows beside **Layout** and **Render** undo and redo changes to the ope
   - **EPUB**: a fixed-layout e-book, one page a screen, for e-readers, phones and tablets.
   - **CBZ**: a comic archive with a `ComicInfo.xml`, so reader apps show the details.
   - **PDF**: one page a sheet at 300 to the inch. Pictures are stored as high-quality JPEG to keep the file small.
-  - **Image folder**: numbered pictures in a folder named after the book, made inside the folder you pick.
+  - **Image folder**: numbered pictures in a folder named after the book, made inside the folder you pick. Exporting again replaces the pictures from last time. If that folder holds any other files, the export stops and leaves them alone.
 
-A page that is not approved is exported all the same, and the view says which ones are not. A page with no picture at all stops the export and is named. The **Export draft** and **Export approved** entries in the Comic menu still make a plain CBZ.
+A page that is not approved is exported all the same, and the view says which ones are not. A page with no picture at all stops the export and is named. The **Export draft** and **Export approved** entries in the Comic menu make the same CBZ, with the book details; **Export approved** uses each page's approved picture and stops if a page is not approved.

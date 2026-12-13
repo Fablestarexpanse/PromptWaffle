@@ -17,8 +17,12 @@ fn projects_keep_legacy_pages_and_export_preferred_takes_in_page_order() {
     let mut first = comic::load_page(&scope);
     let later = comic::Page::new("Page 10", comic::tiers("Splash", &[1]));
     comic::save_page(&scope, &later).unwrap();
-    let preferred = b"\x89PNG\r\n\x1a\npreferred";
-    let latest = b"\x89PNG\r\n\x1a\nlatest";
+    let picture = |red| {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(4, 6, image::Rgb([red, 30, 30])).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        png.into_inner()
+    };
+    let (preferred, latest) = (&picture(10)[..], &picture(20)[..]);
     let output = library.join("issue.cbz");
     let take = comic::save_render_with_workflow(
         &scope,
@@ -47,7 +51,7 @@ fn projects_keep_legacy_pages_and_export_preferred_takes_in_page_order() {
     .unwrap();
     first.preferred_render = Some(take.id);
     comic::save_page(&scope, &first).unwrap();
-    assert!(projects::export(&scope, &output).is_err());
+    assert!(pw_core::comic_book::export(&scope, "Fablestar", &output, pw_core::comic_book::Format::Cbz).is_err());
     assert!(!output.exists());
     comic::save_render(
         &scope,
@@ -59,12 +63,12 @@ fn projects_keep_legacy_pages_and_export_preferred_takes_in_page_order() {
         latest,
     )
     .unwrap();
-    assert_eq!(projects::export(&scope, &output).unwrap(), 2);
+    assert_eq!(pw_core::comic_book::export(&scope, "Fablestar", &output, pw_core::comic_book::Format::Cbz).unwrap(), 2);
     // The save dialog asks before replacing; the export then replaces.
-    assert_eq!(projects::export(&scope, &output).unwrap(), 2);
+    assert_eq!(pw_core::comic_book::export(&scope, "Fablestar", &output, pw_core::comic_book::Format::Cbz).unwrap(), 2);
     assert!(!output.with_file_name("issue.cbz.part").exists());
     let mut zip = zip::ZipArchive::new(File::open(output).unwrap()).unwrap();
-    for (index, expected) in [preferred.as_slice(), latest.as_slice()]
+    for (index, expected) in [preferred, latest]
         .into_iter()
         .enumerate()
     {
@@ -286,6 +290,15 @@ fn the_book_is_bundled_in_every_format_with_its_details() {
     let folder = out.path().join("pages");
     comic_book::export(&scope, "Working title", &folder, Format::Folder).unwrap();
     assert!(folder.join("0001.png").is_file() && folder.join("0002.png").is_file());
+    // A shorter export again: the earlier export's last page does not stay.
+    std::fs::write(folder.join("0003.png"), "from a longer export").unwrap();
+    assert_eq!(comic_book::export(&scope, "Working title", &folder, Format::Folder).unwrap(), 2);
+    assert!(folder.join("0002.png").is_file() && !folder.join("0003.png").exists());
+    assert!(!out.path().join("pages.part").exists());
+    // A folder holding anything else is refused and left alone.
+    std::fs::write(folder.join("notes.txt"), "mine").unwrap();
+    assert!(comic_book::export(&scope, "Working title", &folder, Format::Folder).is_err());
+    assert!(folder.join("notes.txt").is_file() && folder.join("0001.png").is_file());
 
     // With no title of its own the book takes the comic's.
     shared.book.title.clear();
@@ -451,6 +464,58 @@ fn deleted_pages_renders_layouts_and_comics_wait_in_the_trash() {
     assert_eq!(comic::empty_trash(data).unwrap(), waiting);
     assert!(comic::trash(data).is_empty());
     assert_eq!(comic::empty_trash(data).unwrap(), 0);
+}
+
+#[test]
+fn a_put_back_that_half_fails_leaves_everything_in_the_trash() {
+    let png = [137, 80, 78, 71, 13, 10, 26, 10, 0];
+    let library = tempfile::tempdir().unwrap();
+    let data = library.path();
+    let mut page = comic::load_page(data);
+    page.name = "Page 1".into();
+    comic::save_page(data, &page).unwrap();
+    let render = comic::save_render(data, page.id(), comic::Output::Art, "p", 1, None, &png).unwrap();
+    comic::delete_page(data, "Page 1").unwrap();
+    let item = comic::trash(data).remove(0);
+
+    // The renders cannot go back (a file sits where their folder must be):
+    // the page goes back into the trash too, so Empty trash cannot strand it.
+    std::fs::remove_dir_all(data.join("comics/renders")).unwrap();
+    std::fs::write(data.join("comics/renders"), "in the way").unwrap();
+    assert!(comic::restore(data, &item.id).is_err());
+    assert!(comic::pages(data).is_empty());
+    assert_eq!(comic::trash(data).len(), 1);
+
+    // Once the way is clear, both come back.
+    std::fs::remove_file(data.join("comics/renders")).unwrap();
+    comic::restore(data, &item.id).unwrap();
+    assert_eq!(comic::pages(data).len(), 1);
+    assert!(comic::render_image(data, page.id(), &render.id).is_some());
+    assert!(comic::trash(data).is_empty());
+
+    // A comic whose title was taken while it sat in the trash waits.
+    let id = projects::create(data, "Side story").unwrap();
+    projects::delete(data, &id).unwrap();
+    let other = projects::create(data, "side story").unwrap();
+    let book = comic::trash(data).remove(0);
+    assert_eq!(comic::restore(data, &book.id).unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
+    projects::rename(data, &other, "Another story").unwrap();
+    comic::restore(data, &book.id).unwrap();
+    assert!(projects::data_for(data, &id).is_some());
+}
+
+#[test]
+fn a_rename_whose_old_file_stays_is_refused_and_leaves_one_page() {
+    let library = tempfile::tempdir().unwrap();
+    let data = library.path();
+    let mut page = comic::new_page(data, &comic::load_page(data)).unwrap();
+    // The old file cannot be removed: stand in a folder that will not go.
+    let old = data.join("comics/pages/Page 1.json");
+    std::fs::remove_file(&old).unwrap();
+    std::fs::create_dir_all(old.join("held")).unwrap();
+    assert!(comic::rename_page(data, &mut page, "The kitchen").is_err());
+    assert_eq!(page.name, "Page 1");
+    assert!(!data.join("comics/pages/The kitchen.json").exists());
 }
 
 #[test]

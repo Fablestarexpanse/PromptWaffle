@@ -1620,7 +1620,14 @@ pub fn rename_page(data: &Path, page: &mut Page, name: &str) -> std::io::Result<
     renamed.name = name.to_string();
     save_page(data, &renamed)?;
     if !old.eq_ignore_ascii_case(&new) {
-        let _ = std::fs::remove_file(folder.join(old));
+        // Two files with one page id would let deleting the stale one take
+        // the real page's renders to the trash: take the new file back.
+        if let Err(error) = std::fs::remove_file(folder.join(old)) {
+            if error.kind() != io::ErrorKind::NotFound {
+                let _ = std::fs::remove_file(folder.join(new));
+                return Err(io::Error::new(error.kind(), "The page's old file could not be removed; another program may have it open. Close it and try again."));
+            }
+        }
     }
     *page = renamed;
     Ok(())
@@ -1665,14 +1672,22 @@ pub(crate) fn bin(data: &Path, kind: TrashKind, name: &str, homes: &[String]) ->
     Store::write_json(&folder.join("item.json"), &serde_json::to_value(&entry)?)?;
     for (n, home) in kept.iter().enumerate() {
         if let Err(error) = fs::rename(data.join(home), folder.join(format!("payload{n}"))) {
-            // The first move failing leaves everything where it was.
-            if n == 0 {
+            // Any move failing puts back those already made: the thing is
+            // either all in the trash or all where it was, never split.
+            let back: Vec<(PathBuf, PathBuf)> = (0..n).map(|m| (folder.join(format!("payload{m}")), data.join(&kept[m]))).collect();
+            if undo_moves(&back) {
                 let _ = fs::remove_dir_all(&folder);
-                return Err(error);
             }
+            return Err(error);
         }
     }
     Ok(())
+}
+
+/// Move each `(from, to)` back; whether every one went. One that will not
+/// move is left where it is (still listed in the trash entry).
+fn undo_moves(moves: &[(PathBuf, PathBuf)]) -> bool {
+    moves.iter().rev().fold(true, |all, (from, to)| fs::rename(from, to).is_ok() && all)
 }
 
 /// What is in the trash, newest first.
@@ -1708,13 +1723,26 @@ pub fn restore(data: &Path, id: &str) -> io::Result<Trashed> {
             return Err(io::Error::new(io::ErrorKind::NotFound, "The page this render belongs to is gone. Restore the page first."));
         }
     }
+    // A comic deleted while another took its title would come back as a
+    // second comic of that name.
+    if item.kind == TrashKind::Comic {
+        crate::comic_projects::free_title(data, &item.name, None)
+            .map_err(|_| io::Error::new(io::ErrorKind::AlreadyExists, format!("Another comic is now called {}. Rename it first.", item.name)))?;
+    }
     let folder = dir(data, "trash").join(id);
     for (n, home) in item.homes.iter().enumerate() {
         let to = data.join(home);
-        if let Some(parent) = to.parent() {
-            fs::create_dir_all(parent)?;
+        let moved = match to.parent() {
+            Some(parent) => fs::create_dir_all(parent).and_then(|_| fs::rename(folder.join(format!("payload{n}")), &to)),
+            None => fs::rename(folder.join(format!("payload{n}")), &to),
+        };
+        if let Err(error) = moved {
+            // Back into the trash with what was already moved, so the entry
+            // still holds all of it and Empty trash cannot lose half.
+            let back: Vec<(PathBuf, PathBuf)> = (0..n).map(|m| (data.join(&item.homes[m]), folder.join(format!("payload{m}")))).collect();
+            undo_moves(&back);
+            return Err(error);
         }
-        fs::rename(folder.join(format!("payload{n}")), to)?;
     }
     let _ = fs::remove_dir_all(folder);
     Ok(item)

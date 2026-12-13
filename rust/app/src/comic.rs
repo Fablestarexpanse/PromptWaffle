@@ -9,7 +9,7 @@
 use crate::icons::Icon;
 use crate::ui::{Modal, Pending, Ui};
 use dioxus::prelude::*;
-use pw_core::{comic_projects, comic_styles};
+use pw_core::{comic_book, comic_projects, comic_styles};
 use pw_core::comic::{self, Lettering, LetteringKind, Output, Page, Rect, TailSide};
 use pw_core::comfy::SeedMode;
 
@@ -50,11 +50,22 @@ async fn export_comic(mut ui: Ui, data: std::path::PathBuf, title: String, appro
             .save_file().await.map(|file| file.path().to_owned())
     };
     let Some(out) = out else { return };
-    let export = if approved { comic_projects::export_approved } else { comic_projects::export };
-    match tokio::task::spawn_blocking(move || export(&data, &out)).await {
+    // The same writer as Final proof's Export book, so one comic gives one book.
+    let export = if approved { comic_book::export_approved } else { comic_book::export };
+    match tokio::task::spawn_blocking(move || export(&data, &title, &out, comic_book::Format::Cbz)).await {
         Ok(Ok(count)) => ui.toast("success", format!("Exported {count} pages")),
         Ok(Err(error)) => ui.toast("error", format!("Could not export comic: {error}")),
         Err(error) => ui.toast("error", format!("Could not export comic: {error}")),
+    }
+}
+
+/// An error in words a user can act on: Windows' "os error 32" means
+/// another program has the file open.
+fn plain(error: &std::io::Error) -> String {
+    match error.raw_os_error() {
+        Some(32 | 33) => "another program has one of its files open. Close it and try again.".into(),
+        _ if error.kind() == std::io::ErrorKind::PermissionDenied => "Windows refused access to one of its files. Close any program using it and try again.".into(),
+        _ => error.to_string(),
     }
 }
 
@@ -168,6 +179,1023 @@ pub fn ComicView() -> Element {
     }
 }
 
+/// The open page and how it is saved: what the Comic view's parts share
+/// to change the page, save it, step back through its undo, or open another.
+#[derive(Clone, Copy)]
+struct PageStore {
+    ui: Ui,
+    scope: Memo<std::path::PathBuf>,
+    page: Signal<Page>,
+    shared: Signal<comic::Comic>,
+    names: Signal<Vec<(String, String)>>,
+    page_name: Signal<String>,
+    name: Signal<String>,
+    selected: Signal<Option<usize>>,
+    render_choice: Signal<Option<String>>,
+    render_view: Signal<Option<bool>>,
+    compare: Signal<Option<String>>,
+    full_size: Signal<bool>,
+    lettering_preview: Signal<bool>,
+    inspector: Signal<Inspector>,
+    proof_row: Signal<Option<(usize, usize)>>,
+    undo: Signal<Vec<Page>>,
+    redo: Signal<Vec<Page>>,
+    last_saved: Signal<Page>,
+    last_push: Signal<Option<std::time::Instant>>,
+    rail_version: Signal<u32>,
+}
+
+// The signals are made once per comic; Ui is the app's own and the same for all.
+impl PartialEq for PageStore {
+    fn eq(&self, other: &Self) -> bool {
+        self.page == other.page && self.scope == other.scope && self.shared == other.shared
+    }
+}
+
+impl PageStore {
+    fn page_names(self) -> Vec<(String, String)> {
+        comic::pages(&self.scope.peek()).into_iter().map(|p| (p.name.clone(), p.id().to_string())).collect()
+    }
+
+    fn save_page(self) {
+        let Self { mut ui, scope, mut page, mut undo, mut redo, mut last_saved, mut last_push, mut rail_version, .. } = self;
+        let had_approval = page.peek().has_review();
+        if had_approval && page.peek().approved_render().is_none() {
+            page.write().clear_approval();
+        }
+        if *page.peek() != *last_saved.peek() {
+            let now = std::time::Instant::now();
+            let fresh = last_push.peek().is_none_or(|at| now.duration_since(at).as_millis() > 900);
+            if fresh {
+                let before = last_saved.peek().clone();
+                undo.with_mut(|steps| {
+                    steps.push(before);
+                    if steps.len() > 50 {
+                        steps.remove(0);
+                    }
+                });
+            }
+            last_push.set(Some(now));
+            if !redo.peek().is_empty() {
+                redo.write().clear();
+            }
+            let current = page.peek().clone();
+            last_saved.set(current);
+        }
+        let result = comic::save_page(&scope.peek(), &page.peek());
+        if let Err(e) = result {
+            ui.toast("error", format!("The page could not be saved: {e}"));
+        } else if had_approval {
+            rail_version.with_mut(|version| *version = version.wrapping_add(1));
+        }
+    }
+
+    // One step back (or forward again). The page keeps its present name: a
+    // rename moved its file, and undo must not write the old one back.
+    fn step(self, back: bool) {
+        let Self { mut ui, scope, mut page, mut name, mut selected, mut proof_row, undo, redo, mut last_saved, mut last_push, mut rail_version, .. } = self;
+        let (mut from, mut to) = if back { (undo, redo) } else { (redo, undo) };
+        let taken = from.write().pop();
+        let Some(mut restored) = taken else { return };
+        restored.name = page.peek().name.clone();
+        let current = page.peek().clone();
+        to.write().push(current);
+        if let Err(e) = comic::save_page(&scope.peek(), &restored) {
+            ui.toast("error", format!("The page could not be saved: {e}"));
+        }
+        name.set(restored.layout.name.clone());
+        if selected.peek().is_some_and(|panel| panel >= restored.layout.panels.len()) {
+            selected.set(None);
+        }
+        proof_row.set(None);
+        last_saved.set(restored.clone());
+        last_push.set(None);
+        page.set(restored);
+        rail_version.with_mut(|version| *version = version.wrapping_add(1));
+    }
+
+    // A change to the page: `f` gets it and says whether it changed.
+    fn change(self, f: &dyn Fn(&mut Page) -> bool) -> bool {
+        let Self { mut page, .. } = self;
+        let changed = f(&mut page.write());
+        if changed {
+            self.save_page();
+        }
+        changed
+    }
+
+    fn add_to_cast(self, id: &str) -> bool {
+        let Self { mut ui, scope, mut page, mut names, mut rail_version, .. } = self;
+        let mut updated = page.peek().clone();
+        if updated.cast.iter().any(|member| member.id == id) {
+            return true;
+        }
+        if !updated.cast_add(id) {
+            return false;
+        }
+        updated.clear_approval();
+        if let Err(error) = comic::save_page(&scope.peek(), &updated) {
+            ui.toast("error", format!("Could not add the character to the page: {error}"));
+            return false;
+        }
+        page.set(updated);
+        names.set(self.page_names());
+        rail_version.with_mut(|version| *version = version.wrapping_add(1));
+        true
+    }
+
+    fn save_shared(self) {
+        let Self { mut ui, scope, shared, .. } = self;
+        let result = comic::save_comic(&scope.peek(), &shared.peek());
+        if let Err(e) = result {
+            ui.toast("error", format!("The comic's settings could not be saved: {e}"));
+        }
+    }
+
+    // Another page on screen; it is the one that opens next time.
+    fn open(self, p: Page) {
+        let Self { mut page, mut shared, mut names, mut page_name, mut name, mut selected, mut render_choice, mut render_view, mut compare, mut full_size, lettering_preview, mut inspector, mut proof_row, mut undo, mut redo, mut last_saved, mut last_push, .. } = self;
+        shared.write().page = p.name.clone();
+        self.save_shared();
+        page_name.set(p.name.clone());
+        name.set(p.layout.name.clone());
+        selected.set(None);
+        render_choice.set(None);
+        render_view.set(None);
+        compare.set(None);
+        full_size.set(false);
+        if *lettering_preview.peek() {
+            render_view.set(Some(true));
+            inspector.set(Inspector::Panel);
+        } else {
+            inspector.set(Inspector::Page);
+        }
+        proof_row.set(None);
+        undo.write().clear();
+        redo.write().clear();
+        last_saved.set(p.clone());
+        last_push.set(None);
+        page.set(p);
+        names.set(self.page_names());
+    }
+
+    // The open page one place earlier or later in the comic.
+    fn move_page(self, earlier: bool) {
+        let Self { mut ui, scope, mut page, mut shared, mut names, mut rail_version, .. } = self;
+        let data = scope.peek().clone();
+        if page.peek().id().is_empty() {
+            page.write().ensure_id();
+        }
+        let moved = comic::save_page(&data, &page.peek())
+            .and_then(|()| comic::moved_order(&data, &page.peek().name, earlier));
+        match moved {
+            Ok(Some(order)) => {
+                shared.write().order = order;
+                self.save_shared();
+                names.set(self.page_names());
+                rail_version.with_mut(|version| *version = version.wrapping_add(1));
+            }
+            Ok(None) => {}
+            Err(e) => ui.toast("error", format!("The page was not moved: {e}")),
+        }
+    }
+
+    fn choose_page(self, chosen: &str) {
+        let Self { scope, page, .. } = self;
+        if page.peek().name != chosen {
+            if let Some(p) = comic::pages(&scope.peek()).into_iter().find(|p| p.name == chosen) {
+                self.open(p);
+            }
+        }
+    }
+
+    fn confirm_delete(self) {
+        let Self { mut ui, scope, page, names, .. } = self;
+        let saved_page = page.peek().name.clone();
+        let neighbors = names.peek().clone();
+        let index = neighbors.iter().position(|(name, _)| name == &saved_page);
+        let neighbor = index.and_then(|index| neighbors.get(index + 1).or_else(|| index.checked_sub(1).and_then(|index| neighbors.get(index))))
+            .map(|(name, _)| name.clone());
+        ui.modal.set(Modal::Confirm {
+            title: "Delete comic page".into(),
+            message: format!("Delete {saved_page} and its saved renders? They go to the comic's trash (Comic ▸ Trash)."),
+            confirm: "Delete page".into(),
+            action: Pending::DeleteComicPage(EventHandler::new(move |_| {
+                let data = scope.peek().clone();
+                match comic::delete_page(&data, &saved_page) {
+                    Ok(()) => {
+                        let next = comic::pages(&data).into_iter().find(|page| Some(&page.name) == neighbor.as_ref())
+                            .unwrap_or_else(|| comic::load_page(&data));
+                        self.open(next);
+                    }
+                    Err(error) => ui.toast("error", format!("The page was not deleted: {}", plain(&error))),
+                }
+            })),
+        });
+    }
+
+    fn new_page(self) {
+        let Self { mut ui, scope, page, mut shared, .. } = self;
+        let data = scope.peek().clone();
+        if let Err(e) = comic::save_page(&data, &page.peek()) {
+            return ui.toast("error", format!("The page could not be saved: {e}"));
+        }
+        let made = comic::new_page(&data, &page.peek()).and_then(|made| {
+            // At the end of the comic, even when it takes a number freed
+            // by a deleted page ("Page 3" after Page 5).
+            let last = comic::pages(&data).len().saturating_sub(1);
+            if let Some(order) = comic::placed_order(&data, &made.name, last)? {
+                shared.write().order = order;
+                self.save_shared();
+            }
+            Ok(made)
+        });
+        match made {
+            Ok(p) => self.open(p),
+            Err(e) => ui.toast("error", format!("The page was not made: {e}")),
+        }
+    }
+
+    fn duplicate_page(self) {
+        let Self { mut ui, scope, page, mut shared, .. } = self;
+        let data = scope.peek().clone();
+        if let Err(e) = comic::save_page(&data, &page.peek()) {
+            return ui.toast("error", format!("The page could not be saved: {e}"));
+        }
+        let made = comic::duplicate_page(&data, &page.peek()).and_then(|copy| {
+            // Straight after the page it copies, not at the end of the comic.
+            let after = comic::pages(&data).iter().position(|p| p.name == page.peek().name).map_or(usize::MAX, |at| at + 1);
+            if let Some(order) = comic::placed_order(&data, &copy.name, after)? {
+                shared.write().order = order;
+                self.save_shared();
+            }
+            Ok(copy)
+        });
+        match made {
+            Ok(copy) => self.open(copy),
+            Err(e) => ui.toast("error", format!("The page was not duplicated: {e}")),
+        }
+    }
+}
+
+/// The comic picker and the Comic menu: new, import, rename, export,
+/// trash and delete, with the box for a new comic's title.
+#[component]
+fn ComicMenu(
+    store: PageStore,
+    switch: EventHandler<String>,
+    projects: Vec<(String, String)>,
+    project: Signal<String>,
+    title: String,
+    original: bool,
+    mut menu: Signal<bool>,
+    mut creating: Signal<bool>,
+    mut renaming: Signal<bool>,
+    mut new_title: Signal<String>,
+    mut importing: Signal<bool>,
+    mut trash_open: Signal<bool>,
+    mut exporting: Signal<bool>,
+    generating: bool,
+    output: Signal<Output>,
+    people: Memo<Vec<pw_core::characters::Character>>,
+    all_approved: bool,
+    approved_pages: usize,
+    total_pages: usize,
+) -> Element {
+    let PageStore { mut ui, scope, mut page, mut shared, mut names, mut rail_version, .. } = store;
+    let open = move |p: Page| store.open(p);
+    let page_names = move || store.page_names();
+    rsx! {
+        div { class: "comic-project-controls",
+            select {
+                id: "comicProject", class: "comic-select",
+                aria_label: "Comic",
+                onchange: move |e: FormEvent| switch.call(e.value()),
+                for (id, name) in &projects {
+                    option { value: "{id}", selected: id == &*project.read(), "{name}" }
+                }
+            }
+            div { class: "comic-menu", onmouseleave: move |_| menu.set(false),
+                button {
+                    id: "comicMenuBtn", class: "control-btn", aria_haspopup: "menu", aria_expanded: "{menu()}",
+                    title: "New, import, rename, export or delete a comic",
+                    onclick: move |_| { menu.toggle(); },
+                    "Comic ▾"
+                }
+                if menu() {
+                    div { class: "comic-menu-list", role: "menu",
+                        button { id: "comicNewProject", role: "menuitem",
+                            onclick: move |_| { menu.set(false); renaming.set(false); creating.set(true); },
+                            "New comic…" }
+                        button { id: "comicImportScript", role: "menuitem",
+                            onclick: move |_| { menu.set(false); importing.set(true); },
+                            "Import script…" }
+                        button { id: "comicGenerateAll", role: "menuitem",
+                            disabled: generating || names.read().is_empty(),
+                            title: "Make art for every page that has no render yet, one page after another",
+                            onclick: move |_| {
+                                menu.set(false);
+                                if page.peek().id().is_empty() {
+                                    page.write().ensure_id();
+                                }
+                                let data = scope.peek().clone();
+                                if let Err(e) = comic::save_page(&data, &page.peek()) {
+                                    return ui.toast("error", format!("The page could not be saved: {e}"));
+                                }
+                                names.set(page_names());
+                                let mode = if *output.peek() == Output::Moss { Output::Moss } else { Output::Art };
+                                let (waiting, left_out) = comic::art_queue(&data, mode, &shared.peek().style, &people.peek());
+                                let skipped = match left_out.as_slice() {
+                                    [] => String::new(),
+                                    [(name, why)] => format!(" {name} is left out: {why}."),
+                                    [(name, why), ..] => format!(" {} pages are left out ({name}: {why}).", left_out.len()),
+                                };
+                                if waiting.is_empty() {
+                                    return ui.toast("info", format!("No page is waiting for art.{skipped} Pages that have a render are generated one at a time."));
+                                }
+                                let workflow = ui.gen.peek().workflow_label().unwrap_or_else(|| "no workflow yet".into());
+                                let kind = if mode == Output::Moss { "Moss layout" } else { "Prose" };
+                                ui.modal.set(Modal::Confirm {
+                                    title: "Generate all pages".into(),
+                                    message: format!("Make {kind} art for {} {} with no render yet, one after another? Each is one run of {workflow}.{skipped}", waiting.len(), if waiting.len() == 1 { "page" } else { "pages" }),
+                                    confirm: "Generate".into(),
+                                    action: Pending::Run(EventHandler::new(move |_| {
+                                        crate::generate::generate_comic_pages(ui, data.clone(), mode, waiting.clone());
+                                    })),
+                                });
+                            },
+                            "Generate all pages…" }
+                        button { id: "comicImportImages", role: "menuitem",
+                            title: "Add finished pictures as pages of this comic, in file-name order",
+                            onclick: move |_| {
+                                menu.set(false);
+                                spawn(async move {
+                                    let picked = rfd::AsyncFileDialog::new()
+                                        .set_title("Import finished pages")
+                                        .add_filter("Images", &["png", "jpg", "jpeg", "webp", "gif", "bmp"])
+                                        .pick_files().await;
+                                    let Some(picked) = picked else { return };
+                                    let files: Vec<_> = picked.iter().map(|file| file.path().to_path_buf()).collect();
+                                    let data = scope.peek().clone();
+                                    // The open page first, so a page not yet on disk keeps its place.
+                                    let saved = comic::save_page(&data, &page.peek());
+                                    // Big pictures are read off the window's thread, so it does not freeze.
+                                    let result = match saved {
+                                        Ok(()) => {
+                                            let into = data.clone();
+                                            tokio::task::spawn_blocking(move || comic::import_images(&into, &files)).await
+                                                .unwrap_or_else(|e| Err(std::io::Error::other(e.to_string())))
+                                        }
+                                        Err(e) => Err(e),
+                                    };
+                                    match result {
+                                        // Another comic was opened meanwhile: the pages are in the first one.
+                                        Ok((made, _)) if *scope.peek() != data => {
+                                            ui.toast("success", format!("{} pages imported into the comic you had open.", made.len()));
+                                        }
+                                        Ok((made, skipped)) => {
+                                            shared.set(comic::load_comic(&data));
+                                            let first = made.first().and_then(|name| comic::pages(&data).into_iter().find(|page| &page.name == name));
+                                            if let Some(first) = first {
+                                                open(first);
+                                            }
+                                            rail_version.with_mut(|version| *version = version.wrapping_add(1));
+                                            let left_out = skipped.first().map(|(name, why)| format!(" {} left out ({name}: {why}).", skipped.len())).unwrap_or_default();
+                                            ui.toast(if made.is_empty() { "error" } else { "success" }, format!("{} pages imported.{left_out}", made.len()));
+                                        }
+                                        Err(e) => ui.toast("error", format!("The images were not imported: {e}")),
+                                    }
+                                });
+                            },
+                            "Import images…" }
+                        button { id: "comicRenameProject", role: "menuitem", disabled: original,
+                            title: if original { "The original comic keeps its name" } else { "Change this comic's title" },
+                            onclick: {
+                                let title = title.clone();
+                                move |_| { menu.set(false); creating.set(false); new_title.set(title.clone()); renaming.set(true); }
+                            },
+                            "Rename…" }
+                        button { id: "comicExport", role: "menuitem",
+                            disabled: exporting() || names.read().is_empty(),
+                            title: "Export the preferred or latest renders as a draft CBZ",
+                            onclick: {
+                                let title = title.clone();
+                                move |_| {
+                                    menu.set(false);
+                                    let data = scope.peek().clone();
+                                    let title = title.clone();
+                                    exporting.set(true);
+                                    spawn(async move {
+                                        export_comic(ui, data, title, false).await;
+                                        exporting.set(false);
+                                    });
+                                }
+                            },
+                            "Export draft…" }
+                        button { id: "comicExportApproved", role: "menuitem",
+                            disabled: exporting() || !all_approved,
+                            title: if all_approved { "Export only the reviewed page renders" } else { "Approve every page to export the reviewed issue" },
+                            onclick: {
+                                let title = title.clone();
+                                move |_| {
+                                    menu.set(false);
+                                    let data = scope.peek().clone();
+                                    let title = title.clone();
+                                    exporting.set(true);
+                                    spawn(async move {
+                                        export_comic(ui, data, title, true).await;
+                                        exporting.set(false);
+                                    });
+                                }
+                            },
+                            if all_approved { "Export approved…" } else { "Export approved ({approved_pages}/{total_pages})" } }
+                        button { id: "comicTour", role: "menuitem",
+                            title: "A short walk through the Comic view",
+                            onclick: move |_| { menu.set(false); crate::tutorial::start_comic(ui); },
+                            "Take the tour" }
+                        button { id: "comicTrash", role: "menuitem",
+                            title: "Deleted pages, renders, layouts and comics, to put back or remove for good",
+                            onclick: move |_| { menu.set(false); trash_open.set(true); },
+                            "Trash…" }
+                        button { id: "comicDeleteProject", role: "menuitem", class: "danger", disabled: original,
+                            title: if original { "The original comic cannot be deleted" } else { "Delete this comic with its pages and renders" },
+                            onclick: {
+                                let title = title.clone();
+                                move |_| {
+                                    menu.set(false);
+                                    ui.modal.set(Modal::Confirm {
+                                        title: "Delete comic".into(),
+                                        message: format!("Delete {title} with all its pages and saved renders? It goes to the trash (Comic ▸ Trash)."),
+                                        confirm: "Delete comic".into(),
+                                        action: Pending::DeleteComicPage(EventHandler::new(move |_| {
+                                            let library = ui.data.peek().clone();
+                                            match comic_projects::delete(&library, &project.peek()) {
+                                                Ok(()) => switch.call(comic_projects::DEFAULT.into()),
+                                                Err(error) => ui.toast("error", format!("The comic was not deleted: {}", plain(&error))),
+                                            }
+                                        })),
+                                    });
+                                }
+                            },
+                            "Delete comic…" }
+                    }
+                }
+            }
+            if creating() || renaming() {
+                form {
+                    class: "comic-project-create",
+                    onsubmit: move |event| {
+                        event.prevent_default();
+                        let library = ui.data.peek().clone();
+                        if renaming() {
+                            let result = comic_projects::rename(&library, &project.peek(), &new_title.peek()); match result {
+                                Ok(()) => { renaming.set(false); new_title.set(String::new()); }
+                                Err(error) => ui.toast("error", error.to_string()),
+                            }
+                        } else {
+                            let result = comic_projects::create(&library, &new_title.peek()); match result {
+                                Ok(id) => switch.call(id),
+                                Err(error) => ui.toast("error", error.to_string()),
+                            }
+                        }
+                    },
+                    input { id: "comicProjectTitle", class: "comic-input",
+                        aria_label: "Comic title", placeholder: "Comic title",
+                        maxlength: 120,
+                        value: "{new_title}",
+                        oninput: move |e: FormEvent| new_title.set(e.value()),
+                    }
+                    div { class: "comic-row",
+                        button { id: "comicCreateProject", class: "control-btn", r#type: "submit",
+                            disabled: new_title.read().trim().is_empty(),
+                            if renaming() { "Rename" } else { "Create comic" }
+                        }
+                        button { class: "control-btn", r#type: "button",
+                            onclick: move |_| { creating.set(false); renaming.set(false); new_title.set(String::new()); },
+                            "Cancel" }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The pages list: page buttons (new, copy, move, delete), the approval
+/// count, files that could not be read, a running batch, and the pages.
+#[component]
+fn ComicPageRail(
+    store: PageStore,
+    page_rail: Memo<Vec<(String, Option<String>, bool, String)>>,
+    unreadable: Memo<Vec<String>>,
+    current: String,
+    unsaved_page: bool,
+    page_at: Option<usize>,
+    total_pages: usize,
+    shown_pages: usize,
+    approved_pages: usize,
+    batch: Option<(usize, usize)>,
+) -> Element {
+    let PageStore { ui, names, .. } = store;
+    let new_page = move || store.new_page();
+    let duplicate_page = move || store.duplicate_page();
+    let move_page = move |earlier: bool| store.move_page(earlier);
+    let confirm_delete = move || store.confirm_delete();
+    let choose_page = move |chosen: &str| store.choose_page(chosen);
+    rsx! {
+        div { class: "comic-pages-head",
+            h2 { "Pages" }
+            div { class: "comic-page-actions",
+                button {
+                    id: "comicNewPageBtn",
+                    class: "control-btn comic-icon-btn",
+                    title: "New page",
+                    aria_label: "New page",
+                    onclick: move |_| new_page(),
+                    Icon { name: "plus" }
+                }
+                button {
+                    id: "comicDuplicatePageBtn", class: "control-btn comic-icon-btn",
+                    title: "Duplicate page: its layout, shots, lettering and cast, without its renders",
+                    aria_label: "Duplicate page",
+                    disabled: unsaved_page,
+                    onclick: move |_| duplicate_page(),
+                    Icon { name: "copy" }
+                }
+                button {
+                    id: "comicPageEarlier", class: "control-btn comic-icon-btn",
+                    title: "Move page earlier", aria_label: "Move page earlier",
+                    disabled: unsaved_page || page_at == Some(0),
+                    onclick: move |_| move_page(true),
+                    Icon { name: "arrow-up" }
+                }
+                button {
+                    id: "comicPageLater", class: "control-btn comic-icon-btn",
+                    title: "Move page later", aria_label: "Move page later",
+                    disabled: unsaved_page || page_at.is_none_or(|at| at + 1 >= total_pages),
+                    onclick: move |_| move_page(false),
+                    Icon { name: "arrow-down" }
+                }
+                button {
+                    id: "comicDeletePageBtn", class: "control-btn comic-icon-btn",
+                    title: "Delete selected page", aria_label: "Delete selected page",
+                    disabled: unsaved_page,
+                    onclick: move |_| confirm_delete(),
+                    Icon { name: "trash-2" }
+                }
+            }
+        }
+        span { id: "comicApprovalCount", "{approved_pages}/{shown_pages} approved" }
+        if !unreadable.read().is_empty() {
+            div { id: "comicUnreadable", class: "comic-unreadable", role: "status",
+                if unreadable.read().len() == 1 {
+                    strong { "1 file could not be read" }
+                    " and is not shown here: "
+                } else {
+                    strong { "{unreadable.read().len()} files could not be read" }
+                    " and are not shown here: "
+                }
+                {unreadable.read().join(", ")}
+                ". Nothing was deleted: look in this comic's folder."
+            }
+        }
+        if let Some((at, of)) = batch {
+            div { id: "comicBatch", class: "comic-batch", role: "status",
+                span { "Generating page {at} of {of}" }
+                button { class: "control-btn", title: "Stop after dropping the page being made", onclick: move |_| crate::generate::cancel(ui), "Stop" }
+            }
+        }
+        select {
+            id: "comicPageSelect",
+            class: "comic-select comic-page-picker",
+            aria_label: "Page",
+            onchange: move |e: FormEvent| choose_page(&e.value()),
+            if unsaved_page {
+                option { value: "{current}", selected: true, "{current}" }
+            }
+            for (name, _) in names.read().iter() {
+                option { key: "{name}", value: "{name}", selected: *name == current, "{name}" }
+            }
+        }
+        div { class: "comic-page-list",
+            if unsaved_page {
+                div { class: "comic-page-entry selected", aria_current: "page",
+                    span { class: "comic-page-thumb", Icon { name: "file-text" } }
+                    span { "{current}" }
+                }
+            }
+            for (name, thumb, approved, chapter) in page_rail.read().iter() {
+                if !chapter.is_empty() {
+                    div { class: "comic-chapter-head", title: "Chapter: {chapter}", "{chapter}" }
+                }
+                button {
+                    class: if *name == current { "comic-page-entry selected" } else { "comic-page-entry" },
+                    aria_current: if *name == current { "page" } else { "false" },
+                    title: if *approved { format!("{name} · Approved") } else if thumb.is_some() { format!("{name} · Needs review") } else { format!("{name} · No render") },
+                    onclick: {
+                        let name = name.clone();
+                        move |_| choose_page(&name)
+                    },
+                    if let Some(src) = thumb {
+                        img { class: "comic-page-thumb", src: "{src}", alt: "", loading: "lazy" }
+                    } else {
+                        span { class: "comic-page-thumb", Icon { name: "file-text" } }
+                    }
+                    span { class: "comic-page-label", "{name}" }
+                    if *approved {
+                        span { class: "comic-page-approved", aria_label: "Approved", Icon { name: "check" } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The canvas's tab row (Style Lab, Layout, Lettering, Render, Edit,
+/// Final proof) and its tools: undo, redo, the inspector and the zoom.
+#[component]
+fn ComicHeader(
+    store: PageStore,
+    mut style_lab: Signal<bool>,
+    mut final_proof: Signal<bool>,
+    mut edit_view: Signal<bool>,
+    mut edit_inspector: Signal<bool>,
+    current: String,
+    show_render: bool,
+    image: Option<String>,
+) -> Element {
+    let PageStore { mut render_view, mut render_choice, mut compare, mut full_size, mut lettering_preview, mut inspector, mut proof_row, undo, redo, .. } = store;
+    let step = move |back: bool| store.step(back);
+    let zoom = full_size();
+    let zoom_icon = if zoom { "minimize-2" } else { "maximize-2" };
+    rsx! {
+            header { class: "comic-workspace-head",
+                h2 { if style_lab() { "Style Lab" } else if final_proof() { "Final proof" } else { "{current}" } }
+                div { class: "comic-view-toggle", role: "group", aria_label: "Canvas view",
+                    button { id: "comicStyleLabBtn", class: "control-btn", aria_pressed: "{style_lab()}",
+                        onclick: move |_| { style_lab.set(true); lettering_preview.set(false); final_proof.set(false); edit_view.set(false); }, "Style Lab" }
+                    button { id: "comicLayoutViewBtn", class: "control-btn", aria_pressed: "{!style_lab() && !show_render && !final_proof() && !lettering_preview()}",
+                        onclick: move |_| { style_lab.set(false); render_view.set(Some(false)); lettering_preview.set(false); final_proof.set(false); edit_view.set(false); }, "Layout" }
+                    button {
+                        id: "comicLetteringPreviewBtn", class: "control-btn",
+                        aria_pressed: "{!style_lab() && lettering_preview() && !final_proof()}",
+                        onclick: move |_| {
+                            style_lab.set(false);
+                            render_view.set(Some(true));
+                            final_proof.set(false);
+                            compare.set(None);
+                            full_size.set(false);
+                            render_choice.set(None);
+                            proof_row.set(None);
+                            edit_view.set(false);
+                            lettering_preview.set(true);
+                            inspector.set(Inspector::Panel);
+                        },
+                        "Lettering"
+                    }
+                    button { id: "comicRenderViewBtn", class: "control-btn", aria_pressed: "{!style_lab() && show_render && !lettering_preview() && !final_proof() && !edit_view()}",
+                        onclick: move |_| {
+                            style_lab.set(false);
+                            render_view.set(Some(true));
+                            lettering_preview.set(false);
+                            final_proof.set(false);
+                            edit_view.set(false);
+                        }, "Render" }
+                    button { id: "comicEditViewBtn", class: "control-btn", aria_pressed: "{!style_lab() && edit_view() && !final_proof()}",
+                        title: "Select part of the take and change it",
+                        onclick: move |_| {
+                            style_lab.set(false);
+                            render_view.set(Some(true));
+                            lettering_preview.set(false);
+                            final_proof.set(false);
+                            compare.set(None);
+                            full_size.set(false);
+                            edit_view.set(true);
+                        }, "Edit" }
+                    button {
+                        id: "comicFinalProofBtn", class: "control-btn",
+                        aria_pressed: "{final_proof()}",
+                        title: "Every page at once: order them, leave notes, add book details and export the book",
+                        onclick: move |_| { style_lab.set(false); lettering_preview.set(false); edit_view.set(false); final_proof.set(true); },
+                        "Final proof"
+                    }
+                }
+                // Always the same place and width, so the tabs never move.
+                div { class: "comic-head-tools",
+                    // Edit has its own undo and redo (selection, paint,
+                    // masks) in its options row; one pair, not two.
+                    if !(edit_view() && !style_lab() && !final_proof()) {
+                    button {
+                        id: "comicUndoBtn", class: "control-btn comic-icon-btn",
+                        title: "Undo the last change to this page (Ctrl+Z)", aria_label: "Undo",
+                        disabled: undo.read().is_empty(),
+                        onclick: move |_| step(true),
+                        Icon { name: "rotate-ccw" }
+                    }
+                    button {
+                        id: "comicRedoBtn", class: "control-btn comic-icon-btn",
+                        title: "Redo (Ctrl+Y)", aria_label: "Redo",
+                        disabled: redo.read().is_empty(),
+                        onclick: move |_| step(false),
+                        Icon { name: "rotate-cw" }
+                    }
+                    }
+                    if edit_view() && !style_lab() && !final_proof() {
+                        button {
+                            id: "comicEditInspectorBtn", class: "control-btn",
+                            title: if edit_inspector() { "Hide the inspector, to give the page more room" } else { "Show the inspector (Page, Panel, Output)" },
+                            aria_pressed: "{edit_inspector()}",
+                            onclick: move |_| edit_inspector.toggle(),
+                            Icon { name: "sidebar" }
+                            "Inspector"
+                        }
+                    }
+                    // Kept, out of sight, where there is no picture to zoom.
+                    button {
+                        id: "comicRenderZoom",
+                        class: if show_render && image.is_some() { "control-btn" } else { "control-btn comic-head-hidden" },
+                        disabled: !(show_render && image.is_some()),
+                        title: if zoom { "Fit to the canvas" } else { "View at actual size" },
+                        aria_label: if zoom { "Fit to the canvas" } else { "View at actual size" },
+                        aria_pressed: "{zoom}",
+                        onclick: move |_| full_size.toggle(),
+                        Icon { name: zoom_icon }
+                        if zoom { "100%" } else { "Fit" }
+                    }
+                }
+            }
+    }
+}
+
+/// The page's renders under the canvas: Prefer, Compare and Delete for the
+/// one shown, and every take to pick from.
+#[component]
+fn ComicRenderStrip(
+    store: PageStore,
+    renders: Memo<Vec<comic::Render>>,
+    project: Signal<String>,
+    page_id: Memo<String>,
+    chosen_id: Option<String>,
+    show_render: bool,
+    comparing: bool,
+    has_compared: bool,
+) -> Element {
+    let PageStore { mut ui, scope, mut page, mut compare, mut lettering_preview, mut full_size, mut render_choice, mut render_view, mut proof_row, mut rail_version, .. } = store;
+    let save_page = move || store.save_page();
+    let history = renders.read();
+    let chosen = chosen_id.as_ref().and_then(|id| history.iter().find(|render| &render.id == id));
+    let compared = has_compared.then_some(());
+    rsx! {
+        div { class: "comic-renders", aria_label: "Page renders",
+            // The heading and buttons keep their room; only the takes scroll.
+            div { class: "comic-renders-tools",
+            h3 { "Renders" }
+            if let Some(chosen) = chosen.filter(|_| show_render && !lettering_preview()) {
+              {
+                let id = chosen.id.clone();
+                let preferred = page.read().preferred_render.as_ref() == Some(&id);
+                rsx! {
+                button {
+                    id: "comicPreferRender", class: "control-btn",
+                    aria_pressed: "{preferred}",
+                    title: "Use this render when reopening and exporting the page",
+                    onclick: move |_| {
+                        let mark = if page.peek().preferred_render.as_ref() == Some(&id) { None } else { Some(id.clone()) };
+                        page.write().preferred_render = mark;
+                        save_page();
+                        rail_version.with_mut(|version| *version = version.wrapping_add(1));
+                    },
+                    if preferred { "Preferred" } else { "Prefer render" }
+                }
+                button {
+                    id: "comicCompareRender", class: "control-btn",
+                    aria_pressed: "{comparing}",
+                    disabled: history.len() < 2,
+                    title: if comparing { "Stop comparing" } else { "Hold this render on the left, then pick another to see beside it" },
+                    onclick: {
+                        let id = chosen.id.clone();
+                        move |_| {
+                            let next = if compare.peek().is_some() { None } else { Some(id.clone()) };
+                            compare.set(next);
+                            lettering_preview.set(false);
+                            full_size.set(false);
+                        }
+                    },
+                    if comparing { "Comparing" } else { "Compare" }
+                }
+                button {
+                    id: "comicDeleteRender", class: "control-btn comic-icon-btn",
+                    title: "Delete this render", aria_label: "Delete this render",
+                    onclick: {
+                        let id = chosen.id.clone();
+                        move |_| {
+                            let id = id.clone();
+                            ui.modal.set(Modal::Confirm {
+                                title: "Delete render".into(),
+                                message: "Delete this render of the page? It goes to the comic's trash (Comic ▸ Trash).".into(),
+                                confirm: "Delete render".into(),
+                                action: Pending::DeleteComicPage(EventHandler::new(move |_| {
+                                    let result = comic::delete_render(&scope.peek(), page.peek().id(), &id);
+                                    if let Err(error) = result {
+                                        return ui.toast("error", format!("The render was not deleted: {}", plain(&error)));
+                                    }
+                                    if page.peek().preferred_render.as_ref() == Some(&id) {
+                                        page.write().preferred_render = None;
+                                        save_page();
+                                    }
+                                    render_choice.set(None);
+                                    compare.set(None);
+                                    lettering_preview.set(false);
+                                    rail_version.with_mut(|version| *version = version.wrapping_add(1));
+                                })),
+                            });
+                        }
+                    },
+                    Icon { name: "trash-2" }
+                }
+                }
+              }
+            }
+            }
+            div { class: "comic-render-takes",
+            if history.is_empty() {
+                span { class: "comic-note quiet", "No renders yet" }
+            }
+            if comparing && compared.is_none() {
+                span { class: "comic-note", "Pick another render to see beside it" }
+            }
+            for (index, render) in history.iter().enumerate() {
+                {
+                    let id = render.id.clone();
+                    let src = render_url(&project.peek(), &page_id.read(), &id);
+                    let label = take_label(render, history.len() - index);
+                    let preferred = page.read().preferred_render.as_ref() == Some(&id);
+                    let workflow = render.workflow.as_deref().unwrap_or("Workflow not recorded");
+                    let active = show_render && chosen.is_some_and(|r| r.id == id);
+                    rsx! {
+                        button {
+                            key: "{id}",
+                            class: "comic-render-take",
+                            aria_pressed: "{active}",
+                            title: "{label}, seed {render.seed}, {workflow}",
+                            onclick: move |_| {
+                                render_choice.set(Some(id.clone()));
+                                render_view.set(Some(true));
+                                proof_row.set(None);
+                            },
+                            img { src: "{src}", alt: "", loading: "lazy" }
+                            span {
+                                strong { "{label}" }
+                                if preferred { small { class: "comic-render-seed", "Preferred" } }
+                                // An imported picture, and lettering drawn on one, has no seed.
+                                if render.seed != 0 {
+                                    small { class: "comic-render-seed", "Seed {render.seed}" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            }
+        }
+    }
+}
+
+/// The inspector's Panel tab: the lettering on the page (in Lettering),
+/// the panel picker, and the chosen panel's shot and lettering.
+#[component]
+fn ComicPanelTab(
+    store: PageStore,
+    lettering_stage: Option<comic::LetteringPlan>,
+    order: Vec<usize>,
+    sel: Option<usize>,
+    places: Vec<String>,
+    active_panel: Option<(usize, usize, String, String)>,
+    proof_editable: bool,
+    custom_styles: Signal<Vec<comic_styles::Preset>>,
+) -> Element {
+    let PageStore { scope, mut page, mut selected, mut proof_row, lettering_preview, .. } = store;
+    let save_page = move || store.save_page();
+    rsx! {
+        section { class: "comic-card comic-panel-editor",
+            if let Some(plan) = lettering_stage.as_ref().filter(|_| lettering_preview()) {
+                {
+                    use pw_core::comic::LetteringKind as Kind;
+                    let pieces: Vec<_> = plan.panels.iter().flat_map(|panel| panel.rows.iter().map(|row| {
+                        let (icon, name) = match row.row.kind {
+                            Kind::Balloon if row.row.style.shape == "burst" => ("alert-octagon", "Shout"),
+                            Kind::Balloon => ("message-circle", "Speech"),
+                            Kind::Thought => ("cloud", "Thought"),
+                            Kind::Caption => ("square", "Caption"),
+                            Kind::Sfx => ("zap", "SFX"),
+                        };
+                        (panel.panel, panel.number, row.index, icon, name, row.row.text.clone())
+                    })).collect();
+                    let single = order.len() < 2;
+                    rsx! {
+                        section { id: "comicLetterList", class: "comic-letter-list", aria_label: "Lettering on this page",
+                            h4 { "On this page" }
+                            if pieces.is_empty() {
+                                p { class: "comic-letter-list-empty", "No lettering yet. Drag a tool onto the picture." }
+                            }
+                            for (panel, number, index, icon, name, words) in pieces {
+                                div { key: "{panel}-{index}", class: "comic-letter-list-row",
+                                    "aria-current": if proof_row() == Some((panel, index)) { "true" } else { "false" },
+                                    button {
+                                        r#type: "button", class: "comic-letter-list-pick",
+                                        title: "Choose this piece on the page",
+                                        onclick: move |_| {
+                                            selected.set(Some(panel));
+                                            proof_row.set(Some((panel, index)));
+                                            let _ = document::eval(&format!(
+                                                "document.getElementById('comicLetteringLayer')?.pickLetter?.({panel},{index});"
+                                            ));
+                                        },
+                                        crate::icons::Icon { name: icon }
+                                        span { class: "comic-letter-list-words", "{words}" }
+                                        span { class: "comic-letter-list-kind",
+                                            if single { "{name}" } else { "{name} · panel {number}" }
+                                        }
+                                    }
+                                    button {
+                                        r#type: "button", class: "comic-letter-list-remove",
+                                        aria_label: "Delete {name}: {words}", title: "Delete this piece",
+                                        onclick: move |_| {
+                                            page.write().edit_lettering(panel, |rows| {
+                                                if index < rows.len() {
+                                                    rows.remove(index);
+                                                }
+                                            });
+                                            save_page();
+                                            proof_row.set(None);
+                                            let _ = document::eval("document.getElementById('comicLetteringLayer')?.deselectLetter?.();");
+                                        },
+                                        crate::icons::Icon { name: "trash-2" }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if !order.is_empty() {
+                span { class: "comic-panel-picker-label", "Panels" }
+                div {
+                    id: "comicPanelPicker", class: "comic-panel-buttons",
+                    role: "group", aria_label: "Panel to edit",
+                    for (n, &i) in order.iter().enumerate() {
+                        button {
+                            key: "{i}", class: "control-btn",
+                            "data-panel-index": "{i}",
+                            aria_label: "Panel {n + 1}", aria_pressed: sel == Some(i),
+                            title: "Panel {n + 1} · {places[i]}",
+                            onclick: move |_| {
+                                selected.set(Some(i));
+                                proof_row.set(None);
+                            },
+                            "{n + 1}"
+                        }
+                    }
+                }
+            }
+            if let Some((i, number, _, text)) = active_panel {
+                div { key: "{i}", class: "comic-panel-content",
+                    div { class: "comic-edit-field",
+                        div { class: "comic-field-head",
+                            label { r#for: "comicShotDescription", "Shot description" }
+                            ComicTextActions {
+                                label: "shot description", text: text.clone(),
+                                clear: move |_| {
+                                    page.write().set_text(i, String::new());
+                                    save_page();
+                                }
+                            }
+                        }
+                        textarea {
+                            id: "comicShotDescription",
+                            class: "comic-text",
+                            rows: "5",
+                            placeholder: "What this panel shows: the shot, who is where, what happens.",
+                            value: "{text}",
+                            oninput: move |e: FormEvent| {
+                                page.write().set_text(i, e.value());
+                                save_page();
+                            },
+                        }
+                    }
+                    ComicLettering { page, panel: i, number,
+                        scope, custom_styles,
+                        active: proof_row().filter(|(panel, _)| *panel == i).map(|(_, row)| row),
+                        pin: lettering_preview() && proof_editable,
+                        save: move |_| save_page()
+                    }
+                }
+            } else {
+                p { class: "comic-hint", "Add a panel in the Layout view to write a shot." }
+            }
+        }
+    }
+}
+
 #[component]
 fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let mut ui = use_context::<Ui>();
@@ -192,8 +1220,9 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let mut menu = use_signal(|| false);
     let mut importing = use_signal(|| false);
     let mut trash_open = use_signal(|| false);
-    let mut exporting = use_signal(|| false);
+    let exporting = use_signal(|| false);
     let mut rail_version = use_signal(|| 0u32);
+    let mut workflow_version = use_signal(|| 0u32);
     let projects = comic_projects::list(&ui.data.peek());
     let title = projects.iter().find(|(id, _)| id == &*project.peek()).map(|(_, name)| name.clone()).unwrap_or_default();
     let original = *project.peek() == comic_projects::DEFAULT;
@@ -234,19 +1263,19 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     // Every page at once, in place of the canvas.
     let mut final_proof = use_signal(|| false);
     // The Edit tab: select part of a take and change it.
-    let mut edit_view = use_signal(|| false);
+    let edit_view = use_signal(|| false);
     // Edit hides the inspector to give the page room; this brings it back.
-    let mut edit_inspector = use_signal(|| false);
+    let edit_inspector = use_signal(|| false);
     let edit_tab = crate::comic_edit::use_edit_state();
     let mut style_lab = ui.comic_style_lab;
     // The take held on the left while another is looked at beside it.
     let mut compare = use_signal(|| None::<String>);
     // Undo for the open page: what it was before each saved change. Changes
     // that follow each other within a moment (typing) are one step.
-    let mut undo = use_signal(Vec::<Page>::new);
-    let mut redo = use_signal(Vec::<Page>::new);
-    let mut last_saved = use_signal(|| page.peek().clone());
-    let mut last_push = use_signal(|| None::<std::time::Instant>);
+    let undo = use_signal(Vec::<Page>::new);
+    let redo = use_signal(Vec::<Page>::new);
+    let last_saved = use_signal(|| page.peek().clone());
+    let last_push = use_signal(|| None::<std::time::Instant>);
     let mut proof_row = use_signal(|| None::<(usize, usize)>);
     // Escape, when nothing else is on top (tutorial::close_top): the Comic
     // menu or its name box closes; otherwise one step back out of Compare,
@@ -345,37 +1374,12 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
         }
     });
 
-    let mut save_page = move || {
-        let had_approval = page.peek().has_review();
-        if had_approval && page.peek().approved_render().is_none() {
-            page.write().clear_approval();
-        }
-        if *page.peek() != *last_saved.peek() {
-            let now = std::time::Instant::now();
-            let fresh = last_push.peek().is_none_or(|at| now.duration_since(at).as_millis() > 900);
-            if fresh {
-                let before = last_saved.peek().clone();
-                undo.with_mut(|steps| {
-                    steps.push(before);
-                    if steps.len() > 50 {
-                        steps.remove(0);
-                    }
-                });
-            }
-            last_push.set(Some(now));
-            if !redo.peek().is_empty() {
-                redo.write().clear();
-            }
-            let current = page.peek().clone();
-            last_saved.set(current);
-        }
-        let result = comic::save_page(&scope.peek(), &page.peek());
-        if let Err(e) = result {
-            ui.toast("error", format!("The page could not be saved: {e}"));
-        } else if had_approval {
-            rail_version.with_mut(|version| *version = version.wrapping_add(1));
-        }
-    };
+    let store = PageStore { ui, scope, page, shared, names, page_name, name, selected, render_choice, render_view, compare, full_size, lettering_preview, inspector, proof_row, undo, redo, last_saved, last_push, rail_version };
+    let save_page = move || store.save_page();
+    let change = move |f: &dyn Fn(&mut Page) -> bool| store.change(f);
+    let add_to_cast = move |id: &str| store.add_to_cast(id);
+    let save_shared = move || store.save_shared();
+    let choose_page = move |chosen: &str| store.choose_page(chosen);
     // A revision the Assistant wrote for this page: its words go on the page
     // through the same save as a hand edit, so Undo takes it back.
     use_effect(move || {
@@ -394,164 +1398,6 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
             Err(e) => ui.toast("error", e),
         }
     });
-    // One step back (or forward again). The page keeps its present name: a
-    // rename moved its file, and undo must not write the old one back.
-    let mut step = move |back: bool| {
-        let (mut from, mut to) = if back { (undo, redo) } else { (redo, undo) };
-        let taken = from.write().pop();
-        let Some(mut restored) = taken else { return };
-        restored.name = page.peek().name.clone();
-        let current = page.peek().clone();
-        to.write().push(current);
-        if let Err(e) = comic::save_page(&scope.peek(), &restored) {
-            ui.toast("error", format!("The page could not be saved: {e}"));
-        }
-        name.set(restored.layout.name.clone());
-        if selected.peek().is_some_and(|panel| panel >= restored.layout.panels.len()) {
-            selected.set(None);
-        }
-        proof_row.set(None);
-        last_saved.set(restored.clone());
-        last_push.set(None);
-        page.set(restored);
-        rail_version.with_mut(|version| *version = version.wrapping_add(1));
-    };
-    // A change to the page: `f` gets it and says whether it changed.
-    let mut change = move |f: &dyn Fn(&mut Page) -> bool| {
-        let changed = f(&mut page.write());
-        if changed {
-            save_page();
-        }
-        changed
-    };
-    let mut add_to_cast = move |id: &str| {
-        let mut updated = page.peek().clone();
-        if updated.cast.iter().any(|member| member.id == id) {
-            return true;
-        }
-        if !updated.cast_add(id) {
-            return false;
-        }
-        updated.clear_approval();
-        if let Err(error) = comic::save_page(&scope.peek(), &updated) {
-            ui.toast("error", format!("Could not add the character to the page: {error}"));
-            return false;
-        }
-        page.set(updated);
-        names.set(page_names());
-        rail_version.with_mut(|version| *version = version.wrapping_add(1));
-        true
-    };
-    let mut save_shared = move || {
-        let result = comic::save_comic(&scope.peek(), &shared.peek());
-        if let Err(e) = result {
-            ui.toast("error", format!("The comic's settings could not be saved: {e}"));
-        }
-    };
-    // Another page on screen; it is the one that opens next time.
-    let mut open = move |p: Page| {
-        shared.write().page = p.name.clone();
-        save_shared();
-        page_name.set(p.name.clone());
-        name.set(p.layout.name.clone());
-        selected.set(None);
-        render_choice.set(None);
-        render_view.set(None);
-        compare.set(None);
-        full_size.set(false);
-        if *lettering_preview.peek() {
-            render_view.set(Some(true));
-            inspector.set(Inspector::Panel);
-        } else {
-            inspector.set(Inspector::Page);
-        }
-        proof_row.set(None);
-        undo.write().clear();
-        redo.write().clear();
-        last_saved.set(p.clone());
-        last_push.set(None);
-        page.set(p);
-        names.set(page_names());
-    };
-    // The open page one place earlier or later in the comic.
-    let mut move_page = move |earlier: bool| {
-        let data = scope.peek().clone();
-        if page.peek().id().is_empty() {
-            page.write().ensure_id();
-        }
-        let moved = comic::save_page(&data, &page.peek())
-            .and_then(|()| comic::moved_order(&data, &page.peek().name, earlier));
-        match moved {
-            Ok(Some(order)) => {
-                shared.write().order = order;
-                save_shared();
-                names.set(page_names());
-                rail_version.with_mut(|version| *version = version.wrapping_add(1));
-            }
-            Ok(None) => {}
-            Err(e) => ui.toast("error", format!("The page was not moved: {e}")),
-        }
-    };
-    let mut choose_page = move |chosen: &str| {
-        if page.peek().name != chosen {
-            if let Some(p) = comic::pages(&scope.peek()).into_iter().find(|p| p.name == chosen) {
-                open(p);
-            }
-        }
-    };
-    let mut confirm_delete = move || {
-        let saved_page = page.peek().name.clone();
-        let neighbors = names.peek().clone();
-        let index = neighbors.iter().position(|(name, _)| name == &saved_page);
-        let neighbor = index.and_then(|index| neighbors.get(index + 1).or_else(|| index.checked_sub(1).and_then(|index| neighbors.get(index))))
-            .map(|(name, _)| name.clone());
-        ui.modal.set(Modal::Confirm {
-            title: "Delete comic page".into(),
-            message: format!("Delete {saved_page} and its saved renders? They go to the comic's trash (Comic ▸ Trash)."),
-            confirm: "Delete page".into(),
-            action: Pending::DeleteComicPage(EventHandler::new(move |_| {
-                let data = scope.peek().clone();
-                match comic::delete_page(&data, &saved_page) {
-                    Ok(()) => {
-                        let next = comic::pages(&data).into_iter().find(|page| Some(&page.name) == neighbor.as_ref())
-                            .unwrap_or_else(|| comic::load_page(&data));
-                        open(next);
-                    }
-                    Err(error) => ui.toast("error", format!("The page was not deleted: {error}")),
-                }
-            })),
-        });
-    };
-    let mut new_page = move || {
-        let data = scope.peek().clone();
-        if let Err(e) = comic::save_page(&data, &page.peek()) {
-            return ui.toast("error", format!("The page could not be saved: {e}"));
-        }
-        let made = comic::new_page(&data, &page.peek());
-        match made {
-            Ok(p) => open(p),
-            Err(e) => ui.toast("error", format!("The page was not made: {e}")),
-        }
-    };
-    let mut duplicate_page = move || {
-        let data = scope.peek().clone();
-        if let Err(e) = comic::save_page(&data, &page.peek()) {
-            return ui.toast("error", format!("The page could not be saved: {e}"));
-        }
-        let made = comic::duplicate_page(&data, &page.peek()).and_then(|copy| {
-            // Straight after the page it copies, not at the end of the comic.
-            let after = comic::pages(&data).iter().position(|p| p.name == page.peek().name).map_or(usize::MAX, |at| at + 1);
-            if let Some(order) = comic::placed_order(&data, &copy.name, after)? {
-                shared.write().order = order;
-                save_shared();
-            }
-            Ok(copy)
-        });
-        match made {
-            Ok(copy) => open(copy),
-            Err(e) => ui.toast("error", format!("The page was not duplicated: {e}")),
-        }
-    };
     let mut start = move |e: MouseEvent, panel: usize, edges: Option<[bool; 4]>| {
         e.stop_propagation();
         selected.set(Some(panel));
@@ -590,6 +1436,8 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let (art_text, art_sfx) = (page.read().art_text, page.read().art_sfx);
     let art_only = !art_text && !art_sfx;
     let page_negative = page.read().negative_prompt.clone();
+    // Read again when Stop using this setup moves the file aside.
+    workflow_version.read();
     let adopted_workflow = pw_core::comfy::StyleSetup::load(&scope.peek().join("style-lab/active-workflow.json"));
     let workflow_negative = if let Some(setup) = &adopted_workflow {
         setup.prompt_target().and_then(|target| pw_core::comfy::negative_target(&setup.nodes, &target))
@@ -689,7 +1537,6 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let show_render = render_view().unwrap_or(chosen.is_some()) && (!lettering_preview() || chosen.is_some());
     let render_seed = chosen.filter(|_| show_render).map(|render| render.seed);
     let zoom = full_size();
-    let zoom_icon = if zoom { "minimize-2" } else { "maximize-2" };
     let image = chosen.map(|r| render_url(&project.peek(), &page_id.read(), &r.id));
     let edit = chosen.and_then(|render| {
         page.read().lettering_for_render(render).filter(|prompt| !prompt.is_empty())
@@ -798,406 +1645,20 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                         }
                     }
                 }
-                div { class: "comic-project-controls",
-                    select {
-                        id: "comicProject", class: "comic-select",
-                        aria_label: "Comic",
-                        onchange: move |e: FormEvent| switch.call(e.value()),
-                        for (id, name) in &projects {
-                            option { value: "{id}", selected: id == &*project.read(), "{name}" }
-                        }
-                    }
-                    div { class: "comic-menu", onmouseleave: move |_| menu.set(false),
-                        button {
-                            id: "comicMenuBtn", class: "control-btn", aria_haspopup: "menu", aria_expanded: "{menu()}",
-                            title: "New, import, rename, export or delete a comic",
-                            onclick: move |_| { menu.toggle(); },
-                            "Comic ▾"
-                        }
-                        if menu() {
-                            div { class: "comic-menu-list", role: "menu",
-                                button { id: "comicNewProject", role: "menuitem",
-                                    onclick: move |_| { menu.set(false); renaming.set(false); creating.set(true); },
-                                    "New comic…" }
-                                button { id: "comicImportScript", role: "menuitem",
-                                    onclick: move |_| { menu.set(false); importing.set(true); },
-                                    "Import script…" }
-                                button { id: "comicGenerateAll", role: "menuitem",
-                                    disabled: generating || names.read().is_empty(),
-                                    title: "Make art for every page that has no render yet, one page after another",
-                                    onclick: move |_| {
-                                        menu.set(false);
-                                        if page.peek().id().is_empty() {
-                                            page.write().ensure_id();
-                                        }
-                                        let data = scope.peek().clone();
-                                        if let Err(e) = comic::save_page(&data, &page.peek()) {
-                                            return ui.toast("error", format!("The page could not be saved: {e}"));
-                                        }
-                                        names.set(page_names());
-                                        let mode = if *output.peek() == Output::Moss { Output::Moss } else { Output::Art };
-                                        let (waiting, left_out) = comic::art_queue(&data, mode, &shared.peek().style, &people.peek());
-                                        let skipped = match left_out.as_slice() {
-                                            [] => String::new(),
-                                            [(name, why)] => format!(" {name} is left out: {why}."),
-                                            [(name, why), ..] => format!(" {} pages are left out ({name}: {why}).", left_out.len()),
-                                        };
-                                        if waiting.is_empty() {
-                                            return ui.toast("info", format!("No page is waiting for art.{skipped} Pages that have a render are generated one at a time."));
-                                        }
-                                        let workflow = ui.gen.peek().workflow_label().unwrap_or_else(|| "no workflow yet".into());
-                                        let kind = if mode == Output::Moss { "Moss layout" } else { "Prose" };
-                                        ui.modal.set(Modal::Confirm {
-                                            title: "Generate all pages".into(),
-                                            message: format!("Make {kind} art for {} {} with no render yet, one after another? Each is one run of {workflow}.{skipped}", waiting.len(), if waiting.len() == 1 { "page" } else { "pages" }),
-                                            confirm: "Generate".into(),
-                                            action: Pending::DeleteComicPage(EventHandler::new(move |_| {
-                                                crate::generate::generate_comic_pages(ui, data.clone(), mode, waiting.clone());
-                                            })),
-                                        });
-                                    },
-                                    "Generate all pages…" }
-                                button { id: "comicImportImages", role: "menuitem",
-                                    title: "Add finished pictures as pages of this comic, in file-name order",
-                                    onclick: move |_| {
-                                        menu.set(false);
-                                        spawn(async move {
-                                            let picked = rfd::AsyncFileDialog::new()
-                                                .set_title("Import finished pages")
-                                                .add_filter("Images", &["png", "jpg", "jpeg", "webp", "gif", "bmp"])
-                                                .pick_files().await;
-                                            let Some(picked) = picked else { return };
-                                            let files: Vec<_> = picked.iter().map(|file| file.path().to_path_buf()).collect();
-                                            let data = scope.peek().clone();
-                                            // The open page first, so a page not yet on disk keeps its place.
-                                            let result = comic::save_page(&data, &page.peek())
-                                                .and_then(|()| comic::import_images(&data, &files));
-                                            match result {
-                                                Ok((made, skipped)) => {
-                                                    shared.set(comic::load_comic(&data));
-                                                    let first = made.first().and_then(|name| comic::pages(&data).into_iter().find(|page| &page.name == name));
-                                                    if let Some(first) = first {
-                                                        open(first);
-                                                    }
-                                                    rail_version.with_mut(|version| *version = version.wrapping_add(1));
-                                                    let left_out = skipped.first().map(|(name, why)| format!(" {} left out ({name}: {why}).", skipped.len())).unwrap_or_default();
-                                                    ui.toast(if made.is_empty() { "error" } else { "success" }, format!("{} pages imported.{left_out}", made.len()));
-                                                }
-                                                Err(e) => ui.toast("error", format!("The images were not imported: {e}")),
-                                            }
-                                        });
-                                    },
-                                    "Import images…" }
-                                button { id: "comicRenameProject", role: "menuitem", disabled: original,
-                                    title: if original { "The original comic keeps its name" } else { "Change this comic's title" },
-                                    onclick: {
-                                        let title = title.clone();
-                                        move |_| { menu.set(false); creating.set(false); new_title.set(title.clone()); renaming.set(true); }
-                                    },
-                                    "Rename…" }
-                                button { id: "comicExport", role: "menuitem",
-                                    disabled: exporting() || names.read().is_empty(),
-                                    title: "Export the preferred or latest renders as a draft CBZ",
-                                    onclick: {
-                                        let title = title.clone();
-                                        move |_| {
-                                            menu.set(false);
-                                            let data = scope.peek().clone();
-                                            let title = title.clone();
-                                            exporting.set(true);
-                                            spawn(async move {
-                                                export_comic(ui, data, title, false).await;
-                                                exporting.set(false);
-                                            });
-                                        }
-                                    },
-                                    "Export draft…" }
-                                button { id: "comicExportApproved", role: "menuitem",
-                                    disabled: exporting() || !all_approved,
-                                    title: if all_approved { "Export only the reviewed page renders" } else { "Approve every page to export the reviewed issue" },
-                                    onclick: {
-                                        let title = title.clone();
-                                        move |_| {
-                                            menu.set(false);
-                                            let data = scope.peek().clone();
-                                            let title = title.clone();
-                                            exporting.set(true);
-                                            spawn(async move {
-                                                export_comic(ui, data, title, true).await;
-                                                exporting.set(false);
-                                            });
-                                        }
-                                    },
-                                    if all_approved { "Export approved…" } else { "Export approved ({approved_pages}/{total_pages})" } }
-                                button { id: "comicTour", role: "menuitem",
-                                    title: "A short walk through the Comic view",
-                                    onclick: move |_| { menu.set(false); crate::tutorial::start_comic(ui); },
-                                    "Take the tour" }
-                                button { id: "comicTrash", role: "menuitem",
-                                    title: "Deleted pages, renders, layouts and comics, to put back or remove for good",
-                                    onclick: move |_| { menu.set(false); trash_open.set(true); },
-                                    "Trash…" }
-                                button { id: "comicDeleteProject", role: "menuitem", class: "danger", disabled: original,
-                                    title: if original { "The original comic cannot be deleted" } else { "Delete this comic with its pages and renders" },
-                                    onclick: {
-                                        let title = title.clone();
-                                        move |_| {
-                                            menu.set(false);
-                                            ui.modal.set(Modal::Confirm {
-                                                title: "Delete comic".into(),
-                                                message: format!("Delete {title} with all its pages and saved renders? It goes to the trash (Comic ▸ Trash)."),
-                                                confirm: "Delete comic".into(),
-                                                action: Pending::DeleteComicPage(EventHandler::new(move |_| {
-                                                    let library = ui.data.peek().clone();
-                                                    match comic_projects::delete(&library, &project.peek()) {
-                                                        Ok(()) => switch.call(comic_projects::DEFAULT.into()),
-                                                        Err(error) => ui.toast("error", format!("The comic was not deleted: {error}")),
-                                                    }
-                                                })),
-                                            });
-                                        }
-                                    },
-                                    "Delete comic…" }
-                            }
-                        }
-                    }
-                    if creating() || renaming() {
-                        form {
-                            class: "comic-project-create",
-                            onsubmit: move |event| {
-                                event.prevent_default();
-                                let library = ui.data.peek().clone();
-                                if renaming() {
-                                    let result = comic_projects::rename(&library, &project.peek(), &new_title.peek()); match result {
-                                        Ok(()) => { renaming.set(false); new_title.set(String::new()); }
-                                        Err(error) => ui.toast("error", error.to_string()),
-                                    }
-                                } else {
-                                    let result = comic_projects::create(&library, &new_title.peek()); match result {
-                                        Ok(id) => switch.call(id),
-                                        Err(error) => ui.toast("error", error.to_string()),
-                                    }
-                                }
-                            },
-                            input { id: "comicProjectTitle", class: "comic-input",
-                                aria_label: "Comic title", placeholder: "Comic title",
-                                maxlength: 120,
-                                value: "{new_title}",
-                                oninput: move |e: FormEvent| new_title.set(e.value()),
-                            }
-                            div { class: "comic-row",
-                                button { id: "comicCreateProject", class: "control-btn", r#type: "submit",
-                                    disabled: new_title.read().trim().is_empty(),
-                                    if renaming() { "Rename" } else { "Create comic" }
-                                }
-                                button { class: "control-btn", r#type: "button",
-                                    onclick: move |_| { creating.set(false); renaming.set(false); new_title.set(String::new()); },
-                                    "Cancel" }
-                            }
-                        }
-                    }
+                ComicMenu {
+                    store, switch, projects: projects.clone(), project, title: title.clone(), original,
+                    menu, creating, renaming, new_title, importing, trash_open, exporting,
+                    generating, output, people, all_approved, approved_pages, total_pages,
                 }
-                div { class: "comic-pages-head",
-                    h2 { "Pages" }
-                    div { class: "comic-page-actions",
-                        button {
-                            id: "comicNewPageBtn",
-                            class: "control-btn comic-icon-btn",
-                            title: "New page",
-                            aria_label: "New page",
-                            onclick: move |_| new_page(),
-                            Icon { name: "plus" }
-                        }
-                        button {
-                            id: "comicDuplicatePageBtn", class: "control-btn comic-icon-btn",
-                            title: "Duplicate page: its layout, shots, lettering and cast, without its renders",
-                            aria_label: "Duplicate page",
-                            disabled: unsaved_page,
-                            onclick: move |_| duplicate_page(),
-                            Icon { name: "copy" }
-                        }
-                        button {
-                            id: "comicPageEarlier", class: "control-btn comic-icon-btn",
-                            title: "Move page earlier", aria_label: "Move page earlier",
-                            disabled: unsaved_page || page_at == Some(0),
-                            onclick: move |_| move_page(true),
-                            Icon { name: "arrow-up" }
-                        }
-                        button {
-                            id: "comicPageLater", class: "control-btn comic-icon-btn",
-                            title: "Move page later", aria_label: "Move page later",
-                            disabled: unsaved_page || page_at.is_none_or(|at| at + 1 >= total_pages),
-                            onclick: move |_| move_page(false),
-                            Icon { name: "arrow-down" }
-                        }
-                        button {
-                            id: "comicDeletePageBtn", class: "control-btn comic-icon-btn",
-                            title: "Delete selected page", aria_label: "Delete selected page",
-                            disabled: unsaved_page,
-                            onclick: move |_| confirm_delete(),
-                            Icon { name: "trash-2" }
-                        }
-                    }
-                }
-                span { id: "comicApprovalCount", "{approved_pages}/{shown_pages} approved" }
-                if !unreadable.read().is_empty() {
-                    div { id: "comicUnreadable", class: "comic-unreadable", role: "status",
-                        if unreadable.read().len() == 1 {
-                            strong { "1 file could not be read" }
-                            " and is not shown here: "
-                        } else {
-                            strong { "{unreadable.read().len()} files could not be read" }
-                            " and are not shown here: "
-                        }
-                        {unreadable.read().join(", ")}
-                        ". Nothing was deleted: look in this comic's folder."
-                    }
-                }
-                if let Some((at, of)) = batch {
-                    div { id: "comicBatch", class: "comic-batch", role: "status",
-                        span { "Generating page {at} of {of}" }
-                        button { class: "control-btn", title: "Stop after dropping the page being made", onclick: move |_| crate::generate::cancel(ui), "Stop" }
-                    }
-                }
-                select {
-                    id: "comicPageSelect",
-                    class: "comic-select comic-page-picker",
-                    aria_label: "Page",
-                    onchange: move |e: FormEvent| choose_page(&e.value()),
-                    if unsaved_page {
-                        option { value: "{current}", selected: true, "{current}" }
-                    }
-                    for (name, _) in names.read().iter() {
-                        option { key: "{name}", value: "{name}", selected: *name == current, "{name}" }
-                    }
-                }
-                div { class: "comic-page-list",
-                    if unsaved_page {
-                        div { class: "comic-page-entry selected", aria_current: "page",
-                            span { class: "comic-page-thumb", Icon { name: "file-text" } }
-                            span { "{current}" }
-                        }
-                    }
-                    for (name, thumb, approved, chapter) in page_rail.read().iter() {
-                        if !chapter.is_empty() {
-                            div { class: "comic-chapter-head", title: "Chapter: {chapter}", "{chapter}" }
-                        }
-                        button {
-                            class: if *name == current { "comic-page-entry selected" } else { "comic-page-entry" },
-                            aria_current: if *name == current { "page" } else { "false" },
-                            title: if *approved { format!("{name} · Approved") } else if thumb.is_some() { format!("{name} · Needs review") } else { format!("{name} · No render") },
-                            onclick: {
-                                let name = name.clone();
-                                move |_| choose_page(&name)
-                            },
-                            if let Some(src) = thumb {
-                                img { class: "comic-page-thumb", src: "{src}", alt: "", loading: "lazy" }
-                            } else {
-                                span { class: "comic-page-thumb", Icon { name: "file-text" } }
-                            }
-                            span { class: "comic-page-label", "{name}" }
-                            if *approved {
-                                span { class: "comic-page-approved", aria_label: "Approved", Icon { name: "check" } }
-                            }
-                        }
-                    }
+                ComicPageRail {
+                    store, page_rail, unreadable, current: current.clone(), unsaved_page, page_at,
+                    total_pages, shown_pages, approved_pages, batch,
                 }
             }
             section { class: if style_lab() { "comic-workspace in-style-lab" } else { "comic-workspace" }, aria_label: "Comic canvas",
-                header { class: "comic-workspace-head",
-                    h2 { if style_lab() { "Style Lab" } else if final_proof() { "Final proof" } else { "{current}" } }
-                    div { class: "comic-view-toggle", role: "group", aria_label: "Canvas view",
-                        button { id: "comicStyleLabBtn", class: "control-btn", aria_pressed: "{style_lab()}",
-                            onclick: move |_| { style_lab.set(true); lettering_preview.set(false); final_proof.set(false); edit_view.set(false); }, "Style Lab" }
-                        button { id: "comicLayoutViewBtn", class: "control-btn", aria_pressed: "{!style_lab() && !show_render && !final_proof() && !lettering_preview()}",
-                            onclick: move |_| { style_lab.set(false); render_view.set(Some(false)); lettering_preview.set(false); final_proof.set(false); edit_view.set(false); }, "Layout" }
-                        button {
-                            id: "comicLetteringPreviewBtn", class: "control-btn",
-                            aria_pressed: "{!style_lab() && lettering_preview() && !final_proof()}",
-                            onclick: move |_| {
-                                style_lab.set(false);
-                                render_view.set(Some(true));
-                                final_proof.set(false);
-                                compare.set(None);
-                                full_size.set(false);
-                                render_choice.set(None);
-                                proof_row.set(None);
-                                edit_view.set(false);
-                                lettering_preview.set(true);
-                                inspector.set(Inspector::Panel);
-                            },
-                            "Lettering"
-                        }
-                        button { id: "comicRenderViewBtn", class: "control-btn", aria_pressed: "{!style_lab() && show_render && !lettering_preview() && !final_proof() && !edit_view()}",
-                            onclick: move |_| {
-                                style_lab.set(false);
-                                render_view.set(Some(true));
-                                lettering_preview.set(false);
-                                final_proof.set(false);
-                                edit_view.set(false);
-                            }, "Render" }
-                        button { id: "comicEditViewBtn", class: "control-btn", aria_pressed: "{!style_lab() && edit_view() && !final_proof()}",
-                            title: "Select part of the take and change it",
-                            onclick: move |_| {
-                                style_lab.set(false);
-                                render_view.set(Some(true));
-                                lettering_preview.set(false);
-                                final_proof.set(false);
-                                compare.set(None);
-                                full_size.set(false);
-                                edit_view.set(true);
-                            }, "Edit" }
-                        button {
-                            id: "comicFinalProofBtn", class: "control-btn",
-                            aria_pressed: "{final_proof()}",
-                            title: "Every page at once: order them, leave notes, add book details and export the book",
-                            onclick: move |_| { style_lab.set(false); lettering_preview.set(false); edit_view.set(false); final_proof.set(true); },
-                            "Final proof"
-                        }
-                    }
-                    // Always the same place and width, so the tabs never move.
-                    div { class: "comic-head-tools",
-                        // Edit has its own undo and redo (selection, paint,
-                        // masks) in its options row; one pair, not two.
-                        if !(edit_view() && !style_lab() && !final_proof()) {
-                        button {
-                            id: "comicUndoBtn", class: "control-btn comic-icon-btn",
-                            title: "Undo the last change to this page (Ctrl+Z)", aria_label: "Undo",
-                            disabled: undo.read().is_empty(),
-                            onclick: move |_| step(true),
-                            Icon { name: "rotate-ccw" }
-                        }
-                        button {
-                            id: "comicRedoBtn", class: "control-btn comic-icon-btn",
-                            title: "Redo (Ctrl+Y)", aria_label: "Redo",
-                            disabled: redo.read().is_empty(),
-                            onclick: move |_| step(false),
-                            Icon { name: "rotate-cw" }
-                        }
-                        }
-                        if edit_view() && !style_lab() && !final_proof() {
-                            button {
-                                id: "comicEditInspectorBtn", class: "control-btn",
-                                title: if edit_inspector() { "Hide the inspector, to give the page more room" } else { "Show the inspector (Page, Panel, Output)" },
-                                aria_pressed: "{edit_inspector()}",
-                                onclick: move |_| edit_inspector.toggle(),
-                                Icon { name: "sidebar" }
-                                "Inspector"
-                            }
-                        }
-                        // Kept, out of sight, where there is no picture to zoom.
-                        button {
-                            id: "comicRenderZoom",
-                            class: if show_render && image.is_some() { "control-btn" } else { "control-btn comic-head-hidden" },
-                            disabled: !(show_render && image.is_some()),
-                            title: if zoom { "Fit to the canvas" } else { "View at actual size" },
-                            aria_label: if zoom { "Fit to the canvas" } else { "View at actual size" },
-                            aria_pressed: "{zoom}",
-                            onclick: move |_| full_size.toggle(),
-                            Icon { name: zoom_icon }
-                            if zoom { "100%" } else { "Fit" }
-                        }
-                    }
+                ComicHeader {
+                    store, style_lab, final_proof, edit_view, edit_inspector,
+                    current: current.clone(), show_render, image: image.clone(),
                 }
                 if style_lab() {
                     StyleLab {
@@ -1481,117 +1942,9 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                     }
                     }
                 }
-                div { class: "comic-renders", aria_label: "Page renders",
-                    // The heading and buttons keep their room; only the takes scroll.
-                    div { class: "comic-renders-tools",
-                    h3 { "Renders" }
-                    if let Some(chosen) = chosen.filter(|_| show_render && !lettering_preview()) {
-                      {
-                        let id = chosen.id.clone();
-                        let preferred = page.read().preferred_render.as_ref() == Some(&id);
-                        rsx! {
-                        button {
-                            id: "comicPreferRender", class: "control-btn",
-                            aria_pressed: "{preferred}",
-                            title: "Use this render when reopening and exporting the page",
-                            onclick: move |_| {
-                                let mark = if page.peek().preferred_render.as_ref() == Some(&id) { None } else { Some(id.clone()) };
-                                page.write().preferred_render = mark;
-                                save_page();
-                                rail_version.with_mut(|version| *version = version.wrapping_add(1));
-                            },
-                            if preferred { "Preferred" } else { "Prefer render" }
-                        }
-                        button {
-                            id: "comicCompareRender", class: "control-btn",
-                            aria_pressed: "{comparing}",
-                            disabled: history.len() < 2,
-                            title: if comparing { "Stop comparing" } else { "Hold this render on the left, then pick another to see beside it" },
-                            onclick: {
-                                let id = chosen.id.clone();
-                                move |_| {
-                                    let next = if compare.peek().is_some() { None } else { Some(id.clone()) };
-                                    compare.set(next);
-                                    lettering_preview.set(false);
-                                    full_size.set(false);
-                                }
-                            },
-                            if comparing { "Comparing" } else { "Compare" }
-                        }
-                        button {
-                            id: "comicDeleteRender", class: "control-btn comic-icon-btn",
-                            title: "Delete this render", aria_label: "Delete this render",
-                            onclick: {
-                                let id = chosen.id.clone();
-                                move |_| {
-                                    let id = id.clone();
-                                    ui.modal.set(Modal::Confirm {
-                                        title: "Delete render".into(),
-                                        message: "Delete this render of the page? It goes to the comic's trash (Comic ▸ Trash).".into(),
-                                        confirm: "Delete render".into(),
-                                        action: Pending::DeleteComicPage(EventHandler::new(move |_| {
-                                            let result = comic::delete_render(&scope.peek(), page.peek().id(), &id);
-                                            if let Err(error) = result {
-                                                return ui.toast("error", format!("The render was not deleted: {error}"));
-                                            }
-                                            if page.peek().preferred_render.as_ref() == Some(&id) {
-                                                page.write().preferred_render = None;
-                                                save_page();
-                                            }
-                                            render_choice.set(None);
-                                            compare.set(None);
-                                            lettering_preview.set(false);
-                                            rail_version.with_mut(|version| *version = version.wrapping_add(1));
-                                        })),
-                                    });
-                                }
-                            },
-                            Icon { name: "trash-2" }
-                        }
-                        }
-                      }
-                    }
-                    }
-                    div { class: "comic-render-takes",
-                    if history.is_empty() {
-                        span { class: "comic-note quiet", "No renders yet" }
-                    }
-                    if comparing && compared.is_none() {
-                        span { class: "comic-note", "Pick another render to see beside it" }
-                    }
-                    for (index, render) in history.iter().enumerate() {
-                        {
-                            let id = render.id.clone();
-                            let src = render_url(&project.peek(), &page_id.read(), &id);
-                            let label = take_label(render, history.len() - index);
-                            let preferred = page.read().preferred_render.as_ref() == Some(&id);
-                            let workflow = render.workflow.as_deref().unwrap_or("Workflow not recorded");
-                            let active = show_render && chosen.is_some_and(|r| r.id == id);
-                            rsx! {
-                                button {
-                                    key: "{id}",
-                                    class: "comic-render-take",
-                                    aria_pressed: "{active}",
-                                    title: "{label}, seed {render.seed}, {workflow}",
-                                    onclick: move |_| {
-                                        render_choice.set(Some(id.clone()));
-                                        render_view.set(Some(true));
-                                        proof_row.set(None);
-                                    },
-                                    img { src: "{src}", alt: "", loading: "lazy" }
-                                    span {
-                                        strong { "{label}" }
-                                        if preferred { small { class: "comic-render-seed", "Preferred" } }
-                                        // An imported picture, and lettering drawn on one, has no seed.
-                                        if render.seed != 0 {
-                                            small { class: "comic-render-seed", "Seed {render.seed}" }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    }
+                ComicRenderStrip {
+                    store, renders, project, page_id, chosen_id: chosen.map(|render| render.id.clone()),
+                    show_render, comparing, has_compared: compared.is_some(),
                 }
             }
             aside { class: "comic-inspector", aria_label: "Comic inspector",
@@ -1605,122 +1958,9 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                 div { class: if inspector() == Inspector::Page { "comic-inspector-body page-active" } else { "comic-inspector-body" },
                     div { class: "comic-inspector-detail",
                     if inspector() == Inspector::Panel {
-                        section { class: "comic-card comic-panel-editor",
-                            if let Some(plan) = lettering_stage.as_ref().filter(|_| lettering_preview()) {
-                                {
-                                    use pw_core::comic::LetteringKind as Kind;
-                                    let pieces: Vec<_> = plan.panels.iter().flat_map(|panel| panel.rows.iter().map(|row| {
-                                        let (icon, name) = match row.row.kind {
-                                            Kind::Balloon if row.row.style.shape == "burst" => ("alert-octagon", "Shout"),
-                                            Kind::Balloon => ("message-circle", "Speech"),
-                                            Kind::Thought => ("cloud", "Thought"),
-                                            Kind::Caption => ("square", "Caption"),
-                                            Kind::Sfx => ("zap", "SFX"),
-                                        };
-                                        (panel.panel, panel.number, row.index, icon, name, row.row.text.clone())
-                                    })).collect();
-                                    let single = order.len() < 2;
-                                    rsx! {
-                                        section { id: "comicLetterList", class: "comic-letter-list", aria_label: "Lettering on this page",
-                                            h4 { "On this page" }
-                                            if pieces.is_empty() {
-                                                p { class: "comic-letter-list-empty", "No lettering yet. Drag a tool onto the picture." }
-                                            }
-                                            for (panel, number, index, icon, name, words) in pieces {
-                                                div { key: "{panel}-{index}", class: "comic-letter-list-row",
-                                                    "aria-current": if proof_row() == Some((panel, index)) { "true" } else { "false" },
-                                                    button {
-                                                        r#type: "button", class: "comic-letter-list-pick",
-                                                        title: "Choose this piece on the page",
-                                                        onclick: move |_| {
-                                                            selected.set(Some(panel));
-                                                            proof_row.set(Some((panel, index)));
-                                                            let _ = document::eval(&format!(
-                                                                "document.getElementById('comicLetteringLayer')?.pickLetter?.({panel},{index});"
-                                                            ));
-                                                        },
-                                                        crate::icons::Icon { name: icon }
-                                                        span { class: "comic-letter-list-words", "{words}" }
-                                                        span { class: "comic-letter-list-kind",
-                                                            if single { "{name}" } else { "{name} · panel {number}" }
-                                                        }
-                                                    }
-                                                    button {
-                                                        r#type: "button", class: "comic-letter-list-remove",
-                                                        aria_label: "Delete {name}: {words}", title: "Delete this piece",
-                                                        onclick: move |_| {
-                                                            page.write().edit_lettering(panel, |rows| {
-                                                                if index < rows.len() {
-                                                                    rows.remove(index);
-                                                                }
-                                                            });
-                                                            save_page();
-                                                            proof_row.set(None);
-                                                            let _ = document::eval("document.getElementById('comicLetteringLayer')?.deselectLetter?.();");
-                                                        },
-                                                        crate::icons::Icon { name: "trash-2" }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            if !order.is_empty() {
-                                span { class: "comic-panel-picker-label", "Panels" }
-                                div {
-                                    id: "comicPanelPicker", class: "comic-panel-buttons",
-                                    role: "group", aria_label: "Panel to edit",
-                                    for (n, &i) in order.iter().enumerate() {
-                                        button {
-                                            key: "{i}", class: "control-btn",
-                                            "data-panel-index": "{i}",
-                                            aria_label: "Panel {n + 1}", aria_pressed: sel == Some(i),
-                                            title: "Panel {n + 1} · {places[i]}",
-                                            onclick: move |_| {
-                                                selected.set(Some(i));
-                                                proof_row.set(None);
-                                            },
-                                            "{n + 1}"
-                                        }
-                                    }
-                                }
-                            }
-                            if let Some((i, number, _, text)) = active_panel {
-                                div { key: "{i}", class: "comic-panel-content",
-                                    div { class: "comic-edit-field",
-                                        div { class: "comic-field-head",
-                                            label { r#for: "comicShotDescription", "Shot description" }
-                                            ComicTextActions {
-                                                label: "shot description", text: text.clone(),
-                                                clear: move |_| {
-                                                    page.write().set_text(i, String::new());
-                                                    save_page();
-                                                }
-                                            }
-                                        }
-                                        textarea {
-                                            id: "comicShotDescription",
-                                            class: "comic-text",
-                                            rows: "5",
-                                            placeholder: "What this panel shows: the shot, who is where, what happens.",
-                                            value: "{text}",
-                                            oninput: move |e: FormEvent| {
-                                                page.write().set_text(i, e.value());
-                                                save_page();
-                                            },
-                                        }
-                                    }
-                                    ComicLettering { page, panel: i, number,
-                                        scope, custom_styles,
-                                        active: proof_row().filter(|(panel, _)| *panel == i).map(|(_, row)| row),
-                                        pin: lettering_preview() && proof.is_some_and(|p| p.editable),
-                                        save: move |_| save_page()
-                                    }
-                                }
-                            } else {
-                                p { class: "comic-hint", "Add a panel in the Layout view to write a shot." }
-                            }
+                        ComicPanelTab {
+                            store, lettering_stage: lettering_stage.clone(), order: order.clone(), sel, places: places.clone(),
+                            active_panel: active_panel.clone(), proof_editable: proof.is_some_and(|p| p.editable), custom_styles,
                         }
                     } else if inspector() == Inspector::Page {
                         section { class: "comic-card",
@@ -2263,11 +2503,15 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                 summary { id: "comicRunSettings", "Prompt and run · {mode_label} · seed {seed}{held}" }
                                 div { class: "comic-view-toggle", role: "group", aria_label: "Prompt output",
                                     button { id: "comicOutputArt", class: "control-btn", aria_pressed: "{mode == Output::Art}",
-                                        title: "Send the page as a prose prompt",
+                                        title: "Describe the whole page in words, for any picture workflow",
                                         onclick: move |_| output.set(Output::Art), "Prose" }
                                     button { id: "comicOutputMoss", class: "control-btn", aria_pressed: "{mode == Output::Moss}",
-                                        title: "Send the page as a Moss layout with panel boxes",
+                                        title: "Also send where each panel sits on the page, for a model that can place panels (MOSS-Image)",
                                         onclick: move |_| output.set(Output::Moss), "Moss layout" }
+                                }
+                                p { class: "comic-hint",
+                                    if mode == Output::Moss { "Moss layout: the page is sent with each panel's box, so the panels land where you drew them. Needs a workflow that reads a layout." }
+                                    else { "Prose: the page is sent as one description in words. The model decides where the panels go." }
                                 }
                                 div { class: "comic-run-toolbar", aria_label: "Workflow and seed",
                                     div { class: "comic-run-workflow",
@@ -2280,6 +2524,25 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                             onclick: move |_| ui.gen.write().open = true,
                                             Icon { name: "share-2" }
                                             span { "{workflow_text}" }
+                                        }
+                                        // The Style Lab setup wins over Generate's choice until it is set aside.
+                                        if adopted_workflow.is_some() {
+                                            button {
+                                                id: "comicStopStyleSetup",
+                                                class: "control-btn",
+                                                title: "Render pages with the workflow chosen in the Generate panel again. The Style Lab setup stays in Style Lab's history.",
+                                                onclick: move |_| {
+                                                    let active = scope.peek().join("style-lab/active-workflow.json");
+                                                    match std::fs::rename(&active, active.with_file_name("active-workflow.stopped.json")) {
+                                                        Ok(()) => {
+                                                            workflow_version.with_mut(|version| *version = version.wrapping_add(1));
+                                                            ui.toast("success", "Pages now use the workflow chosen in the Generate panel.");
+                                                        }
+                                                        Err(error) => ui.toast("error", format!("Could not stop using the Style Lab setup: {error}")),
+                                                    }
+                                                },
+                                                "Stop using this setup"
+                                            }
                                         }
                                     }
                                     label { class: "comic-run-field",
@@ -3169,7 +3432,12 @@ fn ComicTrash(library: std::path::PathBuf, scope: std::path::PathBuf, close: Eve
                             comic::TrashKind::Comic => "Comic",
                             comic::TrashKind::Layout => "Layout",
                         }} }
-                        span { class: "comic-trash-name", "{item.name}" }
+                        span { class: "comic-trash-name", "{item.name}",
+                            // In another comic, the library's own pages are the Original comic's.
+                            if at == 1 && matches!(item.kind, comic::TrashKind::Page | comic::TrashKind::Render) {
+                                small { " · Original comic" }
+                            }
+                        }
                         span { class: "comic-trash-when", {match now.saturating_sub(item.deleted) {
                             age if age < 90 => "just now".to_string(),
                             age if age < 5400 => format!("{} min ago", age / 60),
@@ -3184,7 +3452,7 @@ fn ComicTrash(library: std::path::PathBuf, scope: std::path::PathBuf, close: Eve
                                     items.set(read());
                                     restored.call(back.kind);
                                 }
-                                Err(error) => ui.toast("error", format!("Not put back: {error}")),
+                                Err(error) => ui.toast("error", format!("Not put back: {}", plain(&error))),
                             }
                         }, "Put back" }
                     }
@@ -3197,7 +3465,7 @@ fn ComicTrash(library: std::path::PathBuf, scope: std::path::PathBuf, close: Eve
                     button { id: "comicTrashEmptyConfirm", class: "control-btn danger", onclick: move |_| {
                         let failed = roots.peek().iter().filter_map(|root| comic::empty_trash(root).err()).next();
                         if let Some(error) = failed {
-                            ui.toast("error", format!("The trash was not emptied: {error}"));
+                            ui.toast("error", format!("The trash was not emptied: {}", plain(&error)));
                         }
                         emptying.set(false);
                         items.set(read());

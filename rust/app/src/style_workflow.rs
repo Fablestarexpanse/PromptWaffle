@@ -139,10 +139,14 @@ pub(crate) fn WorkflowEditor(value: StyleSetup, busy: bool, on_change: EventHand
                                             let stored = stored.clone();
                                             move |event: FormEvent| {
                                                 let typed = event.value();
-                                                let input = if stored.is_u64() { typed.parse::<u64>().ok().map(Value::from) }
-                                                    else if stored.is_i64() { typed.parse::<i64>().ok().map(Value::from) }
-                                                    else if stored.is_f64() { typed.parse::<f64>().ok().filter(|n| n.is_finite()).map(Value::from) }
-                                                    else { Some(Value::from(typed)) };
+                                                // ComfyUI often saves `denoise: 1` or `cfg: 7`: a whole
+                                                // number stored there must still take 0.6 or 7.5. Only
+                                                // steps stay whole.
+                                                let input = if stored.is_number() {
+                                                    typed.parse::<u64>().ok().map(Value::from)
+                                                        .or_else(|| typed.parse::<i64>().ok().map(Value::from))
+                                                        .or_else(|| (*name != "steps").then(|| typed.parse::<f64>().ok().filter(|n| n.is_finite()).map(Value::from)).flatten())
+                                                } else { Some(Value::from(typed)) };
                                                 if let Some(input) = input {
                                                     edit(&|s| s.nodes.get_mut(&node_id).unwrap()["inputs"][name] = input.clone());
                                                 }

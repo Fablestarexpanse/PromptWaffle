@@ -5,7 +5,7 @@
   "description": "A desktop application for creating and managing AI prompt snippets and boards (Rust)",
   "scripts": {
     "build": "node scripts/build-rust-installer.js",
-    "test": "cargo test --manifest-path rust/Cargo.toml",
+    "test": "cargo test --manifest-path rust/Cargo.toml && node --test rust/app/tests/comic-lettering.cjs",
     "format": "prettier --write \"**/*.{js,json,md}\"",
     "format:check": "prettier --check \"**/*.{js,json,md}\""
   },
