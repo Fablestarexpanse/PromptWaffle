@@ -84,6 +84,23 @@ pub enum SeedMode {
     Back,
 }
 
+/// Saved by name ("Random", "Hold"…); an unknown name reads as Hold.
+impl Serialize for SeedMode {
+    fn serialize<S: serde::Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        to.serialize_str(self.name())
+    }
+}
+
+impl<'de> Deserialize<'de> for SeedMode {
+    fn deserialize<D: serde::Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        Ok(SeedMode::from_name(&String::deserialize(from)?).unwrap_or(SeedMode::Hold))
+    }
+}
+
+fn fixed_seed() -> SeedMode {
+    SeedMode::Hold
+}
+
 impl SeedMode {
     pub const ALL: [SeedMode; 4] = [SeedMode::Random, SeedMode::Hold, SeedMode::Forward, SeedMode::Back];
 
@@ -204,6 +221,10 @@ pub struct StyleSetup {
     pub target: Option<(String, String)>,
     pub name: Option<String>,
     pub seed: u64,
+    /// What the test seed does after each Style Lab test. A setup saved
+    /// before this existed keeps its seed (Hold).
+    #[serde(default = "fixed_seed")]
+    pub seed_mode: SeedMode,
 }
 
 impl StyleSetup {

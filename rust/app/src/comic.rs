@@ -3007,6 +3007,7 @@ fn StyleLab(data: std::path::PathBuf, project: String, style: String, apply: Eve
     let gen = ui.gen.read();
     let generate_setup = gen.workflow.clone().map(|nodes| StyleSetup {
         nodes, target: gen.settings.target.clone(), name: gen.workflow_label(), seed: gen.settings.seed,
+        seed_mode: gen.settings.seed_mode,
     });
     let busy = gen.busy();
     let status = gen.status.clone();
@@ -3020,6 +3021,7 @@ fn StyleLab(data: std::path::PathBuf, project: String, style: String, apply: Eve
         StyleSetup::load(&image.parent()?.join("setup.json"))
     });
     let active_file = data.join("active-workflow.json");
+    let settings_file = active_file.clone();
     let save_draft = use_callback(move |value: StyleSetup| {
         if let Err(error) = value.save(&draft_setup) {
             ui.toast("error", format!("Could not save the Style Lab workflow: {error}"));
@@ -3049,7 +3051,9 @@ fn StyleLab(data: std::path::PathBuf, project: String, style: String, apply: Eve
             picked.set("Checking ComfyUI for the models…".into());
             spawn(async move {
                 let (nodes, missing, reached) = crate::generate::bundled_art(address, index).await;
-                save_draft.call(StyleSetup { nodes, target: Some(("5".into(), "value".into())), name: Some(name.into()), seed });
+                // A bundled workflow keeps the seed rule of the one it replaces.
+                let seed_mode = setup.peek().as_ref().map_or(pw_core::comfy::SeedMode::Hold, |s| s.seed_mode);
+                save_draft.call(StyleSetup { nodes, target: Some(("5".into(), "value".into())), name: Some(name.into()), seed, seed_mode });
                 picked.set(if !missing.is_empty() {
                     format!("ComfyUI does not have: {}. Add them to its models folder before testing.", missing.join(", "))
                 } else if reached {
@@ -3079,7 +3083,14 @@ fn StyleLab(data: std::path::PathBuf, project: String, style: String, apply: Eve
             }
         };
         selected.set(None);
-        crate::generate::generate_style_test(ui, data.clone(), page.id().to_string(), prompt.peek().clone(), workflow);
+        let sends = ui.gen.peek().sends;
+        crate::generate::generate_style_test(ui, data.clone(), page.id().to_string(), prompt.peek().clone(), workflow.clone());
+        // As ComfyUI's "control after generate": a test that went out used
+        // the seed shown; the next one gets the seed its rule gives.
+        let next = workflow.seed_mode.next(workflow.seed, crate::generate::random_seed());
+        if ui.gen.peek().sends != sends && next != workflow.seed {
+            save_draft.call(StyleSetup { seed: next, ..workflow });
+        }
     };
     rsx! {
         section { class: "comic-style-lab", aria_label: "Style Lab",
@@ -3126,6 +3137,20 @@ fn StyleLab(data: std::path::PathBuf, project: String, style: String, apply: Eve
                     button { class: "control-btn", disabled: prompt.read().trim().is_empty(),
                         title: "Use this prompt as the comic's Look, without changing its workflow",
                         onclick: move |_| apply.call(prompt.peek().trim().to_string()), "Use prompt as comic style" }
+                    // The workflow and every setting, LoRAs included, without
+                    // the test prompt: the comic's Look stays as it is.
+                    button { id: "styleUseSettings", class: "control-btn",
+                        disabled: busy || setup.read().as_ref().is_none_or(|s| pw_core::comfy::canvas_size(&s.nodes).is_none()),
+                        title: "Render the comic's pages with this workflow and these settings. The comic's Look is not changed.",
+                        onclick: move |_| {
+                                let Some(current) = setup.peek().clone() else { return };
+                                match current.save(&settings_file) {
+                                    Ok(()) => ui.toast("success", "Pages now render with these Style Lab settings. The comic's Look is unchanged."),
+                                    Err(error) => ui.toast("error", format!("Could not use these settings for the comic: {error}")),
+                                }
+                        },
+                        "Use settings for comic"
+                    }
                 }
                 if let Some(value) = setup.read().as_ref() {
                     crate::style_workflow::WorkflowEditor { value: value.clone(), busy, on_change: save_draft }
@@ -3179,7 +3204,7 @@ fn StyleLab(data: std::path::PathBuf, project: String, style: String, apply: Eve
                                             Err(error) => ui.toast("error", format!("Could not apply the comic workflow: {error}")),
                                         }
                                     },
-                                    "Use this setup for the comic"
+                                    "Use this test's setup and prompt"
                                 }
                             } else {
                                 p { class: "comic-hint", "This test predates saved workflow settings." }
