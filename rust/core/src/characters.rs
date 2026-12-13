@@ -370,7 +370,7 @@ pub fn save(
         // A failed image is logged and the character still saved, as in Electron.
         let written = std::fs::create_dir_all(&images_dir).and_then(|_| {
             match image_file(data, &format!("snippets/characters/images/{file}")) {
-                Some(path) => std::fs::write(path, &p.bytes),
+                Some(path) => Store::write_file(&path, &p.bytes),
                 None => Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
                     "bad image name",

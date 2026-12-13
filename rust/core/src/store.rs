@@ -173,12 +173,30 @@ impl Store {
     }
 
     pub(crate) fn write_json(path: &Path, value: &Value) -> Result<()> {
+        Self::write_file(path, to_json(value).as_bytes())
+    }
+
+    /// Write `<path>.tmp`, flush it to the disk, then rename it over `path`:
+    /// a crash or a power cut leaves the old file or the new one, never a
+    /// half-written or empty one (without the flush the rename can reach
+    /// the disk before the bytes do).
+    pub fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir)?;
         }
-        // Write then rename: a crash never leaves a half-written file.
-        let tmp = path.with_extension("json.tmp");
-        fs::write(&tmp, to_json(value))?;
+        let mut name = path.file_name().unwrap_or_default().to_owned();
+        name.push(".tmp");
+        let tmp = path.with_file_name(name);
+        let written = (|| {
+            use std::io::Write;
+            let mut f = fs::File::create(&tmp)?;
+            f.write_all(bytes)?;
+            f.sync_all()
+        })();
+        if let Err(e) = written {
+            let _ = fs::remove_file(&tmp);
+            return Err(e);
+        }
         fs::rename(&tmp, path)
     }
 

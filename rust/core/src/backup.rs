@@ -191,7 +191,7 @@ pub fn import(data: &Path, zip_file: &Path, ms: i64) -> io::Result<Imported> {
         }
         let mut bytes = Vec::new();
         entry.read_to_end(&mut bytes)?;
-        fs::write(&to, bytes)?;
+        crate::store::Store::write_file(&to, &bytes)?;
         files += 1;
     }
     Ok(Imported {

@@ -302,3 +302,13 @@ fn a_second_copy_cannot_lock_the_same_library() {
     drop(first);
     assert!(Store::new(&data).lock().unwrap().is_some(), "free again once the first copy ends");
 }
+
+#[test]
+fn write_file_replaces_whole_and_leaves_no_temp_file() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("deep/images/a.png");
+    Store::write_file(&path, b"first").unwrap();
+    Store::write_file(&path, b"second").unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"second");
+    assert!(!d.path().join("deep/images/a.png.tmp").exists());
+}

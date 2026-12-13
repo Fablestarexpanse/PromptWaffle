@@ -128,7 +128,7 @@ pub fn load_categories(data: &Path) -> std::io::Result<Vec<Category>> {
             let dir = root.join(folder);
             std::fs::create_dir_all(&dir)?;
             for (name, text) in files {
-                std::fs::write(dir.join(name), text)?;
+                crate::store::Store::write_file(&dir.join(name), text.as_bytes())?;
             }
         }
     }
