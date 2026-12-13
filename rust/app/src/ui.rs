@@ -97,6 +97,8 @@ pub enum Pending {
     Nothing,
     /// Discard Character Builder's unsaved changes and start a new one.
     ClearCharacter,
+    /// Delete the board with this id and its file (`path`, "" for none).
+    DeleteBoard { path: String, id: String },
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -577,8 +579,8 @@ impl Ui {
         boards.refresh_snippets(&tree);
     }
 
-    /// Drop on the Trash header tool: a snippet is deleted at once, with no
-    /// confirmation, as in Electron. Boards wait for M2.
+    /// Drop on the Delete header tool: asks first, as the menus do (Electron
+    /// deleted at once, and a stray drop lost the snippet or board).
     pub fn drop_on_trash(&mut self) {
         let Some(drag) = self.drag.peek().clone() else {
             return;
@@ -586,12 +588,15 @@ impl Ui {
         self.drag_end();
         match drag {
             Drag::Snippet(p) => {
-                self.write("Snippet deleted successfully", |s| s.delete_file(&p));
+                let text = self.find_snippet(&p).and_then(|s| s.text);
+                let name = match text {
+                    Some(t) if t.chars().count() > 50 => format!("{}…", t.chars().take(50).collect::<String>()),
+                    Some(t) => t,
+                    None => "this snippet".into(),
+                };
+                self.modal.set(crate::dialogs::delete_confirmation(&name, "snippet", Pending::DeleteSnippet(p)));
             }
-            Drag::Board { id, name, .. } if name == "Default Board" || id == "board-default" => {
-                self.toast("error", "Cannot delete the default board");
-            }
-            Drag::Board { path, id, .. } => crate::board::delete_board(*self, &path, &id),
+            Drag::Board { id, .. } => crate::board::ask_delete_board(*self, &id),
             Drag::Folder(_) => {}
         }
     }

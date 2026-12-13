@@ -202,8 +202,8 @@ fn save_writes_what_electron_writes() {
     assert_eq!(file["groups"], json!([]));
     assert_eq!(file["cards"][0]["locked"], true);
 
-    assert!(b.remove_card("b1", "c1"));
-    assert!(!b.remove_card("b1", "c1"));
+    assert!(b.take_card("b1", "c1").is_some());
+    assert!(b.take_card("b1", "c1").is_none());
 }
 
 /// The starter library a new user gets (the repo's bundled folders): the
@@ -238,13 +238,25 @@ fn a_damaged_state_file_is_set_aside_and_saving_works_again() {
     fs::write(d.join("boards/boards.json"), "[{\"id\": \"b1\", \"name\": \"Mine\"").unwrap();
 
     assert_eq!(pw_core::board::set_aside_damaged(d).unwrap(), ["app-state.json", "boards.json"]);
-    for name in ["app-state.damaged.json", "boards.damaged.json"] {
-        assert!(fs::read_to_string(d.join("boards").join(name)).unwrap().contains("Mine"), "{name}");
+    let aside = |stem: &str| -> Vec<std::path::PathBuf> {
+        fs::read_dir(d.join("boards")).unwrap().map(|e| e.unwrap().path())
+            .filter(|p| p.file_name().unwrap().to_str().unwrap().starts_with(&format!("{stem} (damaged ")))
+            .collect()
+    };
+    for stem in ["app-state", "boards"] {
+        let kept = aside(stem);
+        assert_eq!(kept.len(), 1, "{stem}");
+        assert!(kept[0].extension().unwrap() == "txt");
+        assert!(fs::read_to_string(&kept[0]).unwrap().contains("Mine"), "{stem}");
     }
     assert!(!d.join("boards/app-state.json").exists());
     load(d).save(d, "board-default", false).unwrap();
     // The new files are sound: nothing more to set aside.
     assert!(pw_core::board::set_aside_damaged(d).unwrap().is_empty());
+    // Damaged again: the first copy stays, a second one is added.
+    fs::write(d.join("boards/boards.json"), "[{").unwrap();
+    pw_core::board::set_aside_damaged(d).unwrap();
+    assert_eq!(aside("boards").len(), 2);
 }
 
 #[test]
@@ -258,4 +270,45 @@ fn a_state_file_with_a_wrong_shape_counts_as_damaged() {
     // A missing file is a first run, not damage.
     let fresh = tempfile::tempdir().unwrap();
     assert!(pw_core::board::set_aside_damaged(fresh.path()).unwrap().is_empty());
+}
+
+#[test]
+fn deleting_a_folder_drops_its_boards_so_a_save_does_not_bring_it_back() {
+    let d = tempfile::tempdir().unwrap();
+    let d = d.path();
+    let board = |id: &str, name: &str| json!({"id": id, "name": name, "cards": [], "groups": [], "images": [], "tags": []});
+    write(d, "snippets/Work/Sub/Inside.json", &board("b-in", "Inside"));
+    write(d, "snippets/Workshop/Beside.json", &board("b-beside", "Beside"));
+    write(d, "snippets/Top.json", &board("b-top", "Top"));
+    let mut boards = load(d);
+    fs::remove_dir_all(d.join("snippets/Work")).unwrap();
+    assert_eq!(boards.remove_boards_under("Work"), 1);
+    assert!(boards.get("b-in").is_none());
+    assert!(boards.get("b-beside").is_some() && boards.get("b-top").is_some());
+    boards.save(d, "b-top", false).unwrap();
+    assert!(!d.join("snippets/Work").exists(), "the save wrote the deleted folder back");
+    assert!(d.join("snippets/Workshop/Beside.json").exists());
+}
+
+#[test]
+fn an_unreadable_board_file_is_kept_before_it_is_written_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let board = json!({"id": "b1", "name": "Mine", "cards": [], "groups": [], "images": [], "tags": []});
+    write(d, "snippets/Work/Mine.json", &board);
+    let boards = load(d);
+    boards.save(d, "b1", false).unwrap();
+    // Cut off mid-write: the next start skips it, the next save writes it.
+    fs::write(d.join("snippets/Work/Mine.json"), "{\"id\": \"b1\", \"name\": \"Mine\", \"cards\": [{\"id\": \"lost").unwrap();
+    let boards = load(d);
+    boards.save(d, "b1", false).unwrap();
+    let kept: Vec<_> = fs::read_dir(d.join("boards/damaged")).unwrap().map(|e| e.unwrap().path()).collect();
+    assert_eq!(kept.len(), 1);
+    assert!(fs::read_to_string(&kept[0]).unwrap().contains("lost"));
+    assert!(kept[0].file_name().unwrap().to_str().unwrap().starts_with("Mine (damaged "));
+    // The board file is sound again, and nothing was put under snippets/.
+    assert!(serde_json::from_str::<Value>(&fs::read_to_string(d.join("snippets/Work/Mine.json")).unwrap()).is_ok());
+    assert_eq!(fs::read_dir(d.join("snippets/Work")).unwrap().count(), 1);
+    boards.save(d, "b1", false).unwrap();
+    assert_eq!(fs::read_dir(d.join("boards/damaged")).unwrap().count(), 1, "a sound file is not set aside");
 }

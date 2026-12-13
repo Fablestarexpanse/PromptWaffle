@@ -211,3 +211,49 @@ fn import_backs_up_then_writes_over_and_refuses_paths_outside() {
     assert!(!d.path().parent().unwrap().join("escape.txt").exists());
     assert!(!d.path().join("other").exists());
 }
+
+#[test]
+fn backup_holds_comfyui_and_assistant_folders() {
+    let d = data();
+    let p = d.path();
+    fs::create_dir_all(p.join("comfyui")).unwrap();
+    fs::create_dir_all(p.join("assistant/tasks")).unwrap();
+    fs::write(p.join("comfyui/edit-workflows.json"), "[]").unwrap();
+    fs::write(p.join("assistant/settings.json"), "{}").unwrap();
+    fs::write(p.join("assistant/tasks/mine.md"), "# Mine").unwrap();
+    let out = p.join("out.zip");
+    backup::export(p, &out, 0, "x").unwrap();
+    let n = names(&out);
+    for f in ["comfyui/edit-workflows.json", "assistant/settings.json", "assistant/tasks/mine.md"] {
+        assert!(n.contains(&f.to_string()), "{f} missing from {n:?}");
+    }
+    let m = backup::manifest(p, 0, "x");
+    assert_eq!(m["folders"], serde_json::json!(["snippets", "boards", "wildcards", "comfyui", "assistant"]));
+    let fresh = tempfile::tempdir().unwrap();
+    let r = backup::import(fresh.path(), &out, 1).unwrap();
+    assert!(r.skipped.is_empty(), "{:?}", r.skipped);
+    assert_eq!(fs::read_to_string(fresh.path().join("assistant/tasks/mine.md")).unwrap(), "# Mine");
+    assert!(fresh.path().join("comfyui/edit-workflows.json").exists());
+    // The import's safety copy holds them too.
+    fs::write(fresh.path().join("comfyui/edit-workflows.json"), "[1]").unwrap();
+    let r = backup::import(fresh.path(), &out, 2).unwrap();
+    assert_eq!(fs::read_to_string(r.backup.join("comfyui/edit-workflows.json")).unwrap(), "[1]");
+}
+
+#[test]
+fn only_the_newest_safety_copies_are_kept() {
+    let d = data();
+    let out = d.path().join("out.zip");
+    backup::export(d.path(), &out, 0, "x").unwrap();
+    for ms in [10, 40, 20, 30] {
+        backup::import(d.path(), &out, ms).unwrap();
+    }
+    fs::create_dir_all(d.path().join("backup_before_import_notanumber")).unwrap();
+    assert_eq!(backup::prune_safety_copies(d.path(), 3).unwrap(), 1);
+    assert!(!d.path().join("backup_before_import_10").exists());
+    for ms in [20, 30, 40] {
+        assert!(d.path().join(format!("backup_before_import_{ms}")).exists());
+    }
+    assert!(d.path().join("backup_before_import_notanumber").exists(), "only folders the app named are touched");
+    assert!(d.path().join("snippets/a.json").exists());
+}

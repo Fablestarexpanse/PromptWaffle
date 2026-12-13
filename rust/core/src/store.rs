@@ -124,6 +124,8 @@ const DEFAULT_SNIPPETS: [(&str, &str, &[&str], &str, &str); 3] = [
 pub struct StartupReport {
     pub created: Vec<String>,
     pub migrated: Vec<String>,
+    /// `.txt` snippets left as they are, each with the reason.
+    pub skipped: Vec<String>,
 }
 
 pub struct Store {
@@ -137,6 +139,25 @@ impl Store {
 
     pub fn snippets_dir(&self) -> PathBuf {
         self.data.join("snippets")
+    }
+
+    /// Hold `promptwaffle.lock` in the data folder for as long as the
+    /// returned file is kept: `Ok(None)` when another copy of the app holds
+    /// it. Two copies on one library each saved their own boards over the
+    /// other's. The system lets go of the lock when the app ends, even
+    /// after a crash, so a stale file never blocks.
+    pub fn lock(&self) -> Result<Option<fs::File>> {
+        fs::create_dir_all(&self.data)?;
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(self.data.join("promptwaffle.lock"))?;
+        match file.try_lock() {
+            Ok(()) => Ok(Some(file)),
+            Err(fs::TryLockError::WouldBlock) => Ok(None),
+            Err(fs::TryLockError::Error(e)) => Err(e),
+        }
     }
 
     /// `snippets/<rel>`, refusing anything that would leave the folder.
@@ -154,21 +175,67 @@ impl Store {
     }
 
     pub(crate) fn write_json(path: &Path, value: &Value) -> Result<()> {
+        Self::write_file(path, to_json(value).as_bytes())
+    }
+
+    /// Write `<path>.tmp`, flush it to the disk, then rename it over `path`:
+    /// a crash or a power cut leaves the old file or the new one, never a
+    /// half-written or empty one (without the flush the rename can reach
+    /// the disk before the bytes do).
+    pub fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir)?;
         }
-        // Write then rename: a crash never leaves a half-written file.
-        let tmp = path.with_extension("json.tmp");
-        fs::write(&tmp, to_json(value))?;
+        let mut name = path.file_name().unwrap_or_default().to_owned();
+        name.push(".tmp");
+        let tmp = path.with_file_name(name);
+        let written = (|| {
+            use std::io::Write;
+            let mut f = fs::File::create(&tmp)?;
+            f.write_all(bytes)?;
+            f.sync_all()
+        })();
+        if let Err(e) = written {
+            let _ = fs::remove_file(&tmp);
+            return Err(e);
+        }
         fs::rename(&tmp, path)
     }
 
-    /// Copies `path` to `<name>.damaged.json` beside it, so a file the app
-    /// could not read is still there after the app writes a new one.
-    pub(crate) fn set_aside(path: &Path) -> Result<PathBuf> {
-        let to = path.with_extension("damaged.json");
+    /// Copies `path` into the folder `into` as `<name> (damaged <time>).txt`,
+    /// so a file the app could not read is still there after the app writes
+    /// a new one. Not `.json`, so nothing reads the copy as data (the comic's
+    /// "cannot be read" list, the backup check); the time (UTC) in the name,
+    /// so a later damage never replaces an earlier copy.
+    pub fn set_aside(path: &Path, into: &Path) -> Result<PathBuf> {
+        let to = Self::damaged_path(path, into)?;
         fs::copy(path, &to)?;
         Ok(to)
+    }
+
+    /// `set_aside`, moving the file instead of copying it.
+    pub fn move_aside(path: &Path, into: &Path) -> Result<PathBuf> {
+        let to = Self::damaged_path(path, into)?;
+        fs::rename(path, &to)?;
+        Ok(to)
+    }
+
+    fn damaged_path(path: &Path, into: &Path) -> Result<PathBuf> {
+        fs::create_dir_all(into)?;
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        let t = iso_time(now_ms());
+        let when = format!("{} {}", &t[..10], t[11..19].replace(':', "-"));
+        let mut n = 1;
+        loop {
+            let name = match n {
+                1 => format!("{stem} (damaged {when}).txt"),
+                _ => format!("{stem} (damaged {when}, {n}).txt"),
+            };
+            if !into.join(&name).exists() {
+                return Ok(into.join(name));
+            }
+            n += 1;
+        }
     }
 
     pub(crate) fn read_object(path: &Path) -> Result<Map<String, Value>> {
@@ -250,7 +317,22 @@ impl Store {
             if !(name.ends_with(".txt") && entry.path().is_file()) {
                 continue;
             }
-            let parsed = crate::txt::parse_snippet_text_file(&fs::read_to_string(entry.path())?);
+            let json_name = name.replacen(".txt", "", 1) + ".json";
+            // Never over a snippet already there (Electron replaced it and
+            // deleted the .txt), and one file that cannot be read leaves
+            // the rest to be converted (it stopped the whole start).
+            if self.snippets_dir().join(&json_name).exists() {
+                report.skipped.push(format!("{name}: {json_name} is already there"));
+                continue;
+            }
+            let content = match fs::read_to_string(entry.path()) {
+                Ok(c) => c,
+                Err(e) => {
+                    report.skipped.push(format!("{name}: {e}"));
+                    continue;
+                }
+            };
+            let parsed = crate::txt::parse_snippet_text_file(&content);
             let Some(text) = parsed["text"].as_str() else {
                 continue;
             };
@@ -269,7 +351,6 @@ impl Store {
                 "category": "",
                 "version": "1.0",
             });
-            let json_name = name.replacen(".txt", "", 1) + ".json";
             Self::write_json(&self.snippets_dir().join(&json_name), &snippet)?;
             fs::remove_file(entry.path())?;
             report.migrated.push(name);
@@ -392,12 +473,7 @@ impl Store {
     /// name that is taken.
     pub fn create_folder(&self, parent: &str, name: &str) -> Result<String> {
         let name = name.trim();
-        if name.is_empty() {
-            return Err(invalid("Please enter a folder name"));
-        }
-        if name.contains(['/', '\\']) {
-            return Err(invalid("A folder name cannot contain / or \\"));
-        }
+        check_folder_name(name)?;
         let rel = join_rel(parent, name);
         let path = self.resolve(&rel)?;
         // Not Electron's silent mkdir: "Created folder" for one that was
@@ -416,12 +492,7 @@ impl Store {
     /// folder beside it has (a change of case alone is fine).
     pub fn rename_folder(&self, rel: &str, name: &str) -> Result<String> {
         let name = name.trim();
-        if name.is_empty() {
-            return Err(invalid("Please enter a folder name"));
-        }
-        if name.contains(['/', '\\']) {
-            return Err(invalid("A folder name cannot contain / or \\"));
-        }
+        check_folder_name(name)?;
         let src = norm(rel);
         let parent = src.rsplit_once('/').map_or("", |(p, _)| p);
         let new_rel = join_rel(parent, name);
@@ -581,6 +652,35 @@ impl Store {
         }
         Ok(())
     }
+}
+
+/// What a folder may be called. Windows drops a trailing dot or space
+/// ("Lighting." is stored as "Lighting") and keeps names such as CON or
+/// NUL for devices, so the folder on disk would not be the one the cards
+/// point at; those are refused with the other characters Windows refuses.
+fn check_folder_name(name: &str) -> Result<()> {
+    if name.is_empty() {
+        return Err(invalid("Please enter a folder name"));
+    }
+    if name.contains(['/', '\\']) {
+        return Err(invalid("A folder name cannot contain / or \\"));
+    }
+    if let Some(c) = name.chars().find(|c| matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*') || c.is_control()) {
+        return Err(invalid(format!("A folder name cannot contain {c}")));
+    }
+    if name.ends_with(['.', ' ']) {
+        return Err(invalid("A folder name cannot end with a dot or a space"));
+    }
+    let stem = name.split('.').next().unwrap_or("").trim_end().to_uppercase();
+    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (stem.len() == 4
+            && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.as_bytes()[3].is_ascii_digit()
+            && stem.as_bytes()[3] != b'0');
+    if reserved {
+        return Err(invalid(format!("\"{name}\" is a name Windows keeps for itself. Choose another name")));
+    }
+    Ok(())
 }
 
 /// A path with '/' separators and no leading or trailing '/'.

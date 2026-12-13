@@ -156,6 +156,24 @@ fn images_folder_is_not_a_sidebar_item() {
 }
 
 #[test]
+fn a_users_own_images_folder_is_shown() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("boards").join("images")).unwrap();
+    fs::create_dir_all(dir.path().join("Places").join("images")).unwrap();
+    fs::create_dir_all(dir.path().join("images")).unwrap();
+    fs::write(dir.path().join("Places/images/sky.json"), r#"{"text":"blue sky"}"#).unwrap();
+    let tree = build_tree(dir.path(), &mut Vec::new());
+    let folder = |name: &str| tree.iter().find(|e| e.name() == name).cloned().unwrap();
+    let Entry::Folder { children, .. } = folder("boards") else { panic!() };
+    assert!(children.is_empty(), "the app's own board pictures stay hidden");
+    let Entry::Folder { children, .. } = folder("Places") else { panic!() };
+    assert_eq!(children.len(), 1);
+    let Entry::Folder { name, children, .. } = &children[0] else { panic!() };
+    assert_eq!((name.as_str(), children.len()), ("images", 1));
+    assert!(tree.iter().any(|e| e.name() == "images"), "a top-level images folder is shown");
+}
+
+#[test]
 fn seeding_copies_defaults_once_and_never_overwrites() {
     let dir = tempfile::tempdir().unwrap();
     let data = data_dir(&user_data_dir(Some(dir.path())).unwrap());

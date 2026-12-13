@@ -470,8 +470,8 @@ impl Boards {
             .as_object_mut()
     }
 
-    /// removeCardFromBoard's filter; false if no such card.
-    /// Remove a card and hand it back with its position, for undo.
+    /// removeCardFromBoard: take a card off the board and hand it back with
+    /// its position; None if there is no such card.
     pub fn take_card(&mut self, board_id: &str, card_id: &str) -> Option<(usize, Value)> {
         let cards = self
             .boards
@@ -483,35 +483,6 @@ impl Boards {
         let taken = cards.remove(i);
         self.prune_links();
         Some((i, taken))
-    }
-
-    /// Put a card taken by `take_card` back where it was.
-    pub fn restore_card(&mut self, board_id: &str, index: usize, card: Value) -> bool {
-        let Some(board) = self.boards.iter_mut().find(|b| b["id"] == board_id) else {
-            return false;
-        };
-        let cards = board.entry("cards").or_insert_with(|| json!([]));
-        let Some(cards) = cards.as_array_mut() else {
-            return false;
-        };
-        cards.insert(index.min(cards.len()), card);
-        true
-    }
-
-    pub fn remove_card(&mut self, board_id: &str, card_id: &str) -> bool {
-        let Some(Value::Array(cards)) = self
-            .boards
-            .iter_mut()
-            .find(|b| b["id"] == board_id)
-            .and_then(|b| b.get_mut("cards"))
-        else {
-            return false;
-        };
-        let before = cards.len();
-        cards.retain(|c| c["id"] != card_id);
-        let removed = cards.len() != before;
-        self.prune_links();
-        removed
     }
 
     /// saveApplicationState: boards/boards.json (the board list),
@@ -590,7 +561,19 @@ impl Boards {
                     file.insert(k.into(), v.clone());
                 }
             }
-            Store::write_json(&store.resolve(rel)?, &Value::Object(file))?;
+            let path = store.resolve(rel)?;
+            // A board file that could not be read was left out of the
+            // tree; this board's copy is written in its place, so the
+            // unreadable one is kept first (in boards/damaged/, not under
+            // snippets/, where a .txt would be read as a snippet).
+            let unreadable = match std::fs::read_to_string(&path) {
+                Ok(text) => serde_json::from_str::<Value>(&text).is_err(),
+                Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+            };
+            if unreadable {
+                Store::set_aside(&path, &data.join("boards").join("damaged"))?;
+            }
+            Store::write_json(&path, &Value::Object(file))?;
         }
         Ok(())
     }
@@ -625,15 +608,15 @@ pub fn damaged_in(data: &Path) -> Vec<&'static str> {
     out
 }
 
-/// Renames each file `damaged_in` names to `<name>.damaged.json` and returns
-/// the names. Called at start, before anything is loaded: the app then
-/// starts as it does with the file missing (boards from their own files,
-/// default settings) and can save again, and the old file is still there.
+/// Moves each file `damaged_in` names to `<name> (damaged <time>).txt` in
+/// `boards/` (`Store::move_aside`) and returns the names. Called at start,
+/// before anything is loaded: the app then starts as it does with the file
+/// missing (boards from their own files, default settings) and can save
+/// again, and the old file is still there.
 pub fn set_aside_damaged(data: &Path) -> std::io::Result<Vec<&'static str>> {
     let found = damaged_in(data);
     for name in &found {
-        let file = data.join("boards").join(name);
-        std::fs::rename(&file, file.with_extension("damaged.json"))?;
+        crate::store::Store::move_aside(&data.join("boards").join(name), &data.join("boards"))?;
     }
     Ok(found)
 }
@@ -683,8 +666,6 @@ fn js_len(s: &str) -> usize {
     s.encode_utf16().count()
 }
 
-/// calculateOptimalCardSize: a size from the text's longest line and line
-/// count, 220x140 to 800x600.
 /// Where a card of `w` x `h` goes when it is added without a drop point
 /// (click or Enter on a snippet): the first spot, row by row from the top
 /// left, that keeps a gap from every card already on a board `board_w`
@@ -718,6 +699,8 @@ pub fn free_spot(cards: &[Card], w: f64, h: f64, board_w: f64) -> (f64, f64) {
     (LEFT, bottom + GAP)
 }
 
+/// calculateOptimalCardSize: a size from the text's longest line and line
+/// count, 220x140 to 800x600.
 pub fn optimal_card_size(text: &str) -> (i64, i64) {
     let (min_w, min_h, max_w, max_h) = (220.0_f64, 140.0_f64, 800.0_f64, 600.0_f64);
     if text.trim().is_empty() {
@@ -729,7 +712,7 @@ pub fn optimal_card_size(text: &str) -> (i64, i64) {
     let target = 40.0 * char_w + pad + 20.0;
     // Sized to the text: short snippets get small cards, long ones wrap at
     // about 40 characters (~344 px), so three new cards fit side by side on
-    // a 1366 px window's board (critique 8 F32; was 70, ~570 px). Electron
+    // a 1366 px window's board (was 70, ~570 px). Electron
     // used 70 characters as the minimum width.
     let width = max_w.min(min_w.max(target.min(longest * char_w + pad + 30.0)));
     let per_line = ((width - pad - 20.0) / char_w).floor();
@@ -1196,6 +1179,29 @@ impl Boards {
             return None;
         }
         Some(self.boards.remove(i))
+    }
+
+    /// After folder `folder` (relative to snippets/) was deleted: every
+    /// board whose file was inside it leaves the list, so the next save
+    /// does not write the folder back. The default board stays, without a
+    /// file. Returns how many left.
+    pub fn remove_boards_under(&mut self, folder: &str) -> usize {
+        let prefix = format!("{}/", folder.replace('\\', "/").trim_matches('/'));
+        let inside = |b: &Map<String, Value>| {
+            b.get("filePath")
+                .and_then(Value::as_str)
+                .map(|p| p.replace('\\', "/"))
+                .is_some_and(|p| {
+                    let p = p.trim_start_matches('/');
+                    p.strip_prefix("snippets/").unwrap_or(p).starts_with(&prefix)
+                })
+        };
+        let before = self.boards.len();
+        self.boards.retain(|b| !inside(b) || b["name"] == "Default Board" || b["id"] == "board-default");
+        for b in self.boards.iter_mut().filter(|b| inside(b)) {
+            b.remove("filePath");
+        }
+        before - self.boards.len()
     }
 }
 

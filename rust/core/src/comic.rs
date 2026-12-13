@@ -1359,7 +1359,7 @@ pub fn save_comic(data: &Path, comic: &Comic) -> std::io::Result<()> {
     // the new one, so its style, page order and book details can be recovered.
     if let Ok(text) = std::fs::read_to_string(&file) {
         if serde_json::from_str::<Comic>(&text).is_err() {
-            std::fs::copy(&file, data.join("comics/comic.damaged.json"))?;
+            Store::set_aside(&file, &dir(data, "damaged"))?;
         }
     }
     Store::write_json(&file, &serde_json::to_value(comic)?)
@@ -1777,9 +1777,10 @@ pub fn save_page(data: &Path, page: &Page) -> std::io::Result<()> {
         value.as_object_mut().expect("page is a JSON object").remove("approval");
     }
     let file = folder.join(file_name(&page.name));
-    // The file of a page that could not be read is kept beside the new one.
+    // The file of a page that could not be read is kept in comics/damaged/,
+    // out of the pages folder, so the "cannot be read" notice lets it go.
     if std::fs::read_to_string(&file).is_ok_and(|s| serde_json::from_str::<Page>(&s).is_err()) {
-        Store::set_aside(&file)?;
+        Store::set_aside(&file, &dir(data, "damaged"))?;
     }
     Store::write_json(&file, &value)
 }

@@ -60,140 +60,6 @@
   --transition-normal: 0.25s ease;
 }
 
-/* Loading Screen */
-.loading-screen {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background: linear-gradient(135deg, var(--bg-app) 0%, var(--bg-sidebar) 100%);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 9999;
-  transition:
-    opacity 0.5s ease,
-    visibility 0.5s ease;
-}
-
-.loading-screen.hidden {
-  opacity: 0;
-  visibility: hidden;
-}
-
-.loading-content {
-  text-align: center;
-  max-width: 400px;
-  padding: 2rem;
-}
-
-.loading-logo {
-  margin-bottom: 1.5rem;
-}
-
-.loading-logo img {
-  width: 150px;
-  height: 150px;
-  border-radius: 0;
-  box-shadow: none;
-  animation: pulse 2s ease-in-out infinite;
-  object-fit: contain;
-  background: transparent;
-  border: none;
-}
-
-.loading-title {
-  font-size: 2.5rem;
-  font-weight: 700;
-  color: var(--text-on-accent);
-  margin: 0 0 0.5rem 0;
-  background: linear-gradient(
-    135deg,
-    var(--accent-primary),
-    var(--accent-info)
-  );
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-}
-
-.loading-subtitle {
-  font-size: 1.1rem;
-  color: var(--text-secondary);
-  margin: 0 0 2rem 0;
-  font-weight: 400;
-}
-
-.loading-progress {
-  margin-top: 2rem;
-}
-
-.loading-bar {
-  width: 100%;
-  height: 8px;
-  background: var(--bg-active);
-  border-radius: 4px;
-  overflow: hidden;
-  margin-bottom: 1rem;
-  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.2);
-}
-
-.loading-fill {
-  height: 100%;
-  background: linear-gradient(90deg, var(--accent-primary), var(--accent-info));
-  border-radius: 4px;
-  width: 0%;
-  animation: loadingProgress 2s ease-in-out infinite;
-  box-shadow: 0 0 10px rgba(88, 101, 242, 0.5);
-}
-
-.loading-text {
-  font-size: 0.9rem;
-  color: var(--text-muted);
-  font-weight: 500;
-  animation: loadingText 2s ease-in-out infinite;
-}
-
-@keyframes pulse {
-  0%,
-  100% {
-    transform: scale(1);
-    box-shadow: none;
-  }
-
-  50% {
-    transform: scale(1.05);
-    box-shadow: none;
-  }
-}
-
-@keyframes loadingProgress {
-  0% {
-    width: 0%;
-  }
-
-  50% {
-    width: 70%;
-  }
-
-  100% {
-    width: 100%;
-  }
-}
-
-@keyframes loadingText {
-  0%,
-  100% {
-    opacity: 0.7;
-  }
-
-  50% {
-    opacity: 1;
-  }
-}
-
-
 .sidebar-logo {
   /* Removed fixed height and borders for cleaner look */
   height: auto;
@@ -404,21 +270,6 @@ body {
   border-radius: 4px;
 }
 
-.tree-item-content {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  /* Increased padding */
-  cursor: pointer;
-  border-radius: var(--radius-md);
-  /* More rounded */
-  color: var(--text-secondary);
-  transition: 0.2s ease;
-  transition-property: var(--pw-tprops);
-  font-weight: 500;
-}
-
 .sidebar-header .vr {
   width: 1px;
   height: 24px;
@@ -565,68 +416,6 @@ body {
   color: var(--text-on-accent);
 }
 
-/* The old #foldersContainer rule will be replaced by the one above */
-
-.tree-item {
-  padding: 4px 8px;
-  border-radius: var(--radius-sm);
-  user-select: none;
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
-  margin-bottom: 1px;
-}
-
-.tree-item-header {
-  display: flex;
-  align-items: center;
-  cursor: pointer;
-  position: relative;
-  padding: 6px 4px;
-  border-radius: var(--radius-sm);
-  transition: var(--transition-fast);
-  transition-property: var(--pw-tprops);
-}
-
-.tree-item-header:hover {
-  background-color: var(--bg-hover);
-}
-
-.tree-item-header.drag-over {
-  background-color: var(--bg-active);
-  border: 1px dashed var(--accent-primary);
-}
-
-.tree-item-actions {
-  display: flex;
-  gap: 4px;
-}
-
-.tree-item-actions button {
-  background: transparent;
-  border: 1px solid transparent;
-  color: var(--text-muted);
-  padding: 4px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  line-height: 1;
-  transition: var(--transition-fast);
-  transition-property: var(--pw-tprops);
-}
-
-.tree-item-actions button:hover {
-  background-color: var(--bg-active);
-  color: var(--text-primary);
-  transform: none;
-  box-shadow: none;
-}
-
-.tree-item-actions button svg {
-  width: 14px;
-  height: 14px;
-  vertical-align: middle;
-}
-
 .tree-toggle {
   width: 16px;
   text-align: center;
@@ -639,10 +428,6 @@ body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.tree-item-children {
-  padding-left: 20px;
 }
 
 .snippet-item {
@@ -2544,75 +2329,6 @@ select {
   margin-top: 1rem;
 }
 
-.image-card {
-  background: #2f3136;
-  border: 1px solid #202225;
-  border-radius: 6px;
-  overflow: hidden;
-  transition:
-    transform 0.2s,
-    box-shadow 0.2s;
-  position: relative;
-}
-
-.image-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-}
-
-.image-card img {
-  width: 100%;
-  height: 120px;
-  object-fit: cover;
-  display: block;
-}
-
-.image-card-actions {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  display: flex;
-  gap: 4px;
-  opacity: 0;
-  transition: opacity 0.2s;
-}
-
-.image-card:hover .image-card-actions {
-  opacity: 1;
-}
-
-.image-card-actions button {
-  background: rgba(0, 0, 0, 0.7);
-  border: none;
-  color: #ffffff;
-  padding: 4px;
-  border-radius: 4px;
-  cursor: pointer;
-  transition: background-color 0.2s;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.image-card-actions button:hover {
-  background: rgba(0, 0, 0, 0.9);
-}
-
-.image-card-actions button svg {
-  width: 14px;
-  height: 14px;
-}
-
-.image-card-filename {
-  padding: 8px;
-  font-size: 0.8rem;
-  color: var(--text-secondary);
-  text-align: center;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* Image Viewer Modal */
 .image-viewer-overlay {
   position: fixed;
@@ -3109,10 +2825,6 @@ select {
     gap: 0.5rem;
   }
 
-  .image-card img {
-    height: 100px;
-  }
-
   .image-viewer-content {
     max-width: 95vw;
     max-height: 95vh;
@@ -3164,23 +2876,6 @@ select {
     height: 50px;
     font-size: 0.6rem;
   }
-}
-
-/* Performance optimization: Shimmer loading animation for lazy loading */
-@keyframes shimmer {
-  0% {
-    background-position: -200px 0;
-  }
-
-  100% {
-    background-position: calc(200px + 100%) 0;
-  }
-}
-
-.loading-shimmer {
-  animation: shimmer 1.5s ease-in-out infinite;
-  background: linear-gradient(90deg, #f0f0f0 25%, #e0e0e0 50%, #f0f0f0 75%);
-  background-size: 200px 100%;
 }
 
 @media (max-width: 400px) {

@@ -10,6 +10,7 @@ A board is a workspace of cards. Each card shows one snippet. The cards, in numb
 - **Save a copy**: hover a board in the library and click the copy icon, or right-click the board and choose **Save a copy of this board**. The copy gets the cards as they are and opens; reference images stay with the original. Use it to try a variation without losing the board you have.
 - Boards save themselves on every change. **Saved** beside the board picker confirms it; it reads **Not saved** if a save fails.
 - **Clear** removes all cards from the open board. Ctrl+Z puts them back.
+- **Delete board**: right-click the open board and choose **Delete board**, or drag the board from the library onto **Delete** at the top. It asks first; the board and its file are gone for good. The Default Board cannot be deleted.
 
 ## Cards
 

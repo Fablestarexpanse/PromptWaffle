@@ -91,6 +91,11 @@ fn profiles_from_json_and_text() {
     assert_eq!(ps[1].positive, ["dark", "rain"]);
     assert_eq!(ps[1].negative, ["sun"]);
     assert!(parse_text_profile("x\ny", "x.txt").is_none());
+    // The two it skipped are named, for the studio to show; README is not a profile file.
+    let mut skipped = Vec::new();
+    pw_core::wildcards::load_profiles_reporting(dir.path(), &mut skipped);
+    skipped.sort();
+    assert_eq!(skipped, ["c.txt", "d.json"]);
 }
 
 #[test]
@@ -200,4 +205,29 @@ fn studio_snippet_file() {
     assert_eq!(v["tags"], serde_json::json!(["x", "y", ""]));
     assert_eq!(v["category"], r"A\B");
     assert_eq!(v["text"], "calm, standing");
+}
+
+#[test]
+fn create_profile_never_writes_over_another() {
+    use pw_core::wildcards::create_profile;
+    let dir = tempfile::tempdir().unwrap();
+    let profiles = dir.path().join("profiles");
+    std::fs::create_dir_all(&profiles).unwrap();
+    let bundled = r#"{"id":"portrait","name":"Portrait","description":"d","positive":["a"],"negative":[]}"#;
+    std::fs::write(profiles.join("portrait.json"), bundled).unwrap();
+    // The same name in another case is refused; the bundled file is untouched.
+    let e = create_profile(dir.path(), "PORTRAIT", "", "x").unwrap_err();
+    assert!(e.to_string().contains("already exists"), "{e}");
+    assert_eq!(std::fs::read_to_string(profiles.join("portrait.json")).unwrap(), bundled);
+    // A different name is fine; one that gives a taken file name gets _2.
+    create_profile(dir.path(), "Portrait!", "", "x").unwrap();
+    assert!(profiles.join("portrait_.json").exists());
+    create_profile(dir.path(), "Film look", "", "x").unwrap();
+    create_profile(dir.path(), "film_look", "", "y").unwrap();
+    assert!(profiles.join("film_look.json").exists() && profiles.join("film_look_2.json").exists());
+    // Names with no a-z or 0-9 do not all land in one file.
+    create_profile(dir.path(), "Портрет", "", "x").unwrap();
+    create_profile(dir.path(), "風景", "", "x").unwrap();
+    assert!(profiles.join("profile.json").exists() && profiles.join("profile_2.json").exists());
+    assert_eq!(pw_core::wildcards::load_profiles(dir.path()).len(), 6);
 }

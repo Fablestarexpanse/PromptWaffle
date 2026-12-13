@@ -289,3 +289,56 @@ Tags: ANIMAL, fur"
         ["animal", "fur"]
     );
 }
+
+#[test]
+fn a_second_copy_cannot_lock_the_same_library() {
+    let d = tempfile::tempdir().unwrap();
+    let data = d.path().join("data");
+    let first = Store::new(&data).lock().unwrap();
+    assert!(first.is_some(), "the first copy gets the lock");
+    assert!(Store::new(&data).lock().unwrap().is_none(), "a second copy is refused");
+    // Another library is not affected.
+    assert!(Store::new(d.path().join("other")).lock().unwrap().is_some());
+    drop(first);
+    assert!(Store::new(&data).lock().unwrap().is_some(), "free again once the first copy ends");
+}
+
+#[test]
+fn write_file_replaces_whole_and_leaves_no_temp_file() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("deep/images/a.png");
+    Store::write_file(&path, b"first").unwrap();
+    Store::write_file(&path, b"second").unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"second");
+    assert!(!d.path().join("deep/images/a.png.tmp").exists());
+}
+
+#[test]
+fn folder_names_windows_would_change_are_refused() {
+    let (_d, s) = store();
+    for bad in ["Lighting.", "Lighting. ", "CON", "nul", "Com1", "lpt9.notes", "a?b", "x*", "a:b", "<tag>"] {
+        assert!(s.create_folder("", bad).is_err(), "{bad} was accepted");
+    }
+    for good in ["Lighting", "Console", "COM0", "v1.2", "Lights, warm"] {
+        s.create_folder("", good).unwrap_or_else(|e| panic!("{good}: {e}"));
+    }
+    assert!(s.rename_folder("Lighting", "Lighting.").is_err());
+    assert!(s.rename_folder("Lighting", "aux").is_err());
+    assert_eq!(s.rename_folder("Lighting", "Lamps").unwrap(), "Lamps");
+}
+
+#[test]
+fn startup_txt_conversion_skips_clashes_and_unreadable_files() {
+    let (_d, s) = store();
+    let dir = s.snippets_dir();
+    fs::write(dir.join("kept.txt"), "old text").unwrap();
+    fs::write(dir.join("kept.json"), r#"{"text":"newer"}"#).unwrap();
+    fs::write(dir.join("broken.txt"), [0xff, 0xfe, 0x00, 0xc3]).unwrap();
+    fs::write(dir.join("fine.txt"), "hello").unwrap();
+    let report = s.startup().unwrap();
+    assert_eq!(report.migrated, ["fine.txt"]);
+    assert_eq!(report.skipped.len(), 2, "{:?}", report.skipped);
+    assert_eq!(fs::read_to_string(dir.join("kept.json")).unwrap(), r#"{"text":"newer"}"#);
+    assert!(dir.join("kept.txt").exists() && dir.join("broken.txt").exists());
+    assert!(dir.join("fine.json").exists());
+}

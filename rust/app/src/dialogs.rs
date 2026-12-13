@@ -208,7 +208,7 @@ fn SnippetModal(folder: String, text: String, tags: String, compiled: bool) -> E
                     }
                 }
                 div { class: "modal-buttons",
-                    // Why Create is off, in words, not only a tooltip (F23).
+                    // Why Create is off, in words, not only a tooltip.
                     if text().trim().is_empty() {
                         span { class: "modal-hint", "Write the snippet text first" }
                     }
@@ -543,7 +543,12 @@ fn ConfirmModal(title: String, message: String, confirm: String, action: Pending
     let mut ui = use_context::<Ui>();
     let label = confirm;
     let notice = action == Pending::Nothing;
+    // After a restore the boards in memory are the old ones: closing this
+    // without reloading let the next save write them over the restored
+    // files. Reload is the only way out.
+    let must = action == Pending::Reload;
     let danger = matches!(action, Pending::DeleteSnippet(_) | Pending::DeleteFolder(_) | Pending::DeleteComicPage(_) | Pending::ClearBoard(_) | Pending::DeleteCharacter(_) | Pending::RemoveCharacterImage(_) | Pending::ClearCharacter);
+    let danger = danger || matches!(action, Pending::DeleteBoard { .. });
     let confirm = move |_| {
         ui.modal.set(Modal::None);
         match &action {
@@ -551,7 +556,20 @@ fn ConfirmModal(title: String, message: String, confirm: String, action: Pending
                 ui.write("Snippet deleted successfully", |s| s.delete_file(path));
             }
             Pending::DeleteFolder(path) => {
-                ui.write("Folder and all contents deleted", |s| s.delete_folder(path));
+                if ui.write("Folder and all contents deleted", |s| s.delete_folder(path)).is_some() {
+                    // Boards that were in it leave memory too: the next save
+                    // wrote them, and so the folder, back.
+                    let first = {
+                        let mut boards = ui.boards.write();
+                        (boards.remove_boards_under(path) > 0).then(|| boards.first_id())
+                    };
+                    if let Some(first) = first {
+                        if ui.boards.peek().get(&ui.active_board_id.peek()).is_none() {
+                            ui.active_board_id.set(first);
+                        }
+                        crate::board::save(ui);
+                    }
+                }
             }
             Pending::DeleteComicPage(delete) => delete.call(()),
             Pending::Run(run) => run.call(()),
@@ -565,6 +583,7 @@ fn ConfirmModal(title: String, message: String, confirm: String, action: Pending
             }
             Pending::Nothing => {}
             Pending::ClearCharacter => crate::characters::clear(ui),
+            Pending::DeleteBoard { path, id } => crate::board::delete_board(ui, path, id),
         }
     };
     rsx! {
@@ -574,13 +593,17 @@ fn ConfirmModal(title: String, message: String, confirm: String, action: Pending
             style: "display: flex;",
             tabindex: "-1",
             // Backdrop click and Escape cancel, as in confirmationModal.js.
-            onclick: move |_| ui.modal.set(Modal::None),
-            onkeydown: move |e| if e.key() == Key::Escape { ui.modal.set(Modal::None) },
+            onclick: move |_| if !must { ui.modal.set(Modal::None) },
+            onkeydown: move |e| if e.key() == Key::Escape && !must { ui.modal.set(Modal::None) },
             div { class: "modal-content", onclick: move |e| e.stop_propagation(),
-                DialogHeader { title: "{title}", title_id: "confirmationTitle" }
+                if must {
+                    div { class: "dialog-header", h3 { id: "confirmationTitle", "{title}" } }
+                } else {
+                    DialogHeader { title: "{title}", title_id: "confirmationTitle" }
+                }
                 p { id: "confirmationMessage", style: "white-space: pre-line;", "{message}" }
                 div { class: "modal-buttons",
-                    if !notice { button {
+                    if !notice && !must { button {
                         id: "confirmationCancel",
                         class: "character-builder-btn character-builder-btn-secondary",
                         // A destructive confirm starts on Cancel, so Enter
@@ -670,10 +693,10 @@ pub fn delete_confirmation(item_name: &str, item_type: &str, action: Pending) ->
 /// Toasts at the bottom centre, above the dock, so they never cover a
 /// dialog's Close: Graphite with a border and icon in the kind's colour.
 /// While Wildcard Studio or Character Builder fills the window they sit
-/// top right instead, off the work (critique 7 F8). The container is
+/// top right instead, off the work. The container is
 /// always in the page as a polite live region, so a toast added to it is
 /// read out; errors are alerts. #srAnnounce carries words for screen
-/// readers only, such as a card's new place in the prompt (F17).
+/// readers only, such as a card's new place in the prompt.
 #[component]
 pub fn Toasts() -> Element {
     let mut ui = use_context::<Ui>();

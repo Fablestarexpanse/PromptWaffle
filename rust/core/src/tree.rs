@@ -97,8 +97,10 @@ fn build(dir: &Path, rel: &str, errors: &mut Vec<String>) -> Vec<Entry> {
         };
         let Ok(ft) = item.file_type() else { continue };
         if ft.is_dir() {
-            // Character images live here; they are not sidebar items.
-            if name == "images" {
+            // The app's own picture folders (characters/images,
+            // boards/images) are not sidebar items. A folder of the user's
+            // named "images" anywhere else is.
+            if name == "images" && (rel == "characters" || rel == "boards") {
                 continue;
             }
             let children = build(&item.path(), &path, errors);
@@ -198,7 +200,7 @@ fn compare(a: &Entry, b: &Entry, ascending: bool) -> std::cmp::Ordering {
     }
     a.rank().cmp(&b.rank()).then_with(|| {
         // Case ignored, so "boards" sits with "Macro", not after every
-        // capital (critique 8 F10); exact case only breaks ties.
+        // capital; exact case only breaks ties.
         let by_name = a
             .label()
             .to_lowercase()

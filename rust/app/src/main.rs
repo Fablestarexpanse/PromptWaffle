@@ -103,19 +103,26 @@ pub struct AppData {
     pub boards: pw_core::board::Boards,
     /// `boards/` files that could not be read and were set aside at start.
     pub damaged: Vec<&'static str>,
+    /// What went wrong while reading or setting up the library, shown once
+    /// as notices (it went only to a console nobody sees).
+    pub notices: Vec<String>,
 }
 
 impl AppData {
     fn load(data: PathBuf) -> Self {
         // First, so everything below starts as it does without the file.
+        let mut notices = Vec::new();
         let damaged = pw_core::board::set_aside_damaged(&data).unwrap_or_else(|e| {
-            eprintln!("[pw] could not set a damaged state file aside: {e}");
+            notices.push(format!("A damaged file in the boards folder could not be moved aside ({e}), so boards cannot be saved. Close PromptWaffle and move it out of the folder."));
             pw_core::board::damaged_in(&data)
         });
         let mut errors = Vec::new();
         let tree = build_tree(&data.join("snippets"), &mut errors);
-        for e in &errors {
-            eprintln!("[pw] skipped {e}");
+        if !errors.is_empty() {
+            for e in &errors {
+                eprintln!("[pw] skipped {e}");
+            }
+            notices.push(format!("Some files in your library could not be read and are not shown: {}", errors.join("; ")));
         }
         let boards = pw_core::board::Boards::load(&data, &tree);
         if !boards.orphans.is_empty() {
@@ -124,8 +131,11 @@ impl AppData {
                 "[pw] cards with no snippet (not drawn): {:?}",
                 boards.orphans
             );
+            let n = boards.orphans.len();
+            notices.push(format!("{n} card{} on your boards point at snippets that are gone and are not shown.", if n == 1 { "" } else { "s" }));
         }
         AppData {
+            notices,
             damaged,
             boards,
             startup: load_startup_state(&data),
@@ -210,27 +220,55 @@ fn main() {
             data.display()
         ));
     }
+
+    // One copy of the app per library: a second one would save its own
+    // copy of every board over the first one's.
+    let _lock = match Store::new(data.clone()).lock() {
+        Ok(Some(lock)) => Some(lock),
+        Ok(None) => {
+            rfd::MessageDialog::new()
+                .set_level(rfd::MessageLevel::Info)
+                .set_title("PromptWaffle is already open")
+                .set_description("PromptWaffle is already open on this library. Use the window that is open; this one will close.")
+                .set_buttons(rfd::MessageButtons::Ok)
+                .show();
+            return;
+        }
+        // The lock could not be made (a read-only folder, say): start
+        // anyway, as before.
+        Err(e) => {
+            eprintln!("[pw] could not lock {}: {e}", data.display());
+            None
+        }
+    };
+    let mut notices = Vec::new();
     match seed_data_dir(&data, &bundled_dir()) {
         Ok(seeded) if !seeded.is_empty() => {
             eprintln!("[pw] seeded {seeded:?} into {}", data.display())
         }
         Ok(_) => {}
-        Err(e) => eprintln!("[pw] could not set up {}: {e}", data.display()),
+        Err(e) => notices.push(format!("The starter library could not be copied into {}: {e}", data.display())),
     }
     // Electron's startup writes (Start Here, default board and snippets,
     // .txt migration), before the tree is read.
     match Store::new(data.clone()).startup() {
-        Ok(r) if !r.created.is_empty() || !r.migrated.is_empty() => {
-            eprintln!(
-                "[pw] startup created {:?}, migrated {:?}",
-                r.created, r.migrated
-            )
+        Ok(r) => {
+            if !r.created.is_empty() || !r.migrated.is_empty() {
+                eprintln!(
+                    "[pw] startup created {:?}, migrated {:?}",
+                    r.created, r.migrated
+                )
+            }
+            if !r.skipped.is_empty() {
+                notices.push(format!("Some old .txt snippets were left as they are: {}", r.skipped.join("; ")));
+            }
         }
-        Ok(_) => {}
-        Err(e) => eprintln!("[pw] startup writes failed: {e}"),
+        Err(e) => notices.push(format!("PromptWaffle could not finish setting up your library: {e}")),
     }
     eprintln!("[pw] data folder {}", data.display());
-    let app = AppData::load(data);
+    let mut app = AppData::load(data);
+    notices.append(&mut app.notices);
+    app.notices = notices;
 
     let window = WindowBuilder::new()
         .with_title("PromptWaffle")
@@ -263,16 +301,20 @@ fn Main(generation: u32) -> Element {
         _ => AppData::load(first.data.clone()),
     });
     let damaged = app.damaged.clone();
+    let notices = app.notices.clone();
     let mut ui = use_context_provider(|| ui::Ui::new(app.data, app.tree, &app.startup, app.boards));
     // A state file that could not be read was loaded as if it were not
     // there. Say so once; an error notice stays until it is closed.
     use_hook(move || {
         for name in damaged {
             let (lost, kept) = match name {
-                "app-state.json" => ("The board list was rebuilt from the board files, and settings are back to their defaults.", "app-state.damaged.json"),
-                _ => ("The board list was rebuilt from the board files.", "boards.damaged.json"),
+                "app-state.json" => ("The board list was rebuilt from the board files, and settings are back to their defaults.", "app-state"),
+                _ => ("The board list was rebuilt from the board files.", "boards"),
             };
-            ui.toast("error", format!("PromptWaffle found boards/{name} damaged and did not use it. {lost} The damaged file is now boards/{kept} in the data folder."));
+            ui.toast("error", format!("PromptWaffle found boards/{name} damaged and did not use it. {lost} The damaged file is kept in the boards folder of the data folder as \"{kept} (damaged …).txt\"."));
+        }
+        for notice in notices {
+            ui.toast("error", notice);
         }
     });
     generate::use_status_lights(ui);
@@ -300,8 +342,7 @@ fn Main(generation: u32) -> Element {
     // Electron changes the title but its icon never flips (feather has
     // already replaced the <i> it looks for); the Rust app flips both.
     let (toggle_title, toggle_icon) = match *ui.all_expanded.read() {
-        // "Open all" / "Close all": the dock's Expand is another thing
-        // (critique 8 F36).
+        // "Open all" / "Close all": the dock's Expand is another thing.
         true => ("Close all folders", "chevrons-up"),
         false => ("Open all folders", "chevrons-down"),
     };
@@ -356,7 +397,7 @@ fn Main(generation: u32) -> Element {
                             aria_pressed: "{wide()}",
                             onclick: move |_| wide.toggle(),
                             // A panel icon: a bare chevron read as "go" or
-                            // "collapse", not "widen" (critique 8 F40).
+                            // "collapse", not "widen".
                             Icon { name: "sidebar" }
                         }
                         button {

@@ -116,7 +116,7 @@ pub fn wheel_pick(x: f64, y: f64, w: f64, h: f64) -> (String, f64, f64) {
 /// Pointer position for a colour on the 240 px wheel: hue as the angle
 /// (0 at the right, clockwise, as `wheel_pick` reads it) and saturation as
 /// the distance from the centre. Electron multiplied saturation 0..100 by
-/// the radius, so almost every colour sat on the rim; critique 7 F1.
+/// the radius, so almost every colour sat on the rim.
 pub fn pointer_for(hex: &str) -> Option<(f64, f64)> {
     if !is_hex6(hex) {
         return None;
@@ -137,7 +137,7 @@ pub fn lightness(hex: &str) -> Option<f64> {
 
 /// The same hue and saturation at lightness `l` (0..=100). The wheel only
 /// gives 50% lightness; the slider under it reaches the deeper and paler
-/// shades (critique 8 F35).
+/// shades.
 pub fn with_lightness(hex: &str, l: f64) -> Option<String> {
     let (r, g, b) = hex_to_rgb(hex)?;
     let (h, s, _) = rgb_to_hsl(r as f64, g as f64, b as f64);

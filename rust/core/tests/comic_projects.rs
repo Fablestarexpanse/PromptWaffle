@@ -362,12 +362,12 @@ fn a_damaged_comic_file_is_kept_when_the_comic_is_saved_again() {
     let loaded = comic::load_comic(data);
     assert!(loaded.style.is_empty());
     comic::save_comic(data, &loaded).unwrap();
-    let kept = std::fs::read_to_string(data.join("comics/comic.damaged.json")).unwrap();
-    assert!(kept.contains("ink wash"));
+    let kept = damaged_copies(&data.join("comics/damaged"));
+    assert_eq!(kept.len(), 1);
+    assert!(std::fs::read_to_string(&kept[0]).unwrap().contains("ink wash"));
     // A readable file is not copied aside.
-    std::fs::remove_file(data.join("comics/comic.damaged.json")).unwrap();
     comic::save_comic(data, &loaded).unwrap();
-    assert!(!data.join("comics/comic.damaged.json").exists());
+    assert_eq!(damaged_copies(&data.join("comics/damaged")).len(), 1);
 }
 
 #[test]
@@ -611,10 +611,23 @@ fn a_page_file_that_cannot_be_read_is_listed_and_never_written_over() {
     let kept = std::fs::read_to_string(data.join("comics/pages/Page 2.json")).unwrap();
     assert!(kept.contains("the storm"));
 
-    // Saving a page under that very name keeps the old file beside it.
+    // Saving a page under that very name keeps the old file in comics/damaged/,
+    // where the "cannot be read" list does not keep naming it.
     comic::save_page(data, &comic::Page::new("Page 2", comic::first_layout(data))).unwrap();
-    let aside = std::fs::read_to_string(data.join("comics/pages/Page 2.damaged.json")).unwrap();
-    assert!(aside.contains("the storm"));
+    let aside = damaged_copies(&data.join("comics/damaged"));
+    assert_eq!(aside.len(), 1);
+    assert!(std::fs::read_to_string(&aside[0]).unwrap().contains("the storm"));
+    assert!(aside[0].file_name().unwrap().to_str().unwrap().starts_with("Page 2 (damaged "));
     assert_eq!(comic::pages(data).len(), 3);
-    assert_eq!(comic::unreadable(data), ["pages/Page 2.damaged.json", "layouts/Mine.json"]);
+    assert_eq!(comic::unreadable(data), ["layouts/Mine.json"]);
+    // A second damage of the same page keeps both copies.
+    std::fs::write(data.join("comics/pages/Page 2.json"), "{ again").unwrap();
+    comic::save_page(data, &comic::Page::new("Page 2", comic::first_layout(data))).unwrap();
+    assert_eq!(damaged_copies(&data.join("comics/damaged")).len(), 2);
+}
+
+fn damaged_copies(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut out: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
+    out.sort();
+    out
 }

@@ -63,17 +63,19 @@ pub fn images(boards: &Boards, board_id: &str) -> Vec<Map<String, Value>> {
 }
 
 /// validateAndCleanupImages: images whose `path` is not a file are taken
-/// off the board. Returns how many were removed.
+/// off the board. Returns how many were removed. A 1.x image named by an
+/// absolute path stays even when its file is not there: it is often on a
+/// drive that is not plugged in, and comes back when it is (Electron
+/// dropped it for good). The board shows it as missing, with Remove.
 pub fn drop_missing(boards: &mut Boards, data: &Path, board_id: &str) -> usize {
     let Some(list) = images_mut(boards, board_id) else {
         return 0;
     };
     let before = list.len();
     list.retain(|img| {
-        img["path"]
-            .as_str()
-            .and_then(|p| image_file(data, p))
-            .is_some_and(|f| f.exists())
+        img["path"].as_str().is_some_and(|p| {
+            Path::new(p).is_absolute() || image_file(data, p).is_some_and(|f| f.exists())
+        })
     });
     before - list.len()
 }
