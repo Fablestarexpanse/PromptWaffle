@@ -562,21 +562,37 @@ impl Boards {
                 }
             }
             let path = store.resolve(rel)?;
+            let text = crate::store::to_json(&Value::Object(file));
             // A board file that could not be read was left out of the
             // tree; this board's copy is written in its place, so the
             // unreadable one is kept first (in boards/damaged/, not under
-            // snippets/, where a .txt would be read as a snippet).
+            // snippets/, where a .txt would be read as a snippet), once a
+            // session: a file that then cannot be replaced got a new copy
+            // on every save.
             let unreadable = match std::fs::read_to_string(&path) {
-                Ok(text) => serde_json::from_str::<Value>(&text).is_err(),
+                // Unchanged: each save wrote (and flushed) every board.
+                Ok(old) if old == text => continue,
+                Ok(old) => serde_json::from_str::<Value>(&old).is_err(),
                 Err(e) => e.kind() != std::io::ErrorKind::NotFound,
             };
-            if unreadable {
+            if unreadable && first_set_aside(&path) {
                 Store::set_aside(&path, &data.join("boards").join("damaged"))?;
             }
-            Store::write_json(&path, &Value::Object(file))?;
+            Store::write_file(&path, text.as_bytes())?;
         }
         Ok(())
     }
+}
+
+/// True the first time it is asked about `path` in this run.
+fn first_set_aside(path: &Path) -> bool {
+    static DONE: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
+    let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
+    if done.iter().any(|p| p == path) {
+        return false;
+    }
+    done.push(path.to_path_buf());
+    true
 }
 
 fn truthy(v: &Value) -> bool {

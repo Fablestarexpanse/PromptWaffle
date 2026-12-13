@@ -312,3 +312,35 @@ fn an_unreadable_board_file_is_kept_before_it_is_written_over() {
     boards.save(d, "b1", false).unwrap();
     assert_eq!(fs::read_dir(d.join("boards/damaged")).unwrap().count(), 1, "a sound file is not set aside");
 }
+
+#[cfg(windows)]
+#[test]
+fn an_unchanged_board_file_is_not_written_and_a_stuck_damaged_one_is_kept_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let board = json!({"id": "b1", "name": "Mine", "cards": [], "groups": [], "images": [], "tags": []});
+    write(d, "snippets/Work/Mine.json", &board);
+    let boards = load(d);
+    boards.save(d, "b1", false).unwrap();
+    let file = d.join("snippets/Work/Mine.json");
+    let read_only = |on: bool| {
+        let mut p = fs::metadata(&file).unwrap().permissions();
+        p.set_readonly(on);
+        fs::set_permissions(&file, p).unwrap();
+    };
+    // A read-only file cannot be replaced: the save works only if it
+    // leaves an unchanged board alone.
+    read_only(true);
+    boards.save(d, "b1", false).unwrap();
+    read_only(false);
+    // Damaged and stuck: each failed save kept a new copy.
+    fs::write(&file, "{\"id\": \"b1\", \"na").unwrap();
+    read_only(true);
+    let boards = load(d);
+    assert!(boards.save(d, "b1", false).is_err());
+    assert!(boards.save(d, "b1", false).is_err());
+    read_only(false);
+    assert_eq!(fs::read_dir(d.join("boards/damaged")).unwrap().count(), 1);
+    let tmp_left = fs::read_dir(d.join("snippets/Work")).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().ends_with(".tmp"));
+    assert!(!tmp_left, "a failed rename leaves no .tmp");
+}
