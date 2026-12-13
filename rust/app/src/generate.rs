@@ -46,7 +46,7 @@ pub struct Gen {
     sending: bool,
     /// Counts sends; Cancel moves it on so the send that was cancelled
     /// takes its run back off ComfyUI's queue when it returns.
-    sends: u64,
+    pub(crate) sends: u64,
     /// The warning that this workflow loads no Moss model has been shown for
     /// it: the next Moss layout run is sent as asked.
     moss_warned: bool,

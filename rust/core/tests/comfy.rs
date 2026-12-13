@@ -472,7 +472,7 @@ fn style_lab_loras_keep_workflow_connections() {
         "7": {"class_type": "UNETLoader", "inputs": {}},
         "8": {"class_type": "KSampler", "inputs": {"model": ["7", 0], "steps": 20}}
     });
-    let mut setup = StyleSetup { nodes: graph.as_object().unwrap().clone(), target: None, name: None, seed: 42 };
+    let mut setup = StyleSetup { nodes: graph.as_object().unwrap().clone(), target: None, name: None, seed: 42, seed_mode: pw_core::comfy::SeedMode::Hold };
     assert!(setup.add_lora("1", "A.safetensors"));
     assert!(setup.add_lora("2", "B.safetensors"));
     assert_eq!(setup.nodes["4"]["inputs"]["model"], serde_json::json!(["3", 0]));
@@ -490,4 +490,20 @@ fn style_lab_loras_keep_workflow_connections() {
     assert_eq!(setup.nodes["8"]["inputs"]["model"], serde_json::json!(["2", 0]));
     assert!(setup.remove_lora("2"));
     assert_eq!(setup.nodes, *graph.as_object().unwrap());
+}
+
+#[test]
+fn style_setup_seed_rule_is_saved_and_old_setups_stay_fixed() {
+    use pw_core::comfy::{SeedMode, StyleSetup};
+    let old: StyleSetup = serde_json::from_value(serde_json::json!({
+        "nodes": {}, "target": null, "name": null, "seed": 7
+    })).unwrap();
+    assert_eq!(old.seed_mode, SeedMode::Hold);
+    let mut setup = old.clone();
+    setup.seed_mode = SeedMode::Forward;
+    let text = serde_json::to_value(&setup).unwrap();
+    assert_eq!(text["seed_mode"], "Forward");
+    let back: StyleSetup = serde_json::from_value(text).unwrap();
+    assert_eq!(back.seed_mode, SeedMode::Forward);
+    assert_eq!(back.seed_mode.next(back.seed, 0), 8);
 }

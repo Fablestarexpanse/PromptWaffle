@@ -98,6 +98,14 @@ pub(crate) fn WorkflowEditor(value: StyleSetup, busy: bool, on_change: EventHand
                         onchange: move |e| if let Ok(seed) = e.value().parse::<u32>() { edit(&|s| s.seed = u64::from(seed)); }
                     }
                 }
+                label { class: "generate-field", span { "After each test" }
+                    select { id: "styleSeedMode",
+                        onchange: move |e| if let Some(mode) = comfy::SeedMode::from_name(&e.value()) { edit(&|s| s.seed_mode = mode); },
+                        for mode in comfy::SeedMode::ALL {
+                            option { value: mode.name(), selected: value.seed_mode == mode, "{mode.label()}" }
+                        }
+                    }
+                }
                 if let Some(size) = size {
                     for (width, label, current) in [(true, "Test width", size.width), (false, "Test height", size.height)] {
                         label { class: "generate-field", span { "{label}" }
