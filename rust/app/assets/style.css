@@ -11320,3 +11320,14 @@ button.comic-page-entry:hover,
 .style-workflow-fields > .lora-picker { grid-column: 1 / -1; }
 .lora-picker-fits { color: var(--accent-primary); text-transform: none; letter-spacing: 0; font-weight: 600; }
 .style-workflow-fields:has(> .lora-picker) > label { grid-column: 1 / -1; }
+/* An added LoRA: its picture and name, the file path on hover. */
+.style-workflow-fields > .lora-chosen {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; min-width: 0;
+}
+.lora-chosen img, .lora-chosen .lora-card-blank {
+  width: 48px; height: 48px; flex: none; object-fit: cover; border-radius: 6px;
+}
+.lora-chosen .lora-card-blank { aspect-ratio: auto; }
+.lora-chosen-text { display: flex; flex-direction: column; min-width: 0; }
+.lora-chosen-text strong { font-size: 0.82rem; overflow-wrap: anywhere; }
+.lora-chosen-text small { color: var(--text-muted); font-size: 0.7rem; }

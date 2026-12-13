@@ -36,6 +36,8 @@ pub(crate) fn WorkflowEditor(value: StyleSetup, busy: bool, on_change: EventHand
     let ui = use_context::<Ui>();
     let mut source = use_signal(String::new);
     let mut catalog = use_signal(Choices::new);
+    // LoRA preview pictures by file: the picker fills it, the added LoRAs show it.
+    let lora_pictures = use_signal(HashMap::<String, String>::new);
     let mut status = use_signal(String::new);
     let mut loading = use_signal(|| false);
     let workflow = use_signal(|| value.clone());
@@ -118,12 +120,36 @@ pub(crate) fn WorkflowEditor(value: StyleSetup, busy: bool, on_change: EventHand
             for (id, node) in &value.nodes {
                 {
                     let class = node["class_type"].as_str().unwrap_or_default();
-                    let fields: Vec<_> = FIELDS.iter().filter(|(name, _)| node["inputs"][name].is_string() || node["inputs"][name].is_number()).collect();
                     let is_lora = matches!(class, "LoraLoader" | "LoraLoaderModelOnly");
+                    // A LoRA shows its picture and name instead of the file path.
+                    let lora_file = node["inputs"]["lora_name"].as_str().filter(|_| is_lora).map(str::to_owned);
+                    let fields: Vec<_> = FIELDS.iter()
+                        .filter(|(name, _)| node["inputs"][name].is_string() || node["inputs"][name].is_number())
+                        .filter(|(name, _)| !(lora_file.is_some() && *name == "lora_name"))
+                        .collect();
                     rsx! {
                         if !fields.is_empty() {
                             fieldset { disabled: busy, class: "style-workflow-fields", key: "{id}",
-                                legend { "{class} · node {id}" }
+                                legend { if is_lora { "LoRA · node {id}" } else { "{class} · node {id}" } }
+                                if let Some(file) = lora_file {
+                                    {
+                                        let (folder, shown) = lora_label(&file);
+                                        let picture = lora_pictures.read().get(&file).cloned();
+                                        rsx! {
+                                            div { class: "lora-chosen", title: "{file}",
+                                                if let Some(src) = picture {
+                                                    img { src, alt: "" }
+                                                } else {
+                                                    span { class: "lora-card-blank", aria_hidden: "true", "LoRA" }
+                                                }
+                                                div { class: "lora-chosen-text",
+                                                    strong { "{shown}" }
+                                                    if !folder.is_empty() { small { "{folder}" } }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                                 for (name, label) in fields {
                                     {
                                         let stored = &node["inputs"][name];
@@ -172,15 +198,15 @@ pub(crate) fn WorkflowEditor(value: StyleSetup, busy: bool, on_change: EventHand
                                 }
                                 if is_lora {
                                     if value.earlier_lora(id).is_some() {
-                                        button { class: "control-btn", onclick: {
+                                        button { class: "control-btn", title: "Move this LoRA earlier in the chain", onclick: {
                                             let id = id.clone();
                                             move |_| edit(&|setup| setup.move_lora_earlier(&id))
-                                        }, "Move LoRA earlier" }
+                                        }, "Move up" }
                                     }
-                                    button { class: "control-btn", onclick: {
+                                    button { class: "control-btn", title: "Remove this LoRA", onclick: {
                                         let id = id.clone();
                                         move |_| edit(&|setup| { setup.remove_lora(&id); })
-                                    }, "Remove LoRA" }
+                                    }, "Remove" }
                                 }
                             }
                         }
@@ -202,6 +228,7 @@ pub(crate) fn WorkflowEditor(value: StyleSetup, busy: bool, on_change: EventHand
                     }
                     LoraPicker {
                         address: ui.gen.peek().settings.address.clone(),
+                        pictures: lora_pictures,
                         chosen: value.nodes.values().filter_map(|node| node["inputs"]["lora_name"].as_str().map(str::to_owned)).collect::<Vec<_>>(),
                         models: value.nodes.values().filter_map(|node| {
                             node["inputs"]["unet_name"].as_str().or_else(|| node["inputs"]["ckpt_name"].as_str()).map(str::to_lowercase)
@@ -231,6 +258,15 @@ fn takes_decimal(name: &str) -> bool {
 struct Lora {
     name: String,
     folder: Option<usize>,
+}
+
+/// A LoRA file as people read it: its folders ("MOSS Image / styles") and
+/// its name without the ending.
+fn lora_label(file: &str) -> (String, String) {
+    let parts: Vec<&str> = file.split(['\\', '/']).collect();
+    let name = parts.last().copied().unwrap_or_default();
+    let shown = name.rsplit_once('.').map_or(name, |(stem, _)| stem).to_owned();
+    (parts[..parts.len().saturating_sub(1)].join(" / "), shown)
 }
 
 /// Preview pictures already read, by address and file (None: it has
@@ -272,10 +308,12 @@ fn LoraPicker(
     /// The workflow's model files, lower case: a folder named for one of
     /// them ("MOSS Image" for moss_image_…) is listed first.
     models: Vec<String>,
+    /// Filled with each preview picture as it is read.
+    pictures: Signal<HashMap<String, String>>,
     on_pick: EventHandler<String>,
 ) -> Element {
+    let mut pictures = pictures;
     let mut list = use_signal(|| None::<Result<Vec<Lora>, String>>);
-    let mut pictures = use_signal(HashMap::<String, String>::new);
     let mut search = use_signal(String::new);
     use_hook(move || {
         spawn(async move {
@@ -310,10 +348,8 @@ fn LoraPicker(
         Some(Ok(all)) => {
             let mut groups = BTreeMap::<String, Vec<(String, String)>>::new();
             for lora in all.iter().filter(|l| query.is_empty() || l.name.to_lowercase().contains(&query)) {
-                let parts: Vec<&str> = lora.name.split(['\\', '/']).collect();
-                let group = if parts.len() > 1 { parts[0].to_owned() } else { "Not in a folder".to_owned() };
-                let file = parts.last().copied().unwrap_or_default();
-                let shown = file.rsplit_once('.').map_or(file, |(stem, _)| stem).to_owned();
+                let (folder, shown) = lora_label(&lora.name);
+                let group = folder.split(" / ").next().filter(|g| !g.is_empty()).unwrap_or("Not in a folder").to_owned();
                 groups.entry(group).or_default().push((lora.name.clone(), shown));
             }
             groups
