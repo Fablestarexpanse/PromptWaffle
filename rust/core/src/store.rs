@@ -457,12 +457,7 @@ impl Store {
     /// name that is taken.
     pub fn create_folder(&self, parent: &str, name: &str) -> Result<String> {
         let name = name.trim();
-        if name.is_empty() {
-            return Err(invalid("Please enter a folder name"));
-        }
-        if name.contains(['/', '\\']) {
-            return Err(invalid("A folder name cannot contain / or \\"));
-        }
+        check_folder_name(name)?;
         let rel = join_rel(parent, name);
         let path = self.resolve(&rel)?;
         // Not Electron's silent mkdir: "Created folder" for one that was
@@ -481,12 +476,7 @@ impl Store {
     /// folder beside it has (a change of case alone is fine).
     pub fn rename_folder(&self, rel: &str, name: &str) -> Result<String> {
         let name = name.trim();
-        if name.is_empty() {
-            return Err(invalid("Please enter a folder name"));
-        }
-        if name.contains(['/', '\\']) {
-            return Err(invalid("A folder name cannot contain / or \\"));
-        }
+        check_folder_name(name)?;
         let src = norm(rel);
         let parent = src.rsplit_once('/').map_or("", |(p, _)| p);
         let new_rel = join_rel(parent, name);
@@ -646,6 +636,35 @@ impl Store {
         }
         Ok(())
     }
+}
+
+/// What a folder may be called. Windows drops a trailing dot or space
+/// ("Lighting." is stored as "Lighting") and keeps names such as CON or
+/// NUL for devices, so the folder on disk would not be the one the cards
+/// point at; those are refused with the other characters Windows refuses.
+fn check_folder_name(name: &str) -> Result<()> {
+    if name.is_empty() {
+        return Err(invalid("Please enter a folder name"));
+    }
+    if name.contains(['/', '\\']) {
+        return Err(invalid("A folder name cannot contain / or \\"));
+    }
+    if let Some(c) = name.chars().find(|c| matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*') || c.is_control()) {
+        return Err(invalid(format!("A folder name cannot contain {c}")));
+    }
+    if name.ends_with(['.', ' ']) {
+        return Err(invalid("A folder name cannot end with a dot or a space"));
+    }
+    let stem = name.split('.').next().unwrap_or("").trim_end().to_uppercase();
+    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (stem.len() == 4
+            && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.as_bytes()[3].is_ascii_digit()
+            && stem.as_bytes()[3] != b'0');
+    if reserved {
+        return Err(invalid(format!("\"{name}\" is a name Windows keeps for itself. Choose another name")));
+    }
+    Ok(())
 }
 
 /// A path with '/' separators and no leading or trailing '/'.

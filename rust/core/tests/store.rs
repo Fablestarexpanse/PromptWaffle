@@ -312,3 +312,17 @@ fn write_file_replaces_whole_and_leaves_no_temp_file() {
     assert_eq!(fs::read(&path).unwrap(), b"second");
     assert!(!d.path().join("deep/images/a.png.tmp").exists());
 }
+
+#[test]
+fn folder_names_windows_would_change_are_refused() {
+    let (_d, s) = store();
+    for bad in ["Lighting.", "Lighting. ", "CON", "nul", "Com1", "lpt9.notes", "a?b", "x*", "a:b", "<tag>"] {
+        assert!(s.create_folder("", bad).is_err(), "{bad} was accepted");
+    }
+    for good in ["Lighting", "Console", "COM0", "v1.2", "Lights, warm"] {
+        s.create_folder("", good).unwrap_or_else(|e| panic!("{good}: {e}"));
+    }
+    assert!(s.rename_folder("Lighting", "Lighting.").is_err());
+    assert!(s.rename_folder("Lighting", "aux").is_err());
+    assert_eq!(s.rename_folder("Lighting", "Lamps").unwrap(), "Lamps");
+}
