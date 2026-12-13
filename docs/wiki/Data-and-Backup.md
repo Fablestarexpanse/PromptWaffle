@@ -42,7 +42,7 @@ The time in the name means a second damaged copy never replaces the first. The d
 In the app menu (⋯ at the top of the library), and also under **Settings…** there, which shows the data folder and opens it:
 
 - **Back up…** writes everything to one ZIP file, except the comic page images ComfyUI made (`comics/renders`), which are large and can be generated again. Pictures brought in with **Import images** are in the backup, because nothing here can make them again. Lettering drawn onto a render is not: keep an exported book as your copy of finished pages.
-- **Restore backup…** reads a ZIP back in. Its files are copied into your library: a file with the same name is replaced, and anything the backup does not have stays. First a safety copy of your library is put in the data folder as `backup_before_import_<number>`; the three newest are kept. Then PromptWaffle reloads.
+- **Restore backup…** reads a ZIP back in. Its files are copied into your library: a file with the same name is replaced, and anything the backup does not have stays. First a safety copy of your library is put in the data folder as `backup_before_import_<number>`; the three newest are kept. While the files are copied a Restoring dialog stays in front, and nothing you do is saved until you press **Reload**: the window still holds your library as it was, and saving it would mix with the restored files.
 - **Verify backup** checks a ZIP without restoring it.
 
 ## Updates
