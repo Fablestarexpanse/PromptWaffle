@@ -17,7 +17,7 @@ The light on the **Assistant** button is green when the chosen server answers an
 - **Let the model think first**: for a reasoning model. Ticked, the model can think before it writes; unticked, it is asked to answer at once, which is much faster.
 - **Temperature**: 0 to 2. Empty leaves it to the server.
 - **API key**: only if the server asks for one. Type it and press **Save key**. It is kept in your system's credential store (Windows Credential Manager, macOS Keychain) for that server only, never in the data folder, and it is sent only over https or to this computer. **Remove key** forgets it.
-- **Free the graphics card**: ticked, LM Studio or Ollama is asked to unload the model each time you press **Generate**, so ComfyUI has the graphics card to itself. The next question to the model loads it again. If the model server does not answer within a few seconds, the picture is made anyway. **Unload now** does it at once.
+- **Free the graphics card**: ticked, LM Studio or Ollama is asked to unload the model each time you press **Generate**, so ComfyUI has the graphics card to itself. The next question to the model loads it again. If the model server does not answer within a few seconds, the picture is made anyway. **Unload now** does it at once, and waits up to a minute for a big model to leave.
 - **Tasks**: **Open tasks folder** opens `assistant/tasks` in your data folder. Each text file there is a task: the first line is its name, the rest is what the model is told. Edit them or add your own. A file named `comic-script.md` replaces the built-in rules for writing a script.
 
 ## Using it

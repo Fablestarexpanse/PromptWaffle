@@ -25,8 +25,8 @@ The same install also brings **PromptWaffle Krea 2 Guide** and **PromptWaffle De
    - **Use the open workflow** takes the workflow open in the Workflow view. It does not have to be run first. If the Workflow view has not been opened yet, PromptWaffle opens it and waits for ComfyUI's editor to load.
    - **Use ComfyUI's last run** takes the workflow ComfyUI last ran.
    - **Use Ideogram 4.6** and **Use Moss** take a workflow that comes with PromptWaffle. Their models must be in ComfyUI; a missing file is named.
-2. PromptWaffle says how many nodes it loaded. The workflow is kept until you load another, so do this again after changing it in ComfyUI. A workflow with partner nodes that run on a paid online service is not taken: PromptWaffle names those nodes, and you replace them in ComfyUI.
-3. **Prompt goes to**: the text input that will receive the board's prompt. The PromptWaffle Prompt node is picked if the workflow has one; otherwise the text the sampler's positive input leads to. A text box that feeds the negative prompt is never picked by itself; if PromptWaffle finds no other, it asks you to pick one. Flux's and SD3's own text nodes get the prompt in each of their text boxes. Pick another if that is wrong.
+2. PromptWaffle says how many nodes it loaded. The workflow is kept until you load another, so do this again after changing it in ComfyUI. A workflow with partner nodes that run on a paid online service is not taken: PromptWaffle names those nodes, and you replace them in ComfyUI. If ComfyUI does not answer that question, PromptWaffle says so. Every run is checked again before it is sent, whichever workflow it uses (also Style Lab and the Comic Edit tab's workflows): a run with a paid node is not sent, and neither is one when ComfyUI cannot be asked.
+3. **Prompt goes to**: the text input that will receive the board's prompt. The PromptWaffle Prompt node is picked if the workflow has one; otherwise the text the sampler's positive input leads to. A text box that feeds the negative prompt is never picked by itself; if PromptWaffle finds no other, it asks you to pick one. Flux's and SD3's own text nodes get the prompt in each of their text boxes. SDXL's gets it in both boxes too, unless its second box (`text_l`) has words of its own, such as a style line: those are kept. Pick another if that is wrong.
 4. **Seed for the next run** is the seed the next picture is made with; type one to choose it. **After each run** says what it does next: **Random** draws a new one, **Fixed** keeps it, **Incremental** adds 1, **Decremental** takes 1 away. Under the board **Width** and **Height**, seven aspect ratios and 1 to 6 megapixels set the size of the next render.
 5. **Generate**. The panel shows the time while it runs and the pictures when it is done. Each picture is shown whole, whatever its shape; click it to see it full size. **Cancel** stops the run, also while it is still being sent.
 
@@ -54,7 +54,7 @@ If ComfyUI refuses the workflow or stops with an error, the panel shows ComfyUI'
 
 ## The Workflow view
 
-The **Workflow** tab beside **Prompts** shows ComfyUI's own editor inside the PromptWaffle window. The library folds to a rail, and the board picker and the prompt stay on screen, so you can change boards and watch the PromptWaffle Prompt node follow. **Reload** reloads the editor.
+The **Workflow** tab beside **Prompts** shows ComfyUI's own editor inside the PromptWaffle window. The library folds to a rail, and the board picker and the prompt stay on screen, so you can change boards and watch the PromptWaffle Prompt node follow. **Reload** reloads the editor. The editor stays on ComfyUI's own address; a link elsewhere is not followed. ComfyUI's **Export** downloads are let through.
 
 ## The old text-file method
 
