@@ -139,6 +139,25 @@ impl Store {
         self.data.join("snippets")
     }
 
+    /// Hold `promptwaffle.lock` in the data folder for as long as the
+    /// returned file is kept: `Ok(None)` when another copy of the app holds
+    /// it. Two copies on one library each saved their own boards over the
+    /// other's. The system lets go of the lock when the app ends, even
+    /// after a crash, so a stale file never blocks.
+    pub fn lock(&self) -> Result<Option<fs::File>> {
+        fs::create_dir_all(&self.data)?;
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(self.data.join("promptwaffle.lock"))?;
+        match file.try_lock() {
+            Ok(()) => Ok(Some(file)),
+            Err(fs::TryLockError::WouldBlock) => Ok(None),
+            Err(fs::TryLockError::Error(e)) => Err(e),
+        }
+    }
+
     /// `snippets/<rel>`, refusing anything that would leave the folder.
     pub fn resolve(&self, rel: &str) -> Result<PathBuf> {
         let rel = rel.replace('\\', "/");

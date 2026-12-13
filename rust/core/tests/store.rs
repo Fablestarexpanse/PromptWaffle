@@ -289,3 +289,16 @@ Tags: ANIMAL, fur"
         ["animal", "fur"]
     );
 }
+
+#[test]
+fn a_second_copy_cannot_lock_the_same_library() {
+    let d = tempfile::tempdir().unwrap();
+    let data = d.path().join("data");
+    let first = Store::new(&data).lock().unwrap();
+    assert!(first.is_some(), "the first copy gets the lock");
+    assert!(Store::new(&data).lock().unwrap().is_none(), "a second copy is refused");
+    // Another library is not affected.
+    assert!(Store::new(d.path().join("other")).lock().unwrap().is_some());
+    drop(first);
+    assert!(Store::new(&data).lock().unwrap().is_some(), "free again once the first copy ends");
+}

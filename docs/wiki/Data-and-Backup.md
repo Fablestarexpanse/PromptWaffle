@@ -23,6 +23,8 @@ Nothing is sent anywhere; there is no account and no telemetry. The only network
 
 Changes are saved as you make them. There is no Save button for boards.
 
+Only one copy of PromptWaffle can have a library open. If you start it again (`launch.bat` twice, say), the second copy says so and closes; keep using the window that is open. The `promptwaffle.lock` file in the data folder is how it knows; it is harmless to leave there.
+
 Deleting a snippet, folder or board is permanent. Back up first if you are unsure.
 
 ## If a file is damaged

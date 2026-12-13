@@ -188,6 +188,27 @@ pub(crate) fn bundled_dir() -> PathBuf {
 fn main() {
     let user_data = user_data_dir(user_data_arg().as_deref()).expect("no user data folder");
     let data = data_dir(&user_data);
+
+    // One copy of the app per library: a second one would save its own
+    // copy of every board over the first one's.
+    let _lock = match Store::new(data.clone()).lock() {
+        Ok(Some(lock)) => Some(lock),
+        Ok(None) => {
+            rfd::MessageDialog::new()
+                .set_level(rfd::MessageLevel::Info)
+                .set_title("PromptWaffle is already open")
+                .set_description("PromptWaffle is already open on this library. Use the window that is open; this one will close.")
+                .set_buttons(rfd::MessageButtons::Ok)
+                .show();
+            return;
+        }
+        // The lock could not be made (a read-only folder, say): start
+        // anyway, as before.
+        Err(e) => {
+            eprintln!("[pw] could not lock {}: {e}", data.display());
+            None
+        }
+    };
     match seed_data_dir(&data, &bundled_dir()) {
         Ok(seeded) if !seeded.is_empty() => {
             eprintln!("[pw] seeded {seeded:?} into {}", data.display())
