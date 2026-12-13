@@ -184,7 +184,7 @@ Open **Lettering**, the tab after **Layout**. You can also open the tools from s
 
 A tool is greyed when the picture was rendered with that kind of lettering drawn into the art.
 
-While lettering is on, the **Panel** tab opens with **On this page**: every piece on the page with its words, kind and panel. Click a row to choose that piece on the picture and open its settings below; the bin on a row deletes it.
+While lettering is on, the **Panel** tab ends with **On this page**, under the chosen panel: every piece on the page with its words, kind and panel. Click a row to choose that piece on the picture and open its settings; the bin on a row deletes it.
 
 Open **Lettering** and pick an editable art take from the strip below the page. Drag the lettering itself to move it. Scroll the mouse wheel over it to change its type size. The square sets where a tail attaches to the balloon. The circle sets the tail endpoint and its length. You can also Tab to any of these handles and nudge it with arrow keys. Hold Shift for a larger step. **Reset placement** restores the row's automatic position and tail.
 

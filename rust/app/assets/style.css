@@ -8203,10 +8203,23 @@ mark.search-hit {
   color: var(--text-secondary);
   flex: 1 1 auto;
 }
+/* The same small button as the Panel tab's Copy and Clear. */
 .comic-copy {
   min-width: 0;
+  height: auto;
+  min-height: 26px;
+  padding: 3px 6px;
+  font-size: 0.72rem;
 }
+.comic-copy svg {
+  width: 12px;
+  height: 12px;
+}
+/* The prompt scrolls in its own box, so the tab never runs on under the
+   steps footer. */
 .comic-prompt {
+  max-height: 46vh;
+  overflow-y: auto;
   margin: 0;
   padding: 10px 12px;
   background: var(--bg-app);
@@ -8214,8 +8227,8 @@ mark.search-hit {
   border-radius: var(--radius-md);
   color: var(--text-primary);
   font-family: inherit;
-  font-size: 0.85rem;
-  line-height: 1.55;
+  font-size: 0.8rem;
+  line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
@@ -8523,7 +8536,7 @@ mark.search-hit {
   align-items: center;
   gap: 8px;
   min-width: 0;
-  padding: 7px;
+  padding: 4px 6px;
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   background: transparent;
@@ -8551,10 +8564,12 @@ button.comic-page-entry:hover,
   border-color: var(--accent-primary);
   color: var(--text-primary);
 }
+/* A bigger picture in a row no taller than before: a wide page is a strip,
+   not a sliver, on its dark box. */
 .comic-page-thumb {
-  flex: 0 0 28px;
-  width: 28px;
-  height: 42px;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 52px;
   object-fit: contain;
   display: grid;
   place-items: center;
@@ -8572,7 +8587,10 @@ button.comic-page-entry:hover,
   min-width: 0;
   min-height: 0;
 }
+/* The same 52 px, border included, as the inspector's tab row beside it, so
+   their lines meet. */
 .comic-workspace-head {
+  box-sizing: border-box;
   min-width: 0;
   min-height: 52px;
   padding: 7px 12px;
@@ -8781,12 +8799,15 @@ button.comic-page-entry:hover,
   container-type: inline-size;
 }
 .comic-inspector-tabs {
+  box-sizing: border-box;
   padding: 0 14px;
   min-height: 52px;
   align-items: stretch;
   border-bottom: 1px solid var(--border-subtle);
 }
 .comic-inspector-tabs .control-btn {
+  /* The full row's height, so the chosen tab's underline sits on the row's line. */
+  height: auto;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -10192,7 +10213,9 @@ button.comic-page-entry:hover,
   align-items: center;
   gap: 6px;
   width: 100%;
-  padding: 8px 4px;
+  /* The same side padding as the cards, so values end where the name field does. */
+  box-sizing: border-box;
+  padding: 8px 14px;
   border: 0;
   border-top: 1px solid var(--border-subtle);
   background: none;
@@ -10953,3 +10976,5 @@ button.comic-page-entry:hover,
 .comic-style-controls .generate-field :is(input, select) { padding: 5px 8px; }
 .comic-style-controls .style-workflow-fields > .generate-field:has(#stylePromptTarget) { grid-column: 1 / -1; }
 
+/* K11: the page's lettering list comes after the chosen panel, set off by a line. */
+.comic-panel-editor > .comic-letter-list { margin: 16px 0 0; padding-top: 12px; border-top: 1px solid var(--border-subtle); }

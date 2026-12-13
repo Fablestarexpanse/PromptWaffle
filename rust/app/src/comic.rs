@@ -1103,6 +1103,63 @@ fn ComicPanelTab(
     let save_page = move || store.save_page();
     rsx! {
         section { class: "comic-card comic-panel-editor",
+            if !order.is_empty() {
+                span { class: "comic-panel-picker-label", "Panels" }
+                div {
+                    id: "comicPanelPicker", class: "comic-panel-buttons",
+                    role: "group", aria_label: "Panel to edit",
+                    for (n, &i) in order.iter().enumerate() {
+                        button {
+                            key: "{i}", class: "control-btn",
+                            "data-panel-index": "{i}",
+                            aria_label: "Panel {n + 1}", aria_pressed: sel == Some(i),
+                            title: "Panel {n + 1} · {places[i]}",
+                            onclick: move |_| {
+                                selected.set(Some(i));
+                                proof_row.set(None);
+                            },
+                            "{n + 1}"
+                        }
+                    }
+                }
+            }
+            if let Some((i, number, _, text)) = active_panel {
+                div { key: "{i}", class: "comic-panel-content",
+                    div { class: "comic-edit-field",
+                        div { class: "comic-field-head",
+                            label { r#for: "comicShotDescription", "Shot description" }
+                            ComicTextActions {
+                                label: "shot description", text: text.clone(),
+                                clear: move |_| {
+                                    page.write().set_text(i, String::new());
+                                    save_page();
+                                }
+                            }
+                        }
+                        textarea {
+                            id: "comicShotDescription",
+                            class: "comic-text",
+                            rows: "5",
+                            placeholder: "What this panel shows: the shot, who is where, what happens.",
+                            value: "{text}",
+                            oninput: move |e: FormEvent| {
+                                page.write().set_text(i, e.value());
+                                save_page();
+                            },
+                        }
+                    }
+                    ComicLettering { page, panel: i, number,
+                        scope, custom_styles,
+                        active: proof_row().filter(|(panel, _)| *panel == i).map(|(_, row)| row),
+                        pin: lettering_preview() && proof_editable,
+                        save: move |_| save_page()
+                    }
+                }
+            } else {
+                p { class: "comic-hint", "Add a panel in the Layout view to write a shot." }
+            }
+            // The whole page's lettering, after the chosen panel's own:
+            // the Panel tab starts with the panel.
             if let Some(plan) = lettering_stage.as_ref().filter(|_| lettering_preview()) {
                 {
                     use pw_core::comic::LetteringKind as Kind;
@@ -1162,61 +1219,6 @@ fn ComicPanelTab(
                         }
                     }
                 }
-            }
-            if !order.is_empty() {
-                span { class: "comic-panel-picker-label", "Panels" }
-                div {
-                    id: "comicPanelPicker", class: "comic-panel-buttons",
-                    role: "group", aria_label: "Panel to edit",
-                    for (n, &i) in order.iter().enumerate() {
-                        button {
-                            key: "{i}", class: "control-btn",
-                            "data-panel-index": "{i}",
-                            aria_label: "Panel {n + 1}", aria_pressed: sel == Some(i),
-                            title: "Panel {n + 1} · {places[i]}",
-                            onclick: move |_| {
-                                selected.set(Some(i));
-                                proof_row.set(None);
-                            },
-                            "{n + 1}"
-                        }
-                    }
-                }
-            }
-            if let Some((i, number, _, text)) = active_panel {
-                div { key: "{i}", class: "comic-panel-content",
-                    div { class: "comic-edit-field",
-                        div { class: "comic-field-head",
-                            label { r#for: "comicShotDescription", "Shot description" }
-                            ComicTextActions {
-                                label: "shot description", text: text.clone(),
-                                clear: move |_| {
-                                    page.write().set_text(i, String::new());
-                                    save_page();
-                                }
-                            }
-                        }
-                        textarea {
-                            id: "comicShotDescription",
-                            class: "comic-text",
-                            rows: "5",
-                            placeholder: "What this panel shows: the shot, who is where, what happens.",
-                            value: "{text}",
-                            oninput: move |e: FormEvent| {
-                                page.write().set_text(i, e.value());
-                                save_page();
-                            },
-                        }
-                    }
-                    ComicLettering { page, panel: i, number,
-                        scope, custom_styles,
-                        active: proof_row().filter(|(panel, _)| *panel == i).map(|(_, row)| row),
-                        pin: lettering_preview() && proof_editable,
-                        save: move |_| save_page()
-                    }
-                }
-            } else {
-                p { class: "comic-hint", "Add a panel in the Layout view to write a shot." }
             }
         }
     }
