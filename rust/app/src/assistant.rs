@@ -113,6 +113,61 @@ fn chat_file(library: &std::path::Path, comic: &str) -> Option<std::path::PathBu
     comic_projects::data_for(library, comic).map(|data| data.join("comics/assistant-chat.json"))
 }
 
+/// Where a comic keeps the chats set aside by New chat, one file each,
+/// named by when they were set aside.
+fn chats_dir(library: &std::path::Path, comic: &str) -> Option<std::path::PathBuf> {
+    comic_projects::data_for(library, comic).map(|data| data.join("comics/assistant-chats"))
+}
+
+/// Start afresh. In a comic the chat shown is kept as an earlier chat,
+/// to open again from the list; elsewhere it is forgotten.
+fn new_chat(mut ui: Ui) {
+    let library = ui.data.peek().clone();
+    let mut a = ui.assistant.write();
+    a.halt();
+    if let (Some(dir), false) = (a.chat_comic.as_deref().and_then(|id| chats_dir(&library, id)), a.turns.is_empty()) {
+        let name = format!("{}.json", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis());
+        let kept = serde_json::to_vec_pretty(&a.turns).map_err(std::io::Error::other)
+            .and_then(|bytes| pw_core::store::Store::write_file(&dir.join(name), &bytes));
+        if let Err(e) = kept {
+            a.status = format!("The chat was not set aside, so it stays: {e}");
+            a.failed = true;
+            return;
+        }
+    }
+    a.turns.clear();
+    a.reviewing = None;
+    a.status = String::new();
+}
+
+/// The open comic's earlier chats, newest first: (file, its first words,
+/// how many messages).
+fn earlier_chats(library: &std::path::Path, comic: &str) -> Vec<(std::path::PathBuf, String, usize)> {
+    let Some(dir) = chats_dir(library, comic) else { return Vec::new() };
+    let mut files: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
+    files.sort();
+    files.reverse();
+    files.into_iter().filter_map(|file| {
+        let turns: Vec<Turn> = serde_json::from_str(&std::fs::read_to_string(&file).ok()?).ok()?;
+        let first = turns.iter().find_map(|t| match t { Turn::User(text) => Some(text.clone()), _ => None }).unwrap_or_default();
+        let first: String = first.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(70).collect();
+        Some((file, first, turns.len()))
+    }).collect()
+}
+
+/// Open an earlier chat; the one shown is set aside in its place.
+fn open_earlier(mut ui: Ui, file: std::path::PathBuf) {
+    let Some(turns) = std::fs::read_to_string(&file).ok().and_then(|text| serde_json::from_str::<Vec<Turn>>(&text).ok()) else {
+        return say(ui, "That chat could not be read.", true);
+    };
+    new_chat(ui);
+    // Not set aside (an error is shown): the chat shown stays.
+    if !ui.assistant.peek().turns.is_empty() { return }
+    let _ = std::fs::remove_file(&file);
+    ui.assistant.write().turns = turns;
+}
+
 /// Show the chat of `comic` (None: the Prompts board's). Each comic keeps
 /// its own, so closing the app, or the model server stopping, does not
 /// lose what was said; it is sent again with the next question. A request
@@ -1157,8 +1212,8 @@ pub fn AssistantPanel() -> Element {
                             if !tasks.peek().iter().any(|task| task.id == a.task) {
                                 a.card = None;
                             }
-                            a.turns.clear();
-                            a.status = String::new();
+                            drop(a);
+                            new_chat(ui);
                         },
                         option { value: "", selected: !revising && !checking && !on_prompt, "Write a new comic" }
                         if in_comic {
@@ -1218,6 +1273,26 @@ pub fn AssistantPanel() -> Element {
                                 option { value: "{id}", selected: *id == a.look, "Same as {title}" }
                             }
                         }
+                    }
+                }
+                if let Some(id) = a.chat_comic.clone().filter(|_| !a.busy) {
+                    {
+                    let earlier = earlier_chats(&ui.data.peek(), &id);
+                    rsx! {
+                    if !earlier.is_empty() {
+                        details { id: "assistantEarlier", class: "assistant-earlier",
+                            summary { "Earlier chats ({earlier.len()})" }
+                            for (file, first, count) in earlier {
+                                button { key: "{file.display()}", r#type: "button", class: "assistant-earlier-chat",
+                                    title: "Open this chat; the one shown now is kept here",
+                                    onclick: { let file = file.clone(); move |_| open_earlier(ui, file.clone()) },
+                                    span { if first.is_empty() { "(no question)" } else { "{first}" } }
+                                    small { "{count} messages" }
+                                }
+                            }
+                        }
+                    }
+                    }
                     }
                 }
                 div { id: "assistantTurns", class: "assistant-turns", aria_live: "polite",
@@ -1343,8 +1418,8 @@ pub fn AssistantPanel() -> Element {
                         if !a.turns.is_empty() && !a.busy {
                             button {
                                 class: "generate-btn",
-                                title: "Forget this conversation",
-                                onclick: move |_| { let mut a = ui.assistant.write(); a.turns.clear(); a.status = String::new(); },
+                                title: if comic { "Start afresh; this chat is kept under Earlier chats" } else { "Forget this conversation" },
+                                onclick: move |_| new_chat(ui),
                                 "New chat"
                             }
                         }

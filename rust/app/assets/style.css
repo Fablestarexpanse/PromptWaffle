@@ -11425,3 +11425,9 @@ button.comic-page-entry:hover,
 .comic-edit-reel-grip { flex: none; display: grid; place-items: center; width: 18px; height: 40px; color: var(--text-muted); cursor: grab; touch-action: none; }
 .comic-edit-reel-grip:hover { color: var(--text-primary); }
 .comic-edit-reel-grip:active { cursor: grabbing; }
+.assistant-earlier { margin: 4px 0 8px; font-size: .82rem; color: var(--text-secondary); }
+.assistant-earlier > summary { cursor: pointer; padding: 4px 0; }
+.assistant-earlier-chat { display: flex; width: 100%; gap: 8px; align-items: baseline; padding: 6px 8px; margin-top: 4px; text-align: left; border: 1px solid var(--border-subtle); border-radius: 6px; background: transparent; color: var(--text-primary); cursor: pointer; }
+.assistant-earlier-chat span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assistant-earlier-chat small { flex: none; color: var(--text-muted); }
+.assistant-earlier-chat:hover { border-color: var(--accent-primary); }
