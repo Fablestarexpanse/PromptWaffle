@@ -11072,3 +11072,44 @@ button.comic-page-entry:hover,
 .workflow-bar > .workflow-reload {
   flex: 0 0 auto;
 }
+/* P10, P11: Character Builder is centred like the other dialogs and as tall
+   as its content (at most 85% of the window); the library column is wider
+   and the header matches Settings and Wildcard Studio. */
+.character-builder-modal {
+  align-items: center;
+  justify-content: center;
+}
+.character-builder-modal-content {
+  margin: 0;
+  height: auto;
+  max-height: min(85vh, 900px);
+}
+.character-builder-header {
+  padding: 20px 24px 14px;
+}
+.character-builder-left {
+  flex-basis: 260px;
+}
+/* P12: an unready Save keeps the primary colour at half strength, so it
+   still reads as the main button and Cancel does not look strongest. */
+.character-builder-btn.character-builder-btn-primary:disabled,
+.promptkit-btn.promptkit-btn-primary:disabled {
+  background: var(--accent-hover) !important;
+  border-color: var(--accent-hover) !important;
+  color: var(--text-on-accent) !important;
+  opacity: 0.45;
+}
+/* P13: "+ New" is as tall as the profile list; the Prompt heading looks
+   like the dialog's other section headings. */
+.profile-row select,
+.profile-row .profile-new-btn {
+  height: 40px;
+  box-sizing: border-box;
+}
+.promptkit-output > .promptkit-section-group:first-child > .promptkit-result-label {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+  text-transform: none;
+  letter-spacing: 0;
+}

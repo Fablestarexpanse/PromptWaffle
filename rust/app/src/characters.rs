@@ -106,13 +106,13 @@ const INPUTS: [(&str, &str, &str, usize); 10] = [
     (
         "Age",
         "characterAge",
-        "e.g., young adult, middle-aged, elderly…",
+        "e.g., young adult, elderly…",
         2,
     ),
     (
         "Hair",
         "characterHair",
-        "e.g., long blonde hair, short black hair…",
+        "e.g., long blonde hair…",
         3,
     ),
     (
@@ -130,13 +130,13 @@ const INPUTS: [(&str, &str, &str, usize); 10] = [
     (
         "Style or theme",
         "characterStyle",
-        "e.g., cyberpunk, medieval, modern…",
+        "e.g., cyberpunk, medieval…",
         6,
     ),
     (
         "Personality",
         "characterPersonality",
-        "e.g., confident, mysterious, cheerful…",
+        "e.g., confident, cheerful…",
         7,
     ),
     (
@@ -148,7 +148,7 @@ const INPUTS: [(&str, &str, &str, usize); 10] = [
     (
         "Tags",
         "characterTags",
-        "e.g., warrior, mage, engineer (comma separated)",
+        "e.g., warrior, mage",
         9,
     ),
 ];
@@ -684,7 +684,7 @@ pub fn CharacterBuilder() -> Element {
         div {
             id: "characterBuilderModal",
             class: "character-builder-modal", role: "dialog", aria_modal: "true",
-            style: "display: block;",
+            style: "display: flex;",
             onclick: move |_| close(ui),
             div {
                 class: "character-builder-modal-content",
