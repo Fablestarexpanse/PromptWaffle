@@ -181,6 +181,9 @@ pub struct Reference {
 pub struct SavedSelection {
     pub id: String,
     pub name: String,
+    /// What Fix each asks for in this area (Regions); empty skips it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub prompt: String,
 }
 
 const BLENDS: [(&str, &str); 6] = [("", "Normal"), ("multiply", "Multiply"), ("screen", "Screen"), ("overlay", "Overlay"), ("darken", "Darken"), ("lighten", "Lighten")];
@@ -495,8 +498,13 @@ fn read_selections(target: &Target) -> Vec<SavedSelection> {
         .and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
-/// Keep the selection with the take, as `sel-NNNN.png`.
-fn save_selection(mut edit: EditState) {
+fn write_selections(target: &Target, list: &[SavedSelection]) -> std::io::Result<()> {
+    std::fs::write(target.folder().join("selections.json"), serde_json::to_string_pretty(list).unwrap_or_default())
+}
+
+/// Keep the selection with the take, as `sel-NNNN.png`, with the words
+/// Fix each will ask for there (empty from the Select menu).
+fn save_selection(mut edit: EditState, prompt: String) {
     let Some(target) = edit.target.peek().clone() else { return };
     spawn(async move {
         let mut ask = document::eval(r#"dioxus.send(document.getElementById("comicEditLayer")?.editMaskPng() ?? null);"#);
@@ -504,11 +512,11 @@ fn save_selection(mut edit: EditState) {
         let mut list = edit.selections.peek().clone();
         let next = list.iter().filter_map(|s| s.id.strip_prefix("sel-")?.parse::<u32>().ok()).max().unwrap_or(0) + 1;
         let id = format!("sel-{next:04}");
-        list.push(SavedSelection { id: id.clone(), name: format!("Selection {next}") });
+        list.push(SavedSelection { id: id.clone(), name: format!("Selection {next}"), prompt });
         let folder = target.folder();
         let saved = std::fs::create_dir_all(&folder)
             .and_then(|_| std::fs::write(folder.join(format!("{id}.png")), bytes))
-            .and_then(|_| std::fs::write(folder.join("selections.json"), serde_json::to_string_pretty(&list).unwrap_or_default()));
+            .and_then(|_| write_selections(&target, &list));
         match saved {
             Ok(()) => { edit.selections.set(list); edit.status.set(Some((format!("Kept as Selection {next}."), false))); }
             Err(e) => edit.status.set(Some((format!("Could not keep the selection: {e}"), true))),
@@ -516,22 +524,66 @@ fn save_selection(mut edit: EditState) {
     });
 }
 
-fn load_selection(edit: EditState, id: &str) {
+/// Put a kept selection back, combined by the mode (or by `mode`); done
+/// once the canvas has it.
+async fn load_selection(edit: EditState, id: &str, mode: Option<&str>) {
     let Some(target) = edit.target.peek().clone() else { return };
     if !id.starts_with("sel-") || !valid_layer_id(&id.replacen("sel-", "layer-", 1)) { return; }
     let Ok(bytes) = std::fs::read(target.folder().join(format!("{id}.png"))) else { return };
-    let load = document::eval(r#"const src = await dioxus.recv(); document.getElementById("comicEditLayer")?.editLoadSel(src);"#);
-    let _ = load.send(data_url(&bytes));
+    let mut load = document::eval(r#"const [src, mode] = await dioxus.recv(); await document.getElementById("comicEditLayer")?.editLoadSel(src, mode); dioxus.send(true);"#);
+    let _ = load.send((data_url(&bytes), mode));
+    let _ = load.recv::<bool>().await;
 }
 
 fn forget_selection(mut edit: EditState, id: &str) {
     let Some(target) = edit.target.peek().clone() else { return };
     let mut list = edit.selections.peek().clone();
     list.retain(|s| s.id != id);
-    let folder = target.folder();
-    let _ = std::fs::remove_file(folder.join(format!("{id}.png")));
-    let _ = std::fs::write(folder.join("selections.json"), serde_json::to_string_pretty(&list).unwrap_or_default());
+    let _ = std::fs::remove_file(target.folder().join(format!("{id}.png")));
+    let _ = write_selections(&target, &list);
     edit.selections.set(list);
+}
+
+fn set_region_words(mut edit: EditState, id: &str, prompt: String) {
+    let Some(target) = edit.target.peek().clone() else { return };
+    let mut list = edit.selections.peek().clone();
+    let Some(s) = list.iter_mut().find(|s| s.id == id) else { return };
+    s.prompt = prompt;
+    match write_selections(&target, &list) {
+        Ok(()) => edit.selections.set(list),
+        Err(e) => edit.status.set(Some((format!("Could not keep the words: {e}"), true))),
+    }
+}
+
+/// Regions: Fix each kept selection that has words, one after the other,
+/// each on the page as the one before left it, and keep each first answer
+/// as a layer. Any model in the list works, as for Fix.
+pub fn run_regions(ui: Ui, mut edit: EditState) {
+    if *edit.busy.peek() || edit.target.peek().is_none() { return }
+    let list: Vec<SavedSelection> = edit.selections.peek().iter().filter(|s| !s.prompt.trim().is_empty()).cloned().collect();
+    if list.is_empty() {
+        edit.status.set(Some(("Give a kept selection some words first.".into(), true)));
+        return;
+    }
+    let typed = edit.prompt.peek().clone();
+    spawn(async move {
+        let started = std::time::Instant::now();
+        let mut kept = 0;
+        for s in &list {
+            load_selection(edit, &s.id, Some("replace")).await;
+            edit.prompt.set(s.prompt.clone());
+            let Some(n) = fix_now(ui, edit, false, false, None, None, true).await else { break };
+            let run = *edit.run_seq.peek();
+            let first = edit.results.peek().iter().find(|r| r.run == run).cloned();
+            match first { Some(r) if n > 0 => { keep(edit, r); kept += 1 } _ => break }
+        }
+        edit.prompt.set(typed);
+        let failed = edit.status.peek().as_ref().is_some_and(|(_, f)| *f);
+        if !failed {
+            edit.status.set(Some((format!("{kept} of {} {} fixed in {} s, each kept as a layer.", list.len(),
+                if list.len() == 1 { "region" } else { "regions" }, started.elapsed().as_secs()), false)));
+        }
+    });
 }
 
 /// A copy of a layer, mask and all, just above it.
@@ -730,10 +782,24 @@ fn start_fix(ui: Ui, mut edit: EditState, detail: bool, remove: bool, live: Opti
     if *edit.busy.peek() || edit.target.peek().is_none() {
         return;
     }
+    spawn(async move {
+        fix_now(ui, edit, detail, remove, live, extend, false).await;
+        let waiting = edit.live_next.take();
+        if let Some(place) = waiting { run_live(ui, edit, place) }
+    });
+}
+
+/// One press of Fix (or Detail, Remove, Live, Extend) from start to end;
+/// how many answers came, or None when it was refused or failed. `one`
+/// asks for a single answer whatever the dots say.
+async fn fix_now(ui: Ui, mut edit: EditState, detail: bool, remove: bool, live: Option<[f64; 4]>, extend: Option<Extend>, one: bool) -> Option<usize> {
+    if *edit.busy.peek() || edit.target.peek().is_none() {
+        return None;
+    }
     let prompt = edit.prompt.peek().trim().to_string();
     if prompt.is_empty() && !detail && !remove && live.is_none() && extend.is_none() {
         edit.status.set(Some(("Say what the selected part should become.".into(), true)));
-        return;
+        return None;
     }
     let file = edit.file.peek().clone();
     let mine = edit.workflows.peek().iter().find(|w| w.id == *edit.mine.peek()).cloned();
@@ -752,7 +818,7 @@ fn start_fix(ui: Ui, mut edit: EditState, detail: bool, remove: bool, live: Opti
         (1.0, redraw, (*edit.answers.peek()).clamp(1, 8))
     } else if *edit.model.peek() == Model::Mine && mine.is_none() {
         edit.status.set(Some(("That workflow is gone. Pick another in the Model list.".into(), true)));
-        return;
+        return None;
     } else {
         (*edit.strength.peek() / 100.0, *edit.model.peek(), (*edit.answers.peek()).clamp(1, 8))
     };
@@ -764,27 +830,28 @@ fn start_fix(ui: Ui, mut edit: EditState, detail: bool, remove: bool, live: Opti
     edit.busy.set(true);
     edit.cancel.set(false);
     edit.status.set(Some(("Preparing the selection…".into(), false)));
+    let answers = if one { 1 } else { answers };
     let address = ui.gen.peek().settings.address.clone();
-    spawn(async move {
-        let started = std::time::Instant::now();
-        let outcome = fix(address, &prompt, strength, (model, file, mine), (guide, guide_strength), reference, (detail, remove, live, extend), answers, edit).await;
-        // One Live answer at a time: the newest replaces the others.
-        if live.is_some() && matches!(outcome, Ok(n) if n > 0) {
-            let newest = *edit.run_seq.peek();
-            edit.results.write().retain(|r| !r.live || r.run == newest);
-        }
-        match outcome {
-            Ok(0) => {}
-            Ok(n) => edit.status.set(Some((format!(
+    let started = std::time::Instant::now();
+    let outcome = fix(address, &prompt, strength, (model, file, mine), (guide, guide_strength), reference, (detail, remove, live, extend), answers, edit).await;
+    // One Live answer at a time: the newest replaces the others.
+    if live.is_some() && matches!(outcome, Ok(n) if n > 0) {
+        let newest = *edit.run_seq.peek();
+        edit.results.write().retain(|r| !r.live || r.run == newest);
+    }
+    let done = match outcome {
+        Ok(0) => Some(0),
+        Ok(n) => {
+            edit.status.set(Some((format!(
                 "{n} {} in {} s, on the page now. {}Enter keeps it as a layer.",
                 if n == 1 { "answer" } else { "answers" }, started.elapsed().as_secs(),
-                if n == 1 { String::new() } else { format!("Keys 1-{n} or the mouse wheel step through them; ") }), false))),
-            Err(why) => edit.status.set(Some((why, true))),
+                if n == 1 { String::new() } else { format!("Keys 1-{n} or the mouse wheel step through them; ") }), false)));
+            Some(n)
         }
-        edit.busy.set(false);
-        let waiting = edit.live_next.take();
-        if let Some(place) = waiting { run_live(ui, edit, place) }
-    });
+        Err(why) => { edit.status.set(Some((why, true))); None }
+    };
+    edit.busy.set(false);
+    done
 }
 
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
@@ -1519,12 +1586,12 @@ pub fn EditOptions(edit: EditState) -> Element {
                             span { "{name}" } span { class: "comic-edit-key", "{key}" } }
                     }
                     button { r#type: "button", role: "menuitem", disabled: s.pixels == 0,
-                        onclick: move |e: MouseEvent| { e.stop_propagation(); save_selection(edit); document::eval("document.querySelector('.comic-edit-menu')?.removeAttribute('open')"); },
+                        onclick: move |e: MouseEvent| { e.stop_propagation(); save_selection(edit, String::new()); document::eval("document.querySelector('.comic-edit-menu')?.removeAttribute('open')"); },
                         span { "Keep selection" } span { class: "comic-edit-key", "with this take" } }
                     for sel in saved {
                         div { key: "{sel.id}", class: "comic-edit-saved", role: "menuitem",
                             button { r#type: "button", title: "Put this selection back (the mode says how it combines)",
-                                onclick: { let id = sel.id.clone(); move |_| { load_selection(edit, &id); document::eval("document.querySelector('.comic-edit-menu')?.removeAttribute('open')"); } },
+                                onclick: { let id = sel.id.clone(); move |_| { let id = id.clone(); spawn(async move { load_selection(edit, &id, None).await }); document::eval("document.querySelector('.comic-edit-menu')?.removeAttribute('open')"); } },
                                 "{sel.name}" }
                             button { r#type: "button", class: "comic-icon-btn", title: "Forget this selection", aria_label: "Forget {sel.name}",
                                 onclick: { let id = sel.id.clone(); move |_| forget_selection(edit, &id) },
@@ -1657,6 +1724,7 @@ pub fn EditFix(edit: EditState) -> Element {
         }
         groups
     };
+    let regions = (edit.selections)();
     let extras = [krea && guide() != Guide::Off, !krea && reference().is_some()].iter().filter(|on| **on).count();
     rsx! {
         div { class: "comic-edit-fix", role: "group", aria_label: "Fix",
@@ -1875,6 +1943,32 @@ pub fn EditFix(edit: EditState) -> Element {
                             }
                         }
                     }
+                }
+            }
+            details { class: "comic-edit-regions", open: !regions.is_empty(),
+                summary { title: "Several areas, each with its own words, fixed one after the other", "Regions"
+                    if !regions.is_empty() { span { class: "comic-edit-regions-count", " ({regions.len()})" } } }
+                for (i, sel) in regions.iter().cloned().enumerate() {
+                    div { key: "{sel.id}", class: "comic-edit-region",
+                        button { r#type: "button", class: "control-btn", title: "{sel.name}: select this area again", aria_label: "Select {sel.name} again",
+                            onclick: { let id = sel.id.clone(); move |_| { let id = id.clone(); spawn(async move { load_selection(edit, &id, Some("replace")).await }); } },
+                            "{i + 1}" }
+                        input { class: "comic-input", value: "{sel.prompt}", placeholder: "What this area should become",
+                            aria_label: "Words for {sel.name}",
+                            onchange: { let id = sel.id.clone(); move |e: Event<FormData>| set_region_words(edit, &id, e.value().trim().to_string()) } }
+                        button { r#type: "button", class: "control-btn comic-icon-btn", title: "Forget this area", aria_label: "Forget {sel.name}",
+                            onclick: { let id = sel.id.clone(); move |_| forget_selection(edit, &id) },
+                            Icon { name: "x" } }
+                    }
+                }
+                div { class: "comic-edit-fix-run",
+                    button { id: "editRegionAdd", r#type: "button", class: "control-btn", disabled: !selected || busy,
+                        title: "Keep the selection as an area, with the words in the box above",
+                        onclick: move |_| save_selection(edit, prompt.peek().trim().to_string()), "Add area" }
+                    button { id: "editRegionsBtn", r#type: "button", class: "control-btn primary",
+                        disabled: busy || !regions.iter().any(|s| !s.prompt.trim().is_empty()),
+                        title: "Fix each area with its own words, one after the other, with the model picked above; each answer is kept as a layer",
+                        onclick: move |_| run_regions(ui, edit), "Fix each" }
                 }
             }
             if let Some((text, failed)) = status {
