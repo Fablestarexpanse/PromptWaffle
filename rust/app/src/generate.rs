@@ -1824,8 +1824,18 @@ type Editor = (dioxus::desktop::wry::WebView, dioxus::desktop::wry::WebContext);
 /// Not a frame: ComfyUI answers 403 to any page load that comes from
 /// another site, and a frame inside this page is one. A webview of its
 /// own loads it as a top-level page.
+/// The ComfyUI address the editor may show. A node's script or a link that
+/// leads anywhere else is not followed, and no other window is opened.
+static EDITOR_SITE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+fn on_comfyui(url: &str) -> bool {
+    let site = EDITOR_SITE.lock().map(|s| s.to_lowercase()).unwrap_or_default();
+    url == "about:blank"
+        || url.to_lowercase().strip_prefix(site.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '?', '#']))
+}
+
 fn open_editor(address: &str) -> Result<Editor, String> {
-    use dioxus::desktop::wry::{WebContext, WebViewBuilder};
+    use dioxus::desktop::wry::{NewWindowResponse, WebContext, WebViewBuilder};
     // The same profile folder Dioxus gives its own webview, so both run in
     // one browser process.
     let profile = std::env::current_exe().ok().and_then(|exe| {
@@ -1836,6 +1846,8 @@ fn open_editor(address: &str) -> Result<Editor, String> {
     let window = dioxus::desktop::window();
     let view = WebViewBuilder::new_with_web_context(&mut context)
         .with_url(address)
+        .with_navigation_handler(|url| on_comfyui(&url))
+        .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .with_visible(false)
         .build_as_child(&*window.window)
         .map_err(|e| format!("Could not open the workflow editor: {e}"))?;
@@ -1868,6 +1880,9 @@ pub fn WorkflowFrame() -> Element {
             return;
         }
         let mut slot = e.borrow_mut();
+        if let Ok(mut site) = EDITOR_SITE.lock() {
+            *site = a.clone();
+        }
         let result = match slot.as_ref() {
             Some((view, _)) => view.load_url(&a).map_err(|e| e.to_string()),
             None => open_editor(&a).map(|made| *slot = Some(made)),
