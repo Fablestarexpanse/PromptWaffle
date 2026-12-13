@@ -919,6 +919,10 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
         (&setup.nodes, target, None, setup.name.clone().or_else(|| Some("Style Lab workflow".into())))
     } else {
         let (Some(workflow), Some(target)) = (g.workflow.as_ref(), g.target()) else {
+            if g.workflow.is_some() {
+                ui.gen.write().open = true;
+                return say(ui, "PromptWaffle could not tell which text box of this workflow is the prompt. Choose it under Prompt goes to in the Generate panel.", true);
+            }
             return say(ui, "Choose a workflow first. The ones that come with PromptWaffle, at the top of the Generate panel, are the quickest start; or use the one open in Workflow, or the one ComfyUI last ran.", true);
         };
         (workflow, target, None, g.workflow_label())
@@ -1346,6 +1350,9 @@ pub fn GeneratePanel() -> Element {
                                 save_settings(ui);
                             }
                         },
+                        if chosen.is_none() {
+                            option { value: "", disabled: true, selected: true, "Choose the prompt's text box" }
+                        }
                         for t in targets {
                             option {
                                 value: "{t.node}|{t.input}",
