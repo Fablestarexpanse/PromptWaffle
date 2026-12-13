@@ -179,6 +179,258 @@ pub fn ComicView() -> Element {
     }
 }
 
+/// The open page and how it is saved: what the Comic view's parts share
+/// to change the page, save it, step back through its undo, or open another.
+#[derive(Clone, Copy)]
+struct PageStore {
+    ui: Ui,
+    scope: Memo<std::path::PathBuf>,
+    page: Signal<Page>,
+    shared: Signal<comic::Comic>,
+    names: Signal<Vec<(String, String)>>,
+    page_name: Signal<String>,
+    name: Signal<String>,
+    selected: Signal<Option<usize>>,
+    render_choice: Signal<Option<String>>,
+    render_view: Signal<Option<bool>>,
+    compare: Signal<Option<String>>,
+    full_size: Signal<bool>,
+    lettering_preview: Signal<bool>,
+    inspector: Signal<Inspector>,
+    proof_row: Signal<Option<(usize, usize)>>,
+    undo: Signal<Vec<Page>>,
+    redo: Signal<Vec<Page>>,
+    last_saved: Signal<Page>,
+    last_push: Signal<Option<std::time::Instant>>,
+    rail_version: Signal<u32>,
+}
+
+impl PageStore {
+    fn page_names(self) -> Vec<(String, String)> {
+        comic::pages(&self.scope.peek()).into_iter().map(|p| (p.name.clone(), p.id().to_string())).collect()
+    }
+
+    fn save_page(self) {
+        let Self { mut ui, scope, mut page, mut undo, mut redo, mut last_saved, mut last_push, mut rail_version, .. } = self;
+        let had_approval = page.peek().has_review();
+        if had_approval && page.peek().approved_render().is_none() {
+            page.write().clear_approval();
+        }
+        if *page.peek() != *last_saved.peek() {
+            let now = std::time::Instant::now();
+            let fresh = last_push.peek().is_none_or(|at| now.duration_since(at).as_millis() > 900);
+            if fresh {
+                let before = last_saved.peek().clone();
+                undo.with_mut(|steps| {
+                    steps.push(before);
+                    if steps.len() > 50 {
+                        steps.remove(0);
+                    }
+                });
+            }
+            last_push.set(Some(now));
+            if !redo.peek().is_empty() {
+                redo.write().clear();
+            }
+            let current = page.peek().clone();
+            last_saved.set(current);
+        }
+        let result = comic::save_page(&scope.peek(), &page.peek());
+        if let Err(e) = result {
+            ui.toast("error", format!("The page could not be saved: {e}"));
+        } else if had_approval {
+            rail_version.with_mut(|version| *version = version.wrapping_add(1));
+        }
+    }
+
+    // One step back (or forward again). The page keeps its present name: a
+    // rename moved its file, and undo must not write the old one back.
+    fn step(self, back: bool) {
+        let Self { mut ui, scope, mut page, mut name, mut selected, mut proof_row, undo, redo, mut last_saved, mut last_push, mut rail_version, .. } = self;
+        let (mut from, mut to) = if back { (undo, redo) } else { (redo, undo) };
+        let taken = from.write().pop();
+        let Some(mut restored) = taken else { return };
+        restored.name = page.peek().name.clone();
+        let current = page.peek().clone();
+        to.write().push(current);
+        if let Err(e) = comic::save_page(&scope.peek(), &restored) {
+            ui.toast("error", format!("The page could not be saved: {e}"));
+        }
+        name.set(restored.layout.name.clone());
+        if selected.peek().is_some_and(|panel| panel >= restored.layout.panels.len()) {
+            selected.set(None);
+        }
+        proof_row.set(None);
+        last_saved.set(restored.clone());
+        last_push.set(None);
+        page.set(restored);
+        rail_version.with_mut(|version| *version = version.wrapping_add(1));
+    }
+
+    // A change to the page: `f` gets it and says whether it changed.
+    fn change(self, f: &dyn Fn(&mut Page) -> bool) -> bool {
+        let Self { mut page, .. } = self;
+        let changed = f(&mut page.write());
+        if changed {
+            self.save_page();
+        }
+        changed
+    }
+
+    fn add_to_cast(self, id: &str) -> bool {
+        let Self { mut ui, scope, mut page, mut names, mut rail_version, .. } = self;
+        let mut updated = page.peek().clone();
+        if updated.cast.iter().any(|member| member.id == id) {
+            return true;
+        }
+        if !updated.cast_add(id) {
+            return false;
+        }
+        updated.clear_approval();
+        if let Err(error) = comic::save_page(&scope.peek(), &updated) {
+            ui.toast("error", format!("Could not add the character to the page: {error}"));
+            return false;
+        }
+        page.set(updated);
+        names.set(self.page_names());
+        rail_version.with_mut(|version| *version = version.wrapping_add(1));
+        true
+    }
+
+    fn save_shared(self) {
+        let Self { mut ui, scope, shared, .. } = self;
+        let result = comic::save_comic(&scope.peek(), &shared.peek());
+        if let Err(e) = result {
+            ui.toast("error", format!("The comic's settings could not be saved: {e}"));
+        }
+    }
+
+    // Another page on screen; it is the one that opens next time.
+    fn open(self, p: Page) {
+        let Self { mut page, mut shared, mut names, mut page_name, mut name, mut selected, mut render_choice, mut render_view, mut compare, mut full_size, lettering_preview, mut inspector, mut proof_row, mut undo, mut redo, mut last_saved, mut last_push, .. } = self;
+        shared.write().page = p.name.clone();
+        self.save_shared();
+        page_name.set(p.name.clone());
+        name.set(p.layout.name.clone());
+        selected.set(None);
+        render_choice.set(None);
+        render_view.set(None);
+        compare.set(None);
+        full_size.set(false);
+        if *lettering_preview.peek() {
+            render_view.set(Some(true));
+            inspector.set(Inspector::Panel);
+        } else {
+            inspector.set(Inspector::Page);
+        }
+        proof_row.set(None);
+        undo.write().clear();
+        redo.write().clear();
+        last_saved.set(p.clone());
+        last_push.set(None);
+        page.set(p);
+        names.set(self.page_names());
+    }
+
+    // The open page one place earlier or later in the comic.
+    fn move_page(self, earlier: bool) {
+        let Self { mut ui, scope, mut page, mut shared, mut names, mut rail_version, .. } = self;
+        let data = scope.peek().clone();
+        if page.peek().id().is_empty() {
+            page.write().ensure_id();
+        }
+        let moved = comic::save_page(&data, &page.peek())
+            .and_then(|()| comic::moved_order(&data, &page.peek().name, earlier));
+        match moved {
+            Ok(Some(order)) => {
+                shared.write().order = order;
+                self.save_shared();
+                names.set(self.page_names());
+                rail_version.with_mut(|version| *version = version.wrapping_add(1));
+            }
+            Ok(None) => {}
+            Err(e) => ui.toast("error", format!("The page was not moved: {e}")),
+        }
+    }
+
+    fn choose_page(self, chosen: &str) {
+        let Self { scope, page, .. } = self;
+        if page.peek().name != chosen {
+            if let Some(p) = comic::pages(&scope.peek()).into_iter().find(|p| p.name == chosen) {
+                self.open(p);
+            }
+        }
+    }
+
+    fn confirm_delete(self) {
+        let Self { mut ui, scope, page, names, .. } = self;
+        let saved_page = page.peek().name.clone();
+        let neighbors = names.peek().clone();
+        let index = neighbors.iter().position(|(name, _)| name == &saved_page);
+        let neighbor = index.and_then(|index| neighbors.get(index + 1).or_else(|| index.checked_sub(1).and_then(|index| neighbors.get(index))))
+            .map(|(name, _)| name.clone());
+        ui.modal.set(Modal::Confirm {
+            title: "Delete comic page".into(),
+            message: format!("Delete {saved_page} and its saved renders? They go to the comic's trash (Comic ▸ Trash)."),
+            confirm: "Delete page".into(),
+            action: Pending::DeleteComicPage(EventHandler::new(move |_| {
+                let data = scope.peek().clone();
+                match comic::delete_page(&data, &saved_page) {
+                    Ok(()) => {
+                        let next = comic::pages(&data).into_iter().find(|page| Some(&page.name) == neighbor.as_ref())
+                            .unwrap_or_else(|| comic::load_page(&data));
+                        self.open(next);
+                    }
+                    Err(error) => ui.toast("error", format!("The page was not deleted: {}", plain(&error))),
+                }
+            })),
+        });
+    }
+
+    fn new_page(self) {
+        let Self { mut ui, scope, page, mut shared, .. } = self;
+        let data = scope.peek().clone();
+        if let Err(e) = comic::save_page(&data, &page.peek()) {
+            return ui.toast("error", format!("The page could not be saved: {e}"));
+        }
+        let made = comic::new_page(&data, &page.peek()).and_then(|made| {
+            // At the end of the comic, even when it takes a number freed
+            // by a deleted page ("Page 3" after Page 5).
+            let last = comic::pages(&data).len().saturating_sub(1);
+            if let Some(order) = comic::placed_order(&data, &made.name, last)? {
+                shared.write().order = order;
+                self.save_shared();
+            }
+            Ok(made)
+        });
+        match made {
+            Ok(p) => self.open(p),
+            Err(e) => ui.toast("error", format!("The page was not made: {e}")),
+        }
+    }
+
+    fn duplicate_page(self) {
+        let Self { mut ui, scope, page, mut shared, .. } = self;
+        let data = scope.peek().clone();
+        if let Err(e) = comic::save_page(&data, &page.peek()) {
+            return ui.toast("error", format!("The page could not be saved: {e}"));
+        }
+        let made = comic::duplicate_page(&data, &page.peek()).and_then(|copy| {
+            // Straight after the page it copies, not at the end of the comic.
+            let after = comic::pages(&data).iter().position(|p| p.name == page.peek().name).map_or(usize::MAX, |at| at + 1);
+            if let Some(order) = comic::placed_order(&data, &copy.name, after)? {
+                shared.write().order = order;
+                self.save_shared();
+            }
+            Ok(copy)
+        });
+        match made {
+            Ok(copy) => self.open(copy),
+            Err(e) => ui.toast("error", format!("The page was not duplicated: {e}")),
+        }
+    }
+}
+
 #[component]
 fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let mut ui = use_context::<Ui>();
@@ -255,10 +507,10 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let mut compare = use_signal(|| None::<String>);
     // Undo for the open page: what it was before each saved change. Changes
     // that follow each other within a moment (typing) are one step.
-    let mut undo = use_signal(Vec::<Page>::new);
-    let mut redo = use_signal(Vec::<Page>::new);
-    let mut last_saved = use_signal(|| page.peek().clone());
-    let mut last_push = use_signal(|| None::<std::time::Instant>);
+    let undo = use_signal(Vec::<Page>::new);
+    let redo = use_signal(Vec::<Page>::new);
+    let last_saved = use_signal(|| page.peek().clone());
+    let last_push = use_signal(|| None::<std::time::Instant>);
     let mut proof_row = use_signal(|| None::<(usize, usize)>);
     // Escape, when nothing else is on top (tutorial::close_top): the Comic
     // menu or its name box closes; otherwise one step back out of Compare,
@@ -357,37 +609,18 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
         }
     });
 
-    let mut save_page = move || {
-        let had_approval = page.peek().has_review();
-        if had_approval && page.peek().approved_render().is_none() {
-            page.write().clear_approval();
-        }
-        if *page.peek() != *last_saved.peek() {
-            let now = std::time::Instant::now();
-            let fresh = last_push.peek().is_none_or(|at| now.duration_since(at).as_millis() > 900);
-            if fresh {
-                let before = last_saved.peek().clone();
-                undo.with_mut(|steps| {
-                    steps.push(before);
-                    if steps.len() > 50 {
-                        steps.remove(0);
-                    }
-                });
-            }
-            last_push.set(Some(now));
-            if !redo.peek().is_empty() {
-                redo.write().clear();
-            }
-            let current = page.peek().clone();
-            last_saved.set(current);
-        }
-        let result = comic::save_page(&scope.peek(), &page.peek());
-        if let Err(e) = result {
-            ui.toast("error", format!("The page could not be saved: {e}"));
-        } else if had_approval {
-            rail_version.with_mut(|version| *version = version.wrapping_add(1));
-        }
-    };
+    let store = PageStore { ui, scope, page, shared, names, page_name, name, selected, render_choice, render_view, compare, full_size, lettering_preview, inspector, proof_row, undo, redo, last_saved, last_push, rail_version };
+    let save_page = move || store.save_page();
+    let step = move |back: bool| store.step(back);
+    let change = move |f: &dyn Fn(&mut Page) -> bool| store.change(f);
+    let add_to_cast = move |id: &str| store.add_to_cast(id);
+    let save_shared = move || store.save_shared();
+    let open = move |p: Page| store.open(p);
+    let move_page = move |earlier: bool| store.move_page(earlier);
+    let choose_page = move |chosen: &str| store.choose_page(chosen);
+    let confirm_delete = move || store.confirm_delete();
+    let new_page = move || store.new_page();
+    let duplicate_page = move || store.duplicate_page();
     // A revision the Assistant wrote for this page: its words go on the page
     // through the same save as a hand edit, so Undo takes it back.
     use_effect(move || {
@@ -406,173 +639,6 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
             Err(e) => ui.toast("error", e),
         }
     });
-    // One step back (or forward again). The page keeps its present name: a
-    // rename moved its file, and undo must not write the old one back.
-    let mut step = move |back: bool| {
-        let (mut from, mut to) = if back { (undo, redo) } else { (redo, undo) };
-        let taken = from.write().pop();
-        let Some(mut restored) = taken else { return };
-        restored.name = page.peek().name.clone();
-        let current = page.peek().clone();
-        to.write().push(current);
-        if let Err(e) = comic::save_page(&scope.peek(), &restored) {
-            ui.toast("error", format!("The page could not be saved: {e}"));
-        }
-        name.set(restored.layout.name.clone());
-        if selected.peek().is_some_and(|panel| panel >= restored.layout.panels.len()) {
-            selected.set(None);
-        }
-        proof_row.set(None);
-        last_saved.set(restored.clone());
-        last_push.set(None);
-        page.set(restored);
-        rail_version.with_mut(|version| *version = version.wrapping_add(1));
-    };
-    // A change to the page: `f` gets it and says whether it changed.
-    let mut change = move |f: &dyn Fn(&mut Page) -> bool| {
-        let changed = f(&mut page.write());
-        if changed {
-            save_page();
-        }
-        changed
-    };
-    let mut add_to_cast = move |id: &str| {
-        let mut updated = page.peek().clone();
-        if updated.cast.iter().any(|member| member.id == id) {
-            return true;
-        }
-        if !updated.cast_add(id) {
-            return false;
-        }
-        updated.clear_approval();
-        if let Err(error) = comic::save_page(&scope.peek(), &updated) {
-            ui.toast("error", format!("Could not add the character to the page: {error}"));
-            return false;
-        }
-        page.set(updated);
-        names.set(page_names());
-        rail_version.with_mut(|version| *version = version.wrapping_add(1));
-        true
-    };
-    let mut save_shared = move || {
-        let result = comic::save_comic(&scope.peek(), &shared.peek());
-        if let Err(e) = result {
-            ui.toast("error", format!("The comic's settings could not be saved: {e}"));
-        }
-    };
-    // Another page on screen; it is the one that opens next time.
-    let mut open = move |p: Page| {
-        shared.write().page = p.name.clone();
-        save_shared();
-        page_name.set(p.name.clone());
-        name.set(p.layout.name.clone());
-        selected.set(None);
-        render_choice.set(None);
-        render_view.set(None);
-        compare.set(None);
-        full_size.set(false);
-        if *lettering_preview.peek() {
-            render_view.set(Some(true));
-            inspector.set(Inspector::Panel);
-        } else {
-            inspector.set(Inspector::Page);
-        }
-        proof_row.set(None);
-        undo.write().clear();
-        redo.write().clear();
-        last_saved.set(p.clone());
-        last_push.set(None);
-        page.set(p);
-        names.set(page_names());
-    };
-    // The open page one place earlier or later in the comic.
-    let mut move_page = move |earlier: bool| {
-        let data = scope.peek().clone();
-        if page.peek().id().is_empty() {
-            page.write().ensure_id();
-        }
-        let moved = comic::save_page(&data, &page.peek())
-            .and_then(|()| comic::moved_order(&data, &page.peek().name, earlier));
-        match moved {
-            Ok(Some(order)) => {
-                shared.write().order = order;
-                save_shared();
-                names.set(page_names());
-                rail_version.with_mut(|version| *version = version.wrapping_add(1));
-            }
-            Ok(None) => {}
-            Err(e) => ui.toast("error", format!("The page was not moved: {e}")),
-        }
-    };
-    let mut choose_page = move |chosen: &str| {
-        if page.peek().name != chosen {
-            if let Some(p) = comic::pages(&scope.peek()).into_iter().find(|p| p.name == chosen) {
-                open(p);
-            }
-        }
-    };
-    let mut confirm_delete = move || {
-        let saved_page = page.peek().name.clone();
-        let neighbors = names.peek().clone();
-        let index = neighbors.iter().position(|(name, _)| name == &saved_page);
-        let neighbor = index.and_then(|index| neighbors.get(index + 1).or_else(|| index.checked_sub(1).and_then(|index| neighbors.get(index))))
-            .map(|(name, _)| name.clone());
-        ui.modal.set(Modal::Confirm {
-            title: "Delete comic page".into(),
-            message: format!("Delete {saved_page} and its saved renders? They go to the comic's trash (Comic ▸ Trash)."),
-            confirm: "Delete page".into(),
-            action: Pending::DeleteComicPage(EventHandler::new(move |_| {
-                let data = scope.peek().clone();
-                match comic::delete_page(&data, &saved_page) {
-                    Ok(()) => {
-                        let next = comic::pages(&data).into_iter().find(|page| Some(&page.name) == neighbor.as_ref())
-                            .unwrap_or_else(|| comic::load_page(&data));
-                        open(next);
-                    }
-                    Err(error) => ui.toast("error", format!("The page was not deleted: {}", plain(&error))),
-                }
-            })),
-        });
-    };
-    let mut new_page = move || {
-        let data = scope.peek().clone();
-        if let Err(e) = comic::save_page(&data, &page.peek()) {
-            return ui.toast("error", format!("The page could not be saved: {e}"));
-        }
-        let made = comic::new_page(&data, &page.peek()).and_then(|made| {
-            // At the end of the comic, even when it takes a number freed
-            // by a deleted page ("Page 3" after Page 5).
-            let last = comic::pages(&data).len().saturating_sub(1);
-            if let Some(order) = comic::placed_order(&data, &made.name, last)? {
-                shared.write().order = order;
-                save_shared();
-            }
-            Ok(made)
-        });
-        match made {
-            Ok(p) => open(p),
-            Err(e) => ui.toast("error", format!("The page was not made: {e}")),
-        }
-    };
-    let mut duplicate_page = move || {
-        let data = scope.peek().clone();
-        if let Err(e) = comic::save_page(&data, &page.peek()) {
-            return ui.toast("error", format!("The page could not be saved: {e}"));
-        }
-        let made = comic::duplicate_page(&data, &page.peek()).and_then(|copy| {
-            // Straight after the page it copies, not at the end of the comic.
-            let after = comic::pages(&data).iter().position(|p| p.name == page.peek().name).map_or(usize::MAX, |at| at + 1);
-            if let Some(order) = comic::placed_order(&data, &copy.name, after)? {
-                shared.write().order = order;
-                save_shared();
-            }
-            Ok(copy)
-        });
-        match made {
-            Ok(copy) => open(copy),
-            Err(e) => ui.toast("error", format!("The page was not duplicated: {e}")),
-        }
-    };
     let mut start = move |e: MouseEvent, panel: usize, edges: Option<[bool; 4]>| {
         e.stop_propagation();
         selected.set(Some(panel));
