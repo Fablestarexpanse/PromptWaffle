@@ -147,6 +147,28 @@ fn flux_and_sd3_encoders_get_the_prompt_in_every_text_box() {
 }
 
 #[test]
+fn sdxl_text_l_keeps_words_of_its_own() {
+    use pw_core::comfy::{put_prompt, Target};
+    let target = Target { node: "6".into(), input: "text_g".into(), label: String::new() };
+    let sdxl = |l: &str| json!({
+        "6": {"class_type": "CLIPTextEncodeSDXL", "inputs": {"text_g": "a dog", "text_l": l, "width": 1024}}
+    }).as_object().unwrap().clone();
+    // The same text in both boxes: both get the new prompt.
+    let mut w = sdxl("a dog");
+    put_prompt(&mut w, &target, "a castle").unwrap();
+    assert_eq!((w["6"]["inputs"]["text_g"].as_str(), w["6"]["inputs"]["text_l"].as_str()), (Some("a castle"), Some("a castle")));
+    // An empty text_l is filled too.
+    let mut w = sdxl("");
+    put_prompt(&mut w, &target, "a castle").unwrap();
+    assert_eq!(w["6"]["inputs"]["text_l"], "a castle");
+    // A style line of its own stays.
+    let mut w = sdxl("ink drawing, bold lines");
+    put_prompt(&mut w, &target, "a castle").unwrap();
+    assert_eq!(w["6"]["inputs"]["text_g"], "a castle");
+    assert_eq!(w["6"]["inputs"]["text_l"], "ink drawing, bold lines");
+}
+
+#[test]
 fn the_default_target_is_never_a_text_box_that_feeds_the_negative() {
     // The positive text is linked from a node the app does not know.
     let w = json!({
