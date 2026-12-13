@@ -333,6 +333,11 @@ fn valid_layer_id(id: &str) -> bool {
     id.len() <= 32 && id.starts_with("layer-") && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
+/// A kept selection's id, as `sel-NNNN`: nothing that leaves the edit folder.
+fn valid_sel_id(id: &str) -> bool {
+    id.starts_with("sel-") && valid_layer_id(&id.replacen("sel-", "layer-", 1))
+}
+
 /// The take's layers, bottom first. A layer whose picture is missing is left out.
 fn read_layers(target: &Target) -> Vec<EditLayer> {
     let folder = target.folder();
@@ -580,7 +585,7 @@ async fn load_selection(edit: EditState, id: &str, mode: Option<&str>) -> Result
     let Some(target) = edit.target.peek().clone() else { return Err("No take is open.".into()) };
     let name = edit.selections.peek().iter().find(|s| s.id == id).map_or_else(|| "This kept selection".to_string(), |s| s.name.clone());
     let missing = || format!("{name}'s picture is missing from the take's edit folder, so it cannot be selected again.");
-    if !id.starts_with("sel-") || !valid_layer_id(&id.replacen("sel-", "layer-", 1)) { return Err(missing()); }
+    if !valid_sel_id(id) { return Err(missing()); }
     let Ok(bytes) = std::fs::read(target.folder().join(format!("{id}.png"))) else { return Err(missing()) };
     let mut load = document::eval(r#"
         const [src, mode] = await dioxus.recv();
@@ -602,6 +607,9 @@ fn reselect(mut edit: EditState, id: String, mode: Option<&'static str>) {
 
 fn forget_selection(mut edit: EditState, id: &str) {
     let Some(target) = edit.target.peek().clone() else { return };
+    // selections.json can be edited by hand: its id must not name a file
+    // outside the take's edit folder.
+    if !valid_sel_id(id) { return }
     let mut list = edit.selections.peek().clone();
     list.retain(|s| s.id != id);
     if let Err(e) = write_selections(&target, &list) {
