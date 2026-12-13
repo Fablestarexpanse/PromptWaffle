@@ -492,6 +492,20 @@ fn a_put_back_that_half_fails_leaves_everything_in_the_trash() {
 }
 
 #[test]
+fn a_rename_whose_old_file_stays_is_refused_and_leaves_one_page() {
+    let library = tempfile::tempdir().unwrap();
+    let data = library.path();
+    let mut page = comic::new_page(data, &comic::load_page(data)).unwrap();
+    // The old file cannot be removed: stand in a folder that will not go.
+    let old = data.join("comics/pages/Page 1.json");
+    std::fs::remove_file(&old).unwrap();
+    std::fs::create_dir_all(old.join("held")).unwrap();
+    assert!(comic::rename_page(data, &mut page, "The kitchen").is_err());
+    assert_eq!(page.name, "Page 1");
+    assert!(!data.join("comics/pages/The kitchen.json").exists());
+}
+
+#[test]
 fn chapters_head_the_exported_books_contents() {
     let mut png = std::io::Cursor::new(Vec::new());
     image::RgbImage::from_pixel(8, 12, image::Rgb([200, 30, 30])).write_to(&mut png, image::ImageFormat::Png).unwrap();

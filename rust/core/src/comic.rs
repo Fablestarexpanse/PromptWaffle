@@ -1620,7 +1620,14 @@ pub fn rename_page(data: &Path, page: &mut Page, name: &str) -> std::io::Result<
     renamed.name = name.to_string();
     save_page(data, &renamed)?;
     if !old.eq_ignore_ascii_case(&new) {
-        let _ = std::fs::remove_file(folder.join(old));
+        // Two files with one page id would let deleting the stale one take
+        // the real page's renders to the trash: take the new file back.
+        if let Err(error) = std::fs::remove_file(folder.join(old)) {
+            if error.kind() != io::ErrorKind::NotFound {
+                let _ = std::fs::remove_file(folder.join(new));
+                return Err(io::Error::new(error.kind(), "The page's old file could not be removed; another program may have it open. Close it and try again."));
+            }
+        }
     }
     *page = renamed;
     Ok(())
