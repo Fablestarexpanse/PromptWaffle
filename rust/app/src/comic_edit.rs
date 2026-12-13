@@ -997,13 +997,18 @@ async fn prepare(kind: Kind) -> Result<Prepared, String> {
         return Err(why.to_string());
     }
     let p = |i: usize| prepared["place"][i].as_f64().unwrap_or_default();
-    Ok(Prepared {
-        job: prepared["job"].as_str().unwrap_or_default().to_string(),
-        place: [p(0), p(1), p(2), p(3)],
-        sel: prepared["sel"].as_str().unwrap_or_default().to_string(),
-        image: prepared["image"].as_str().and_then(from_data_url).ok_or("The canvas gave no picture.")?,
-        mask: prepared["mask"].as_str().and_then(from_data_url).ok_or("The canvas gave no mask.")?,
-    })
+    let job = prepared["job"].as_str().unwrap_or_default().to_string();
+    let (Some(image), Some(mask)) = (prepared["image"].as_str().and_then(from_data_url), prepared["mask"].as_str().and_then(from_data_url)) else {
+        job_done(&job);
+        return Err("The canvas gave no picture.".into());
+    };
+    Ok(Prepared { job, place: [p(0), p(1), p(2), p(3)], sel: prepared["sel"].as_str().unwrap_or_default().to_string(), image, mask })
+}
+
+/// Let the canvas drop a run's working pictures.
+fn job_done(job: &str) {
+    let finished = document::eval(r#"const job = await dioxus.recv(); document.getElementById("comicEditLayer")?.editDone(job);"#);
+    let _ = finished.send(job);
 }
 
 /// Run a Fix and put each answer in the results strip as it comes; how many came.
@@ -1011,11 +1016,13 @@ async fn fix(address: String, run: &Run, mut edit: EditState) -> Result<usize, S
     let ready = prepare(run.kind).await?;
     let try_run = { let mut seq = edit.run_seq.write(); *seq += 1; *seq };
     edit.status.set(Some(("Checking ComfyUI for the models…".into(), false)));
-    let workflow = build_graph(&address, run, ready.image.clone(), ready.mask.clone(), edit).await?;
     let mut done = 0;
-    let outcome = answers(&address, run, &ready, try_run, workflow, &mut done, edit).await;
-    let finished = document::eval(r#"const job = await dioxus.recv(); document.getElementById("comicEditLayer")?.editDone(job);"#);
-    let _ = finished.send(&ready.job);
+    // However the run ends, the canvas lets go of its working pictures.
+    let outcome = async {
+        let workflow = build_graph(&address, run, ready.image.clone(), ready.mask.clone(), edit).await?;
+        answers(&address, run, &ready, try_run, workflow, &mut done, edit).await
+    }.await;
+    job_done(&ready.job);
     match outcome {
         Err(why) if why == CANCELLED => {
             edit.status.set(Some((format!("Cancelled after {done} {}.", if done == 1 { "answer" } else { "answers" }), false)));
