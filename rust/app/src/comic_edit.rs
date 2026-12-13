@@ -163,7 +163,7 @@ impl Default for Extend {
 /// Said to Krea 2 on an Extend with no prompt.
 /// Said after the prompt too: without "no frame" Krea 2 drew a border
 /// round the smaller picture.
-const EXTEND_WORDS: &str = "comic book art, the scene continues seamlessly to the edges, same art style and colours, no frame, no border";
+const EXTEND_WORDS: &str = "one single continuous illustration, the same scene seen wider, the background continues to the edges, same art style and colours, no panels, no frame, no border, no text, no new people";
 
 fn full() -> f64 { 100.0 }
 
