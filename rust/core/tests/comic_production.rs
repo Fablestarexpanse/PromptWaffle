@@ -162,7 +162,7 @@ fn a_script_in_the_usual_loose_format_is_read() {
 fn every_script_in_the_writing_skill_imports() {
     let skill = include_str!("../../../skills/promptwaffle-comic-script/SKILL.md");
     let scripts: Vec<&str> = skill.split("```text\n").skip(1).filter_map(|block| block.split("```").next()).collect();
-    assert_eq!(scripts.len(), 2);
+    assert_eq!(scripts.len(), 3);
     for text in &scripts {
         if let Err(problem) = script::parse(text) {
             panic!("{problem}\n{text}");
@@ -172,7 +172,11 @@ fn every_script_in_the_writing_skill_imports() {
     assert_eq!(issue.pages.len(), 2);
     assert_eq!(issue.pages[0].layout.panels.len(), 3);
     assert_eq!(issue.pages[0].lettering(2)[1].style.fill, "#153b4c");
-    assert_eq!(script::parse(scripts[1]).unwrap().pages[0].lettering(0)[0].text, "DO NOT DOCK\nREPEAT");
+    // The cover: Title and Subtitle lettering, not captions.
+    let cover = script::parse(scripts[1]).unwrap();
+    let sizes: Vec<_> = cover.pages[0].lettering(0).iter().map(|row| row.style.font_size).collect();
+    assert_eq!(sizes, [Some(55), Some(30)]);
+    assert_eq!(script::parse(scripts[2]).unwrap().pages[0].lettering(0)[0].text, "DO NOT DOCK\nREPEAT");
     // Claims the skill makes about tags and layouts.
     assert!(script::parse("Issue: T\nPage 1\nPanel 1: Shot\nVexa [radio] [left]: Copy.\nThought: Hm.\nNarration: Later.\nTitle: END").is_ok());
     assert_eq!(script::parse("Issue: T\nPage 1\nLayout: 65:100;35:40,60\nPanel 1: A\nPanel 2: B\nPanel 3: C").unwrap().pages[0].layout.panels.len(), 3);

@@ -2035,8 +2035,14 @@ fn ComicGenerateFooter(
                         span { class: "comic-step-name", "Lettering" }
                         span { class: "comic-step-hint", "{lettering_state}" }
                     }
-                    div { class: "comic-letter-path",
-                        span { class: "comic-letter-path-name", "By hand" }
+                    // Two plain choices, each saying what it does: draw it
+                    // yourself as placed, or have a model letter it.
+                    div { class: "comic-letter-path comic-letter-choice",
+                        div { class: "comic-letter-choice-head",
+                            Icon { name: "edit-3" }
+                            span { class: "comic-letter-path-name", "By hand" }
+                        }
+                        p { class: "comic-letter-choice-what", "Draws your lettering into the picture exactly as you placed it. Quick, no model." }
                         button {
                             id: "comicPlaceLettering", class: "control-btn",
                             aria_pressed: "{lettering_preview()}",
@@ -2056,7 +2062,7 @@ fn ComicGenerateFooter(
                             "Open Lettering"
                         }
                         button {
-                            id: "comicApplyLetteringBtn", class: "control-btn",
+                            id: "comicApplyLetteringBtn", class: "control-btn comic-letter-go",
                             title: apply_why, disabled: busy || apply.is_none(),
                             onclick: {
                                 let apply = apply.clone();
@@ -2078,10 +2084,14 @@ fn ComicGenerateFooter(
                             "Draw as placed"
                         }
                     }
-                    div { class: "comic-letter-path comic-model-lettering",
-                        span { class: "comic-letter-path-name", "With a model" }
+                    div { class: "comic-letter-path comic-model-lettering comic-letter-choice",
+                        div { class: "comic-letter-choice-head",
+                            Icon { name: "zap" }
+                            span { class: "comic-letter-path-name", "With a model" }
+                        }
+                        p { class: "comic-letter-choice-what", "Draws it as placed, then the model redraws it as real comic lettering: same words, same places." }
                         button {
-                            id: "comicLetterWithModel", class: "control-btn",
+                            id: "comicLetterWithModel", class: "control-btn comic-letter-go",
                             title: model_why,
                             disabled: busy || lettering_workflow.is_none() || (placed.is_none() && apply.is_none()),
                             onclick: {
@@ -2114,8 +2124,19 @@ fn ComicGenerateFooter(
                             },
                             "Letter with model"
                         }
+                        p { class: "comic-letter-model",
+                            "Model: {edit_label}"
+                            if lettering_workflow.as_deref() != Some(crate::generate::IDEOGRAM_LETTERING) {
+                                button {
+                                    id: "comicUseIdeogram", class: "control-btn comic-model-pick",
+                                    title: "Use the bundled Ideogram 4.6 image-edit workflow. Needs the Ideogram 4.6 Dev models in ComfyUI.",
+                                    onclick: move |_| crate::generate::use_ideogram_lettering(ui),
+                                    "Use Ideogram 4.6 edit"
+                                }
+                            }
+                        }
                         details { class: "comic-letter-more",
-                            summary { "More" }
+                            summary { "Other model jobs" }
                             button {
                                 id: "comicLetteringPassBtn", class: "control-btn",
                                 title: pass_why, disabled: busy || pass.is_none() || lettering_workflow.is_none(),
@@ -2125,6 +2146,7 @@ fn ComicGenerateFooter(
                                 },
                                 "Model places it too"
                             }
+                            span { class: "comic-letter-more-what", "The model decides where the words go, using each piece's placement note." }
                             button {
                                 id: "comicCleanArt", class: "control-btn",
                                 title: clean_why, disabled: busy || clean.is_none() || lettering_workflow.is_none(),
@@ -2134,17 +2156,7 @@ fn ComicGenerateFooter(
                                 },
                                 "Clean art"
                             }
-                        }
-                    }
-                    p { class: "comic-step-hint comic-model-lettering",
-                        "Model: {edit_label}"
-                        if lettering_workflow.as_deref() != Some(crate::generate::IDEOGRAM_LETTERING) {
-                            button {
-                                id: "comicUseIdeogram", class: "control-btn comic-model-pick",
-                                title: "Use the bundled Ideogram 4.6 image-edit workflow. Needs the Ideogram 4.6 Dev models in ComfyUI.",
-                                onclick: move |_| crate::generate::use_ideogram_lettering(ui),
-                                "Use Ideogram 4.6 edit"
-                            }
+                            span { class: "comic-letter-more-what", "Removes stray letters the art model drew, before you letter." }
                         }
                     }
                     div { class: "comic-step comic-review-step",
@@ -2246,13 +2258,13 @@ fn ComicStage(
             if lettering_preview() && lettering_stage.as_ref().is_none_or(|plan| !plan.editable) {
                 div { class: "comic-lettering-source-note",
                     p { class: "comic-hint",
-                        if image.is_none() { "Lettering needs page art. Write the text in the Panel inspector, then generate or import art." }
+                        if image.is_none() { "Lettering needs page art. Make it on the Page tab under Art, or import a picture there; your lettering stays and goes on top." }
                         else { "This take can’t be edited on the current layout. Choose an editable art take below." }
                     }
                     if image.is_none() {
                         button { class: "control-btn",
                             onclick: move |_| { lettering_preview.set(false); render_view.set(Some(true)); },
-                            "Open Render"
+                            "Go to Art"
                         }
                     } else if let Some(art) = history.iter().find(editable_art) {
                         button { class: "control-btn", onclick: {

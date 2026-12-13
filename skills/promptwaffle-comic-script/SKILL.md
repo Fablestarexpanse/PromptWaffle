@@ -44,6 +44,8 @@ Every line is one of these, in this order:
    Title optional, up to 100 characters.
 4. `Layout: <rows>` — optional, once per page, directly under the Page line
    and before `Panel 1`. See Layout below.
+   `Place: <where>` — optional, once per page, before `Panel 1`, only when
+   the pages go into a comic that already has pages. See Adding pages below.
 5. `Panel <n>: <shot>` — panels count from 1 again on every page, no gaps.
    The shot is what the artist draws: framing, who is where, what happens.
    Every panel needs one.
@@ -59,9 +61,13 @@ Every line is one of these, in this order:
 | `Lan [left]: ...` `[right]` `[center]` | Speech with the tail pointing that way, toward where the speaker stands in the panel |
 | `Caption: Nothing called us here.` | Narration box (`Narration:` is the same) |
 | `Thought: ...` `Radio: ...` | The same kinds with no named speaker |
-| `Title: THE LONG DARK` | Title lettering |
+| `Title: THE LONG DARK` | Title lettering: big, bold, no box |
+| `Subtitle: Issue 1 — The Signal` | A cover's issue line or tagline, under the title |
+| `Credits: Written by Ana Ruiz` | A cover's names, small at the foot |
 | `SFX: KZZZT` | Sound effect |
 
+- Only `Caption`, `Narration`, `Thought`, `Radio`, `Title`, `Subtitle`,
+  `Credits` and `SFX` are kinds; any other label is a speaker's name.
 - The only tags are `[thought]`, `[radio]`, `[caption]`, `[narration]`,
   `[left]`, `[right]`, `[center]`. Any other tag is refused. Tags can be
   combined: `Vexa [radio] [left]: Copy.`
@@ -87,6 +93,44 @@ order: top row first, left to right.
 The page is portrait, 1024 × 1536. Keep to 1–6 panels a page for readable
 art, at most 3 across a row; the hard limit is 24.
 
+## Covers
+
+A cover is one page with `Layout: 1` and a single panel. The shot describes
+the cover art the way a real comic cover looks: the main characters large, in
+a strong pose or a striking moment, the setting behind them, with clear space
+at the top for the title and at the bottom for the credits. No panel borders,
+no speech. Letter it only with:
+
+- `Title:` the comic's name, in capitals.
+- `Subtitle:` an issue number or a short tagline, if there is one.
+- `Credits:` the names the user gave, if any. Never invent names.
+
+No captions, balloons, thought bubbles or narration on a cover.
+
+```text
+Issue: The Horizon's Whisper
+Page 1 — Cover
+Layout: 1
+Panel 1: Mara stands on a rocky shore at sunset, wind in her braid, hand on her sword, the sea glowing behind her; open sky at the top, dark rocks along the bottom.
+Title: THE HORIZON'S WHISPER
+Subtitle: Issue 1
+```
+
+## Adding pages to a comic that has pages
+
+When the app says a comic is open and the user asks to add, insert or
+replace pages in it, write only the pages asked for, still numbered Page 1,
+Page 2 in your script, with the comic's own title as the `Issue` line. Under
+each Page line, before its first panel, say where it goes:
+
+- `Place: replaces Page 3` writes over that page of the comic.
+- `Place: first` puts a new page at the front (a cover goes here).
+- `Place: after Page 2` puts a new page after that page of the comic.
+- `Place: end` puts a new page at the end (the same as no Place line).
+
+Name the comic's pages as the app lists them. For a whole new comic, leave
+out Place lines.
+
 ## Rules that get a script refused
 
 - No `Issue:` line, or no page, or a page with no panels.
@@ -94,6 +138,7 @@ art, at most 3 across a row; the hard limit is 24.
 - Page or panel numbers that skip, repeat or restart wrongly.
 - `Layout:` after a panel, twice on a page, or with a slot count that differs
   from the panel count.
+- A `Place:` line that is not one of the four forms above.
 - A lettering line before the page's first panel.
 - A label or its text left empty (`Lan:` with nothing after it).
 - Text before the first `Panel` that is not one of the lines above. Do not

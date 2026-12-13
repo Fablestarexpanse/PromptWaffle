@@ -31,9 +31,11 @@ pub fn ImportScript(
             Some((id, data, title, pages))
         }
     });
-    let mut into_open = use_signal(|| false);
-    // Per script page: the id of the page it replaces, or None for a new page.
-    let mut places = use_signal(Vec::<Option<String>>::new);
+    // None: into the open comic when the script has Place lines.
+    let mut into_open = use_signal(|| None::<bool>);
+    // Per script page, what the user picked: "end", "first", "after:<id>"
+    // or "replace:<id>". A page not picked follows its Place line.
+    let mut picked = use_signal(std::collections::HashMap::<usize, String>::new);
     let mut preview = use_signal(|| comic_script::parse(&initial).ok());
     let mut source = use_signal(|| initial);
     let mut selected = use_signal(|| 0usize);
@@ -144,6 +146,9 @@ pub fn ImportScript(
                         let layout = &page.layout;
                         let order = layout.reading_order();
                         let script_pages: Vec<String> = script.pages.iter().map(|p| p.name.clone()).collect();
+                        let placed = script.places.iter().any(|place| *place != comic_script::Place::End);
+                        let into = into_open().unwrap_or(placed);
+                        let spots: Vec<String> = open_comic.as_ref().map(|(_, _, _, existing)| spot_values(&script.places, existing, &picked.read())).unwrap_or_default();
                         rsx! {
                         h4 { "{script.title}" }
                         p { class: "comic-note", "{pages} pages · {panels} panels" }
@@ -152,30 +157,38 @@ pub fn ImportScript(
                                 label { r#for: "comicImportInto", "Put it in" }
                                 select {
                                     id: "comicImportInto", class: "comic-select",
-                                    onchange: move |event| into_open.set(event.value() == "open"),
-                                    option { value: "new", selected: !into_open(), "A new comic" }
-                                    option { value: "open", selected: into_open(), "{title}" }
+                                    onchange: move |event| into_open.set(Some(event.value() == "open")),
+                                    option { value: "new", selected: !into, "A new comic" }
+                                    option { value: "open", selected: into, "{title}" }
                                 }
-                                if into_open() {
-                                    p { class: "comic-note", "Choose where each page goes. New pages go at the end; pages named Page N are renumbered by place." }
+                                if into {
+                                    p { class: "comic-note", "Choose where each page goes. Pages named Page N are renumbered by place afterwards." }
                                     for (i, name) in script_pages.iter().enumerate() {
                                         div { key: "{i}", class: "comic-import-place",
-                                            span { "{name}" }
+                                            span { title: "{name}", "{name}" }
                                             select {
                                                 class: "comic-select", aria_label: "Where {name} goes",
                                                 "data-import-place": "{i}",
-                                                onchange: move |event| {
-                                                    let value = event.value();
-                                                    places.with_mut(|places| {
-                                                        if places.len() <= i { places.resize(i + 1, None); }
-                                                        places[i] = (value != "new").then_some(value);
-                                                    });
-                                                },
-                                                option { value: "new", selected: places.read().get(i).cloned().flatten().is_none(), "New page" }
-                                                for (id, page) in existing.iter() {
-                                                    option { key: "{id}", value: "{id}",
-                                                        selected: places.read().get(i).cloned().flatten().as_deref() == Some(id.as_str()),
-                                                        "Replace {page}" }
+                                                onchange: move |event| { picked.write().insert(i, event.value()); },
+                                                {
+                                                    let chosen = spots.get(i).cloned().unwrap_or_default();
+                                                    rsx! {
+                                                        if let Some(name) = chosen.strip_prefix("missing:") {
+                                                            option { value: "{chosen}", selected: true, disabled: true, "Choose: this comic has no “{name}”" }
+                                                        }
+                                                        option { value: "end", selected: chosen == "end", "New page at the end" }
+                                                        option { value: "first", selected: chosen == "first", "New page first" }
+                                                        optgroup { label: "New page after",
+                                                            for (id, page) in existing.iter() {
+                                                                option { key: "a{id}", value: "after:{id}", selected: chosen == format!("after:{id}"), "After {page}" }
+                                                            }
+                                                        }
+                                                        optgroup { label: "Replace a page",
+                                                            for (id, page) in existing.iter() {
+                                                                option { key: "r{id}", value: "replace:{id}", selected: chosen == format!("replace:{id}"), "Replace {page}" }
+                                                            }
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -183,11 +196,26 @@ pub fn ImportScript(
                                 }
                             }
                         }
-                        select {
-                            id: "comicScriptPreviewPage", class: "comic-select", aria_label: "Preview page",
-                            onchange: move |event| { if let Ok(index) = event.value().parse() { selected.set(index); } },
-                            for (index, candidate) in script.pages.iter().enumerate() {
-                                option { value: "{index}", selected: index == selected(), "{candidate.name}" }
+                        div { class: "comic-row comic-import-pages",
+                            select {
+                                id: "comicScriptPreviewPage", class: "comic-select", aria_label: "Preview page",
+                                onchange: move |event| { if let Ok(index) = event.value().parse() { selected.set(index); } },
+                                for (index, candidate) in script.pages.iter().enumerate() {
+                                    option { value: "{index}", selected: index == selected(), "{candidate.name}" }
+                                }
+                            }
+                            // Another page at the end of the script, to fill in.
+                            button {
+                                id: "comicScriptAddPage", class: "control-btn", r#type: "button",
+                                title: "Add a page to the end of the script, with one panel to describe",
+                                onclick: move |_| {
+                                    let text = source.peek().trim_end().to_string();
+                                    source.set(format!("{text}\n\nPage {}\nPanel 1: Describe the shot.\n", pages + 1));
+                                    inspect();
+                                    selected.set(pages);
+                                },
+                                Icon { name: "plus" }
+                                " Add page"
                             }
                         }
                         div { class: "comic-script-sheet", aria_hidden: "true",
@@ -209,7 +237,12 @@ pub fn ImportScript(
                                     for row in page.lettering(index) {
                                         div { class: "comic-script-line",
                                             strong {
-                                                if row.speaker.is_empty() { "{row.kind.label()}" } else { "{row.speaker} · {row.kind.label()}" }
+                                                {
+                                                    // A built-in look (Title, Subtitle, Credits) by its own name.
+                                                    let kind = comic_styles::built_ins().into_iter().find(|preset| preset.kind == row.kind && preset.style == row.style)
+                                                        .map_or_else(|| row.kind.label().to_string(), |preset| preset.name);
+                                                    if row.speaker.is_empty() { kind } else { format!("{} · {kind}", row.speaker) }
+                                                }
                                             }
                                             span { "{row.text}" }
                                         }
@@ -252,17 +285,23 @@ pub fn ImportScript(
                                     }
                                 }
                             }
-                            match open_comic.as_ref().filter(|_| into_open()) {
-                                Some((id, data, _, _)) => {
-                                    let mut chosen = places.peek().clone();
-                                    chosen.resize(pages.len(), None);
-                                    // Two script pages onto one page: the second would undo the first.
-                                    let mut seen = std::collections::HashSet::new();
-                                    if chosen.iter().flatten().any(|id| !seen.insert(id)) {
-                                        Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "Two script pages are set to replace the same page"))
-                                    } else {
-                                        pw_core::comic::put_pages(data, &pages, &chosen).map(|()| (id.clone(), true))
+                            let placed = script.places.iter().any(|place| *place != comic_script::Place::End);
+                            match open_comic.as_ref().filter(|_| into_open.peek().unwrap_or(placed)) {
+                                Some((id, data, _, existing)) => {
+                                    let values = spot_values(&script.places, existing, &picked.peek());
+                                    if let Some((i, name)) = values.iter().enumerate().find_map(|(i, value)| value.strip_prefix("missing:").map(|name| (i, name))) {
+                                        let page = &script.pages[i].name;
+                                        error.set(format!("{page} names “{name}”, but this comic has no page by that name. Choose where it goes."));
+                                        return;
                                     }
+                                    let spots: Vec<pw_core::comic::Spot> = values
+                                        .iter().map(|value| match value.split_once(':') {
+                                            Some(("after", id)) => pw_core::comic::Spot::After(id.into()),
+                                            Some(("replace", id)) => pw_core::comic::Spot::Replace(id.into()),
+                                            _ if value == "first" => pw_core::comic::Spot::First,
+                                            _ => pw_core::comic::Spot::End,
+                                        }).collect();
+                                    pw_core::comic::place_pages(data, &pages, &spots).map(|()| (id.clone(), true))
                                 }
                                 None => comic_projects::create_with_pages(&library, &script.title, &script.style, &pages).map(|id| (id, false)),
                             }
@@ -272,11 +311,39 @@ pub fn ImportScript(
                             Err(problem) => error.set(problem.to_string()),
                         }
                     },
-                    if into_open() { "Add to comic" } else { "Create comic" }
+                    {
+                        let placed = preview.read().as_ref().is_some_and(|script| script.places.iter().any(|place| *place != comic_script::Place::End));
+                        if open_comic.is_some() && into_open().unwrap_or(placed) { "Add to comic" } else { "Create comic" }
+                    }
                 }
             }
         }
     }
+}
+
+/// Where each script page goes, as the import list's values: what the user
+/// picked, else the page's Place line matched to the comic's pages (by
+/// name, or by its "Page N" number), else "missing:<name>" when the line
+/// names a page the comic does not have, else the end.
+fn spot_values(places: &[comic_script::Place], existing: &[(String, String)], picked: &std::collections::HashMap<usize, String>) -> Vec<String> {
+    use comic_script::Place;
+    let number = |name: &str| {
+        let name = name.trim();
+        name.get(..5).filter(|w| w.eq_ignore_ascii_case("page "))?;
+        name[5..].chars().take_while(char::is_ascii_digit).collect::<String>().parse::<usize>().ok()
+    };
+    let find = |wanted: &str| existing.iter()
+        .find(|(_, name)| name.trim().eq_ignore_ascii_case(wanted.trim()))
+        .or_else(|| number(wanted).and_then(|n| existing.iter().find(|(_, name)| number(name) == Some(n))))
+        .map(|(id, _)| id.clone());
+    places.iter().enumerate().map(|(i, place)| picked.get(&i).cloned().unwrap_or_else(|| match place {
+        Place::First => "first".into(),
+        // A page the comic does not have is asked about, never quietly
+        // made a new page.
+        Place::After(name) => find(name).map_or_else(|| format!("missing:{name}"), |id| format!("after:{id}")),
+        Place::Replaces(name) => find(name).map_or_else(|| format!("missing:{name}"), |id| format!("replace:{id}")),
+        Place::End => "end".into(),
+    })).collect()
 }
 
 #[component]

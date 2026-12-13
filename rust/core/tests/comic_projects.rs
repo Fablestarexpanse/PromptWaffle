@@ -693,3 +693,36 @@ fn script_pages_replace_a_chosen_page_or_are_added_at_the_end() {
     assert_eq!(pages[3].text(0), "Third");
     assert_eq!(std::fs::read_dir(scope.join("comics").join("pages")).unwrap().count(), 4);
 }
+
+#[test]
+fn script_pages_go_first_after_a_page_or_replace_one_by_their_place_lines() {
+    use pw_core::comic_script::Place;
+    let library = tempfile::tempdir().unwrap();
+    let scope = library.path();
+    let first = comic::load_page(scope);
+    comic::save_page(scope, &first).unwrap();
+    let second = comic::new_page(scope, &first).unwrap();
+    let third = comic::new_page(scope, &second).unwrap();
+    let script = pw_core::comic_script::parse("Issue: Extras\nPage 1 — Cover\nPlace: first\nLayout: 1\nPanel 1: The hero on a cliff.\nTitle: THE LONG DARK\nSubtitle: Issue 1\nCredits: Written by Ana\nPage 2 — Inset\nPlace: after Page 2\nPanel 1: A map.\nPage 3 — Redo\nPlace: replaces Page 3\nPanel 1: Rain.\nPage 4\nPanel 1: The end.\n").unwrap();
+    assert_eq!(script.places, [Place::First, Place::After("Page 2".into()), Place::Replaces("Page 3".into()), Place::End]);
+    let cover = &script.pages[0];
+    let kinds: Vec<_> = cover.lettering(0).iter().map(|l| l.style.font_size).collect();
+    assert_eq!(kinds, [Some(55), Some(30), Some(20)]);
+    let spots = [comic::Spot::First, comic::Spot::After(second.id().into()), comic::Spot::Replace(third.id().into()), comic::Spot::End];
+    comic::place_pages(scope, &script.pages, &spots).unwrap();
+    let pages = comic::pages(scope);
+    let names: Vec<_> = pages.iter().map(|p| p.name.as_str()).collect();
+    // The cover went first, the inset after the old Page 2, Page 3 kept its
+    // place and took Rain, and the last page went to the end; then numbered.
+    assert_eq!(names, ["Page 1 — Cover", "Page 2", "Page 3", "Page 4 — Inset", "Page 5", "Page 6"]);
+    assert_eq!(pages[3].text(0), "A map.");
+    assert_eq!(pages[4].id(), third.id());
+    assert_eq!(pages[4].text(0), "Rain.");
+    assert_eq!(pages[5].text(0), "The end.");
+    assert_eq!(std::fs::read_dir(scope.join("comics").join("pages")).unwrap().count(), 6);
+    // Two script pages onto one page are refused, and nothing is written.
+    let two = pw_core::comic_script::parse("Issue: X\nPage 1\nPanel 1: A.\nPage 2\nPanel 1: B.\n").unwrap();
+    let same = [comic::Spot::Replace(third.id().into()), comic::Spot::Replace(third.id().into())];
+    assert!(comic::place_pages(scope, &two.pages, &same).is_err());
+    assert_eq!(comic::pages(scope).len(), 6);
+}

@@ -573,6 +573,10 @@ impl Page {
     /// Shot text and lettering follow reading order into the new layout.
     /// When it has fewer panels, its last panel receives the extra content.
     pub fn set_layout(&mut self, mut layout: Layout) {
+        // A layout with no panels would leave the words nowhere to go.
+        if layout.panels.is_empty() {
+            return;
+        }
         // The reading direction belongs to the page, not to the layout picked.
         layout.rtl = self.layout.rtl;
         let order = layout.reading_order();
@@ -1323,7 +1327,7 @@ pub fn layouts(data: &Path) -> Vec<Layout> {
 /// (a saved layout brings its own page size).
 pub fn layouts_for(data: &Path, width: f64, height: f64) -> Vec<Layout> {
     let saved: Vec<Layout> = read_all(&dir(data, "layouts"));
-    let mut all: Vec<Layout> = presets_for(width, height).into_iter().filter(|p| saved.iter().all(|s| s.name != p.name)).collect();
+    let mut all: Vec<Layout> = presets_for(width, height).into_iter().filter(|p| saved.iter().all(|s| !s.name.trim().eq_ignore_ascii_case(p.name.trim()))).collect();
     all.extend(saved);
     all
 }
@@ -1406,6 +1410,15 @@ pub fn art_queue(data: &Path, output: Output, style: &str, people: &[Character])
 pub fn pages(data: &Path) -> Vec<Page> {
     let order = load_comic(data).order;
     let mut all: Vec<Page> = read_all(&dir(data, "pages"));
+    // A page from before pages had ids gets one from its file name: the
+    // same each time it is read, so lists, the import's picker and the
+    // order can name it before it is first saved with it.
+    for page in &mut all {
+        if !valid_page_id(&page.id) {
+            let hash = Sha256::digest(format!("page:{}", file_name(&page.name).to_lowercase()).as_bytes());
+            page.id = hash.iter().take(8).map(|b| format!("{b:02x}")).collect();
+        }
+    }
     all.sort_by_key(|p| {
         let at = order.iter().position(|id| !id.is_empty() && id == p.id()).unwrap_or(usize::MAX);
         (at, natural(&p.name))
@@ -1453,9 +1466,16 @@ fn renumbered(name: &str, n: usize) -> Option<String> {
 /// renamed.
 pub fn renumber_pages(data: &Path) -> io::Result<Vec<(String, String)>> {
     let all = pages(data);
-    let changed: Vec<(Page, String)> = all.iter().enumerate()
+    let mut changed: Vec<(Page, String)> = all.iter().enumerate()
         .filter_map(|(i, page)| renumbered(&page.name, i + 1).filter(|new| *new != page.name).map(|new| (page.clone(), new)))
         .collect();
+    // A page that keeps its name keeps its file: a rename onto that file
+    // would write over it (" Page 2" is not numbered, its file is Page 2.json).
+    let kept: Vec<String> = all.iter()
+        .filter(|page| !changed.iter().any(|(p, _)| p.id == page.id && p.name == page.name))
+        .map(|page| file_name(&page.name).to_lowercase())
+        .collect();
+    changed.retain(|(_, new)| !kept.contains(&file_name(new).to_lowercase()));
     // Every new file first, then the old files no page has now: in a swap
     // each new name is the other page's old one.
     for (page, new) in &changed {
@@ -1481,55 +1501,107 @@ pub fn renumber_pages(data: &Path) -> io::Result<Vec<(String, String)>> {
     Ok(changed.into_iter().map(|(page, new)| (page.name, new)).collect())
 }
 
+/// Where a script page goes in a comic that has pages: replacing a page
+/// (by id), or as a new page first, after a page (by id), or at the end.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Spot {
+    End,
+    First,
+    After(String),
+    Replace(String),
+}
+
 /// Pages from a script put into this comic. Page `i` goes to `into[i]`:
-/// the id of a page it replaces, or `None` for a new page at the end. A
-/// replaced page keeps its name, id, renders, preferred take, chapter and
-/// cast (the script's cast is added); its approval goes, since what it
-/// shows changed. Then "Page N" pages are renumbered by place.
+/// the id of a page it replaces, or `None` for a new page at the end.
 pub fn put_pages(data: &Path, pages: &[Page], into: &[Option<String>]) -> io::Result<()> {
+    let spots: Vec<Spot> = into.iter().map(|id| id.clone().map_or(Spot::End, Spot::Replace)).collect();
+    place_pages(data, pages, &spots)
+}
+
+/// Pages from a script put into this comic, page `i` at `spots[i]` (`End`
+/// when there are fewer spots than pages). A replaced page keeps its name,
+/// id, renders, preferred take, chapter and cast (the script's cast is
+/// added), and takes the script page's layout, shots and lettering; its
+/// approval goes, since what it shows changed. A spot naming a page that
+/// is not there, or two script pages replacing one page, are refused. Then "Page N" pages are
+/// renumbered by place.
+pub fn place_pages(data: &Path, pages: &[Page], spots: &[Spot]) -> io::Result<()> {
+    let spot = |i: usize| spots.get(i).cloned().unwrap_or(Spot::End);
+    let mut seen = Vec::new();
+    for i in 0..pages.len() {
+        if let Spot::Replace(id) = spot(i) {
+            if seen.contains(&id) {
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, "Two script pages are set to replace the same page"));
+            }
+            seen.push(id);
+        }
+    }
+    // Ids for pages from before pages had them, written before any page is
+    // replaced: the order is a list of ids.
+    let mut order = ids(data, self::pages(data))?;
     let existing = self::pages(data);
-    let mut shared = load_comic(data);
+    // Every page named must be here, before anything is written.
+    for (i, from) in pages.iter().enumerate() {
+        if let target @ (Spot::Replace(id) | Spot::After(id)) = &spot(i) {
+            if !existing.iter().any(|p| p.id == *id) {
+                return Err(io::Error::new(io::ErrorKind::NotFound, format!("The page {} was to {} is no longer in this comic. Nothing was added; close the import and open it again.", from.name, if matches!(target, Spot::Replace(_)) { "replace" } else { "follow" })));
+            }
+        }
+    }
     let mut taken = page_files(data);
-    let mut added = Vec::new();
+    // The last page put after each place, so several go in script order.
+    let mut after: Vec<(String, String)> = Vec::new();
     for (i, from) in pages.iter().enumerate() {
         let mut page = from.clone();
         page.approval = None;
-        let old = into.get(i).cloned().flatten().and_then(|id| existing.iter().find(|p| p.id == id));
-        match old {
-            Some(old) => {
-                page.id = old.id.clone();
-                page.name = old.name.clone();
-                page.preferred_render = old.preferred_render.clone();
-                if page.chapter.is_empty() {
-                    page.chapter = old.chapter.clone();
-                }
-                let mut cast = old.cast.clone();
-                cast.extend(page.cast.iter().filter(|c| old.cast.iter().all(|o| o.id != c.id)).cloned());
-                page.cast = cast;
-                if page.note.is_empty() {
-                    page.note = old.note.clone();
-                }
+        let target = spot(i);
+        if let Spot::Replace(id) = &target {
+            let old = existing.iter().find(|p| p.id == *id).expect("checked above");
+            page.id = old.id.clone();
+            page.name = old.name.clone();
+            page.preferred_render = old.preferred_render.clone();
+            if page.chapter.is_empty() {
+                page.chapter = old.chapter.clone();
             }
-            None => {
-                page.id = page_id();
-                page.preferred_render = None;
-                // A name no page has; the renumbering below sets its number.
-                let free = |name: &str| !taken.contains(&file_name(name).to_lowercase());
-                let name = (existing.len() + added.len() + 1..)
-                    .map(|n| renumbered(&page.name, n).unwrap_or_else(|| if n == existing.len() + added.len() + 1 { page.name.clone() } else { format!("{} {n}", page.name) }))
-                    .find(|name| free(name))
-                    .unwrap_or_else(|| page.name.clone());
-                taken.push(file_name(&name).to_lowercase());
-                page.name = name;
-                added.push(page.id.clone());
+            let mut cast = old.cast.clone();
+            cast.extend(page.cast.iter().filter(|c| old.cast.iter().all(|o| o.id != c.id)).cloned());
+            page.cast = cast;
+            if page.note.is_empty() {
+                page.note = old.note.clone();
+            }
+            save_page(data, &page)?;
+            continue;
+        }
+        page.id = page_id();
+        page.preferred_render = None;
+        // A name no page has; the renumbering below sets its number.
+        let count = order.len() + 1;
+        let free = |name: &str| !taken.contains(&file_name(name).to_lowercase());
+        let name = (count..)
+            .map(|n| renumbered(&page.name, n).unwrap_or_else(|| if n == count { page.name.clone() } else { format!("{} {n}", page.name) }))
+            .find(|name| free(name))
+            .unwrap_or_else(|| page.name.clone());
+        taken.push(file_name(&name).to_lowercase());
+        page.name = name;
+        save_page(data, &page)?;
+        let anchor = match &target {
+            Spot::First => Some(String::new()),
+            Spot::After(id) => Some(id.clone()),
+            _ => None,
+        };
+        match anchor {
+            None => order.push(page.id.clone()),
+            Some(anchor) => {
+                let behind = after.iter().rev().find(|(a, _)| *a == anchor).map_or(anchor.clone(), |(_, last)| last.clone());
+                let at = if behind.is_empty() { 0 } else { order.iter().position(|id| *id == behind).map_or(order.len(), |at| at + 1) };
+                order.insert(at, page.id.clone());
+                after.push((anchor, page.id.clone()));
             }
         }
-        save_page(data, &page)?;
     }
-    if !shared.order.is_empty() && !added.is_empty() {
-        shared.order.extend(added);
-        save_comic(data, &shared)?;
-    }
+    let mut shared = load_comic(data);
+    shared.order = order;
+    save_comic(data, &shared)?;
     renumber_pages(data)?;
     Ok(())
 }
@@ -1538,7 +1610,7 @@ pub fn put_pages(data: &Path, pages: &[Page], into: &[Option<String>]) -> io::Re
 /// given one, since `Comic::order` lists ids.
 fn ids(data: &Path, pages: Vec<Page>) -> io::Result<Vec<String>> {
     pages.into_iter().map(|mut page| {
-        if page.id.is_empty() {
+        if !valid_page_id(&page.id) {
             page.ensure_id();
             save_page(data, &page)?;
         }
@@ -1656,7 +1728,8 @@ pub fn load_page(data: &Path) -> Page {
     }
 }
 
-/// A new page: "Page N" with the first N no page's name starts with. It
+/// A new page, at the end: "Page N" with N one more than the page count,
+/// or the next N no page's name starts with. It
 /// takes `from`'s layout, characters with their notes, and relation line
 /// (the next page mostly has the same people); its panels are empty. It is
 /// written at once.
@@ -1668,7 +1741,9 @@ pub fn new_page(data: &Path, from: &Page) -> std::io::Result<Page> {
         let start = format!("page {n}");
         taken.iter().any(|t| t.strip_prefix(&start).is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_digit())))
     };
-    let n = (1..).find(|&n| !has(n)).unwrap_or(1);
+    // Goes at the end, so the number after the page count, or the next free
+    // one: Cover, Page 2, Page 3 gets Page 4, never a freed Page 1.
+    let n = (pages(data).len() + 1..).find(|&n| !has(n)).unwrap_or(1);
     let mut page = Page::new(&format!("Page {n}"), from.layout.clone());
     page.cast = from.cast.clone();
     page.relation = from.relation.clone();

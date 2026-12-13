@@ -667,6 +667,19 @@ fn send(mut ui: Ui, text: String) {
         looks(&ui.data.peek()).into_iter().find(|(known, ..)| *known == id).map_or_else(String::new, |(.., look)| look)
     };
     let revising = (chosen == REVISE && *ui.comic_view.peek()).then(|| open_page(&ui.data.peek())).flatten();
+    // In the Comic view, the open comic's pages, so "replace page 3" or "add
+    // a cover" comes back with Place lines the import follows.
+    let open_comic = if *ui.comic_view.peek() && revising.is_none() {
+        let library = ui.data.peek().clone();
+        let id = comic_projects::active(&library);
+        comic_projects::data_for(&library, &id).map_or_else(String::new, |data| {
+            let title = comic_projects::list(&library).into_iter().find(|(known, _)| *known == id).map_or_else(String::new, |(_, title)| title);
+            let names: Vec<String> = pw_core::comic::pages(&data).into_iter().map(|page| page.name).collect();
+            assistant::open_comic_note(&title, &names)
+        })
+    } else {
+        String::new()
+    };
     let page_script = if checking { open_page(&ui.data.peek()).map(|(.., script)| script).unwrap_or_default() } else { String::new() };
     let (address, model, mut messages, run) = {
         let mut a = ui.assistant.write();
@@ -687,7 +700,7 @@ fn send(mut ui: Ui, text: String) {
         let mut instructions = match &on_prompt {
             _ if checking => assistant::render_check_instructions(&page_script, lettered),
             Some(task) => assistant::task_instructions(task, &prompt),
-            None => rules + &assistant::library_note(&cast, &look),
+            None => rules + &assistant::library_note(&cast, &look) + &open_comic,
         };
         if let Some((_, panels, script)) = &revising {
             instructions.push_str(&assistant::revision_note(script, *panels));

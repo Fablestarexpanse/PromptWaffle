@@ -11351,3 +11351,23 @@ button.comic-page-entry:hover,
 .comic-import-target > label { font-size: 0.82rem; font-weight: 600; }
 .comic-import-place { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); align-items: center; gap: 8px; font-size: 0.82rem; }
 .comic-import-place > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.comic-import-pages { gap: 8px; align-items: center; }
+.comic-import-pages > .comic-select { flex: 1; min-width: 0; }
+
+/* Lettering: Draw as placed and Letter with model at the top of the
+   inspector, where they are seen, not under the list. */
+.comic-pane[data-comic-view="lettering"] .comic-inspector { grid-template-rows: auto minmax(0, 1fr); }
+.comic-pane[data-comic-view="lettering"] .comic-generate { order: -1; border-top: 0; border-bottom: 1px solid var(--border-subtle); }
+
+/* Lettering: two plain choices, By hand and With a model, as cards. */
+.comic-letter-choice { display: grid !important; gap: 6px; margin: 8px 0; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-elevated, rgba(255,255,255,.03)); }
+.comic-letter-choice-head { display: flex; align-items: center; gap: 8px; }
+.comic-letter-choice-head .comic-letter-path-name { font-weight: 650; font-size: .92rem; color: var(--text-primary); }
+.comic-letter-choice-what { margin: 0; font-size: .8rem; color: var(--text-secondary); line-height: 1.35; }
+.comic-letter-choice > .comic-letter-go { justify-self: stretch; justify-content: center; height: 36px; font-weight: 600; background: var(--accent-primary); border-color: var(--accent-primary); color: #fff; }
+.comic-letter-choice > .comic-letter-go:disabled { background: transparent; color: var(--text-secondary); border-color: var(--border-medium); }
+.comic-letter-model { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: .78rem; color: var(--text-secondary); }
+.comic-letter-more > summary { font-size: .8rem; color: var(--text-secondary); cursor: pointer; }
+.comic-letter-more[open] { display: grid; gap: 4px; }
+.comic-letter-more-what { font-size: .75rem; color: var(--text-secondary); margin: 0 0 6px; }
+.comic-letter-choice-head .comic-letter-path-name { width: auto; min-width: 0; flex: none; white-space: nowrap; }

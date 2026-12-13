@@ -45,6 +45,35 @@ pub fn built_ins() -> Vec<Preset> {
                 ..Default::default()
             },
         ),
+        // A cover's issue line or tagline, under the title.
+        (
+            "Subtitle",
+            Caption,
+            LetteringStyle {
+                shape: "plain".into(),
+                treatment: "bold".into(),
+                align: "center".into(),
+                ink: "#fff3d4".into(),
+                font_size: Some(30),
+                outline_width: Some(2),
+                outline_color: "#14151c".into(),
+                ..Default::default()
+            },
+        ),
+        // A cover's writer and artist names, small at the foot.
+        (
+            "Credits",
+            Caption,
+            LetteringStyle {
+                shape: "plain".into(),
+                align: "center".into(),
+                ink: "#fff3d4".into(),
+                font_size: Some(20),
+                outline_width: Some(2),
+                outline_color: "#14151c".into(),
+                ..Default::default()
+            },
+        ),
         ("SFX", Sfx, LetteringStyle::default()),
     ]
     .into_iter()
