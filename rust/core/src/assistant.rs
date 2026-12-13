@@ -380,7 +380,8 @@ pub fn open_comic_note(title: &str, pages: &[String]) -> String {
         return String::new();
     }
     let list: String = pages.iter().map(|name| format!("- {name}\n")).collect();
-    format!("\n\nThe comic open in the app is “{title}”. Its pages, in order:\n{list}If the user asks to add, insert or replace pages in this comic (a cover, a new page 3, a redo of a page), write only those pages, with Issue: {title}, and give each a Place line as the rules say (Place: replaces Page 3, Place: first, Place: after Page 2, or Place: end), naming the pages as listed here. If they ask for a new comic, leave out Place lines.\n")
+    let next = pages.len() + 1;
+    format!("\n\nThe comic open in the app is “{title}”. Its pages, in order:\n{list}If the user asks to add, insert or replace pages in this comic (a cover, a new page 3, a redo of a page), write only those pages, never the pages listed here or ones you wrote earlier in this chat, numbered as they will stand in the comic (the page after its last is Page {next}), with Issue: {title}, and give each a Place line as the rules say (Place: replaces Page 3, Place: first, Place: after Page 2, or Place: end), naming the pages as listed here. If they ask for a new comic, leave out Place lines.\n")
 }
 
 /// What the model is told when the task is to revise one page: the page as

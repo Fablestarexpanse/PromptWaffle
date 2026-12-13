@@ -222,3 +222,21 @@ fn a_script_starts_chapters_on_pages() {
     assert_eq!(pw_core::comic_script::parse("Issue: X\nChapter: One\nChapter: Two\nPage 1\nPanel 1: a\n").unwrap_err().line, 3);
     assert_eq!(pw_core::comic_script::parse("Issue: X\nChapter:\nPage 1\nPanel 1: a\n").unwrap_err().line, 2);
 }
+
+#[test]
+fn a_script_may_start_at_a_later_page_and_a_new_comic_starts_it_at_page_1() {
+    // The Assistant asked for "page 3" of a comic with two pages writes
+    // only Page 3: once refused ("Expected Page 1"), it wrote Pages 1-3.
+    let next = script::parse("Issue: A\nPage 3 — Alley\nPanel 1: Rain.\nPanel 2: A cat.\nPage 4\nPanel 1: Dawn.\n").unwrap();
+    let names: Vec<_> = next.pages.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["Page 3 — Alley", "Page 4"]);
+    // After the first page, the numbers still follow on.
+    let gap = script::parse("Issue: A\nPage 3\nPanel 1: Rain.\nPage 5\nPanel 1: Dawn.\n").unwrap_err();
+    assert!(gap.to_string().contains("Expected Page 4"), "{gap}");
+    let dir = tempfile::tempdir().unwrap();
+    let id = projects::create_with_pages(dir.path(), &next.title, &next.style, &next.pages).unwrap();
+    let scope = projects::data_for(dir.path(), &id).unwrap();
+    let names: Vec<_> = comic::pages(&scope).into_iter().map(|p| p.name).collect();
+    assert_eq!(names, ["Page 1 — Alley", "Page 2"]);
+    assert_eq!(comic::load_page(&scope).layout.panels.len(), 2);
+}

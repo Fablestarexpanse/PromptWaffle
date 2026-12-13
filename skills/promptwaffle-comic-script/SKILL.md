@@ -40,7 +40,9 @@ Every line is one of these, in this order:
    the comic's name, which must not match a comic the user already has.
 2. `Style: <look>` — optional, once, before `Page 1`. The look shared by every
    page: medium, line, colour, mood. No story content.
-3. `Page <n>` or `Page <n> — <title>` — pages count 1, 2, 3 with no gaps.
+3. `Page <n>` or `Page <n> — <title>` — pages count up with no gaps: 1, 2, 3
+   for a new comic. Pages added to an open comic may start at a later
+   number (see Adding pages below).
    Title optional, up to 100 characters.
 4. `Layout: <rows>` — optional, once per page, directly under the Page line
    and before `Panel 1`. See Layout below.
@@ -119,8 +121,10 @@ Subtitle: Issue 1
 ## Adding pages to a comic that has pages
 
 When the app says a comic is open and the user asks to add, insert or
-replace pages in it, write only the pages asked for, still numbered Page 1,
-Page 2 in your script, with the comic's own title as the `Issue` line. Under
+replace pages in it, write only the pages asked for, never again the
+pages it has or the pages you already wrote in this chat. Number them as
+they will stand in the comic (the next page after its Page 2 is Page 3,
+then Page 4), and use the comic's own title as the `Issue` line. Under
 each Page line, before its first panel, say where it goes:
 
 - `Place: replaces Page 3` writes over that page of the comic.

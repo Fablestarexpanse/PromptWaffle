@@ -48,6 +48,16 @@ pub fn create_with_pages(
     pages: &[comic::Page],
 ) -> io::Result<String> {
     let title = free_title(library, title, None)?;
+    // A script that starts at a later page ("Page 3", written to follow a
+    // comic's Page 2) starts this new comic at Page 1.
+    let pages: Vec<comic::Page> = pages.iter().enumerate().map(|(i, page)| {
+        let mut page = page.clone();
+        if let Some(name) = comic::renumbered(&page.name, i + 1) {
+            page.name = name;
+        }
+        page
+    }).collect();
+    let pages = pages.as_slice();
     let first = pages.first().ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidInput,
