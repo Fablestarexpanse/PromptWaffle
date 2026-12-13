@@ -45,10 +45,10 @@ These work in the Comic view. The single letters and Delete do nothing while you
 | Alt+Page Up or Alt+Page Down | Move the page earlier or later |
 | Ctrl+Shift+N | New page |
 | Ctrl+D | Duplicate the page |
-| L, R or P | Show the layout, the render or the final proof |
-| Delete | Remove the selected panel (layout view) |
-| Ctrl+Enter | Generate the page in Render |
-| Ctrl+Shift+Enter | Approve the page in Render |
+| L, R or P | Show the page as frames, as art, or the final proof |
+| Delete | Remove the selected panel (Page, Frames) |
+| Ctrl+Enter | Generate the page |
+| Ctrl+Shift+Enter | Approve the page |
 | Ctrl+Z or Ctrl+Y | Undo or redo a change to the page; in the **Edit** tab, a selection, paint or mask change |
 
 ## Dialogs and app

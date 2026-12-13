@@ -1,5 +1,9 @@
 # Rust port log
 
+NEXT (2026-12-12, Comic tabs rethink): he chose "Merge into Page". Built uncommitted: tabs Style Lab · Page (Frames/Art switch, Layout+Render merged) · Lettering · Edit · Final proof; inspector sub-tabs gone; Page panel = page sections, panel shot, Words (kind+text), folded Prompt sent, Art, Review; Lettering panel = On this page, chosen piece, Draw; Edit Inspector button gone; L/R keys = Page Frames/Art; tour updated. Decision 2 unanswered, built to the default (words written in Page, placed in Lettering). Checked on the scratch copy at 1920 and 1280 by drive.mjs; all tests pass. Waiting on his look before commit.
+
+NEXT (2026-12-12, Style Lab Use settings for comic + test seed rule, on his ask "use these settings for comic if i dont want to use the prompt… test seed needs options random incremental or just the one i want"): on main as PR #81 on his word "Yes, push". Not run: seed advancing after a real test (ComfyUI stuck).
+
 NEXT (2026-12-12, added LoRAs show picture and name, on his ask "when i add a lora to the workflow it should show name and small image"): on main as PR #80 on his word "Yes, push". LoRA node box: 48 px preview + name + folder, path on hover; raw lora_name field hidden; Move up / Remove. Still not run: a test image with a LoRA (ComfyUI stuck).
 
 NEXT (2026-12-12, Style Lab LoRA picker, on his ask "in style lab how come i cant load my loras… should show me available ones with their represented image"): built and on main as PR #79 on his word "Yes, push". Cards from /experiment/models/loras with previews from /experiment/models/preview/loras/<i>/<file>; grouped by top folder, fitting folder first, click adds. Checked on the copy: 134 LoRAs, 101 pictures, add works. Not run: a test image with an added LoRA (ComfyUI stuck). Idea not built: trigger words (only in LoraManager .metadata.json files).
