@@ -15,8 +15,25 @@ pub fn ImportScript(
     #[props(default)]
     initial: String,
     cancel: EventHandler<()>,
-    imported: EventHandler<String>,
+    /// The comic's id, and whether the pages went into the open comic
+    /// rather than a new one.
+    imported: EventHandler<(String, bool)>,
 ) -> Element {
+    // The open comic and its pages as they are now, so a script page can go
+    // into it: onto a page it replaces, or as a new page.
+    let open_comic = use_hook({
+        let library = library.clone();
+        move || {
+            let id = comic_projects::active(&library);
+            let data = comic_projects::data_for(&library, &id)?;
+            let title = comic_projects::list(&library).into_iter().find(|(known, _)| *known == id).map_or_else(|| "this comic".into(), |(_, title)| title);
+            let pages: Vec<(String, String)> = pw_core::comic::pages(&data).into_iter().map(|p| (p.id().to_string(), p.name)).collect();
+            Some((id, data, title, pages))
+        }
+    });
+    let mut into_open = use_signal(|| false);
+    // Per script page: the id of the page it replaces, or None for a new page.
+    let mut places = use_signal(Vec::<Option<String>>::new);
     let mut preview = use_signal(|| comic_script::parse(&initial).ok());
     let mut source = use_signal(|| initial);
     let mut selected = use_signal(|| 0usize);
@@ -126,9 +143,46 @@ pub fn ImportScript(
                         let page = &script.pages[selected().min(pages - 1)];
                         let layout = &page.layout;
                         let order = layout.reading_order();
+                        let script_pages: Vec<String> = script.pages.iter().map(|p| p.name.clone()).collect();
                         rsx! {
                         h4 { "{script.title}" }
                         p { class: "comic-note", "{pages} pages · {panels} panels" }
+                        if let Some((_, _, title, existing)) = open_comic.clone() {
+                            div { class: "comic-import-target",
+                                label { r#for: "comicImportInto", "Put it in" }
+                                select {
+                                    id: "comicImportInto", class: "comic-select",
+                                    onchange: move |event| into_open.set(event.value() == "open"),
+                                    option { value: "new", selected: !into_open(), "A new comic" }
+                                    option { value: "open", selected: into_open(), "{title}" }
+                                }
+                                if into_open() {
+                                    p { class: "comic-note", "Choose where each page goes. New pages go at the end; pages named Page N are renumbered by place." }
+                                    for (i, name) in script_pages.iter().enumerate() {
+                                        div { key: "{i}", class: "comic-import-place",
+                                            span { "{name}" }
+                                            select {
+                                                class: "comic-select", aria_label: "Where {name} goes",
+                                                "data-import-place": "{i}",
+                                                onchange: move |event| {
+                                                    let value = event.value();
+                                                    places.with_mut(|places| {
+                                                        if places.len() <= i { places.resize(i + 1, None); }
+                                                        places[i] = (value != "new").then_some(value);
+                                                    });
+                                                },
+                                                option { value: "new", selected: places.read().get(i).cloned().flatten().is_none(), "New page" }
+                                                for (id, page) in existing.iter() {
+                                                    option { key: "{id}", value: "{id}",
+                                                        selected: places.read().get(i).cloned().flatten().as_deref() == Some(id.as_str()),
+                                                        "Replace {page}" }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         select {
                             id: "comicScriptPreviewPage", class: "comic-select", aria_label: "Preview page",
                             onchange: move |event| { if let Ok(index) = event.value().parse() { selected.set(index); } },
@@ -198,14 +252,27 @@ pub fn ImportScript(
                                     }
                                 }
                             }
-                            comic_projects::create_with_pages(&library, &script.title, &script.style, &pages)
+                            match open_comic.as_ref().filter(|_| into_open()) {
+                                Some((id, data, _, _)) => {
+                                    let mut chosen = places.peek().clone();
+                                    chosen.resize(pages.len(), None);
+                                    // Two script pages onto one page: the second would undo the first.
+                                    let mut seen = std::collections::HashSet::new();
+                                    if chosen.iter().flatten().any(|id| !seen.insert(id)) {
+                                        Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "Two script pages are set to replace the same page"))
+                                    } else {
+                                        pw_core::comic::put_pages(data, &pages, &chosen).map(|()| (id.clone(), true))
+                                    }
+                                }
+                                None => comic_projects::create_with_pages(&library, &script.title, &script.style, &pages).map(|id| (id, false)),
+                            }
                         };
                         match result {
-                            Ok(id) => imported.call(id),
+                            Ok(done) => imported.call(done),
                             Err(problem) => error.set(problem.to_string()),
                         }
                     },
-                    "Create comic"
+                    if into_open() { "Add to comic" } else { "Create comic" }
                 }
             }
         }

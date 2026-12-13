@@ -48,6 +48,8 @@ pub fn FinalProof(
     version: Signal<u32>,
     open: EventHandler<String>,
     changed: EventHandler<()>,
+    /// A page was moved: the editor renumbers the pages.
+    moved: EventHandler<()>,
 ) -> Element {
     let mut ui = use_context::<Ui>();
     let scope = use_signal(|| data);
@@ -81,6 +83,7 @@ pub fn FinalProof(
             Err(problem) => ui.toast("error", format!("{what}: {problem}")),
         }
     };
+    let self_moved = moved;
     let mut place = move |name: &str, to: usize| {
         let data = scope.peek().clone();
         let moved = comic::placed_order(&data, name, to).and_then(|order| {
@@ -89,7 +92,10 @@ pub fn FinalProof(
             comic::save_comic(&data, &shared.peek()).map(|()| true)
         });
         match moved {
-            Ok(true) => refresh(),
+            Ok(true) => {
+                refresh();
+                self_moved.call(());
+            }
             Ok(false) => {}
             Err(problem) => ui.toast("error", format!("The page was not moved: {problem}")),
         }

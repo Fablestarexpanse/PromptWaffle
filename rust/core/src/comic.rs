@@ -1437,6 +1437,103 @@ pub fn placed_order(data: &Path, name: &str, to: usize) -> std::io::Result<Optio
     Ok(Some(ids(data, all)?))
 }
 
+/// "Page N…" with N set to `n`, the rest of the name kept ("Page 3 — The
+/// kitchen" at place 1 is "Page 1 — The kitchen"). `None` for a name that
+/// does not start with "Page" and a number.
+fn renumbered(name: &str, n: usize) -> Option<String> {
+    let word = name.get(..5).filter(|w| w.eq_ignore_ascii_case("page "))?;
+    let after = &name[5..];
+    let digits = after.len() - after.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    (digits > 0).then(|| format!("{word}{n}{}", &after[digits..]))
+}
+
+/// After pages are moved: each page named "Page N…" takes the number of its
+/// place in the reading order. Pages with other names (a cover) keep them
+/// but still count as a place. Returns (old name, new name) for each page
+/// renamed.
+pub fn renumber_pages(data: &Path) -> io::Result<Vec<(String, String)>> {
+    let all = pages(data);
+    let changed: Vec<(Page, String)> = all.iter().enumerate()
+        .filter_map(|(i, page)| renumbered(&page.name, i + 1).filter(|new| *new != page.name).map(|new| (page.clone(), new)))
+        .collect();
+    // Every new file first, then the old files no page has now: in a swap
+    // each new name is the other page's old one.
+    for (page, new) in &changed {
+        let mut renamed = page.clone();
+        renamed.name = new.clone();
+        save_page(data, &renamed)?;
+    }
+    let now: Vec<String> = all.iter().map(|page| {
+        let name = changed.iter().find(|(p, _)| p.id() == page.id() && p.name == page.name).map_or(&page.name, |(_, new)| new);
+        file_name(name).to_lowercase()
+    }).collect();
+    let folder = dir(data, "pages");
+    for (page, _) in &changed {
+        let old = file_name(&page.name);
+        if !now.contains(&old.to_lowercase()) {
+            if let Err(error) = fs::remove_file(folder.join(&old)) {
+                if error.kind() != io::ErrorKind::NotFound {
+                    return Err(error);
+                }
+            }
+        }
+    }
+    Ok(changed.into_iter().map(|(page, new)| (page.name, new)).collect())
+}
+
+/// Pages from a script put into this comic. Page `i` goes to `into[i]`:
+/// the id of a page it replaces, or `None` for a new page at the end. A
+/// replaced page keeps its name, id, renders, preferred take, chapter and
+/// cast (the script's cast is added); its approval goes, since what it
+/// shows changed. Then "Page N" pages are renumbered by place.
+pub fn put_pages(data: &Path, pages: &[Page], into: &[Option<String>]) -> io::Result<()> {
+    let existing = self::pages(data);
+    let mut shared = load_comic(data);
+    let mut taken = page_files(data);
+    let mut added = Vec::new();
+    for (i, from) in pages.iter().enumerate() {
+        let mut page = from.clone();
+        page.approval = None;
+        let old = into.get(i).cloned().flatten().and_then(|id| existing.iter().find(|p| p.id == id));
+        match old {
+            Some(old) => {
+                page.id = old.id.clone();
+                page.name = old.name.clone();
+                page.preferred_render = old.preferred_render.clone();
+                if page.chapter.is_empty() {
+                    page.chapter = old.chapter.clone();
+                }
+                let mut cast = old.cast.clone();
+                cast.extend(page.cast.iter().filter(|c| old.cast.iter().all(|o| o.id != c.id)).cloned());
+                page.cast = cast;
+                if page.note.is_empty() {
+                    page.note = old.note.clone();
+                }
+            }
+            None => {
+                page.id = page_id();
+                page.preferred_render = None;
+                // A name no page has; the renumbering below sets its number.
+                let free = |name: &str| !taken.contains(&file_name(name).to_lowercase());
+                let name = (existing.len() + added.len() + 1..)
+                    .map(|n| renumbered(&page.name, n).unwrap_or_else(|| if n == existing.len() + added.len() + 1 { page.name.clone() } else { format!("{} {n}", page.name) }))
+                    .find(|name| free(name))
+                    .unwrap_or_else(|| page.name.clone());
+                taken.push(file_name(&name).to_lowercase());
+                page.name = name;
+                added.push(page.id.clone());
+            }
+        }
+        save_page(data, &page)?;
+    }
+    if !shared.order.is_empty() && !added.is_empty() {
+        shared.order.extend(added);
+        save_comic(data, &shared)?;
+    }
+    renumber_pages(data)?;
+    Ok(())
+}
+
 /// The ids of `pages`, in that order. A page from before pages had ids is
 /// given one, since `Comic::order` lists ids.
 fn ids(data: &Path, pages: Vec<Page>) -> io::Result<Vec<String>> {
