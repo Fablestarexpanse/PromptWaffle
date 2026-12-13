@@ -121,6 +121,17 @@ pub struct Recipe {
     /// The model file that redrew it; None is the default Krea 2.
     #[serde(default)]
     pub file: Option<String>,
+    /// The id of the user's own workflow that made it, when one did.
+    #[serde(default)]
+    pub workflow: Option<String>,
+}
+
+/// Before the workflow had its own field, a user's workflow's id was kept
+/// as the model file; move it where it belongs.
+fn workflow_apart(model: Model, file: &mut Option<String>, workflow: &mut Option<String>) {
+    if model == Model::Mine && workflow.is_none() {
+        *workflow = file.take();
+    }
 }
 
 /// How hard a Detail pass redraws. At 25% the test face and cat stayed
@@ -214,6 +225,8 @@ pub struct FixResult {
     pub extend: Option<Extend>,
     /// The model file that redrew it, for the redraw path.
     pub file: Option<String>,
+    /// The id of the user's own workflow that made it, when one did.
+    pub workflow: Option<String>,
     /// The changed square, small.
     pub thumb: String,
 }
@@ -324,7 +337,10 @@ fn read_layers(target: &Target) -> Vec<EditLayer> {
         .and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
     listed.into_iter()
         .filter(|layer| valid_layer_id(&layer.id) && folder.join(format!("{}.png", layer.id)).is_file())
-        .map(|layer| EditLayer { opacity: layer.opacity.clamp(0.0, 1.0), ..layer })
+        .map(|mut layer| {
+            if let Some(r) = layer.recipe.as_mut() { workflow_apart(r.model, &mut r.file, &mut r.workflow) }
+            EditLayer { opacity: layer.opacity.clamp(0.0, 1.0), ..layer }
+        })
         .collect()
 }
 
@@ -451,6 +467,8 @@ struct SavedTry {
     extend: Option<Extend>,
     #[serde(default)]
     file: Option<String>,
+    #[serde(default)]
+    workflow: Option<String>,
 }
 
 /// The take's unkept answers, oldest first. One whose picture is missing is left out.
@@ -459,13 +477,14 @@ fn read_tries(target: &Target) -> Vec<FixResult> {
     let listed: Vec<SavedTry> = std::fs::read_to_string(folder.join("tries.json")).ok()
         .and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
     let png = |name: String| std::fs::read(folder.join(name)).ok().map(|b| data_url(&b));
-    listed.into_iter().filter_map(|t| {
+    listed.into_iter().filter_map(|mut t| {
         let n = t.number;
+        workflow_apart(t.model, &mut t.file, &mut t.workflow);
         Some(FixResult {
             src: png(format!("{n}.png"))?, sel: png(format!("{n}-sel.png"))?, thumb: png(format!("{n}-thumb.png")).unwrap_or_default(),
             reference: t.reference.and_then(|name| Some(Reference { name, png: std::fs::read(folder.join(format!("{n}-ref.png"))).ok()? })),
             number: n, run: t.run, place: t.place, prompt: t.prompt, seed: t.seed, model: t.model, strength: t.strength,
-            guide: t.guide, guide_strength: t.guide_strength, detail: t.detail, remove: t.remove, live: t.live, extend: t.extend, file: t.file,
+            guide: t.guide, guide_strength: t.guide_strength, detail: t.detail, remove: t.remove, live: t.live, extend: t.extend, file: t.file, workflow: t.workflow,
         })
     }).collect()
 }
@@ -495,7 +514,7 @@ fn write_tries(target: &Target, results: &[FixResult]) -> Result<(), String> {
     }
     let list: Vec<SavedTry> = results.iter().map(|r| SavedTry {
         number: r.number, run: r.run, place: r.place, prompt: r.prompt.clone(), seed: r.seed, model: r.model, strength: r.strength,
-        guide: r.guide, guide_strength: r.guide_strength, reference: r.reference.as_ref().map(|x| x.name.clone()), detail: r.detail, remove: r.remove, live: r.live, extend: r.extend, file: r.file.clone(),
+        guide: r.guide, guide_strength: r.guide_strength, reference: r.reference.as_ref().map(|x| x.name.clone()), detail: r.detail, remove: r.remove, live: r.live, extend: r.extend, file: r.file.clone(), workflow: r.workflow.clone(),
     }).collect();
     write_list(&folder.join("tries.json"), &list, "answers").map_err(|e| format!("Could not keep the answers: {e}"))?;
     for entry in std::fs::read_dir(&folder).map_err(|e| e.to_string())?.flatten() {
@@ -756,7 +775,7 @@ fn keep(mut edit: EditState, result: FixResult) {
     layers.push(EditLayer {
         id: id.clone(), name: format!("{} {}{}", result.kind().label(), result.number, if words.is_empty() { String::new() } else { format!(": {words}") }), visible: true, opacity: 1.0, mask: false,
         locked: false, blend: String::new(),
-        recipe: Some(Recipe { prompt: result.prompt.clone(), model: result.model, strength: result.strength, guide: result.guide, guide_strength: result.guide_strength, reference: result.reference.is_some(), detail: result.detail, remove: result.remove, extend: result.extend, file: result.file.clone() }),
+        recipe: Some(Recipe { prompt: result.prompt.clone(), model: result.model, strength: result.strength, guide: result.guide, guide_strength: result.guide_strength, reference: result.reference.is_some(), detail: result.detail, remove: result.remove, extend: result.extend, file: result.file.clone(), workflow: result.workflow.clone() }),
     });
     if let Err(e) = write_layers(&target, &layers) {
         edit.status.set(Some((e, true)));
@@ -1156,7 +1175,7 @@ async fn answers(address: &str, run: &Run, ready: &Prepared, try_run: usize, wor
             number, run: try_run, place: ready.place, prompt: run.prompt.clone(), seed, src: src.to_string(), thumb: thumb.to_string(),
             sel: ready.sel.clone(), model, strength: run.strength * 100.0, guide: run.guide, guide_strength: run.guide_strength, reference: run.reference.clone(),
             detail: kind == Kind::Detail, remove: kind == Kind::Remove, live: kind.live().is_some(), extend: kind.extend(),
-            file: match model { Model::Krea => Some(run.file.clone()), Model::Mine => run.mine.as_ref().map(|w| w.id.clone()), _ => None },
+            file: (model == Model::Krea).then(|| run.file.clone()), workflow: run.mine.as_ref().map(|w| w.id.clone()),
         });
         if n == 0 { choose(edit, Some(number)); }
         *done += 1;
@@ -1341,6 +1360,23 @@ fn cancel_fix(ui: Ui, mut edit: EditState) {
     });
 }
 
+/// Pick the model a Try or a kept layer was made with, so Again and Redo
+/// run on it: its redraw file, its instruction model or the user's own
+/// workflow. Detail always redraws with the file; Remove uses the
+/// instruction model, so the model picked for Fix stays as it is.
+fn pick_model(mut edit: EditState, kind: Kind, model: Model, file: Option<String>, workflow: Option<String>) {
+    if let Some(file) = file { edit.file.set(file) }
+    if let Some(id) = workflow { edit.mine.set(id) }
+    match kind {
+        Kind::Detail => {}
+        Kind::Remove => edit.instruct.set(model),
+        _ => {
+            edit.model.set(model);
+            if matches!(model, Model::Ideogram | Model::Fibo) { edit.instruct.set(model) }
+        }
+    }
+}
+
 /// Make a kept result again with its prompt and selection, on the page as
 /// it is now: the layer itself is hidden first, so the model sees what is
 /// under it today, not what was under it then.
@@ -1363,19 +1399,17 @@ fn redo_layer(ui: Ui, mut edit: EditState, index: usize) {
     };
     change_layers(edit, |l| l[index].visible = false);
     edit.prompt.set(recipe.prompt);
-    edit.model.set(recipe.model);
-    if recipe.model != Model::Krea { edit.instruct.set(recipe.model) }
-    if let Some(file) = recipe.file.clone() { edit.file.set(file) }
+    let kind = Kind::of(recipe.detail, recipe.remove, None, recipe.extend);
+    pick_model(edit, kind, recipe.model, recipe.file.clone(), recipe.workflow.clone());
     edit.strength.set(recipe.strength);
     edit.guide.set(recipe.guide);
     edit.guide_strength.set(recipe.guide_strength);
     edit.reference.set(reference);
-    let (detail, remove, extend) = (recipe.detail, recipe.remove, recipe.extend);
     spawn(async move {
         let mut load = document::eval(r#"const src = await dioxus.recv(); await document.getElementById("comicEditLayer")?.editLoadSel(src, "replace"); dioxus.send(true);"#);
         let _ = load.send(data_url(&sel));
         let _ = load.recv::<bool>().await;
-        start_fix(ui, edit, Kind::of(detail, remove, None, extend));
+        start_fix(ui, edit, kind);
     });
 }
 
@@ -2180,13 +2214,12 @@ fn EditTry(edit: EditState) -> Element {
                 button { id: "editTryAgain", r#type: "button", class: "control-btn", disabled: busy || (edit.selection)().pixels == 0,
                     title: "More answers to the same prompt, on the selection as it is now",
                     onclick: {
-                        let (prompt, file) = (first.prompt.clone(), first.file.clone());
+                        let (prompt, file, workflow) = (first.prompt.clone(), first.file.clone(), first.workflow.clone());
                         let made_by = first.model;
                         move |_| {
                             let mut edit = edit;
                             edit.prompt.set(prompt.clone());
-                            if made_by != Model::Krea { edit.instruct.set(made_by) }
-                            if let Some(f) = file.clone() { edit.file.set(f) }
+                            pick_model(edit, kind, made_by, file.clone(), workflow.clone());
                             match kind {
                                 Kind::Live(place) => run_live(ui, edit, place),
                                 Kind::Extend(x) => { edit.extend.set(x); start_fix(ui, edit, kind) }
@@ -2486,6 +2519,16 @@ mod tests {
         assert!(super::write_list::<super::SavedSelection>(&path, &[], "kept selections").is_err());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "[{\"id\": \"sel-0001\", \"na");
         let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn an_old_recipe_keeps_its_workflow_apart_from_the_file() {
+        let mut r: super::Recipe = serde_json::from_str(r#"{"prompt": "a duck", "model": "mine", "strength": 100.0, "file": "18c0ffee"}"#).unwrap();
+        super::workflow_apart(r.model, &mut r.file, &mut r.workflow);
+        assert_eq!((r.file, r.workflow.as_deref()), (None, Some("18c0ffee")));
+        let mut k: super::Recipe = serde_json::from_str(r#"{"prompt": "a duck", "model": "krea", "strength": 100.0, "file": "krea2.safetensors"}"#).unwrap();
+        super::workflow_apart(k.model, &mut k.file, &mut k.workflow);
+        assert_eq!((k.file.as_deref(), k.workflow), (Some("krea2.safetensors"), None));
     }
 
     #[test]
