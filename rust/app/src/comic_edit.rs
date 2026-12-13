@@ -559,14 +559,29 @@ fn save_selection(mut edit: EditState, prompt: String) {
 }
 
 /// Put a kept selection back, combined by the mode (or by `mode`); done
-/// once the canvas has it.
-async fn load_selection(edit: EditState, id: &str, mode: Option<&str>) {
-    let Some(target) = edit.target.peek().clone() else { return };
-    if !id.starts_with("sel-") || !valid_layer_id(&id.replacen("sel-", "layer-", 1)) { return; }
-    let Ok(bytes) = std::fs::read(target.folder().join(format!("{id}.png"))) else { return };
-    let mut load = document::eval(r#"const [src, mode] = await dioxus.recv(); await document.getElementById("comicEditLayer")?.editLoadSel(src, mode); dioxus.send(true);"#);
+/// once the canvas has it, or why it could not be.
+async fn load_selection(edit: EditState, id: &str, mode: Option<&str>) -> Result<(), String> {
+    let Some(target) = edit.target.peek().clone() else { return Err("No take is open.".into()) };
+    let name = edit.selections.peek().iter().find(|s| s.id == id).map_or_else(|| "This kept selection".to_string(), |s| s.name.clone());
+    let missing = || format!("{name}'s picture is missing from the take's edit folder, so it cannot be selected again.");
+    if !id.starts_with("sel-") || !valid_layer_id(&id.replacen("sel-", "layer-", 1)) { return Err(missing()); }
+    let Ok(bytes) = std::fs::read(target.folder().join(format!("{id}.png"))) else { return Err(missing()) };
+    let mut load = document::eval(r#"
+        const [src, mode] = await dioxus.recv();
+        try { await document.getElementById("comicEditLayer").editLoadSel(src, mode); dioxus.send(true); } catch (e) { dioxus.send(false); }
+    "#);
     let _ = load.send((data_url(&bytes), mode));
-    let _ = load.recv::<bool>().await;
+    match load.recv::<bool>().await {
+        Ok(true) => Ok(()),
+        _ => Err(format!("{name} could not be put back on the page.")),
+    }
+}
+
+/// Put a kept selection back, saying so when it cannot be.
+fn reselect(mut edit: EditState, id: String, mode: Option<&'static str>) {
+    spawn(async move {
+        if let Err(why) = load_selection(edit, &id, mode).await { edit.status.set(Some((why, true))) }
+    });
 }
 
 fn forget_selection(mut edit: EditState, id: &str) {
@@ -595,30 +610,65 @@ fn set_region_words(mut edit: EditState, id: &str, prompt: String) {
 /// Regions: Fix each kept selection that has words, one after the other,
 /// each on the page as the one before left it, and keep each first answer
 /// as a layer. Any model in the list works, as for Fix.
+///
+/// The panel stays busy from the first area to the last, so Fix, Fix each
+/// and the rest wait; Cancel stops it, also between areas. It works on the
+/// take it started on: if another take is opened meanwhile, it stops.
 pub fn run_regions(ui: Ui, mut edit: EditState) {
-    if *edit.busy.peek() || edit.target.peek().is_none() { return }
+    if *edit.busy.peek() { return }
+    let Some(target) = edit.target.peek().clone() else { return };
     let list: Vec<SavedSelection> = edit.selections.peek().iter().filter(|s| !s.prompt.trim().is_empty()).cloned().collect();
     if list.is_empty() {
         edit.status.set(Some(("Give a kept selection some words first.".into(), true)));
         return;
     }
     let typed = edit.prompt.peek().clone();
+    edit.busy.set(true);
+    edit.cancel.set(false);
     spawn(async move {
         let started = std::time::Instant::now();
+        let total = list.len();
         let mut kept = 0;
+        // Why it stopped early, and whether that is a failure; None when it
+        // went through, or when the failed run has said why itself.
+        let mut stopped: Option<(String, bool)> = None;
+        let moved = |edit: EditState| edit.target.peek().as_ref() != Some(&target);
+        let changed_take = |kept: usize| (format!("Fix each stopped: another take was opened. {kept} of {total} done on the take it started on."), true);
         for s in &list {
-            load_selection(edit, &s.id, Some("replace")).await;
+            if *edit.cancel.peek() {
+                stopped = Some((format!("Cancelled after {kept} of {total}."), false));
+                break;
+            }
+            if moved(edit) { stopped = Some(changed_take(kept)); break }
+            if let Err(why) = load_selection(edit, &s.id, Some("replace")).await {
+                stopped = Some((why, true));
+                break;
+            }
             edit.prompt.set(s.prompt.clone());
-            let Some(n) = fix_now(ui, edit, Kind::Fix, true).await else { break };
-            let run = *edit.run_seq.peek();
-            let first = edit.results.peek().iter().find(|r| r.run == run).cloned();
-            match first { Some(r) if n > 0 => { keep(edit, r); kept += 1 } _ => break }
+            let run = match plan(edit, Kind::Fix, true) {
+                Ok(run) => run,
+                Err(why) => { stopped = Some((why, true)); break }
+            };
+            let answered = run_planned(ui, edit, &run).await;
+            if moved(edit) { stopped = Some(changed_take(kept)); break }
+            let try_run = *edit.run_seq.peek();
+            let first = edit.results.peek().iter().find(|r| r.run == try_run).cloned();
+            match (answered, first) {
+                (Some(n), Some(r)) if n > 0 => { keep(edit, r); kept += 1 }
+                (Some(0), _) => { stopped = Some((format!("Cancelled after {kept} of {total}."), false)); break }
+                // Failed: the run has said why.
+                _ => break,
+            }
         }
         edit.prompt.set(typed);
+        edit.cancel.set(false);
+        edit.busy.set(false);
         let failed = edit.status.peek().as_ref().is_some_and(|(_, f)| *f);
-        if !failed {
-            edit.status.set(Some((format!("{kept} of {} {} fixed in {} s, each kept as a layer.", list.len(),
-                if list.len() == 1 { "region" } else { "regions" }, started.elapsed().as_secs()), false)));
+        match stopped {
+            Some(message) => edit.status.set(Some(message)),
+            None if !failed && kept == total => edit.status.set(Some((format!("{kept} {} fixed in {} s, each kept as a layer.",
+                if total == 1 { "area" } else { "areas" }, started.elapsed().as_secs()), false))),
+            None => {}
         }
     });
 }
@@ -888,6 +938,8 @@ fn start_fix(ui: Ui, mut edit: EditState, kind: Kind) {
 
 /// One run's settings, read from the Fix panel as it starts.
 struct Run {
+    /// The take it works on; its answers belong to no other.
+    target: Target,
     kind: Kind,
     prompt: String,
     /// 0-1.
@@ -918,6 +970,7 @@ impl Run {
 /// panel as it is now; or why it cannot. `one` asks for a single answer
 /// whatever the dots say.
 fn plan(edit: EditState, kind: Kind, one: bool) -> Result<Run, String> {
+    let target = edit.target.peek().clone().ok_or("No take is open.")?;
     let prompt = edit.prompt.peek().trim().to_string();
     if prompt.is_empty() && kind == Kind::Fix {
         return Err("Say what the selected part should become.".into());
@@ -947,7 +1000,7 @@ fn plan(edit: EditState, kind: Kind, one: bool) -> Result<Run, String> {
     let mine = mine.filter(|_| model == Model::Mine);
     let reference = if model != Model::Krea && kind != Kind::Remove && mine.as_ref().is_none_or(|w| w.reference().is_some()) { edit.reference.peek().clone() } else { None };
     Ok(Run {
-        kind, prompt, strength, model, file, mine, guide, guide_strength: *edit.guide_strength.peek(), reference,
+        target, kind, prompt, strength, model, file, mine, guide, guide_strength: *edit.guide_strength.peek(), reference,
         answers: if one { 1 } else { answers },
     })
 }
@@ -965,10 +1018,21 @@ async fn fix_now(ui: Ui, mut edit: EditState, kind: Kind, one: bool) -> Option<u
     };
     edit.busy.set(true);
     edit.cancel.set(false);
+    let done = run_planned(ui, edit, &run).await;
+    // A Cancel is for this run only: SAM 3 (Object, By words) looks at the
+    // same flag, and would cancel itself until the next Fix.
+    edit.cancel.set(false);
+    edit.busy.set(false);
+    done
+}
+
+/// A planned run, with the panel already busy; how many answers came.
+async fn run_planned(ui: Ui, mut edit: EditState, run: &Run) -> Option<usize> {
+    let kind = run.kind;
     edit.status.set(Some(("Preparing the selection…".into(), false)));
     let address = ui.gen.peek().settings.address.clone();
     let started = std::time::Instant::now();
-    let outcome = fix(address, &run, edit).await;
+    let outcome = fix(address, run, edit).await;
     // One Live answer at a time: the newest replaces the others.
     if kind.live().is_some() && matches!(outcome, Ok(n) if n > 0) {
         let newest = *edit.run_seq.peek();
@@ -985,10 +1049,6 @@ async fn fix_now(ui: Ui, mut edit: EditState, kind: Kind, one: bool) -> Option<u
         }
         Err(why) => { edit.status.set(Some((why, true))); None }
     };
-    // A Cancel is for this run only: SAM 3 (Object, By words) looks at the
-    // same flag, and would cancel itself until the next Fix.
-    edit.cancel.set(false);
-    edit.busy.set(false);
     done
 }
 
@@ -1169,6 +1229,10 @@ async fn answers(address: &str, run: &Run, ready: &Prepared, try_run: usize, wor
         let (Some(src), Some(thumb)) = (pasted["layer"].as_str(), pasted["thumb"].as_str()) else {
             return Err(pasted["error"].as_str().unwrap_or("The answer could not be pasted back.").to_string());
         };
+        // Another take opened meanwhile has its own answers; this is not one.
+        if edit.target.peek().as_ref() != Some(&run.target) {
+            return Err("Another take was opened while this ran, so the answer was not kept.".into());
+        }
         let number = { let mut runs = edit.runs.write(); *runs += 1; *runs };
         let kind = run.kind;
         edit.results.write().push(FixResult {
@@ -1780,7 +1844,7 @@ pub fn EditOptions(edit: EditState) -> Element {
                     for sel in saved {
                         div { key: "{sel.id}", class: "comic-edit-saved", role: "menuitem",
                             button { r#type: "button", title: "Put this selection back (the mode says how it combines)",
-                                onclick: { let id = sel.id.clone(); move |_| { let id = id.clone(); spawn(async move { load_selection(edit, &id, None).await }); document::eval("document.querySelector('.comic-edit-menu')?.removeAttribute('open')"); } },
+                                onclick: { let id = sel.id.clone(); move |_| { let id = id.clone(); reselect(edit, id, None); document::eval("document.querySelector('.comic-edit-menu')?.removeAttribute('open')"); } },
                                 "{sel.name}" }
                             button { r#type: "button", class: "comic-icon-btn", title: "Forget this selection", aria_label: "Forget {sel.name}",
                                 onclick: { let id = sel.id.clone(); move |_| forget_selection(edit, &id) },
@@ -2140,7 +2204,7 @@ pub fn EditFix(edit: EditState) -> Element {
                 for (i, sel) in regions.iter().cloned().enumerate() {
                     div { key: "{sel.id}", class: "comic-edit-region",
                         button { r#type: "button", class: "control-btn", title: "{sel.name}: select this area again", aria_label: "Select {sel.name} again",
-                            onclick: { let id = sel.id.clone(); move |_| { let id = id.clone(); spawn(async move { load_selection(edit, &id, Some("replace")).await }); } },
+                            onclick: { let id = sel.id.clone(); move |_| { let id = id.clone(); reselect(edit, id, Some("replace")); } },
                             "{i + 1}" }
                         input { class: "comic-input", value: "{sel.prompt}", placeholder: "What this area should become",
                             aria_label: "Words for {sel.name}",
