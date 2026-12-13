@@ -8,7 +8,7 @@ There is no installer for 2.x yet; it runs from source. Install Rust from https:
 git clone https://github.com/Fablestarexpanse/PromptWaffle.git
 ```
 
-Double-click `launch.bat` in the PromptWaffle folder. The first run builds the app, which takes a few minutes. To update later, close PromptWaffle and double-click `update.bat`: it pulls the latest source and rebuilds. PromptWaffle never looks for a new version or installs one by itself.
+Double-click `launch.bat` in the PromptWaffle folder. The first run builds the app, which takes a few minutes; later runs rebuild only if the code in the folder changed. To update later, close PromptWaffle and double-click `update.bat`: it pulls the latest source and rebuilds. PromptWaffle never looks for a new version or installs one by itself.
 
 Your data is kept outside that folder: see [Data and Backup](Data-and-Backup).
 
