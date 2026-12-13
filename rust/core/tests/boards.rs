@@ -259,3 +259,21 @@ fn a_state_file_with_a_wrong_shape_counts_as_damaged() {
     let fresh = tempfile::tempdir().unwrap();
     assert!(pw_core::board::set_aside_damaged(fresh.path()).unwrap().is_empty());
 }
+
+#[test]
+fn deleting_a_folder_drops_its_boards_so_a_save_does_not_bring_it_back() {
+    let d = tempfile::tempdir().unwrap();
+    let d = d.path();
+    let board = |id: &str, name: &str| json!({"id": id, "name": name, "cards": [], "groups": [], "images": [], "tags": []});
+    write(d, "snippets/Work/Sub/Inside.json", &board("b-in", "Inside"));
+    write(d, "snippets/Workshop/Beside.json", &board("b-beside", "Beside"));
+    write(d, "snippets/Top.json", &board("b-top", "Top"));
+    let mut boards = load(d);
+    fs::remove_dir_all(d.join("snippets/Work")).unwrap();
+    assert_eq!(boards.remove_boards_under("Work"), 1);
+    assert!(boards.get("b-in").is_none());
+    assert!(boards.get("b-beside").is_some() && boards.get("b-top").is_some());
+    boards.save(d, "b-top", false).unwrap();
+    assert!(!d.join("snippets/Work").exists(), "the save wrote the deleted folder back");
+    assert!(d.join("snippets/Workshop/Beside.json").exists());
+}

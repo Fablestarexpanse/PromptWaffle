@@ -556,7 +556,20 @@ fn ConfirmModal(title: String, message: String, confirm: String, action: Pending
                 ui.write("Snippet deleted successfully", |s| s.delete_file(path));
             }
             Pending::DeleteFolder(path) => {
-                ui.write("Folder and all contents deleted", |s| s.delete_folder(path));
+                if ui.write("Folder and all contents deleted", |s| s.delete_folder(path)).is_some() {
+                    // Boards that were in it leave memory too: the next save
+                    // wrote them, and so the folder, back.
+                    let first = {
+                        let mut boards = ui.boards.write();
+                        (boards.remove_boards_under(path) > 0).then(|| boards.first_id())
+                    };
+                    if let Some(first) = first {
+                        if ui.boards.peek().get(&ui.active_board_id.peek()).is_none() {
+                            ui.active_board_id.set(first);
+                        }
+                        crate::board::save(ui);
+                    }
+                }
             }
             Pending::DeleteComicPage(delete) => delete.call(()),
             Pending::Run(run) => run.call(()),

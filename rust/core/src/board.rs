@@ -1197,6 +1197,29 @@ impl Boards {
         }
         Some(self.boards.remove(i))
     }
+
+    /// After folder `folder` (relative to snippets/) was deleted: every
+    /// board whose file was inside it leaves the list, so the next save
+    /// does not write the folder back. The default board stays, without a
+    /// file. Returns how many left.
+    pub fn remove_boards_under(&mut self, folder: &str) -> usize {
+        let prefix = format!("{}/", folder.replace('\\', "/").trim_matches('/'));
+        let inside = |b: &Map<String, Value>| {
+            b.get("filePath")
+                .and_then(Value::as_str)
+                .map(|p| p.replace('\\', "/"))
+                .is_some_and(|p| {
+                    let p = p.trim_start_matches('/');
+                    p.strip_prefix("snippets/").unwrap_or(p).starts_with(&prefix)
+                })
+        };
+        let before = self.boards.len();
+        self.boards.retain(|b| !inside(b) || b["name"] == "Default Board" || b["id"] == "board-default");
+        for b in self.boards.iter_mut().filter(|b| inside(b)) {
+            b.remove("filePath");
+        }
+        before - self.boards.len()
+    }
 }
 
 /// How far (px) a dragged card's left edge may be from another card's right
