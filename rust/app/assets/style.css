@@ -11035,3 +11035,20 @@ button.comic-page-entry:hover,
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* P6, P14: about six models show, the chosen one first, and every row is
+   the same height. */
+.llm-models {
+  max-height: 228px;
+}
+.llm-model.chosen {
+  order: -1;
+}
+.llm-use,
+.settings-dialog .generate-btn.llm-use,
+.llm-badge.llm-use {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  box-sizing: border-box;
+}
