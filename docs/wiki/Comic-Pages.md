@@ -124,7 +124,7 @@ The **×** beside a character removes them from the page. Characters deleted fro
 
 ## Panel text
 
-Under them, **Panels**: use the numbered buttons to select the panel you want, or click its box on the page. The selected button and the panel outline highlight together. Each box in **Frames** shows the start of its shot and how many lettering rows it has; in **Art** you can click a panel on the picture to open it. What a panel says is written in the **Lettering** tab, not here. **Prompt sent**, folded at the foot, shows the prompt for the page.
+Under them, **Panels**: use the numbered buttons to select the panel you want, or click its box on the page. The selected button and the panel outline highlight together. Each box in **Frames** shows the start of its shot and how many lettering rows it has; in **Art** you can click a panel on the picture to open it. What a panel says is written in the **Lettering** tab, not here. **Prompt sent**, folded at the foot, shows the prompt for the page, and you can rewrite it there: your words are kept with the page and **Generate page** sends them, until **Use the made prompt** goes back to the one made from the panels. In **Lettering** the same fold is **Lettering prompt sent**: what **Letter with model** sends, editable the same way.
 
 Use **Copy** or **Clear** next to a writing field to copy its exact contents or empty it. Clearing a lettering field keeps its row and styling available for replacement text.
 
@@ -177,7 +177,7 @@ Open **Lettering**, the tab after **Page**. Its right side lists **On this page*
 - **Move:** drag the piece. It can sit anywhere on the page, across a border or in a gutter.
 - **Resize:** click a piece to choose it. Drag a side grip to change the width, or drag a corner to change the width and height independently. The opposite side stays in place, and the text rewraps and fits the box as you drag. The tail keeps pointing at the same spot.
 - **Turn:** a piece with no tail (a sound effect, a caption) has a round grip under its box. Drag it to turn the piece; it settles level near 0 degrees.
-- **Quick style:** click a piece and the row above the page shows its **Font**, **Shape**, **Size** and **Type** (bold, italic). **More…** opens the rest of its Appearance in the Panel tab.
+- **Quick style:** click a piece and the row above the page shows its **Font**, **Shape**, **Size**, **Type** (bold, italic), an **Opacity** slider and a **Blend** mode (Multiply, Screen, Overlay and the rest), which mixes the piece with the art under it. Both show on the page at once and stay in **Draw as placed**. **More…** opens the rest of its Appearance in the Panel tab.
 - **Font:** in the **Panel** tab, open the piece's **Appearance** and pick a **Font**. **Comic Neue** and **Bangers** ship inside the app, so they look the same on any computer; the rest of the list are faces that come with Windows. **Auto** letters a piece in Comic Neue, or Bangers for a sound effect.
 - **Reword:** double-click it, or choose it and press **Edit words**.
 - **Remove:** choose it and press **Delete** on the bar or the Delete key. Ctrl+Z brings it back.
@@ -190,7 +190,7 @@ Open **Lettering** and pick an editable art take from the strip below the page. 
 
 Use **Aim tail** on a speech or thought row in **Lettering**, then click the actual speaker in the panel. This moves the tail tip while preserving the balloon position and reading order. Press Escape to cancel aiming.
 
-Open **Appearance** on a lettering row to set the shape, width and height as percentages of the panel, type size, alignment, type style, and text and fill colors. Use **Plain text** for titles, credits, or unboxed dialogue. Speech and thought tails can be straight, curved, dotted, or hidden. **Tail width** sets the width at the attachment. Leave a size field empty for automatic sizing. **Reset appearance** restores the defaults for that item.
+The chosen piece's **Appearance** is always open on the right, starting with **Opacity** and **Blend**; use it to set the shape, width and height as percentages of the panel, type size, alignment, type style, and text and fill colors. Use **Plain text** for titles, credits, or unboxed dialogue. Speech and thought tails can be straight, curved, dotted, or hidden. **Tail width** sets the width at the attachment. Leave a size field empty for automatic sizing. **Reset appearance** restores the defaults for that item.
 
 Choose a built-in style such as **Radio** or **Thought** and press **Apply**. Use **Save as style** to store the current appearance under a name for this comic. To style several items at once, check **Apply to matching rows on this page**. The match uses the selected row’s current lettering type and appearance. Applying a style keeps each row’s wording, speaker, and placement. Applied styles stay editable on each row.
 

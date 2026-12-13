@@ -282,12 +282,12 @@ pub fn LetteringAppearance(
         save.call(());
     };
     let sizes = [
-        ("font", "Type size (px)", style.font_size, 8, 180, true),
-        ("width", "Width (% of panel)", style.width, 2, 400, true),
-        ("height", "Height (% of panel)", style.height, 2, 400, true),
+        ("font", "Size (px)", style.font_size, 8, 180, true),
+        ("width", "Width (%)", style.width, 2, 400, true),
+        ("height", "Height (%)", style.height, 2, 400, true),
         (
             "tail_width",
-            "Tail width (px)",
+            "Tail width",
             style.tail_width,
             2,
             80,
@@ -295,7 +295,7 @@ pub fn LetteringAppearance(
         ),
         (
             "outline",
-            "Text outline (px)",
+            "Outline (px)",
             style.outline_width,
             0,
             24,
@@ -307,14 +307,14 @@ pub fn LetteringAppearance(
         ("shape", "Shape", style.shape.as_str(), SHAPE, true),
         (
             "align",
-            "Text alignment",
+            "Align",
             style.align.as_str(),
             alignment,
             true,
         ),
         (
             "treatment",
-            "Type style",
+            "Type",
             style.treatment.as_str(),
             TREATMENT,
             true,
@@ -338,10 +338,10 @@ pub fn LetteringAppearance(
         "#fffdf7"
     };
     let colors = [
-        ("ink", "Text color", style.ink.as_str(), automatic_ink, true),
+        ("ink", "Text", style.ink.as_str(), automatic_ink, true),
         (
             "fill",
-            "Fill color",
+            "Fill",
             style.fill.as_str(),
             automatic_fill,
             style.shape != "plain" && !(style.shape.is_empty() && kind == LetteringKind::Sfx),
@@ -355,8 +355,48 @@ pub fn LetteringAppearance(
         ),
     ];
     rsx! {
-        details { class: "comic-lettering-appearance",
-            summary { "Appearance" }
+        div { class: "comic-lettering-appearance",
+            div { class: "comic-appearance-head",
+                h4 { class: "comic-lettering-appearance-title", "Appearance" }
+                if style != LetteringStyle::default() {
+                    button {
+                        class: "control-btn comic-appearance-reset",
+                        aria_label: "Reset appearance of lettering {index + 1} in panel {number}",
+                        onclick: move |_| edit(&|style| *style = LetteringStyle::default()),
+                        "Reset"
+                    }
+                }
+            }
+            // How the piece sits on the art: first, as it is the most used.
+            div { class: "comic-appearance-mix",
+                label { class: "comic-edit-field comic-appearance-opacity",
+                    span { "Opacity" span { class: "comic-note", " {style.opacity.unwrap_or(100)}%" } }
+                    input {
+                        id: "comicLetterOpacity", r#type: "range", min: "0", max: "100", step: "1",
+                        value: "{style.opacity.unwrap_or(100)}",
+                        aria_label: "Panel {number}, lettering {index + 1} opacity",
+                        oninput: move |event: FormEvent| {
+                            let Ok(value) = event.value().parse::<u8>() else { return };
+                            edit(&|style| style.opacity = (value < 100).then_some(value.min(100)));
+                        },
+                    }
+                }
+                label { class: "comic-edit-field",
+                    span { "Blend" }
+                    select {
+                        id: "comicLetterBlend", class: "comic-select",
+                        aria_label: "Panel {number}, lettering {index + 1} blend",
+                        onchange: move |event: FormEvent| {
+                            let value = event.value();
+                            if !pw_core::comic::LETTERING_BLENDS.iter().any(|(key, _)| *key == value) { return }
+                            edit(&|style| style.blend.clone_from(&value));
+                        },
+                        for (value, text) in pw_core::comic::LETTERING_BLENDS {
+                            option { value: *value, selected: style.blend == *value, "{text}" }
+                        }
+                    }
+                }
+            }
             crate::comic_production::LetteringPresets {
                 page, panel, number, index, scope, custom: custom_styles, save
             }
@@ -437,14 +477,6 @@ pub fn LetteringAppearance(
                             }
                         }
                     }
-                }
-            }
-            if style != LetteringStyle::default() {
-                button {
-                    class: "control-btn",
-                    aria_label: "Reset appearance of lettering {index + 1} in panel {number}",
-                    onclick: move |_| edit(&|style| *style = LetteringStyle::default()),
-                    "Reset appearance"
                 }
             }
         }
@@ -552,6 +584,26 @@ pub fn LetteringQuick(mut page: Signal<Page>, chosen: Option<(usize, usize)>, sa
                 select { id: "letterQuickType", class: "comic-select",
                     onchange: move |e| { let v = e.value(); edit(&|s| s.treatment.clone_from(&v)) },
                     for (value, name) in TREATMENT.iter() { option { value: "{value}", selected: row.style.treatment == *value, "{name}" } }
+                }
+            }
+            label { class: "comic-letter-quick-opacity", title: "How much of the piece shows",
+                "Opacity"
+                input { id: "letterQuickOpacity", r#type: "range", min: "0", max: "100", step: "1",
+                    value: "{row.style.opacity.unwrap_or(100)}",
+                    oninput: move |e| {
+                        let Ok(v) = e.value().parse::<u8>() else { return };
+                        edit(&|s| s.opacity = (v < 100).then_some(v.min(100)))
+                    },
+                }
+                span { class: "comic-note", "{row.style.opacity.unwrap_or(100)}%" }
+            }
+            label { "Blend"
+                select { id: "letterQuickBlend", class: "comic-select", title: "How the piece mixes with the art under it",
+                    onchange: move |e| {
+                        let v = e.value();
+                        if pw_core::comic::LETTERING_BLENDS.iter().any(|(key, _)| *key == v) { edit(&|s| s.blend.clone_from(&v)) }
+                    },
+                    for (value, name) in pw_core::comic::LETTERING_BLENDS.iter() { option { value: "{value}", selected: row.style.blend == *value, "{name}" } }
                 }
             }
             button { id: "letterQuickMore", class: "control-btn", title: "Colours, outline, tail and the rest, in the Panel tab", onclick: move |_| more.call(()), "More…" }

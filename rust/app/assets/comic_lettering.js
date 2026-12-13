@@ -74,6 +74,7 @@ function fitComicLabel(ctx, row, style, width, height, scale, size, fixedWidth, 
     fill: /^#[0-9a-f]{6}$/i.test(style.fill) ? style.fill : (row.kind === "caption" ? "#fff0ca" : "#fffdf7"),
     outline,
     outlineColor: /^#[0-9a-f]{6}$/i.test(style.outline_color) ? style.outline_color : "#231e22",
+opacity: style.opacity, blend: style.blend,
     w: fixedWidth ? width : (measure + 2 * padding) / inset,
     h: fixedHeight ? height : (lines.length * lineHeight + 2 * padding) / vInset };
 }
@@ -336,7 +337,28 @@ function paintComicTail(ctx, label, base, scale, coverSeam) {
   if (!coverSeam) ctx.stroke();
 }
 
+const COMIC_BLENDS = ["multiply", "screen", "overlay", "darken", "lighten", "color-dodge",
+  "color-burn", "hard-light", "soft-light", "difference", "luminosity"];
+
+// A piece with an opacity or a blend mode is painted whole on its own sheet
+// first, then laid on the page: its fill, outline and words show through
+// as one, not each over the other.
 function paintComicLabel(ctx, label, scale) {
+  const opacity = Number.isInteger(label.opacity) ? comicClamp(label.opacity, 0, 100) / 100 : 1;
+  const blend = COMIC_BLENDS.includes(label.blend) ? label.blend : "";
+  if (opacity >= 1 && !blend) return paintComicLabelOn(ctx, label, scale);
+  const sheet = document.createElement("canvas");
+  sheet.width = ctx.canvas.width;
+  sheet.height = ctx.canvas.height;
+  paintComicLabelOn(sheet.getContext("2d"), label, scale);
+  ctx.save();
+  ctx.globalAlpha = opacity;
+  if (blend) ctx.globalCompositeOperation = blend;
+  ctx.drawImage(sheet, 0, 0);
+  ctx.restore();
+}
+
+function paintComicLabelOn(ctx, label, scale) {
   const { x, y, w, h, shape, tip, padding, font, lines, lineHeight, align, ink, fill, inset, outline, outlineColor } = label;
   ctx.save();
   if (label.rotation) {
@@ -381,7 +403,8 @@ function paintComicLettering(canvas, plan, width, height, image) {
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext("2d");
-  if (image) ctx.drawImage(image, 0, 0);
+  // The art goes under the lettering, and again on each redraw (a drag).
+  canvas.comicArt = image;
   const scale = Math.sqrt(width * height / (1024 * 1536));
   const xf = width / plan.width;
   const yf = height / plan.height;
@@ -398,6 +421,7 @@ function paintComicLettering(canvas, plan, width, height, image) {
 }
 
 function drawComicPanels(ctx, panels, scale) {
+  if (ctx.canvas.comicArt) ctx.drawImage(ctx.canvas.comicArt, 0, 0, ctx.canvas.width, ctx.canvas.height);
   for (const panel of panels) {
     ctx.save();
     ctx.beginPath();
@@ -455,7 +479,10 @@ async function previewComicLettering(layer, plan) {
     const width = image.naturalWidth, height = image.naturalHeight;
     const canvas = document.createElement("canvas");
     canvas.setAttribute("aria-hidden", "true");
-    const panels = paintComicLettering(canvas, plan, width, height);
+    // A piece blended with the art needs the art under it on this sheet
+    // too; otherwise the sheet stays clear over the picture.
+    const blended = plan.panels.some(p => p.rows.some(row => COMIC_BLENDS.includes(row.style?.blend)));
+    const panels = paintComicLettering(canvas, plan, width, height, blended ? image : null);
     const focused = layer.querySelector(".comic-proof-handle:focus")?.dataset.control;
     layer.querySelectorAll("canvas,.comic-proof-handle,.comic-letter-ui").forEach(node => node.remove());
     layer.prepend(canvas);

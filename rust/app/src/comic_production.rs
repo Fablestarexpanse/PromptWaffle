@@ -441,8 +441,8 @@ pub fn LetteringPresets(
             label { class: "comic-preset-match",
                 input { r#type: "checkbox", checked: matching(),
                     onchange: move |event| matching.set(event.checked()),
-                    title: "Match the original lettering type and appearance" }
-                "Apply to matching rows on this page"
+                    title: "Apply to every row on this page of the same type and look" }
+                "All matching"
             }
             div { class: "comic-row",
                 button { class: "control-btn", aria_expanded: "{saving()}",

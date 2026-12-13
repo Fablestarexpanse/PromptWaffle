@@ -88,6 +88,14 @@ pub struct Page {
     /// A proofing note to oneself. It is never drawn or exported.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub note: String,
+    /// The prompt Letter with model sends, as the user wrote it. Empty
+    /// sends the one made from the page's lettering.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub lettering_prompt: String,
+    /// The prompt Generate page sends, as the user wrote it. Empty sends
+    /// the one made from the panels.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub art_prompt: String,
     /// The title of the chapter that starts on this page; empty when none
     /// does. It moves with the page.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -148,7 +156,30 @@ pub struct LetteringStyle {
     pub tail_width: Option<u16>,
     pub outline_width: Option<u16>,
     pub outline_color: String,
+    /// How much of the piece shows, in percent; None is all of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opacity: Option<u8>,
+    /// How the piece mixes with the art under it, as a canvas blend mode
+    /// ("multiply", "screen"…); empty is normal.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub blend: String,
 }
+
+/// The blend modes a lettering piece can take, as (canvas name, label).
+pub const LETTERING_BLENDS: &[(&str, &str)] = &[
+    ("", "Normal"),
+    ("multiply", "Multiply"),
+    ("screen", "Screen"),
+    ("overlay", "Overlay"),
+    ("darken", "Darken"),
+    ("lighten", "Lighten"),
+    ("color-dodge", "Color dodge"),
+    ("color-burn", "Color burn"),
+    ("hard-light", "Hard light"),
+    ("soft-light", "Soft light"),
+    ("difference", "Difference"),
+    ("luminosity", "Luminosity"),
+];
 
 impl LetteringStyle {
     fn is_auto(&self) -> bool {
@@ -433,6 +464,8 @@ impl Page {
             preferred_render: None,
             approval: None,
             note: String::new(),
+            lettering_prompt: String::new(),
+            art_prompt: String::new(),
             chapter: String::new(),
         }
     }
@@ -628,7 +661,18 @@ impl Page {
         self.prose_prompt(Output::Full, style, people)
     }
 
+    /// The prompt the page's art is made with: the user's own words when
+    /// they wrote some (for art, not lettering), else the made one.
     pub fn prompt(&self, output: Output, style: &str, people: &[Character]) -> Result<String, String> {
+        let own = self.art_prompt.trim();
+        if !own.is_empty() && !matches!(output, Output::LetteringOverlay | Output::LetteringEdit) {
+            return Ok(own.to_string());
+        }
+        self.made_prompt(output, style, people)
+    }
+
+    /// The prompt made from the page's panels, cast and style.
+    pub fn made_prompt(&self, output: Output, style: &str, people: &[Character]) -> Result<String, String> {
         match output {
             Output::Moss => self.moss_prompt(style, people),
             Output::LetteringOverlay => Ok(self.prose_prompt(Output::LetteringEdit, "", &[])),
