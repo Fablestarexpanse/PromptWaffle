@@ -926,6 +926,140 @@ fn ComicHeader(
     }
 }
 
+/// The page's renders under the canvas: Prefer, Compare and Delete for the
+/// one shown, and every take to pick from.
+#[component]
+fn ComicRenderStrip(
+    store: PageStore,
+    renders: Memo<Vec<comic::Render>>,
+    project: Signal<String>,
+    page_id: Memo<String>,
+    chosen_id: Option<String>,
+    show_render: bool,
+    comparing: bool,
+    has_compared: bool,
+) -> Element {
+    let PageStore { mut ui, scope, mut page, mut compare, mut lettering_preview, mut full_size, mut render_choice, mut render_view, mut proof_row, mut rail_version, .. } = store;
+    let save_page = move || store.save_page();
+    let history = renders.read();
+    let chosen = chosen_id.as_ref().and_then(|id| history.iter().find(|render| &render.id == id));
+    let compared = has_compared.then_some(());
+    rsx! {
+        div { class: "comic-renders", aria_label: "Page renders",
+            // The heading and buttons keep their room; only the takes scroll.
+            div { class: "comic-renders-tools",
+            h3 { "Renders" }
+            if let Some(chosen) = chosen.filter(|_| show_render && !lettering_preview()) {
+              {
+                let id = chosen.id.clone();
+                let preferred = page.read().preferred_render.as_ref() == Some(&id);
+                rsx! {
+                button {
+                    id: "comicPreferRender", class: "control-btn",
+                    aria_pressed: "{preferred}",
+                    title: "Use this render when reopening and exporting the page",
+                    onclick: move |_| {
+                        let mark = if page.peek().preferred_render.as_ref() == Some(&id) { None } else { Some(id.clone()) };
+                        page.write().preferred_render = mark;
+                        save_page();
+                        rail_version.with_mut(|version| *version = version.wrapping_add(1));
+                    },
+                    if preferred { "Preferred" } else { "Prefer render" }
+                }
+                button {
+                    id: "comicCompareRender", class: "control-btn",
+                    aria_pressed: "{comparing}",
+                    disabled: history.len() < 2,
+                    title: if comparing { "Stop comparing" } else { "Hold this render on the left, then pick another to see beside it" },
+                    onclick: {
+                        let id = chosen.id.clone();
+                        move |_| {
+                            let next = if compare.peek().is_some() { None } else { Some(id.clone()) };
+                            compare.set(next);
+                            lettering_preview.set(false);
+                            full_size.set(false);
+                        }
+                    },
+                    if comparing { "Comparing" } else { "Compare" }
+                }
+                button {
+                    id: "comicDeleteRender", class: "control-btn comic-icon-btn",
+                    title: "Delete this render", aria_label: "Delete this render",
+                    onclick: {
+                        let id = chosen.id.clone();
+                        move |_| {
+                            let id = id.clone();
+                            ui.modal.set(Modal::Confirm {
+                                title: "Delete render".into(),
+                                message: "Delete this render of the page? It goes to the comic's trash (Comic ▸ Trash).".into(),
+                                confirm: "Delete render".into(),
+                                action: Pending::DeleteComicPage(EventHandler::new(move |_| {
+                                    let result = comic::delete_render(&scope.peek(), page.peek().id(), &id);
+                                    if let Err(error) = result {
+                                        return ui.toast("error", format!("The render was not deleted: {}", plain(&error)));
+                                    }
+                                    if page.peek().preferred_render.as_ref() == Some(&id) {
+                                        page.write().preferred_render = None;
+                                        save_page();
+                                    }
+                                    render_choice.set(None);
+                                    compare.set(None);
+                                    lettering_preview.set(false);
+                                    rail_version.with_mut(|version| *version = version.wrapping_add(1));
+                                })),
+                            });
+                        }
+                    },
+                    Icon { name: "trash-2" }
+                }
+                }
+              }
+            }
+            }
+            div { class: "comic-render-takes",
+            if history.is_empty() {
+                span { class: "comic-note quiet", "No renders yet" }
+            }
+            if comparing && compared.is_none() {
+                span { class: "comic-note", "Pick another render to see beside it" }
+            }
+            for (index, render) in history.iter().enumerate() {
+                {
+                    let id = render.id.clone();
+                    let src = render_url(&project.peek(), &page_id.read(), &id);
+                    let label = take_label(render, history.len() - index);
+                    let preferred = page.read().preferred_render.as_ref() == Some(&id);
+                    let workflow = render.workflow.as_deref().unwrap_or("Workflow not recorded");
+                    let active = show_render && chosen.is_some_and(|r| r.id == id);
+                    rsx! {
+                        button {
+                            key: "{id}",
+                            class: "comic-render-take",
+                            aria_pressed: "{active}",
+                            title: "{label}, seed {render.seed}, {workflow}",
+                            onclick: move |_| {
+                                render_choice.set(Some(id.clone()));
+                                render_view.set(Some(true));
+                                proof_row.set(None);
+                            },
+                            img { src: "{src}", alt: "", loading: "lazy" }
+                            span {
+                                strong { "{label}" }
+                                if preferred { small { class: "comic-render-seed", "Preferred" } }
+                                // An imported picture, and lettering drawn on one, has no seed.
+                                if render.seed != 0 {
+                                    small { class: "comic-render-seed", "Seed {render.seed}" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            }
+        }
+    }
+}
+
 #[component]
 fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let mut ui = use_context::<Ui>();
@@ -1672,117 +1806,9 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                     }
                     }
                 }
-                div { class: "comic-renders", aria_label: "Page renders",
-                    // The heading and buttons keep their room; only the takes scroll.
-                    div { class: "comic-renders-tools",
-                    h3 { "Renders" }
-                    if let Some(chosen) = chosen.filter(|_| show_render && !lettering_preview()) {
-                      {
-                        let id = chosen.id.clone();
-                        let preferred = page.read().preferred_render.as_ref() == Some(&id);
-                        rsx! {
-                        button {
-                            id: "comicPreferRender", class: "control-btn",
-                            aria_pressed: "{preferred}",
-                            title: "Use this render when reopening and exporting the page",
-                            onclick: move |_| {
-                                let mark = if page.peek().preferred_render.as_ref() == Some(&id) { None } else { Some(id.clone()) };
-                                page.write().preferred_render = mark;
-                                save_page();
-                                rail_version.with_mut(|version| *version = version.wrapping_add(1));
-                            },
-                            if preferred { "Preferred" } else { "Prefer render" }
-                        }
-                        button {
-                            id: "comicCompareRender", class: "control-btn",
-                            aria_pressed: "{comparing}",
-                            disabled: history.len() < 2,
-                            title: if comparing { "Stop comparing" } else { "Hold this render on the left, then pick another to see beside it" },
-                            onclick: {
-                                let id = chosen.id.clone();
-                                move |_| {
-                                    let next = if compare.peek().is_some() { None } else { Some(id.clone()) };
-                                    compare.set(next);
-                                    lettering_preview.set(false);
-                                    full_size.set(false);
-                                }
-                            },
-                            if comparing { "Comparing" } else { "Compare" }
-                        }
-                        button {
-                            id: "comicDeleteRender", class: "control-btn comic-icon-btn",
-                            title: "Delete this render", aria_label: "Delete this render",
-                            onclick: {
-                                let id = chosen.id.clone();
-                                move |_| {
-                                    let id = id.clone();
-                                    ui.modal.set(Modal::Confirm {
-                                        title: "Delete render".into(),
-                                        message: "Delete this render of the page? It goes to the comic's trash (Comic ▸ Trash).".into(),
-                                        confirm: "Delete render".into(),
-                                        action: Pending::DeleteComicPage(EventHandler::new(move |_| {
-                                            let result = comic::delete_render(&scope.peek(), page.peek().id(), &id);
-                                            if let Err(error) = result {
-                                                return ui.toast("error", format!("The render was not deleted: {}", plain(&error)));
-                                            }
-                                            if page.peek().preferred_render.as_ref() == Some(&id) {
-                                                page.write().preferred_render = None;
-                                                save_page();
-                                            }
-                                            render_choice.set(None);
-                                            compare.set(None);
-                                            lettering_preview.set(false);
-                                            rail_version.with_mut(|version| *version = version.wrapping_add(1));
-                                        })),
-                                    });
-                                }
-                            },
-                            Icon { name: "trash-2" }
-                        }
-                        }
-                      }
-                    }
-                    }
-                    div { class: "comic-render-takes",
-                    if history.is_empty() {
-                        span { class: "comic-note quiet", "No renders yet" }
-                    }
-                    if comparing && compared.is_none() {
-                        span { class: "comic-note", "Pick another render to see beside it" }
-                    }
-                    for (index, render) in history.iter().enumerate() {
-                        {
-                            let id = render.id.clone();
-                            let src = render_url(&project.peek(), &page_id.read(), &id);
-                            let label = take_label(render, history.len() - index);
-                            let preferred = page.read().preferred_render.as_ref() == Some(&id);
-                            let workflow = render.workflow.as_deref().unwrap_or("Workflow not recorded");
-                            let active = show_render && chosen.is_some_and(|r| r.id == id);
-                            rsx! {
-                                button {
-                                    key: "{id}",
-                                    class: "comic-render-take",
-                                    aria_pressed: "{active}",
-                                    title: "{label}, seed {render.seed}, {workflow}",
-                                    onclick: move |_| {
-                                        render_choice.set(Some(id.clone()));
-                                        render_view.set(Some(true));
-                                        proof_row.set(None);
-                                    },
-                                    img { src: "{src}", alt: "", loading: "lazy" }
-                                    span {
-                                        strong { "{label}" }
-                                        if preferred { small { class: "comic-render-seed", "Preferred" } }
-                                        // An imported picture, and lettering drawn on one, has no seed.
-                                        if render.seed != 0 {
-                                            small { class: "comic-render-seed", "Seed {render.seed}" }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    }
+                ComicRenderStrip {
+                    store, renders, project, page_id, chosen_id: chosen.map(|render| render.id.clone()),
+                    show_render, comparing, has_compared: compared.is_some(),
                 }
             }
             aside { class: "comic-inspector", aria_label: "Comic inspector",
