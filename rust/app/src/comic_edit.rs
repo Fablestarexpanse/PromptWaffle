@@ -667,7 +667,7 @@ pub fn run_regions(ui: Ui, mut edit: EditState) {
     let typed = edit.prompt.peek().clone();
     edit.busy.set(true);
     edit.cancel.set(false);
-    spawn(async move {
+    spawn_run(edit, async move {
         let started = std::time::Instant::now();
         let total = list.len();
         let mut kept = 0;
@@ -983,11 +983,21 @@ pub fn run_detail(ui: Ui, edit: EditState) {
     start_fix(ui, edit, Kind::Detail)
 }
 
+/// Start a run that holds the panel busy. It belongs to the component that
+/// keeps the Edit state, not to the Fix or Layers panel it was started
+/// from: those go when the user leaves the Edit tab, and their tasks with
+/// them, which left `busy` set for good (Edit stuck until a restart), the
+/// area words of Fix each in the prompt box, and a Redo's layer hidden.
+/// The run and the state it must clear now live and die together.
+fn spawn_run(edit: EditState, run: impl std::future::Future<Output = ()> + 'static) {
+    dioxus::core::Runtime::current().spawn(edit.busy.origin_scope(), run);
+}
+
 fn start_fix(ui: Ui, edit: EditState, kind: Kind) {
     if *edit.busy.peek() || edit.target.peek().is_none() {
         return;
     }
-    spawn(async move {
+    spawn_run(edit, async move {
         fix_now(ui, edit, kind, false).await;
         live_waiting(ui, edit);
     });
@@ -1282,8 +1292,11 @@ async fn answers(address: &str, run: &Run, ready: &Prepared, try_run: usize, wor
         let bytes = run_graph(address, graph, edit).await?;
         let mut paste = document::eval(r#"
             const [job, src, mode] = await dioxus.recv();
-            try { dioxus.send(await document.getElementById("comicEditLayer").editPaste(job, src, mode)); }
-            catch (e) { dioxus.send({error: e.message || String(e)}); }
+            try {
+                const layer = document.getElementById("comicEditLayer");
+                if (!layer) throw new Error("The Edit tab was closed while this ran, so the answer was not put on the page.");
+                dioxus.send(await layer.editPaste(job, src, mode));
+            } catch (e) { dioxus.send({error: e.message || String(e)}); }
         "#);
         let _ = paste.send((&ready.job, data_url(&bytes), if selection_only { "selection" } else { "changed" }));
         let pasted: Value = paste.recv().await.map_err(|e| e.to_string())?;
@@ -1586,18 +1599,35 @@ fn redo_layer(ui: Ui, mut edit: EditState, index: usize) {
     edit.busy.set(true);
     edit.cancel.set(false);
     show(edit, false);
-    spawn(async move {
+    spawn_run(edit, async move {
         let mut load = document::eval(r#"const src = await dioxus.recv(); await document.getElementById("comicEditLayer")?.editLoadSel(src, "replace"); dioxus.send(true);"#);
         let _ = load.send(data_url(&sel));
         let _ = load.recv::<bool>().await;
         let answered = run_planned(ui, edit, &run).await;
-        if !matches!(answered, Some(n) if n > 0) && edit.target.peek().as_ref() == Some(&run.target) {
-            show(edit, true);
+        if !matches!(answered, Some(n) if n > 0) {
+            if edit.target.peek().as_ref() == Some(&run.target) {
+                show(edit, true);
+            } else if let Err(why) = show_on_disk(&run.target, &layer.id) {
+                // Another take is open now: its own list is not touched.
+                let mut edit = edit;
+                edit.status.set(Some((format!("{} stays hidden on the take it was redone on: {why}", layer.name), true)));
+            }
         }
         edit.cancel.set(false);
         edit.busy.set(false);
         live_waiting(ui, edit);
     });
+}
+
+/// Show a layer again in a take's saved list when that take is no longer
+/// the one open (a Redo that ended after another take was opened). The
+/// list is read as saved, not filtered, so nothing else in it changes.
+fn show_on_disk(target: &Target, id: &str) -> Result<(), String> {
+    let path = target.folder().join("layers.json");
+    let mut layers: Vec<EditLayer> = read_list(&path)?;
+    let Some(layer) = layers.iter_mut().find(|l| l.id == id) else { return Ok(()) };
+    layer.visible = true;
+    write_list(&path, &layers, "layers")
 }
 
 /// Queue a graph in ComfyUI, wait for it, and fetch the first picture it
@@ -2526,10 +2556,11 @@ fn make_take(ui: Ui, mut edit: EditState) {
         return;
     }
     edit.busy.set(true);
-    spawn(async move {
-        let mut flatten = document::eval(r#"dioxus.send(document.getElementById("comicEditLayer").editFlatten());"#);
+    spawn_run(edit, async move {
+        // Always answers, also when Edit was left meanwhile, so busy is cleared.
+        let mut flatten = document::eval(r#"let p = null; try { p = document.getElementById("comicEditLayer").editFlatten(); } catch (e) {} dioxus.send(p);"#);
         let saved = async {
-            let picture: String = flatten.recv().await.map_err(|e| e.to_string())?;
+            let picture = flatten.recv::<Option<String>>().await.ok().flatten().unwrap_or_default();
             let bytes = from_data_url(&picture).ok_or("The page could not be read from the screen. Try again.")?;
             let source = pw_core::comic::renders(&target.data, &target.page).into_iter().find(|r| r.id == target.render)
                 .ok_or("The take being edited is gone.")?;
