@@ -343,33 +343,47 @@ fn valid_sel_id(id: &str) -> bool {
     id.starts_with("sel-") && valid_layer_id(&id.replacen("sel-", "layer-", 1))
 }
 
-/// The take's layers, bottom first. A layer whose picture is missing is left out.
-fn read_layers(target: &Target) -> Vec<EditLayer> {
+/// The take's layers, bottom first. A layer whose picture is missing is
+/// left out. A damaged list is an error naming the file.
+fn read_layers(target: &Target) -> Result<Vec<EditLayer>, String> {
     let folder = target.folder();
-    let listed: Vec<EditLayer> = std::fs::read_to_string(folder.join("layers.json")).ok()
-        .and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
-    listed.into_iter()
+    let listed: Vec<EditLayer> = read_list(&folder.join("layers.json"))?;
+    Ok(listed.into_iter()
         .filter(|layer| valid_layer_id(&layer.id) && folder.join(format!("{}.png", layer.id)).is_file())
         .map(|mut layer| {
             if let Some(r) = layer.recipe.as_mut() { workflow_apart(r.model, &mut r.file, &mut r.workflow) }
             EditLayer { opacity: layer.opacity.clamp(0.0, 1.0), ..layer }
         })
-        .collect()
+        .collect())
 }
 
 fn write_layers(target: &Target, layers: &[EditLayer]) -> Result<(), String> {
     write_list(&target.folder().join("layers.json"), layers, "layers").map_err(|e| format!("Could not save the layers: {e}"))
 }
 
+/// Read one of Edit's lists. Only a missing file is no list; an empty one
+/// (a save cut off before it wrote anything) is an empty list. Anything
+/// else that cannot be read is an error naming the file.
+fn read_list<T: serde::de::DeserializeOwned>(path: &std::path::Path) -> Result<Vec<T>, String> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(format!("{} could not be read ({e})", path.display())),
+    };
+    if bytes.trim_ascii().is_empty() {
+        return Ok(Vec::new());
+    }
+    serde_json::from_slice(&bytes).map_err(|_| format!("{} is damaged", path.display()))
+}
+
 /// Write one of Edit's lists the safe way: to a new file, then renamed over
 /// the old one, so a crash never leaves half a list. A list on disk that
 /// cannot be read is not written over: it read as empty, and saving now
-/// would wipe what it held.
+/// would wipe what it held. Read as bytes, so a list cut off inside a
+/// letter like "é" counts as damaged, not as missing.
 fn write_list<T: Serialize + serde::de::DeserializeOwned>(path: &std::path::Path, list: &[T], what: &str) -> Result<(), String> {
-    if let Ok(text) = std::fs::read_to_string(path) {
-        if serde_json::from_str::<Vec<T>>(&text).is_err() {
-            return Err(format!("the list of {what} for this take is damaged, so it was not saved over. Move {} out of the take's edit folder to start a new list.", path.display()));
-        }
+    if read_list::<T>(path).is_err() {
+        return Err(format!("the list of {what} for this take is damaged or cannot be read, so it was not saved over. Move {} out of the take's edit folder to start a new list.", path.display()));
     }
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
@@ -486,13 +500,13 @@ struct SavedTry {
     workflow: Option<String>,
 }
 
-/// The take's unkept answers, oldest first. One whose picture is missing is left out.
-fn read_tries(target: &Target) -> Vec<FixResult> {
+/// The take's unkept answers, oldest first. One whose picture is missing is
+/// left out. A damaged list is an error naming the file.
+fn read_tries(target: &Target) -> Result<Vec<FixResult>, String> {
     let folder = target.folder().join("tries");
-    let listed: Vec<SavedTry> = std::fs::read_to_string(folder.join("tries.json")).ok()
-        .and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+    let listed: Vec<SavedTry> = read_list(&folder.join("tries.json"))?;
     let png = |name: String| std::fs::read(folder.join(name)).ok().map(|b| data_url(&b));
-    listed.into_iter().filter_map(|mut t| {
+    Ok(listed.into_iter().filter_map(|mut t| {
         let n = t.number;
         workflow_apart(t.model, &mut t.file, &mut t.workflow);
         Some(FixResult {
@@ -501,7 +515,7 @@ fn read_tries(target: &Target) -> Vec<FixResult> {
             number: n, run: t.run, place: t.place, prompt: t.prompt, seed: t.seed, model: t.model, strength: t.strength,
             guide: t.guide, guide_strength: t.guide_strength, detail: t.detail, remove: t.remove, live: t.live, extend: t.extend, file: t.file, workflow: t.workflow,
         })
-    }).collect()
+    }).collect())
 }
 
 /// Numbers each save of the unkept answers in the order it was asked for.
@@ -552,9 +566,8 @@ fn write_tries(target: &Target, results: &[FixResult], asked: u64) -> Result<(),
     Ok(())
 }
 
-fn read_selections(target: &Target) -> Vec<SavedSelection> {
-    std::fs::read_to_string(target.folder().join("selections.json")).ok()
-        .and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+fn read_selections(target: &Target) -> Result<Vec<SavedSelection>, String> {
+    read_list(&target.folder().join("selections.json"))
 }
 
 fn write_selections(target: &Target, list: &[SavedSelection]) -> Result<(), String> {
@@ -1784,8 +1797,18 @@ pub fn EditCanvas(plan: ReadSignal<EditPlan>, edit: EditState, target: Target) -
     // A new take: its own layers and its own unkept answers.
     use_hook(move || {
         let mut edit = edit;
-        let layers = read_layers(&target);
-        let tries = read_tries(&target);
+        // A damaged list shows as empty and is not saved over; say so now,
+        // not at the first save.
+        fn or_empty<T>(read: Result<Vec<T>, String>, damaged: &mut Vec<String>) -> Vec<T> {
+            read.unwrap_or_else(|why| { damaged.push(why); Vec::new() })
+        }
+        let mut damaged = Vec::new();
+        let layers = or_empty(read_layers(&target), &mut damaged);
+        let tries = or_empty(read_tries(&target), &mut damaged);
+        let selections = or_empty(read_selections(&target), &mut damaged);
+        if !damaged.is_empty() {
+            edit.status.set(Some((format!("Part of this take's Edit work could not be read, so it shows as empty and will not be saved over: {}. Move that file out of the take's edit folder to start afresh.", damaged.join("; ")), true)));
+        }
         // Numbered on from the take's kept and unkept answers, so names do not repeat.
         let kept = layers.iter().filter_map(|l| {
             let rest = ["Fix ", "Detail ", "Remove ", "Live ", "Extend "].iter().find_map(|p| l.name.strip_prefix(p))?;
@@ -1796,7 +1819,7 @@ pub fn EditCanvas(plan: ReadSignal<EditPlan>, edit: EditState, target: Target) -
         edit.results.set(tries);
         edit.chosen.set(None);
         edit.layers.set(layers);
-        edit.selections.set(read_selections(&target));
+        edit.selections.set(selections);
         edit.target.set(Some(target));
         edit.active.set(None);
     });
@@ -2718,6 +2741,15 @@ mod tests {
         std::fs::write(&path, "[{\"id\": \"sel-0001\", \"na").unwrap();
         assert!(super::write_list::<super::SavedSelection>(&path, &[], "kept selections").is_err());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "[{\"id\": \"sel-0001\", \"na");
+        assert!(super::read_list::<super::SavedSelection>(&path).err().unwrap().contains("selections.json"));
+        // Cut off inside "é": not text at all, but still a damaged list, not a missing one.
+        std::fs::write(&path, b"[{\"id\": \"sel-0001\", \"name\": \"Caf\xC3").unwrap();
+        assert!(super::write_list::<super::SavedSelection>(&path, &[], "kept selections").is_err());
+        // An empty file held nothing: it may be written over.
+        std::fs::write(&path, b"").unwrap();
+        assert!(super::read_list::<super::SavedSelection>(&path).unwrap().is_empty());
+        super::write_list(&path, &one, "kept selections").unwrap();
+        assert_eq!(super::read_list::<super::SavedSelection>(&path).unwrap().len(), 1);
         let _ = std::fs::remove_dir_all(&folder);
     }
 
@@ -2746,7 +2778,7 @@ mod tests {
         super::write_tries(&target, &[answer(1)], 10).unwrap();
         let tries = target.folder().join("tries");
         assert!(tries.join("2.png").is_file());
-        assert_eq!(super::read_tries(&target).len(), 2);
+        assert_eq!(super::read_tries(&target).unwrap().len(), 2);
         let _ = std::fs::remove_dir_all(&data);
     }
 
