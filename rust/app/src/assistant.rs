@@ -150,9 +150,22 @@ fn read(address: &str, sent: Result<ureq::http::Response<ureq::Body>, ureq::Erro
 
 /// The system's credential store entry for a server's API key (Windows
 /// Credential Manager, macOS Keychain). The key is never written to the
-/// data folder.
+/// data folder. Kept under the address the requests go to (with "/v1"),
+/// so a server written with or without it has one key.
 fn key_entry(address: &str) -> Result<keyring::Entry, String> {
-    keyring::Entry::new("PromptWaffle assistant", &pw_core::comfy::base(address)).map_err(|e| e.to_string())
+    keyring::Entry::new("PromptWaffle assistant", &assistant::url(address, "")).map_err(|e| e.to_string())
+}
+
+/// Where earlier versions kept the key of an address written without "/v1".
+fn old_key_entry(address: &str) -> Option<keyring::Entry> {
+    let old = pw_core::comfy::base(address);
+    (old != assistant::url(address, "")).then(|| keyring::Entry::new("PromptWaffle assistant", &old).ok()).flatten()
+}
+
+/// The key saved for `address`, wherever it was saved.
+fn saved_key(address: &str) -> Option<String> {
+    let read = |entry: keyring::Entry| entry.get_password().ok().filter(|key| !key.is_empty());
+    key_entry(address).ok().and_then(read).or_else(|| old_key_entry(address).and_then(read))
 }
 
 /// The key to send to `address`: the one saved for it, and only where
@@ -161,7 +174,7 @@ fn key_for(address: &str) -> Option<String> {
     if !assistant::key_allowed(address) {
         return None;
     }
-    key_entry(address).ok()?.get_password().ok().filter(|key| !key.is_empty())
+    saved_key(address)
 }
 
 /// One round of the Assistant's status light (see
@@ -363,6 +376,9 @@ pub(crate) fn save_key(mut ui: Ui, key: &str) -> bool {
     let address = ui.assistant.peek().settings.address.clone();
     match key_entry(&address).and_then(|entry| entry.set_password(key.trim()).map_err(|e| e.to_string())) {
         Ok(()) => {
+            if let Some(old) = old_key_entry(&address) {
+                let _ = old.delete_credential();
+            }
             ui.assistant.write().has_key = true;
             say(ui, "Key saved in this computer's credential store, for this address only.", false);
             true
@@ -376,7 +392,12 @@ pub(crate) fn save_key(mut ui: Ui, key: &str) -> bool {
 
 pub(crate) fn remove_key(mut ui: Ui) {
     let address = ui.assistant.peek().settings.address.clone();
+    let old = old_key_entry(&address).is_some_and(|old| old.delete_credential().is_ok());
     match key_entry(&address).and_then(|entry| entry.delete_credential().map_err(|e| e.to_string())) {
+        Err(_) if old => {
+            ui.assistant.write().has_key = false;
+            say(ui, "Key removed.", false);
+        }
         Ok(()) => {
             ui.assistant.write().has_key = false;
             say(ui, "Key removed.", false);
@@ -387,7 +408,7 @@ pub(crate) fn remove_key(mut ui: Ui) {
 
 /// Whether a key is saved for `address`.
 fn has_key(address: &str) -> bool {
-    key_entry(address).is_ok_and(|entry| entry.get_password().is_ok())
+    saved_key(address).is_some()
 }
 
 /// Ask every server Settings lists for its models. Off, none is asked.
