@@ -59,6 +59,16 @@ async fn export_comic(mut ui: Ui, data: std::path::PathBuf, title: String, appro
     }
 }
 
+/// An error in words a user can act on: Windows' "os error 32" means
+/// another program has the file open.
+fn plain(error: &std::io::Error) -> String {
+    match error.raw_os_error() {
+        Some(32 | 33) => "another program has one of its files open. Close it and try again.".into(),
+        _ if error.kind() == std::io::ErrorKind::PermissionDenied => "Windows refused access to one of its files. Close any program using it and try again.".into(),
+        _ => error.to_string(),
+    }
+}
+
 pub(crate) fn render_url(project: &str, page: &str, render: &str) -> String {
     if project == comic_projects::DEFAULT {
         format!("/comic-render/{page}/{render}")
@@ -519,7 +529,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                             .unwrap_or_else(|| comic::load_page(&data));
                         open(next);
                     }
-                    Err(error) => ui.toast("error", format!("The page was not deleted: {error}")),
+                    Err(error) => ui.toast("error", format!("The page was not deleted: {}", plain(&error))),
                 }
             })),
         });
@@ -864,7 +874,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                             title: "Generate all pages".into(),
                                             message: format!("Make {kind} art for {} {} with no render yet, one after another? Each is one run of {workflow}.{skipped}", waiting.len(), if waiting.len() == 1 { "page" } else { "pages" }),
                                             confirm: "Generate".into(),
-                                            action: Pending::DeleteComicPage(EventHandler::new(move |_| {
+                                            action: Pending::Run(EventHandler::new(move |_| {
                                                 crate::generate::generate_comic_pages(ui, data.clone(), mode, waiting.clone());
                                             })),
                                         });
@@ -976,7 +986,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                                     let library = ui.data.peek().clone();
                                                     match comic_projects::delete(&library, &project.peek()) {
                                                         Ok(()) => switch.call(comic_projects::DEFAULT.into()),
-                                                        Err(error) => ui.toast("error", format!("The comic was not deleted: {error}")),
+                                                        Err(error) => ui.toast("error", format!("The comic was not deleted: {}", plain(&error))),
                                                     }
                                                 })),
                                             });
@@ -1557,7 +1567,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                         action: Pending::DeleteComicPage(EventHandler::new(move |_| {
                                             let result = comic::delete_render(&scope.peek(), page.peek().id(), &id);
                                             if let Err(error) = result {
-                                                return ui.toast("error", format!("The render was not deleted: {error}"));
+                                                return ui.toast("error", format!("The render was not deleted: {}", plain(&error)));
                                             }
                                             if page.peek().preferred_render.as_ref() == Some(&id) {
                                                 page.write().preferred_render = None;
@@ -2288,11 +2298,15 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                 summary { id: "comicRunSettings", "Prompt and run · {mode_label} · seed {seed}{held}" }
                                 div { class: "comic-view-toggle", role: "group", aria_label: "Prompt output",
                                     button { id: "comicOutputArt", class: "control-btn", aria_pressed: "{mode == Output::Art}",
-                                        title: "Send the page as a prose prompt",
+                                        title: "Describe the whole page in words, for any picture workflow",
                                         onclick: move |_| output.set(Output::Art), "Prose" }
                                     button { id: "comicOutputMoss", class: "control-btn", aria_pressed: "{mode == Output::Moss}",
-                                        title: "Send the page as a Moss layout with panel boxes",
+                                        title: "Also send where each panel sits on the page, for a model that can place panels (MOSS-Image)",
                                         onclick: move |_| output.set(Output::Moss), "Moss layout" }
+                                }
+                                p { class: "comic-hint",
+                                    if mode == Output::Moss { "Moss layout: the page is sent with each panel's box, so the panels land where you drew them. Needs a workflow that reads a layout." }
+                                    else { "Prose: the page is sent as one description in words. The model decides where the panels go." }
                                 }
                                 div { class: "comic-run-toolbar", aria_label: "Workflow and seed",
                                     div { class: "comic-run-workflow",
@@ -3213,7 +3227,12 @@ fn ComicTrash(library: std::path::PathBuf, scope: std::path::PathBuf, close: Eve
                             comic::TrashKind::Comic => "Comic",
                             comic::TrashKind::Layout => "Layout",
                         }} }
-                        span { class: "comic-trash-name", "{item.name}" }
+                        span { class: "comic-trash-name", "{item.name}",
+                            // In another comic, the library's own pages are the Original comic's.
+                            if at == 1 && matches!(item.kind, comic::TrashKind::Page | comic::TrashKind::Render) {
+                                small { " · Original comic" }
+                            }
+                        }
                         span { class: "comic-trash-when", {match now.saturating_sub(item.deleted) {
                             age if age < 90 => "just now".to_string(),
                             age if age < 5400 => format!("{} min ago", age / 60),
@@ -3228,7 +3247,7 @@ fn ComicTrash(library: std::path::PathBuf, scope: std::path::PathBuf, close: Eve
                                     items.set(read());
                                     restored.call(back.kind);
                                 }
-                                Err(error) => ui.toast("error", format!("Not put back: {error}")),
+                                Err(error) => ui.toast("error", format!("Not put back: {}", plain(&error))),
                             }
                         }, "Put back" }
                     }
@@ -3241,7 +3260,7 @@ fn ComicTrash(library: std::path::PathBuf, scope: std::path::PathBuf, close: Eve
                     button { id: "comicTrashEmptyConfirm", class: "control-btn danger", onclick: move |_| {
                         let failed = roots.peek().iter().filter_map(|root| comic::empty_trash(root).err()).next();
                         if let Some(error) = failed {
-                            ui.toast("error", format!("The trash was not emptied: {error}"));
+                            ui.toast("error", format!("The trash was not emptied: {}", plain(&error)));
                         }
                         emptying.set(false);
                         items.set(read());
