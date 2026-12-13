@@ -879,9 +879,21 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                             let files: Vec<_> = picked.iter().map(|file| file.path().to_path_buf()).collect();
                                             let data = scope.peek().clone();
                                             // The open page first, so a page not yet on disk keeps its place.
-                                            let result = comic::save_page(&data, &page.peek())
-                                                .and_then(|()| comic::import_images(&data, &files));
+                                            let saved = comic::save_page(&data, &page.peek());
+                                            // Big pictures are read off the window's thread, so it does not freeze.
+                                            let result = match saved {
+                                                Ok(()) => {
+                                                    let into = data.clone();
+                                                    tokio::task::spawn_blocking(move || comic::import_images(&into, &files)).await
+                                                        .unwrap_or_else(|e| Err(std::io::Error::other(e.to_string())))
+                                                }
+                                                Err(e) => Err(e),
+                                            };
                                             match result {
+                                                // Another comic was opened meanwhile: the pages are in the first one.
+                                                Ok((made, _)) if *scope.peek() != data => {
+                                                    ui.toast("success", format!("{} pages imported into the comic you had open.", made.len()));
+                                                }
                                                 Ok((made, skipped)) => {
                                                     shared.set(comic::load_comic(&data));
                                                     let first = made.first().and_then(|name| comic::pages(&data).into_iter().find(|page| &page.name == name));
