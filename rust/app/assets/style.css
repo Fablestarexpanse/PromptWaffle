@@ -10725,12 +10725,15 @@ button.comic-page-entry:hover,
 .comic-edit-strength-value { text-align: right; color: var(--text-primary); font-variant-numeric: tabular-nums; }
 .comic-edit-fix-run { display: flex; align-items: center; gap: 6px; }
 .comic-edit-fix-run > .control-btn { padding: 5px 10px; }
-.comic-edit-dots { display: flex; gap: 2px; margin-left: auto; }
+.comic-edit-answers { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 4px 8px; }
+.comic-edit-answers-label { font-size: .8rem; color: var(--text-secondary); }
+.comic-edit-answers-what { grid-column: 1 / -1; margin: 0; font-size: .72rem; line-height: 1.35; color: var(--text-secondary); }
+.comic-edit-dots { display: flex; gap: 3px; }
 .comic-edit-dots button {
-  width: 10px; height: 10px; padding: 0; border-radius: 50%; cursor: pointer;
-  border: 1.5px solid var(--text-secondary); background: transparent;
+  min-width: 22px; height: 22px; padding: 0 4px; border-radius: 5px; cursor: pointer; font-size: .75rem;
+  border: 1px solid var(--border-color, #3a3d4a); background: transparent; color: var(--text-secondary);
 }
-.comic-edit-dots button.on { background: #a78bfa; border-color: #a78bfa; }
+.comic-edit-dots button.on { background: #a78bfa; border-color: #a78bfa; color: #14151c; font-weight: 650; }
 .comic-edit-dots button:hover { border-color: var(--text-primary); }
 .comic-edit-more > summary { position: relative; width: 30px; height: 30px; display: grid; place-items: center; cursor: pointer; }
 .comic-edit-more-on { position: absolute; right: 3px; top: 3px; width: 7px; height: 7px; border-radius: 50%; background: #a78bfa; }
@@ -11371,3 +11374,29 @@ button.comic-page-entry:hover,
 .comic-letter-more[open] { display: grid; gap: 4px; }
 .comic-letter-more-what { font-size: .75rem; color: var(--text-secondary); margin: 0 0 6px; }
 .comic-letter-choice-head .comic-letter-path-name { width: auto; min-width: 0; flex: none; white-space: nowrap; }
+
+/* Answers still being made: a tile each, the running one spinning, and the
+   selection's box breathing on the page. */
+.comic-edit-reel-wait {
+  position: relative; flex: none; width: 54px; height: 54px; border: 2px dashed #a78bfa66; border-radius: 6px;
+  background: #1c1e26; display: grid; place-items: center;
+}
+.comic-edit-reel-wait span { position: absolute; left: 4px; top: 1px; font: 700 10px/1.2 inherit; color: var(--text-secondary); }
+.comic-edit-spinner { width: 18px; height: 18px; border-radius: 50%; border: 2px solid #a78bfa33; }
+.comic-edit-spinner.now { border-top-color: #a78bfa; animation: spin .8s linear infinite; }
+.comic-edit-working {
+  position: absolute; z-index: 3; pointer-events: none; border: 2px solid #a78bfa; border-radius: 3px;
+  background: #a78bfa14; animation: pw-edit-working 1.4s ease-in-out infinite;
+}
+@keyframes pw-edit-working { 50% { background: #a78bfa33; box-shadow: 0 0 14px #a78bfa88; } }
+.comic-edit-deselect { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; }
+.comic-edit-deselect svg { width: 14px; height: 14px; }
+/* By words: the box that opens where the page was clicked. */
+.comic-edit-ask {
+  position: absolute; z-index: 6; transform: translate(-50%, 10px); display: flex; align-items: center; gap: 5px; padding: 6px;
+  border: 1px solid #a78bfa; border-radius: 9px; background: #15171cf0; box-shadow: 0 6px 18px #0009;
+}
+.comic-edit-ask::before { content: ""; position: absolute; left: 50%; top: -6px; width: 10px; height: 10px; margin-left: -5px; background: #15171c; border-left: 1px solid #a78bfa; border-top: 1px solid #a78bfa; transform: rotate(45deg); }
+.comic-edit-ask input { width: 230px; padding: 5px 8px; border: 1px solid #3a3f4d; border-radius: 6px; background: #0e0f14; color: var(--text-primary); font: inherit; font-size: .85rem; }
+.comic-edit-ask .control-btn { padding: 5px 10px; }
+.comic-edit-ask .comic-icon-btn { width: 24px; height: 24px; border: 0; background: transparent; color: var(--text-secondary); cursor: pointer; font-size: 16px; }

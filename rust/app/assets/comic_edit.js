@@ -88,11 +88,16 @@ function editSnapPanel(pixels, w, h, cx, cy) {
   while (right < w - 1 && !whiteCol(right)) right++;
   const inkCol = x => { let n = 0; for (let y = top; y < bottom; y++) if (lum(y * w + x) < 110) n++; return n / Math.max(1, bottom - top); };
   const inkRow = y => { let n = 0; for (let x = left; x < right; x++) if (lum(y * w + x) < 110) n++; return n / Math.max(1, right - left); };
+  // A frame line sits just inside the gutter and is a few pixels thick.
+  // Looked for only that close, so dark art is never taken for one (it
+  // shrank a dark panel to a sliver round the click).
+  const near = Math.max(6, Math.round(Math.min(w, h) * .03));
   const inward = (v, step, ink, limit) => {
-    let i = v;
-    while (ink(i) < .5 && i !== limit) i += step;
-    if (i === limit) return v;                     // no frame line: keep the gutter
-    while (ink(i) >= .2 && i !== limit) i += step;
+    let i = v, n = 0;
+    while (ink(i) < .5 && i !== limit && n < near) { i += step; n++; }
+    if (i === limit || n >= near) return v;        // no frame line: keep the gutter
+    n = 0;
+    while (ink(i) >= .2 && i !== limit && n < near) { i += step; n++; }
     return i;
   };
   return [inward(left, 1, inkCol, cx), inward(top, 1, inkRow, cy), inward(right, -1, inkCol, cx), inward(bottom, -1, inkRow, cy)];
@@ -455,6 +460,47 @@ function startComicEdit(layer, plan) {
       const pts = poly.points, mode = poly.mode; poly = null; state.draft = null;
       apply(shapeMask(g => { g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fill(); }), mode);
     };
+    // SAM 3 searches one panel: a whole page finds too little.
+    const find = (tool, x, y, mode, words) => {
+      // A box too small to search is the whole page instead.
+      const found = panelBox(x, y);
+      const box = found && found[2] - found[0] > 16 && found[3] - found[1] > 16 ? found : [0, 0, w, h];
+      const [l, t, r, b] = box;
+      const c = document.createElement("canvas"); c.width = r - l; c.height = b - t;
+      const g = c.getContext("2d");
+      g.drawImage(image, l, t, r - l, b - t, 0, 0, r - l, b - t);
+      g.drawImage(clean, l, t, r - l, b - t, 0, 0, r - l, b - t);
+      const id = String(Date.now()) + Math.random().toString(16).slice(2, 6);
+      // The picture goes by eval when the app asks: too big for an input event.
+      samJobs.set(id, { box, mode, request: { image: c.toDataURL("image/png"), words, points: tool === "object" ? [[x - l, y - t]] : [] } });
+      view.classList.add("finding");
+      return send({ kind: "sam", job: id });
+    };
+    let asking = null;
+    const askWords = (x, y, mode) => {
+      asking?.remove();
+      const box = document.createElement("form");
+      box.className = "comic-edit-ask";
+      box.style.left = `${x / w * 100}%`; box.style.top = `${y / h * 100}%`;
+      box.innerHTML = '<input type="text" placeholder="What to find here, e.g. the cat" aria-label="What to find in this panel"><button type="submit" class="control-btn">Find</button><button type="button" class="comic-icon-btn" aria-label="Close" title="Close (Esc)">×</button>';
+      const input = box.querySelector("input");
+      input.value = opt("editWords")?.value || "";
+      const close = () => { box.remove(); if (asking === box) asking = null; };
+      box.addEventListener("submit", e => {
+        e.preventDefault();
+        const words = input.value.trim();
+        if (!words) return input.focus();
+        if (opt("editWords")) opt("editWords").value = words;
+        close();
+        find("words", x, y, mode, words);
+      });
+      box.querySelector('button[type="button"]').addEventListener("click", close);
+      input.addEventListener("keydown", e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } });
+      box.addEventListener("pointerdown", e => e.stopPropagation());
+      layer.append(box);
+      asking = box;
+      input.focus(); input.select();
+    };
     view.addEventListener("pointerdown", e => {
       if (e.button !== 0) return;
       e.preventDefault();
@@ -483,22 +529,10 @@ function startComicEdit(layer, plan) {
         const [l, t, r, b] = box;
         return apply(shapeMask(g => g.fillRect(l + 2, t + 2, r - l - 4, b - t - 4)), mode);
       }
-      if (tool === "object" || tool === "words") {
-        const words = tool === "words" ? (opt("editWords")?.value || "").trim() : "";
-        if (tool === "words" && !words) { opt("editWords")?.focus(); return; }
-        // SAM 3 searches one panel: a whole page finds too little.
-        const box = panelBox(x, y) ?? [0, 0, w, h];
-        const [l, t, r, b] = box;
-        const c = document.createElement("canvas"); c.width = r - l; c.height = b - t;
-        const g = c.getContext("2d");
-        g.drawImage(image, l, t, r - l, b - t, 0, 0, r - l, b - t);
-        g.drawImage(clean, l, t, r - l, b - t, 0, 0, r - l, b - t);
-        const id = String(Date.now()) + Math.random().toString(16).slice(2, 6);
-        // The picture goes by eval when the app asks: too big for an input event.
-        samJobs.set(id, { box, mode, request: { image: c.toDataURL("image/png"), words, points: tool === "object" ? [[x - l, y - t]] : [] } });
-        view.classList.add("finding");
-        return send({ kind: "sam", job: id });
-      }
+      // By words: a box opens where you clicked; what you type there is
+      // looked for in that panel when you press Enter.
+      if (tool === "words") return askWords(x, y, mode);
+      if (tool === "object") return find(tool, x, y, mode, "");
       const painting = tool === "paint" || tool === "rub";
       if (painting && !targetCanvas()) {
         return send({ kind: "say", text: "Choose a layer to paint on, or press Paint layer at the top of Layers." });
@@ -630,6 +664,11 @@ function startComicEdit(layer, plan) {
             : e.key === "Enter" ? document.getElementById("editTryKeep")
             : e.key === "Escape" && reel.querySelector('[aria-pressed="true"]') ? document.getElementById("editTryBack") : null;
           if (hit && !hit.disabled) { e.preventDefault(); e.stopPropagation(); hit.click(); return; }
+        }
+        // Esc with nothing else to go back from drops the selection.
+        if (e.key === "Escape" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey
+            && state.sel.some(v => v) && !document.querySelector('[role="dialog"], [aria-modal="true"], dialog[open]')) {
+          e.preventDefault(); e.stopPropagation(); layer.editCommand("none"); return;
         }
         // A letter picks a tool (each tool's tip names its key).
         if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && /^[a-z]$/i.test(e.key)) {

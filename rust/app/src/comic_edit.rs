@@ -280,6 +280,9 @@ pub struct EditState {
     renaming: Signal<Option<String>>,
     runs: Signal<usize>,
     run_seq: Signal<usize>,
+    /// The Try being made: its run, how many answers were asked for, and
+    /// the selection's box, so the page can show the ones still coming.
+    pending: Signal<Option<(usize, usize, [f64; 4])>>,
     /// The answer shown on the page, by number; None shows the page as it is.
     pub chosen: Signal<Option<usize>>,
     /// How hard Live redraws a stroke's area, in percent.
@@ -327,6 +330,7 @@ pub fn use_edit_state() -> EditState {
         renaming: use_signal(|| None),
         runs: use_signal(|| 0),
         run_seq: use_signal(|| 0),
+        pending: use_signal(|| None),
         chosen: use_signal(|| None),
         live_strength: use_signal(|| LIVE_STRENGTH),
         live_next: use_signal(|| None),
@@ -1183,6 +1187,7 @@ fn job_done(job: &str) {
 async fn fix(address: String, run: &Run, mut edit: EditState) -> Result<usize, String> {
     let ready = prepare(run.kind).await?;
     let try_run = { let mut seq = edit.run_seq.write(); *seq += 1; *seq };
+    edit.pending.set(Some((try_run, run.answers, ready.place)));
     edit.status.set(Some(("Checking ComfyUI for the models…".into(), false)));
     let mut done = 0;
     // However the run ends, the canvas lets go of its working pictures.
@@ -1190,6 +1195,7 @@ async fn fix(address: String, run: &Run, mut edit: EditState) -> Result<usize, S
         let workflow = build_graph(&address, run, ready.image.clone(), ready.mask.clone(), edit).await?;
         answers(&address, run, &ready, try_run, workflow, &mut done, edit).await
     }.await;
+    edit.pending.set(None);
     job_done(&ready.job);
     match outcome {
         Err(why) if why == CANCELLED => {
@@ -1829,7 +1835,7 @@ const TOOLS: &[(&str, &str, &[(&str, &str, &str, &str, &str)])] = &[
     ]),
     ("Find", "#a78bfa", &[
         ("object", "Q", "crosshair", "Object", "Click a thing: SAM 3 finds all of it, inside that panel."),
-        ("words", "Y", "search", "By words", "Type what to find in the Find box, then click the panel to search."),
+        ("words", "Y", "search", "By words", "Click on the page: a box opens there; type what to find and press Enter. That panel is searched."),
     ]),
 ];
 
@@ -1966,7 +1972,7 @@ pub fn EditOptions(edit: EditState) -> Element {
     ];
     let menu: &[(&str, &str, &str)] = &[
         ("all", "Select all", "Ctrl+A"),
-        ("none", "Deselect", "Ctrl+Shift+A"),
+        ("none", "Deselect", "Esc or Ctrl+Shift+A"),
         ("reselect", "Reselect", "Ctrl+Shift+D"),
         ("invert", "Invert", "Ctrl+I"),
         ("grow", "Grow", "by Amount"),
@@ -2060,6 +2066,9 @@ pub fn EditOptions(edit: EditState) -> Element {
                 }
             }
             p { class: "comic-readout", role: "status", "{readout}" }
+            button { id: "editDeselect", r#type: "button", class: "control-btn comic-edit-deselect", "data-edit-cmd": "none",
+                disabled: s.pixels == 0, title: "Drop the selection (Esc or Ctrl+Shift+A)",
+                Icon { name: "x-square" } span { "Deselect" } }
         }
     }
 }
@@ -2310,6 +2319,21 @@ pub fn EditFix(edit: EditState) -> Element {
                     span { class: "comic-edit-strength-value", "{strength}%" }
                 }
             }
+            div { class: "comic-edit-answers",
+                span { class: "comic-edit-answers-label", "Answers" }
+                div { id: "editAnswers", class: "comic-edit-dots", role: "radiogroup", aria_label: "How many answers",
+                    for n in 1..=8usize {
+                        button { key: "{n}", r#type: "button", role: "radio", aria_checked: "{answers() == n}",
+                            class: if n == answers() { "on" } else { "" },
+                            aria_label: "{n}", title: if n == 1 { "Make 1 answer".to_string() } else { format!("Make {n} answers to choose from") },
+                            onclick: move |_| answers.set(n), "{n}" }
+                    }
+                }
+                p { class: "comic-edit-answers-what",
+                    if answers() == 1 { "Fix makes one version. Pick more to get several, each a little different, and keep the one you like." }
+                    else { "Fix makes {answers()} versions, each a little different. They show on the page as they finish; keep the one you like." }
+                }
+            }
             div { class: "comic-edit-fix-run",
                 if busy {
                     // Make take only saves the page: nothing to cancel.
@@ -2344,15 +2368,6 @@ pub fn EditFix(edit: EditState) -> Element {
                         title: "Show more of the scene: what is in the selection's box is made smaller and the redraw model picked in the Model list draws the room round it. Select a panel with the Panel tool (F) to do it inside its frame; Ctrl+A for a one-picture page. Which sides and how much are under the gear; the prompt is optional (naming the place helps).",
                         onclick: move |_| run_extend(ui, edit),
                         "Extend"
-                    }
-                }
-                div { id: "editAnswers", class: "comic-edit-dots", role: "radiogroup", aria_label: "How many answers",
-                    title: "How many answers to make, each with its own seed",
-                    for n in 1..=8usize {
-                        button { key: "{n}", r#type: "button", role: "radio", aria_checked: "{answers() == n}",
-                            class: if n <= answers() { "on" } else { "" },
-                            aria_label: "{n}", title: if n == 1 { "1 answer".to_string() } else { format!("{n} answers") },
-                            onclick: move |_| answers.set(n) }
                     }
                 }
                 details { class: "comic-edit-menu comic-edit-more",
@@ -2548,15 +2563,21 @@ fn EditTry(edit: EditState) -> Element {
 fn EditReel(edit: EditState) -> Element {
     let results = (edit.results)();
     let chosen = (edit.chosen)();
-    let Some(run) = current_run(&results, chosen) else { return rsx! {} };
+    // A Try being made is shown, unless an answer of another is looked at.
+    let pending = (edit.pending)().filter(|(run, ..)| chosen.is_none_or(|n| results.iter().any(|r| r.number == n && r.run == *run)));
+    let Some(run) = pending.map(|(run, ..)| run).or_else(|| current_run(&results, chosen)) else { return rsx! {} };
     let answers: Vec<FixResult> = results.into_iter().filter(|r| r.run == run).collect();
-    let Some(first) = answers.first() else { return rsx! {} };
-    let [x, y, w, h] = first.place;
+    let waiting = pending.map_or(0, |(_, asked, _)| asked.saturating_sub(answers.len()));
+    let Some([x, y, w, h]) = answers.first().map(|a| a.place).or(pending.map(|(.., place)| place)) else { return rsx! {} };
     // Under the selection if there is room, else over it; kept on the page.
     let below = y + h < 0.82;
     let top = if below { (y + h) * 100.0 } else { y * 100.0 };
     let left = ((x + w / 2.0) * 100.0).clamp(12.0, 88.0);
     rsx! {
+        if waiting > 0 {
+            div { class: "comic-edit-working", aria_hidden: "true",
+                style: "left: {x * 100.0}%; top: {y * 100.0}%; width: {w * 100.0}%; height: {h * 100.0}%;" }
+        }
         div { class: if below { "comic-edit-reel below" } else { "comic-edit-reel above" },
             style: "left: {left}%; top: {top}%;", role: "group", aria_label: "Answers on the page",
             button { r#type: "button", class: "comic-edit-reel-step", "data-try-step": "-1", title: "Previous answer (mouse wheel)", aria_label: "Previous answer",
@@ -2568,6 +2589,14 @@ fn EditReel(edit: EditState) -> Element {
                     onclick: { let n = answer.number; move |_| choose(edit, if chosen == Some(n) { None } else { Some(n) }) },
                     img { src: "{answer.thumb}", alt: "" }
                     span { "{i + 1}" }
+                }
+            }
+            for i in answers.len()..answers.len() + waiting {
+                div { key: "wait-{i}", class: "comic-edit-reel-wait", role: "status",
+                    title: if i == answers.len() { "Answer {i + 1}: being made now" } else { "Answer {i + 1}: waiting its turn" },
+                    aria_label: "Answer {i + 1} is being made",
+                    span { "{i + 1}" }
+                    div { class: if i == answers.len() { "comic-edit-spinner now" } else { "comic-edit-spinner" } }
                 }
             }
             button { r#type: "button", class: "comic-edit-reel-step", "data-try-step": "1", title: "Next answer (mouse wheel)", aria_label: "Next answer",
