@@ -192,7 +192,21 @@ pub(crate) fn get_json(address: &str, path: &str) -> Result<Value, String> {
 }
 
 /// POST JSON; the status and the answer (Null when it is not JSON).
+///
+/// Every run goes to ComfyUI through here (`/prompt`), so this is where a
+/// run is checked for paid partner nodes, whichever workflow it is: one
+/// taken earlier, a Style Lab setup, Comic Edit's saved workflows. A run
+/// with one is not sent, and neither is a run ComfyUI could not be asked
+/// about.
 pub(crate) fn post_json(address: &str, path: &str, body: &Value) -> Result<(u16, Value), String> {
+    if path == "/prompt" {
+        if let Some(workflow) = body["prompt"].as_object() {
+            let paid = paid_nodes_in(address, workflow)?;
+            if !paid.is_empty() {
+                return Err(paid_refusal(&paid, false));
+            }
+        }
+    }
     let mut r = agent()
         .post(&format!("{}{path}", comfy::base(address)))
         .header("Content-Type", "application/json")
@@ -351,25 +365,81 @@ pub(crate) fn reuse_seed(mut ui: Ui, seed: u64) {
     save_settings(ui);
 }
 
-/// Refuse a workflow with paid partner nodes: they send the work to a
-/// company's server and charge for it. Their names come from ComfyUI at
-/// `address`; when it cannot be asked, nothing is refused. For every place
-/// a workflow is taken on (Generate, Lettering, Comic Edit's own workflows).
-pub(crate) async fn refuse_paid_nodes(address: String, workflow: Map<String, Value>) -> Result<(), String> {
-    let paid = tokio::task::spawn_blocking(move || {
-        get_json(&address, "/object_info").map(|info| comfy::paid_nodes(&info, &workflow)).unwrap_or_default()
-    })
-    .await
-    .unwrap_or_default();
-    if paid.is_empty() {
-        return Ok(());
+/// What ComfyUI said about each node class this session, by its address
+/// and the class: true for a paid partner node.
+static PAID_CLASSES: std::sync::Mutex<std::collections::BTreeMap<(String, String), bool>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// A node class as one piece of a URL path.
+fn path_piece(text: &str) -> String {
+    text.bytes().map(|b| match b {
+        b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => (b as char).to_string(),
+        _ => format!("%{b:02X}"),
+    }).collect()
+}
+
+/// The paid partner nodes of `workflow` (they send the work to a company's
+/// server and charge for it), as ComfyUI at `address` marks them. Each
+/// node class is asked about once (`/object_info/{class}`, a small answer
+/// even on a slow ComfyUI) and remembered for the session. An error when
+/// ComfyUI did not answer. Blocking.
+pub(crate) fn paid_nodes_in(address: &str, workflow: &Map<String, Value>) -> Result<Vec<String>, String> {
+    let site = comfy::base(address);
+    let classes: std::collections::BTreeSet<&str> = workflow.values().filter_map(|node| node["class_type"].as_str()).collect();
+    let mut info = Map::new();
+    for class in classes {
+        let key = (site.clone(), class.to_string());
+        let known = PAID_CLASSES.lock().ok().and_then(|seen| seen.get(&key).copied());
+        let paid = match known {
+            Some(paid) => paid,
+            None => {
+                let answer = get_json(address, &format!("/object_info/{}", path_piece(class)))?;
+                let alone = json!({"1": {"class_type": class, "inputs": {}}});
+                let paid = alone.as_object().is_some_and(|alone| !comfy::paid_nodes(&answer, alone).is_empty());
+                if let Ok(mut seen) = PAID_CLASSES.lock() {
+                    seen.insert(key, paid);
+                }
+                paid
+            }
+        };
+        info.insert(class.to_string(), json!({"api_node": paid}));
     }
-    Err(format!(
-        "This workflow was not taken: it uses {}, which {} run on a paid online service and can cost money. PromptWaffle only runs workflows that work on your own computer. Replace {} in ComfyUI, then try again.",
+    Ok(comfy::paid_nodes(&Value::Object(info), workflow))
+}
+
+/// Why a workflow with paid nodes was not taken (`taken`) or not sent.
+fn paid_refusal(paid: &[String], taken: bool) -> String {
+    format!(
+        "{}: it uses {}, which {} run on a paid online service and can cost money. PromptWaffle only runs workflows that work on your own computer. Replace {} in ComfyUI, then try again.",
+        if taken { "This workflow was not taken" } else { "Nothing was sent" },
         paid.join(", "),
         if paid.len() == 1 { "is a partner node that would" } else { "are partner nodes that would" },
         if paid.len() == 1 { "it" } else { "them" }
-    ))
+    )
+}
+
+/// Refuse a workflow with paid partner nodes, for every place a workflow
+/// is taken on (Generate, Lettering, Comic Edit's own workflows). Ok(false)
+/// when ComfyUI did not answer, so it could not be checked: it is checked
+/// again before every run (see `post_json`).
+pub(crate) async fn refuse_paid_nodes(address: String, workflow: Map<String, Value>) -> Result<bool, String> {
+    let paid = tokio::task::spawn_blocking(move || paid_nodes_in(&address, &workflow))
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()));
+    match paid {
+        Ok(paid) if paid.is_empty() => Ok(true),
+        Ok(paid) => Err(paid_refusal(&paid, true)),
+        Err(_) => Ok(false),
+    }
+}
+
+/// Add to the status line that the workflow just taken could not be
+/// checked for paid nodes, unless taking it failed.
+fn say_unchecked(ui: Ui, checked: bool) {
+    let (status, failed) = { let g = ui.gen.peek(); (g.status.clone(), g.failed) };
+    if !checked && !failed {
+        say(ui, format!("{status} ComfyUI did not answer, so it could not be checked for paid online nodes; that is checked again before each run."), false);
+    }
 }
 
 /// Take the workflow ComfyUI last ran as the one to generate with.
@@ -386,10 +456,12 @@ fn use_last_run(ui: Ui) {
             Ok(None) => return say(ui, "ComfyUI has no finished run yet. Run your workflow once in ComfyUI, then try again.", true),
             Err(e) => return say(ui, e, true),
         };
-        if let Err(why) = refuse_paid_nodes(address, workflow.clone()).await {
-            return say(ui, why, true);
-        }
+        let checked = match refuse_paid_nodes(address, workflow.clone()).await {
+            Ok(checked) => checked,
+            Err(why) => return say(ui, why, true),
+        };
         adopt(ui, workflow, None);
+        say_unchecked(ui, checked);
     });
 }
 
@@ -442,7 +514,8 @@ pub(crate) fn use_bundled_art(mut ui: Ui, index: usize) {
     let name = ART_WORKFLOWS[index].0;
     let address = ui.gen.peek().settings.address.clone();
     say(ui, "Checking ComfyUI for the models…", false);
-    spawn(async move {
+    // As use_ideogram_lettering: tied to the app state, not the view.
+    dioxus::core::Runtime::current().spawn(ui.gen.origin_scope(), async move {
         let (workflow, missing, reached) = bundled_art(address, index).await;
         adopt(ui, workflow, Some(name.to_string()));
         ui.gen.write().settings.target = Some(("5".into(), "value".into()));
@@ -480,8 +553,7 @@ pub(crate) async fn resolve_models(address: String, mut workflow: Map<String, Va
             for ((class, input), info) in LOADERS.into_iter().zip(listed) {
                 let Ok(info) = info else { continue };
                 reached = true;
-                let known: Vec<&str> = info[class]["input"]["required"][input][0]
-                    .as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+                let known = comfy::choices(&info, class, input);
                 for node in workflow.values_mut().filter(|node| node["class_type"] == class && node["inputs"][input].is_string()) {
                     let wanted = node["inputs"][input].as_str().unwrap_or_default().to_string();
                     let file = |path: &str| path.rsplit(['/', '\\']).next().unwrap_or(path).to_lowercase();
@@ -514,7 +586,9 @@ async fn ideogram_edit(address: String) -> (Map<String, Value>, Vec<String>, boo
 pub(crate) fn use_ideogram_lettering(ui: Ui) {
     let address = ui.gen.peek().settings.address.clone();
     say(ui, "Checking ComfyUI for the models…", false);
-    spawn(async move {
+    // Tied to the app state, not the view that asked, so the status line
+    // is not left on "Checking…" when that view closes meanwhile.
+    dioxus::core::Runtime::current().spawn(ui.gen.origin_scope(), async move {
         let (nodes, missing, reached) = ideogram_edit(address).await;
         let workflow = LetteringWorkflow {
             nodes,
@@ -708,13 +782,15 @@ fn use_open_workflow(mut ui: Ui, purpose: WorkflowUse) {
                 if let Some(nodes) = graph["nodes"].as_object().filter(|nodes| comfy::is_workflow(nodes)) {
                     let name = graph["name"].as_str().map(str::to_owned);
                     let address = ui.gen.peek().settings.address.clone();
-                    if let Err(why) = refuse_paid_nodes(address, nodes.clone()).await {
-                        return say(ui, why, true);
-                    }
-                    return match purpose {
+                    let checked = match refuse_paid_nodes(address, nodes.clone()).await {
+                        Ok(checked) => checked,
+                        Err(why) => return say(ui, why, true),
+                    };
+                    match purpose {
                         WorkflowUse::Generate => adopt(ui, nodes.clone(), name),
                         WorkflowUse::Lettering => adopt_lettering(ui, nodes.clone(), name),
-                    };
+                    }
+                    return say_unchecked(ui, checked);
                 }
             }
             // Empty while the page is still putting its graph back.
@@ -750,8 +826,8 @@ pub fn generate_comic(mut ui: Ui, data: std::path::PathBuf, page: String, output
 /// Generate art for each page in turn, one run at a time. It stops at the
 /// first run that fails, and when the user stops it. Each page is read
 /// again from the library when its turn comes, so changes made to it while
-/// earlier pages were being made are used; a page deleted meanwhile is
-/// passed over.
+/// earlier pages were being made are used; a page deleted or given a
+/// render meanwhile is passed over.
 pub(crate) fn generate_comic_pages(mut ui: Ui, data: std::path::PathBuf, output: Output, pages: Vec<(pw_core::comic::Page, String)>) {
     if pages.is_empty() || ui.gen.peek().busy() || ui.gen.peek().batch.is_some() {
         return;
@@ -764,14 +840,22 @@ pub(crate) fn generate_comic_pages(mut ui: Ui, data: std::path::PathBuf, output:
                 tokio::time::sleep(Duration::from_millis(400)).await;
             }
         };
+        let mut passed = 0;
         for (at, (page, _)) in pages.into_iter().enumerate() {
             if ui.gen.peek().batch.is_none() {
                 return;
             }
             ui.gen.write().batch = Some((at + 1, total));
             let Some(page) = pw_core::comic::pages(&data).into_iter().find(|now| now.id() == page.id()) else {
+                passed += 1;
                 continue;
             };
+            // Given a render meanwhile (by hand, or from another run): it
+            // is no longer waiting for art.
+            if !pw_core::comic::renders(&data, page.id()).is_empty() {
+                passed += 1;
+                continue;
+            }
             let style = pw_core::comic::load_comic(&data).style;
             let people = pw_core::characters::load(&ui.data.peek());
             let prompt = match page.prompt(output, &style, &people) {
@@ -795,7 +879,12 @@ pub(crate) fn generate_comic_pages(mut ui: Ui, data: std::path::PathBuf, output:
             }
         }
         ui.gen.write().batch = None;
-        say(ui, format!("Art made for {total} {}.", if total == 1 { "page" } else { "pages" }), false);
+        let made = total - passed;
+        let pages = |n: usize| if n == 1 { "page" } else { "pages" };
+        say(ui, match passed {
+            0 => format!("Art made for {made} {}.", pages(made)),
+            _ => format!("Art made for {made} {}; {passed} passed over (given a render or deleted meanwhile).", pages(made)),
+        }, false);
     });
 }
 
@@ -850,11 +939,31 @@ pub(crate) fn swap_comic_characters(
     }
     // The swap runs on the bundled Ideogram 4.6 edit graph: its models are
     // looked for in ComfyUI first, and a missing one is named before the run.
+    // The run counts as being sent from now, so a second press is not
+    // taken and Cancel stops it.
     let (page, render) = (page.id().to_string(), render.id.clone());
     let address = ui.gen.peek().settings.address.clone();
+    let send = {
+        let mut g = ui.gen.write();
+        g.submitting = true;
+        g.sending = true;
+        g.sends += 1;
+        g.sends
+    };
     say(ui, "Checking ComfyUI for the Ideogram 4.6 edit models…", false);
-    spawn(async move {
+    // Tied to the app state, not the Comic view, so it ends even if the
+    // view closes meanwhile.
+    dioxus::core::Runtime::current().spawn(ui.gen.origin_scope(), async move {
         let (recipe, missing, _) = ideogram_edit(address).await;
+        // Cancelled meanwhile: Cancel has said so already.
+        if ui.gen.peek().sends != send {
+            return;
+        }
+        {
+            let mut g = ui.gen.write();
+            g.submitting = false;
+            g.sending = false;
+        }
         if !missing.is_empty() {
             return say(ui, format!("Character swap uses Ideogram 4.6 edit, and ComfyUI does not have: {}. Add them to ComfyUI's models folder, then try again.", missing.join(", ")), true);
         }
@@ -990,7 +1099,7 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
             // The language model leaves the graphics card first; if that
             // fails the picture is still made.
             if let Some((server, model)) = unload {
-                let _ = crate::assistant::unload(&server, &model);
+                let _ = crate::assistant::unload(&server, &model, Duration::from_secs(5));
             }
             if let Some((node, file, mime, filename)) = upload {
                 let image = upload_page(&a, &file, mime, &filename)?;
@@ -1893,9 +2002,27 @@ type Editor = (dioxus::desktop::wry::WebView, dioxus::desktop::wry::WebContext);
 static EDITOR_SITE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
 fn on_comfyui(url: &str) -> bool {
-    let site = EDITOR_SITE.lock().map(|s| s.to_lowercase()).unwrap_or_default();
-    url == "about:blank"
-        || url.to_lowercase().strip_prefix(site.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '?', '#']))
+    let site = EDITOR_SITE.lock().map(|s| s.clone()).unwrap_or_default();
+    on_site(&site, url)
+}
+
+/// Whether the editor may go to `url` when ComfyUI is at `site`: a page of
+/// the same server (scheme, host and port, a port left out being the
+/// scheme's own: WebView2 drops :80 and :443), a blob: of that server, or a
+/// data: URL (ComfyUI's Export downloads come as these).
+fn on_site(site: &str, url: &str) -> bool {
+    fn origin(url: &str) -> Option<(String, String, u16)> {
+        let uri: ureq::http::Uri = url.split('#').next()?.parse().ok()?;
+        let scheme = uri.scheme_str()?.to_lowercase();
+        let port = uri.port_u16().or(match scheme.as_str() { "http" => Some(80), "https" => Some(443), _ => None })?;
+        Some((scheme, uri.host()?.to_lowercase(), port))
+    }
+    let lower = url.trim().to_lowercase();
+    if lower == "about:blank" || lower.starts_with("data:") {
+        return true;
+    }
+    let url = if lower.starts_with("blob:") { &url.trim()[5..] } else { url };
+    origin(site).is_some_and(|site| origin(url) == Some(site))
 }
 
 fn open_editor(address: &str) -> Result<Editor, String> {
@@ -2040,5 +2167,39 @@ pub fn WorkflowFrame() -> Element {
             }
             div { id: "workflowHost", class: "workflow-host" }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{on_site, path_piece};
+
+    #[test]
+    fn a_node_class_is_one_piece_of_the_url() {
+        assert_eq!(path_piece("KSampler"), "KSampler");
+        assert_eq!(path_piece("Image Save/x?#"), "Image%20Save%2Fx%3F%23");
+        assert_eq!(path_piece("Ü"), "%C3%9C");
+    }
+
+    #[test]
+    fn the_editor_stays_on_comfyuis_own_server() {
+        // A port that is the scheme's own: WebView2 reports the URL without it.
+        assert!(on_site("http://pc:80", "http://pc/"));
+        assert!(on_site("https://host:443", "https://HOST/api/view?x=1"));
+        assert!(on_site("http://pc", "http://pc:80/#graph"));
+        assert!(on_site("http://127.0.0.1:8188", "http://127.0.0.1:8188"));
+        assert!(on_site("http://127.0.0.1:8188", "http://127.0.0.1:8188/?workflow=a"));
+        // Export downloads.
+        assert!(on_site("http://127.0.0.1:8188", "blob:http://127.0.0.1:8188/0b6e-41"));
+        assert!(on_site("http://127.0.0.1:8188", "data:application/json;base64,e30="));
+        assert!(on_site("http://127.0.0.1:8188", "about:blank"));
+
+        assert!(!on_site("http://127.0.0.1:8188", "http://127.0.0.1:8189/"));
+        assert!(!on_site("http://pc:80", "https://pc/"));
+        assert!(!on_site("http://127.0.0.1:8188", "http://127.0.0.1:8188@evil.example/"));
+        assert!(!on_site("http://127.0.0.1:8188", "http://127.0.0.1.evil.example:8188/"));
+        assert!(!on_site("http://127.0.0.1:8188", "blob:https://evil.example/0b6e"));
+        assert!(!on_site("http://127.0.0.1:8188", "file:///C:/Windows"));
+        assert!(!on_site("", "http://127.0.0.1:8188/"));
     }
 }

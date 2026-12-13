@@ -712,6 +712,16 @@ pub fn is_workflow(workflow: &Map<String, Value>) -> bool {
             .all(|n| n["class_type"].is_string() && n["inputs"].is_object())
 }
 
+/// The choices ComfyUI's `/object_info` answer lists for a node's pick-one
+/// input: `[[choices…], {…}]`, or `["COMBO", {"options": [choices…]}]` as
+/// newer (V3) nodes give it. Empty when the input is not there.
+pub fn choices<'a>(object_info: &'a Value, class: &str, input: &str) -> Vec<&'a str> {
+    let inputs = &object_info[class]["input"];
+    let field = if inputs["required"][input].is_null() { &inputs["optional"][input] } else { &inputs["required"][input] };
+    let list = field[0].as_array().or_else(|| field[1]["options"].as_array());
+    list.into_iter().flatten().filter_map(Value::as_str).collect()
+}
+
 /// The nodes of `workflow` that ComfyUI's `/object_info` answer marks as
 /// paid partner nodes (they run on someone else's server and cost money):
 /// `api_node` true, or filed under ComfyUI's "api node" category. Each as
@@ -910,12 +920,19 @@ pub fn prepare(
 pub fn put_prompt(workflow: &mut Map<String, Value>, target: &Target, prompt: &str) -> Option<()> {
     let inputs = workflow.get_mut(&target.node)?.get_mut("inputs")?;
     let slot = inputs.get_mut(&target.input).filter(|value| value.is_string())?;
+    let old = slot.as_str().unwrap_or_default().to_string();
     *slot = json!(prompt);
     // An encoder with a text box per text encoder gets the prompt in each.
+    // SDXL's text_l is the exception when it holds words of its own (a
+    // style line, say, not the same text as text_g): those are kept.
     if ENCODER_INPUTS.contains(&target.input.as_str()) {
         for name in ENCODER_INPUTS {
             if let Some(other) = inputs.get_mut(name).filter(|v| v.is_string()) {
-                *other = json!(prompt);
+                let own_words = target.input == "text_g" && name == "text_l"
+                    && other.as_str().is_some_and(|text| !text.trim().is_empty() && text.trim() != old.trim());
+                if !own_words {
+                    *other = json!(prompt);
+                }
             }
         }
     }
