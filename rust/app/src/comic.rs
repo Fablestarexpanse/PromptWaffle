@@ -810,6 +810,122 @@ fn ComicPageRail(
     }
 }
 
+/// The canvas's tab row (Style Lab, Layout, Lettering, Render, Edit,
+/// Final proof) and its tools: undo, redo, the inspector and the zoom.
+#[component]
+fn ComicHeader(
+    store: PageStore,
+    mut style_lab: Signal<bool>,
+    mut final_proof: Signal<bool>,
+    mut edit_view: Signal<bool>,
+    mut edit_inspector: Signal<bool>,
+    current: String,
+    show_render: bool,
+    image: Option<String>,
+) -> Element {
+    let PageStore { mut render_view, mut render_choice, mut compare, mut full_size, mut lettering_preview, mut inspector, mut proof_row, undo, redo, .. } = store;
+    let step = move |back: bool| store.step(back);
+    let zoom = full_size();
+    let zoom_icon = if zoom { "minimize-2" } else { "maximize-2" };
+    rsx! {
+            header { class: "comic-workspace-head",
+                h2 { if style_lab() { "Style Lab" } else if final_proof() { "Final proof" } else { "{current}" } }
+                div { class: "comic-view-toggle", role: "group", aria_label: "Canvas view",
+                    button { id: "comicStyleLabBtn", class: "control-btn", aria_pressed: "{style_lab()}",
+                        onclick: move |_| { style_lab.set(true); lettering_preview.set(false); final_proof.set(false); edit_view.set(false); }, "Style Lab" }
+                    button { id: "comicLayoutViewBtn", class: "control-btn", aria_pressed: "{!style_lab() && !show_render && !final_proof() && !lettering_preview()}",
+                        onclick: move |_| { style_lab.set(false); render_view.set(Some(false)); lettering_preview.set(false); final_proof.set(false); edit_view.set(false); }, "Layout" }
+                    button {
+                        id: "comicLetteringPreviewBtn", class: "control-btn",
+                        aria_pressed: "{!style_lab() && lettering_preview() && !final_proof()}",
+                        onclick: move |_| {
+                            style_lab.set(false);
+                            render_view.set(Some(true));
+                            final_proof.set(false);
+                            compare.set(None);
+                            full_size.set(false);
+                            render_choice.set(None);
+                            proof_row.set(None);
+                            edit_view.set(false);
+                            lettering_preview.set(true);
+                            inspector.set(Inspector::Panel);
+                        },
+                        "Lettering"
+                    }
+                    button { id: "comicRenderViewBtn", class: "control-btn", aria_pressed: "{!style_lab() && show_render && !lettering_preview() && !final_proof() && !edit_view()}",
+                        onclick: move |_| {
+                            style_lab.set(false);
+                            render_view.set(Some(true));
+                            lettering_preview.set(false);
+                            final_proof.set(false);
+                            edit_view.set(false);
+                        }, "Render" }
+                    button { id: "comicEditViewBtn", class: "control-btn", aria_pressed: "{!style_lab() && edit_view() && !final_proof()}",
+                        title: "Select part of the take and change it",
+                        onclick: move |_| {
+                            style_lab.set(false);
+                            render_view.set(Some(true));
+                            lettering_preview.set(false);
+                            final_proof.set(false);
+                            compare.set(None);
+                            full_size.set(false);
+                            edit_view.set(true);
+                        }, "Edit" }
+                    button {
+                        id: "comicFinalProofBtn", class: "control-btn",
+                        aria_pressed: "{final_proof()}",
+                        title: "Every page at once: order them, leave notes, add book details and export the book",
+                        onclick: move |_| { style_lab.set(false); lettering_preview.set(false); edit_view.set(false); final_proof.set(true); },
+                        "Final proof"
+                    }
+                }
+                // Always the same place and width, so the tabs never move.
+                div { class: "comic-head-tools",
+                    // Edit has its own undo and redo (selection, paint,
+                    // masks) in its options row; one pair, not two.
+                    if !(edit_view() && !style_lab() && !final_proof()) {
+                    button {
+                        id: "comicUndoBtn", class: "control-btn comic-icon-btn",
+                        title: "Undo the last change to this page (Ctrl+Z)", aria_label: "Undo",
+                        disabled: undo.read().is_empty(),
+                        onclick: move |_| step(true),
+                        Icon { name: "rotate-ccw" }
+                    }
+                    button {
+                        id: "comicRedoBtn", class: "control-btn comic-icon-btn",
+                        title: "Redo (Ctrl+Y)", aria_label: "Redo",
+                        disabled: redo.read().is_empty(),
+                        onclick: move |_| step(false),
+                        Icon { name: "rotate-cw" }
+                    }
+                    }
+                    if edit_view() && !style_lab() && !final_proof() {
+                        button {
+                            id: "comicEditInspectorBtn", class: "control-btn",
+                            title: if edit_inspector() { "Hide the inspector, to give the page more room" } else { "Show the inspector (Page, Panel, Output)" },
+                            aria_pressed: "{edit_inspector()}",
+                            onclick: move |_| edit_inspector.toggle(),
+                            Icon { name: "sidebar" }
+                            "Inspector"
+                        }
+                    }
+                    // Kept, out of sight, where there is no picture to zoom.
+                    button {
+                        id: "comicRenderZoom",
+                        class: if show_render && image.is_some() { "control-btn" } else { "control-btn comic-head-hidden" },
+                        disabled: !(show_render && image.is_some()),
+                        title: if zoom { "Fit to the canvas" } else { "View at actual size" },
+                        aria_label: if zoom { "Fit to the canvas" } else { "View at actual size" },
+                        aria_pressed: "{zoom}",
+                        onclick: move |_| full_size.toggle(),
+                        Icon { name: zoom_icon }
+                        if zoom { "100%" } else { "Fit" }
+                    }
+                }
+            }
+    }
+}
+
 #[component]
 fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let mut ui = use_context::<Ui>();
@@ -877,9 +993,9 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     // Every page at once, in place of the canvas.
     let mut final_proof = use_signal(|| false);
     // The Edit tab: select part of a take and change it.
-    let mut edit_view = use_signal(|| false);
+    let edit_view = use_signal(|| false);
     // Edit hides the inspector to give the page room; this brings it back.
-    let mut edit_inspector = use_signal(|| false);
+    let edit_inspector = use_signal(|| false);
     let edit_tab = crate::comic_edit::use_edit_state();
     let mut style_lab = ui.comic_style_lab;
     // The take held on the left while another is looked at beside it.
@@ -990,7 +1106,6 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
 
     let store = PageStore { ui, scope, page, shared, names, page_name, name, selected, render_choice, render_view, compare, full_size, lettering_preview, inspector, proof_row, undo, redo, last_saved, last_push, rail_version };
     let save_page = move || store.save_page();
-    let step = move |back: bool| store.step(back);
     let change = move |f: &dyn Fn(&mut Page) -> bool| store.change(f);
     let add_to_cast = move |id: &str| store.add_to_cast(id);
     let save_shared = move || store.save_shared();
@@ -1152,7 +1267,6 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let show_render = render_view().unwrap_or(chosen.is_some()) && (!lettering_preview() || chosen.is_some());
     let render_seed = chosen.filter(|_| show_render).map(|render| render.seed);
     let zoom = full_size();
-    let zoom_icon = if zoom { "minimize-2" } else { "maximize-2" };
     let image = chosen.map(|r| render_url(&project.peek(), &page_id.read(), &r.id));
     let edit = chosen.and_then(|render| {
         page.read().lettering_for_render(render).filter(|prompt| !prompt.is_empty())
@@ -1272,100 +1386,9 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                 }
             }
             section { class: if style_lab() { "comic-workspace in-style-lab" } else { "comic-workspace" }, aria_label: "Comic canvas",
-                header { class: "comic-workspace-head",
-                    h2 { if style_lab() { "Style Lab" } else if final_proof() { "Final proof" } else { "{current}" } }
-                    div { class: "comic-view-toggle", role: "group", aria_label: "Canvas view",
-                        button { id: "comicStyleLabBtn", class: "control-btn", aria_pressed: "{style_lab()}",
-                            onclick: move |_| { style_lab.set(true); lettering_preview.set(false); final_proof.set(false); edit_view.set(false); }, "Style Lab" }
-                        button { id: "comicLayoutViewBtn", class: "control-btn", aria_pressed: "{!style_lab() && !show_render && !final_proof() && !lettering_preview()}",
-                            onclick: move |_| { style_lab.set(false); render_view.set(Some(false)); lettering_preview.set(false); final_proof.set(false); edit_view.set(false); }, "Layout" }
-                        button {
-                            id: "comicLetteringPreviewBtn", class: "control-btn",
-                            aria_pressed: "{!style_lab() && lettering_preview() && !final_proof()}",
-                            onclick: move |_| {
-                                style_lab.set(false);
-                                render_view.set(Some(true));
-                                final_proof.set(false);
-                                compare.set(None);
-                                full_size.set(false);
-                                render_choice.set(None);
-                                proof_row.set(None);
-                                edit_view.set(false);
-                                lettering_preview.set(true);
-                                inspector.set(Inspector::Panel);
-                            },
-                            "Lettering"
-                        }
-                        button { id: "comicRenderViewBtn", class: "control-btn", aria_pressed: "{!style_lab() && show_render && !lettering_preview() && !final_proof() && !edit_view()}",
-                            onclick: move |_| {
-                                style_lab.set(false);
-                                render_view.set(Some(true));
-                                lettering_preview.set(false);
-                                final_proof.set(false);
-                                edit_view.set(false);
-                            }, "Render" }
-                        button { id: "comicEditViewBtn", class: "control-btn", aria_pressed: "{!style_lab() && edit_view() && !final_proof()}",
-                            title: "Select part of the take and change it",
-                            onclick: move |_| {
-                                style_lab.set(false);
-                                render_view.set(Some(true));
-                                lettering_preview.set(false);
-                                final_proof.set(false);
-                                compare.set(None);
-                                full_size.set(false);
-                                edit_view.set(true);
-                            }, "Edit" }
-                        button {
-                            id: "comicFinalProofBtn", class: "control-btn",
-                            aria_pressed: "{final_proof()}",
-                            title: "Every page at once: order them, leave notes, add book details and export the book",
-                            onclick: move |_| { style_lab.set(false); lettering_preview.set(false); edit_view.set(false); final_proof.set(true); },
-                            "Final proof"
-                        }
-                    }
-                    // Always the same place and width, so the tabs never move.
-                    div { class: "comic-head-tools",
-                        // Edit has its own undo and redo (selection, paint,
-                        // masks) in its options row; one pair, not two.
-                        if !(edit_view() && !style_lab() && !final_proof()) {
-                        button {
-                            id: "comicUndoBtn", class: "control-btn comic-icon-btn",
-                            title: "Undo the last change to this page (Ctrl+Z)", aria_label: "Undo",
-                            disabled: undo.read().is_empty(),
-                            onclick: move |_| step(true),
-                            Icon { name: "rotate-ccw" }
-                        }
-                        button {
-                            id: "comicRedoBtn", class: "control-btn comic-icon-btn",
-                            title: "Redo (Ctrl+Y)", aria_label: "Redo",
-                            disabled: redo.read().is_empty(),
-                            onclick: move |_| step(false),
-                            Icon { name: "rotate-cw" }
-                        }
-                        }
-                        if edit_view() && !style_lab() && !final_proof() {
-                            button {
-                                id: "comicEditInspectorBtn", class: "control-btn",
-                                title: if edit_inspector() { "Hide the inspector, to give the page more room" } else { "Show the inspector (Page, Panel, Output)" },
-                                aria_pressed: "{edit_inspector()}",
-                                onclick: move |_| edit_inspector.toggle(),
-                                Icon { name: "sidebar" }
-                                "Inspector"
-                            }
-                        }
-                        // Kept, out of sight, where there is no picture to zoom.
-                        button {
-                            id: "comicRenderZoom",
-                            class: if show_render && image.is_some() { "control-btn" } else { "control-btn comic-head-hidden" },
-                            disabled: !(show_render && image.is_some()),
-                            title: if zoom { "Fit to the canvas" } else { "View at actual size" },
-                            aria_label: if zoom { "Fit to the canvas" } else { "View at actual size" },
-                            aria_pressed: "{zoom}",
-                            onclick: move |_| full_size.toggle(),
-                            Icon { name: zoom_icon }
-                            if zoom { "100%" } else { "Fit" }
-                        }
-                    }
+                ComicHeader {
+                    store, style_lab, final_proof, edit_view, edit_inspector,
+                    current: current.clone(), show_render, image: image.clone(),
                 }
                 if style_lab() {
                     StyleLab {
