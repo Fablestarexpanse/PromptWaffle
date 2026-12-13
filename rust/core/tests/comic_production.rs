@@ -98,10 +98,14 @@ fn approved_export_only_uses_the_reviewed_render_and_refuses_changed_pages() {
     assert_eq!(page, issue.pages[0]);
     let output = dir.path().join("approved.cbz");
     let rejected = dir.path().join("rejected.cbz");
-    let old = b"\x89PNG\r\n\x1a\nreviewed";
-    let new = b"\x89PNG\r\n\x1a\nnew take";
+    let picture = |red| {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(4, 6, image::Rgb([red, 30, 30])).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        png.into_inner()
+    };
+    let (old, new) = (&picture(10)[..], &picture(20)[..]);
     let take = comic::save_render(&scope, page.id(), Output::Art, "test", 1, None, old).unwrap();
-    assert!(projects::export_approved(&scope, &output).is_err());
+    assert!(pw_core::comic_book::export_approved(&scope, "Issue", &output, pw_core::comic_book::Format::Cbz).is_err());
     assert!(!output.exists());
     page.approve_render(&scope, &take.id).unwrap();
     comic::save_page(&scope, &page).unwrap();
@@ -110,7 +114,7 @@ fn approved_export_only_uses_the_reviewed_render_and_refuses_changed_pages() {
         comic::load_page(&scope).approved_render(),
         Some(take.id.as_str())
     );
-    assert_eq!(projects::export_approved(&scope, &output).unwrap(), 1);
+    assert_eq!(pw_core::comic_book::export_approved(&scope, "Issue", &output, pw_core::comic_book::Format::Cbz).unwrap(), 1);
     let mut cbz = zip::ZipArchive::new(std::fs::File::open(output).unwrap()).unwrap();
     let mut bytes = Vec::new();
     std::io::Read::read_to_end(&mut cbz.by_name("0001.png").unwrap(), &mut bytes).unwrap();
@@ -126,9 +130,9 @@ fn approved_export_only_uses_the_reviewed_render_and_refuses_changed_pages() {
     assert_eq!(page.approved_render(), None);
     comic::save_page(&scope, &page).unwrap();
     assert!(!comic::load_page(&scope).has_review());
-    assert!(projects::export_approved(&scope, &rejected).is_err());
+    assert!(pw_core::comic_book::export_approved(&scope, "Issue", &rejected, pw_core::comic_book::Format::Cbz).is_err());
     assert!(!rejected.exists());
-    assert_eq!(projects::export(&scope, &rejected).unwrap(), 1);
+    assert_eq!(pw_core::comic_book::export(&scope, "Issue", &rejected, pw_core::comic_book::Format::Cbz).unwrap(), 1);
 }
 
 #[test]

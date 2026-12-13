@@ -53,13 +53,7 @@ pub fn proof(data: &Path) -> Vec<ProofPage> {
     comic::pages(data)
         .into_iter()
         .map(|page| {
-            let history = comic::renders(data, page.id());
-            let render = page
-                .preferred_render
-                .as_ref()
-                .filter(|id| history.iter().any(|render| &render.id == *id))
-                .or(history.first().map(|render| &render.id))
-                .cloned();
+            let render = chosen(data, &page);
             ProofPage {
                 approved: page.approved_render().is_some(),
                 id: page.id().to_owned(),
@@ -72,6 +66,16 @@ pub fn proof(data: &Path) -> Vec<ProofPage> {
         .collect()
 }
 
+/// The picture an export uses for `page`: the preferred render, or the newest.
+fn chosen(data: &Path, page: &comic::Page) -> Option<String> {
+    let history = comic::renders(data, page.id());
+    page.preferred_render
+        .as_ref()
+        .filter(|id| history.iter().any(|render| &render.id == *id))
+        .or(history.first().map(|render| &render.id))
+        .cloned()
+}
+
 struct Art {
     name: String,
     chapter: String,
@@ -81,19 +85,26 @@ struct Art {
     height: u32,
 }
 
-fn art(data: &Path) -> io::Result<Vec<Art>> {
-    let pages = proof(data);
+/// Each page's picture; with `approved_only`, its approved one, and a page
+/// without approval refuses.
+fn art(data: &Path, approved_only: bool) -> io::Result<Vec<Art>> {
+    let pages = comic::pages(data);
     if pages.is_empty() {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "This comic has no saved pages"));
     }
     pages
         .into_iter()
         .map(|page| {
+            let render = if approved_only {
+                let unapproved = || io::Error::new(io::ErrorKind::InvalidInput, format!("{} needs approval", page.name));
+                Some(page.approved_render().ok_or_else(unapproved)?.to_owned())
+            } else {
+                chosen(data, &page)
+            };
             let missing = || io::Error::new(io::ErrorKind::NotFound, format!("{} has no picture to export", page.name));
-            let (path, _) = page
-                .render
+            let (path, _) = render
                 .as_deref()
-                .and_then(|render| comic::render_image(data, &page.id, render))
+                .and_then(|render| comic::render_image(data, page.id(), render))
                 .ok_or_else(missing)?;
             let (width, height) = image::image_dimensions(&path)
                 .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, format!("{}: {error}", page.name)))?;
@@ -108,11 +119,21 @@ fn art(data: &Path) -> io::Result<Vec<Art>> {
 /// book's own title is empty. Unapproved pages are exported like the rest; a
 /// page with no picture at all refuses the export.
 pub fn export(data: &Path, title: &str, destination: &Path, format: Format) -> io::Result<usize> {
+    bundle(data, title, destination, format, false)
+}
+
+/// As [`export`], with each page's approved picture; a page not approved
+/// refuses the export.
+pub fn export_approved(data: &Path, title: &str, destination: &Path, format: Format) -> io::Result<usize> {
+    bundle(data, title, destination, format, true)
+}
+
+fn bundle(data: &Path, title: &str, destination: &Path, format: Format, approved_only: bool) -> io::Result<usize> {
     let mut book = comic::load_comic(data).book;
     if book.title.trim().is_empty() {
         book.title = title.to_owned();
     }
-    let pages = art(data)?;
+    let pages = art(data, approved_only)?;
     let mut name = destination.file_name().unwrap_or_default().to_owned();
     name.push(".part");
     let part = destination.with_file_name(name);

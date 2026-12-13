@@ -9,7 +9,7 @@
 use crate::icons::Icon;
 use crate::ui::{Modal, Pending, Ui};
 use dioxus::prelude::*;
-use pw_core::{comic_projects, comic_styles};
+use pw_core::{comic_book, comic_projects, comic_styles};
 use pw_core::comic::{self, Lettering, LetteringKind, Output, Page, Rect, TailSide};
 use pw_core::comfy::SeedMode;
 
@@ -50,8 +50,9 @@ async fn export_comic(mut ui: Ui, data: std::path::PathBuf, title: String, appro
             .save_file().await.map(|file| file.path().to_owned())
     };
     let Some(out) = out else { return };
-    let export = if approved { comic_projects::export_approved } else { comic_projects::export };
-    match tokio::task::spawn_blocking(move || export(&data, &out)).await {
+    // The same writer as Final proof's Export book, so one comic gives one book.
+    let export = if approved { comic_book::export_approved } else { comic_book::export };
+    match tokio::task::spawn_blocking(move || export(&data, &title, &out, comic_book::Format::Cbz)).await {
         Ok(Ok(count)) => ui.toast("success", format!("Exported {count} pages")),
         Ok(Err(error)) => ui.toast("error", format!("Could not export comic: {error}")),
         Err(error) => ui.toast("error", format!("Could not export comic: {error}")),

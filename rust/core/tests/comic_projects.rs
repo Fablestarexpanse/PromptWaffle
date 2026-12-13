@@ -17,8 +17,12 @@ fn projects_keep_legacy_pages_and_export_preferred_takes_in_page_order() {
     let mut first = comic::load_page(&scope);
     let later = comic::Page::new("Page 10", comic::tiers("Splash", &[1]));
     comic::save_page(&scope, &later).unwrap();
-    let preferred = b"\x89PNG\r\n\x1a\npreferred";
-    let latest = b"\x89PNG\r\n\x1a\nlatest";
+    let picture = |red| {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(4, 6, image::Rgb([red, 30, 30])).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        png.into_inner()
+    };
+    let (preferred, latest) = (&picture(10)[..], &picture(20)[..]);
     let output = library.join("issue.cbz");
     let take = comic::save_render_with_workflow(
         &scope,
@@ -47,7 +51,7 @@ fn projects_keep_legacy_pages_and_export_preferred_takes_in_page_order() {
     .unwrap();
     first.preferred_render = Some(take.id);
     comic::save_page(&scope, &first).unwrap();
-    assert!(projects::export(&scope, &output).is_err());
+    assert!(pw_core::comic_book::export(&scope, "Fablestar", &output, pw_core::comic_book::Format::Cbz).is_err());
     assert!(!output.exists());
     comic::save_render(
         &scope,
@@ -59,12 +63,12 @@ fn projects_keep_legacy_pages_and_export_preferred_takes_in_page_order() {
         latest,
     )
     .unwrap();
-    assert_eq!(projects::export(&scope, &output).unwrap(), 2);
+    assert_eq!(pw_core::comic_book::export(&scope, "Fablestar", &output, pw_core::comic_book::Format::Cbz).unwrap(), 2);
     // The save dialog asks before replacing; the export then replaces.
-    assert_eq!(projects::export(&scope, &output).unwrap(), 2);
+    assert_eq!(pw_core::comic_book::export(&scope, "Fablestar", &output, pw_core::comic_book::Format::Cbz).unwrap(), 2);
     assert!(!output.with_file_name("issue.cbz.part").exists());
     let mut zip = zip::ZipArchive::new(File::open(output).unwrap()).unwrap();
-    for (index, expected) in [preferred.as_slice(), latest.as_slice()]
+    for (index, expected) in [preferred, latest]
         .into_iter()
         .enumerate()
     {
