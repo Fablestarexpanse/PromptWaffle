@@ -1060,6 +1060,142 @@ fn ComicRenderStrip(
     }
 }
 
+/// The inspector's Panel tab: the lettering on the page (in Lettering),
+/// the panel picker, and the chosen panel's shot and lettering.
+#[component]
+fn ComicPanelTab(
+    store: PageStore,
+    lettering_stage: Option<comic::LetteringPlan>,
+    order: Vec<usize>,
+    sel: Option<usize>,
+    places: Vec<String>,
+    active_panel: Option<(usize, usize, String, String)>,
+    proof_editable: bool,
+    custom_styles: Signal<Vec<comic_styles::Preset>>,
+) -> Element {
+    let PageStore { scope, mut page, mut selected, mut proof_row, lettering_preview, .. } = store;
+    let save_page = move || store.save_page();
+    rsx! {
+        section { class: "comic-card comic-panel-editor",
+            if let Some(plan) = lettering_stage.as_ref().filter(|_| lettering_preview()) {
+                {
+                    use pw_core::comic::LetteringKind as Kind;
+                    let pieces: Vec<_> = plan.panels.iter().flat_map(|panel| panel.rows.iter().map(|row| {
+                        let (icon, name) = match row.row.kind {
+                            Kind::Balloon if row.row.style.shape == "burst" => ("alert-octagon", "Shout"),
+                            Kind::Balloon => ("message-circle", "Speech"),
+                            Kind::Thought => ("cloud", "Thought"),
+                            Kind::Caption => ("square", "Caption"),
+                            Kind::Sfx => ("zap", "SFX"),
+                        };
+                        (panel.panel, panel.number, row.index, icon, name, row.row.text.clone())
+                    })).collect();
+                    let single = order.len() < 2;
+                    rsx! {
+                        section { id: "comicLetterList", class: "comic-letter-list", aria_label: "Lettering on this page",
+                            h4 { "On this page" }
+                            if pieces.is_empty() {
+                                p { class: "comic-letter-list-empty", "No lettering yet. Drag a tool onto the picture." }
+                            }
+                            for (panel, number, index, icon, name, words) in pieces {
+                                div { key: "{panel}-{index}", class: "comic-letter-list-row",
+                                    "aria-current": if proof_row() == Some((panel, index)) { "true" } else { "false" },
+                                    button {
+                                        r#type: "button", class: "comic-letter-list-pick",
+                                        title: "Choose this piece on the page",
+                                        onclick: move |_| {
+                                            selected.set(Some(panel));
+                                            proof_row.set(Some((panel, index)));
+                                            let _ = document::eval(&format!(
+                                                "document.getElementById('comicLetteringLayer')?.pickLetter?.({panel},{index});"
+                                            ));
+                                        },
+                                        crate::icons::Icon { name: icon }
+                                        span { class: "comic-letter-list-words", "{words}" }
+                                        span { class: "comic-letter-list-kind",
+                                            if single { "{name}" } else { "{name} · panel {number}" }
+                                        }
+                                    }
+                                    button {
+                                        r#type: "button", class: "comic-letter-list-remove",
+                                        aria_label: "Delete {name}: {words}", title: "Delete this piece",
+                                        onclick: move |_| {
+                                            page.write().edit_lettering(panel, |rows| {
+                                                if index < rows.len() {
+                                                    rows.remove(index);
+                                                }
+                                            });
+                                            save_page();
+                                            proof_row.set(None);
+                                            let _ = document::eval("document.getElementById('comicLetteringLayer')?.deselectLetter?.();");
+                                        },
+                                        crate::icons::Icon { name: "trash-2" }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if !order.is_empty() {
+                span { class: "comic-panel-picker-label", "Panels" }
+                div {
+                    id: "comicPanelPicker", class: "comic-panel-buttons",
+                    role: "group", aria_label: "Panel to edit",
+                    for (n, &i) in order.iter().enumerate() {
+                        button {
+                            key: "{i}", class: "control-btn",
+                            "data-panel-index": "{i}",
+                            aria_label: "Panel {n + 1}", aria_pressed: sel == Some(i),
+                            title: "Panel {n + 1} · {places[i]}",
+                            onclick: move |_| {
+                                selected.set(Some(i));
+                                proof_row.set(None);
+                            },
+                            "{n + 1}"
+                        }
+                    }
+                }
+            }
+            if let Some((i, number, _, text)) = active_panel {
+                div { key: "{i}", class: "comic-panel-content",
+                    div { class: "comic-edit-field",
+                        div { class: "comic-field-head",
+                            label { r#for: "comicShotDescription", "Shot description" }
+                            ComicTextActions {
+                                label: "shot description", text: text.clone(),
+                                clear: move |_| {
+                                    page.write().set_text(i, String::new());
+                                    save_page();
+                                }
+                            }
+                        }
+                        textarea {
+                            id: "comicShotDescription",
+                            class: "comic-text",
+                            rows: "5",
+                            placeholder: "What this panel shows: the shot, who is where, what happens.",
+                            value: "{text}",
+                            oninput: move |e: FormEvent| {
+                                page.write().set_text(i, e.value());
+                                save_page();
+                            },
+                        }
+                    }
+                    ComicLettering { page, panel: i, number,
+                        scope, custom_styles,
+                        active: proof_row().filter(|(panel, _)| *panel == i).map(|(_, row)| row),
+                        pin: lettering_preview() && proof_editable,
+                        save: move |_| save_page()
+                    }
+                }
+            } else {
+                p { class: "comic-hint", "Add a panel in the Layout view to write a shot." }
+            }
+        }
+    }
+}
+
 #[component]
 fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let mut ui = use_context::<Ui>();
@@ -1822,122 +1958,9 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                 div { class: if inspector() == Inspector::Page { "comic-inspector-body page-active" } else { "comic-inspector-body" },
                     div { class: "comic-inspector-detail",
                     if inspector() == Inspector::Panel {
-                        section { class: "comic-card comic-panel-editor",
-                            if let Some(plan) = lettering_stage.as_ref().filter(|_| lettering_preview()) {
-                                {
-                                    use pw_core::comic::LetteringKind as Kind;
-                                    let pieces: Vec<_> = plan.panels.iter().flat_map(|panel| panel.rows.iter().map(|row| {
-                                        let (icon, name) = match row.row.kind {
-                                            Kind::Balloon if row.row.style.shape == "burst" => ("alert-octagon", "Shout"),
-                                            Kind::Balloon => ("message-circle", "Speech"),
-                                            Kind::Thought => ("cloud", "Thought"),
-                                            Kind::Caption => ("square", "Caption"),
-                                            Kind::Sfx => ("zap", "SFX"),
-                                        };
-                                        (panel.panel, panel.number, row.index, icon, name, row.row.text.clone())
-                                    })).collect();
-                                    let single = order.len() < 2;
-                                    rsx! {
-                                        section { id: "comicLetterList", class: "comic-letter-list", aria_label: "Lettering on this page",
-                                            h4 { "On this page" }
-                                            if pieces.is_empty() {
-                                                p { class: "comic-letter-list-empty", "No lettering yet. Drag a tool onto the picture." }
-                                            }
-                                            for (panel, number, index, icon, name, words) in pieces {
-                                                div { key: "{panel}-{index}", class: "comic-letter-list-row",
-                                                    "aria-current": if proof_row() == Some((panel, index)) { "true" } else { "false" },
-                                                    button {
-                                                        r#type: "button", class: "comic-letter-list-pick",
-                                                        title: "Choose this piece on the page",
-                                                        onclick: move |_| {
-                                                            selected.set(Some(panel));
-                                                            proof_row.set(Some((panel, index)));
-                                                            let _ = document::eval(&format!(
-                                                                "document.getElementById('comicLetteringLayer')?.pickLetter?.({panel},{index});"
-                                                            ));
-                                                        },
-                                                        crate::icons::Icon { name: icon }
-                                                        span { class: "comic-letter-list-words", "{words}" }
-                                                        span { class: "comic-letter-list-kind",
-                                                            if single { "{name}" } else { "{name} · panel {number}" }
-                                                        }
-                                                    }
-                                                    button {
-                                                        r#type: "button", class: "comic-letter-list-remove",
-                                                        aria_label: "Delete {name}: {words}", title: "Delete this piece",
-                                                        onclick: move |_| {
-                                                            page.write().edit_lettering(panel, |rows| {
-                                                                if index < rows.len() {
-                                                                    rows.remove(index);
-                                                                }
-                                                            });
-                                                            save_page();
-                                                            proof_row.set(None);
-                                                            let _ = document::eval("document.getElementById('comicLetteringLayer')?.deselectLetter?.();");
-                                                        },
-                                                        crate::icons::Icon { name: "trash-2" }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            if !order.is_empty() {
-                                span { class: "comic-panel-picker-label", "Panels" }
-                                div {
-                                    id: "comicPanelPicker", class: "comic-panel-buttons",
-                                    role: "group", aria_label: "Panel to edit",
-                                    for (n, &i) in order.iter().enumerate() {
-                                        button {
-                                            key: "{i}", class: "control-btn",
-                                            "data-panel-index": "{i}",
-                                            aria_label: "Panel {n + 1}", aria_pressed: sel == Some(i),
-                                            title: "Panel {n + 1} · {places[i]}",
-                                            onclick: move |_| {
-                                                selected.set(Some(i));
-                                                proof_row.set(None);
-                                            },
-                                            "{n + 1}"
-                                        }
-                                    }
-                                }
-                            }
-                            if let Some((i, number, _, text)) = active_panel {
-                                div { key: "{i}", class: "comic-panel-content",
-                                    div { class: "comic-edit-field",
-                                        div { class: "comic-field-head",
-                                            label { r#for: "comicShotDescription", "Shot description" }
-                                            ComicTextActions {
-                                                label: "shot description", text: text.clone(),
-                                                clear: move |_| {
-                                                    page.write().set_text(i, String::new());
-                                                    save_page();
-                                                }
-                                            }
-                                        }
-                                        textarea {
-                                            id: "comicShotDescription",
-                                            class: "comic-text",
-                                            rows: "5",
-                                            placeholder: "What this panel shows: the shot, who is where, what happens.",
-                                            value: "{text}",
-                                            oninput: move |e: FormEvent| {
-                                                page.write().set_text(i, e.value());
-                                                save_page();
-                                            },
-                                        }
-                                    }
-                                    ComicLettering { page, panel: i, number,
-                                        scope, custom_styles,
-                                        active: proof_row().filter(|(panel, _)| *panel == i).map(|(_, row)| row),
-                                        pin: lettering_preview() && proof.is_some_and(|p| p.editable),
-                                        save: move |_| save_page()
-                                    }
-                                }
-                            } else {
-                                p { class: "comic-hint", "Add a panel in the Layout view to write a shot." }
-                            }
+                        ComicPanelTab {
+                            store, lettering_stage: lettering_stage.clone(), order: order.clone(), sel, places: places.clone(),
+                            active_panel: active_panel.clone(), proof_editable: proof.is_some_and(|p| p.editable), custom_styles,
                         }
                     } else if inspector() == Inspector::Page {
                         section { class: "comic-card",
