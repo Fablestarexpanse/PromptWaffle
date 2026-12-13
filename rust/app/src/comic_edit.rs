@@ -329,10 +329,25 @@ fn read_layers(target: &Target) -> Vec<EditLayer> {
 }
 
 fn write_layers(target: &Target, layers: &[EditLayer]) -> Result<(), String> {
-    let folder = target.folder();
-    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-    let text = serde_json::to_string_pretty(layers).map_err(|e| e.to_string())?;
-    std::fs::write(folder.join("layers.json"), text).map_err(|e| format!("Could not save the layers: {e}"))
+    write_list(&target.folder().join("layers.json"), layers, "layers").map_err(|e| format!("Could not save the layers: {e}"))
+}
+
+/// Write one of Edit's lists the safe way: to a new file, then renamed over
+/// the old one, so a crash never leaves half a list. A list on disk that
+/// cannot be read is not written over: it read as empty, and saving now
+/// would wipe what it held.
+fn write_list<T: Serialize + serde::de::DeserializeOwned>(path: &std::path::Path, list: &[T], what: &str) -> Result<(), String> {
+    if let Ok(text) = std::fs::read_to_string(path) {
+        if serde_json::from_str::<Vec<T>>(&text).is_err() {
+            return Err(format!("the list of {what} for this take is damaged, so it was not saved over. Move {} out of the take's edit folder to start a new list.", path.display()));
+        }
+    }
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+    }
+    let text = serde_json::to_string_pretty(list).map_err(|e| e.to_string())?;
+    let temp = path.with_extension("json.tmp");
+    std::fs::write(&temp, text).and_then(|_| std::fs::rename(&temp, path)).map_err(|e| e.to_string())
 }
 
 fn data_url(bytes: &[u8]) -> String {
@@ -482,8 +497,7 @@ fn write_tries(target: &Target, results: &[FixResult]) -> Result<(), String> {
         number: r.number, run: r.run, place: r.place, prompt: r.prompt.clone(), seed: r.seed, model: r.model, strength: r.strength,
         guide: r.guide, guide_strength: r.guide_strength, reference: r.reference.as_ref().map(|x| x.name.clone()), detail: r.detail, remove: r.remove, live: r.live, extend: r.extend, file: r.file.clone(),
     }).collect();
-    let text = serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?;
-    std::fs::write(folder.join("tries.json"), text).map_err(|e| format!("Could not keep the answers: {e}"))?;
+    write_list(&folder.join("tries.json"), &list, "answers").map_err(|e| format!("Could not keep the answers: {e}"))?;
     for entry in std::fs::read_dir(&folder).map_err(|e| e.to_string())?.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
         if name.ends_with(".png") && !keep.contains(&name) {
@@ -498,8 +512,8 @@ fn read_selections(target: &Target) -> Vec<SavedSelection> {
         .and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
-fn write_selections(target: &Target, list: &[SavedSelection]) -> std::io::Result<()> {
-    std::fs::write(target.folder().join("selections.json"), serde_json::to_string_pretty(list).unwrap_or_default())
+fn write_selections(target: &Target, list: &[SavedSelection]) -> Result<(), String> {
+    write_list(&target.folder().join("selections.json"), list, "kept selections")
 }
 
 /// Keep the selection with the take, as `sel-NNNN.png`, with the words
@@ -516,6 +530,7 @@ fn save_selection(mut edit: EditState, prompt: String) {
         let folder = target.folder();
         let saved = std::fs::create_dir_all(&folder)
             .and_then(|_| std::fs::write(folder.join(format!("{id}.png")), bytes))
+            .map_err(|e| e.to_string())
             .and_then(|_| write_selections(&target, &list));
         match saved {
             Ok(()) => { edit.selections.set(list); edit.status.set(Some((format!("Kept as Selection {next}."), false))); }
@@ -539,8 +554,11 @@ fn forget_selection(mut edit: EditState, id: &str) {
     let Some(target) = edit.target.peek().clone() else { return };
     let mut list = edit.selections.peek().clone();
     list.retain(|s| s.id != id);
+    if let Err(e) = write_selections(&target, &list) {
+        edit.status.set(Some((format!("Could not forget the selection: {e}"), true)));
+        return;
+    }
     let _ = std::fs::remove_file(target.folder().join(format!("{id}.png")));
-    let _ = write_selections(&target, &list);
     edit.selections.set(list);
 }
 
@@ -2302,6 +2320,21 @@ pub fn EditLayers(edit: EditState) -> Element {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_damaged_list_is_not_written_over() {
+        let folder = std::env::temp_dir().join(format!("pw-edit-list-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let path = folder.join("selections.json");
+        let one = vec![super::SavedSelection { id: "sel-0001".into(), name: "Selection 1".into(), prompt: String::new() }];
+        super::write_list(&path, &one, "kept selections").unwrap();
+        assert!(std::fs::read_to_string(&path).unwrap().contains("sel-0001"));
+        assert!(!path.with_extension("json.tmp").exists());
+        std::fs::write(&path, "[{\"id\": \"sel-0001\", \"na").unwrap();
+        assert!(super::write_list::<super::SavedSelection>(&path, &[], "kept selections").is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[{\"id\": \"sel-0001\", \"na");
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
     #[test]
     fn detail_prefers_a_4x_upscaler() {
         let names = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
