@@ -31,8 +31,10 @@ pub fn ImportScript(
             Some((id, data, title, pages))
         }
     });
-    // None: into the open comic when the script has Place lines.
+    // None: into the open comic when the script has Place lines, or when
+    // the Comic view is open (pages written for the comic being worked on).
     let mut into_open = use_signal(|| None::<bool>);
+    let in_comic = *use_context::<crate::ui::Ui>().comic_view.peek();
     // Per script page, what the user picked: "end", "first", "after:<id>"
     // or "replace:<id>". A page not picked follows its Place line.
     let mut picked = use_signal(std::collections::HashMap::<usize, String>::new);
@@ -147,8 +149,9 @@ pub fn ImportScript(
                         let order = layout.reading_order();
                         let script_pages: Vec<String> = script.pages.iter().map(|p| p.name.clone()).collect();
                         let placed = script.places.iter().any(|place| *place != comic_script::Place::End);
-                        let into = into_open().unwrap_or(placed);
+                        let into = into_open().unwrap_or(placed || in_comic);
                         let spots: Vec<String> = open_comic.as_ref().map(|(_, _, _, existing)| spot_values(&script.places, existing, &picked.read())).unwrap_or_default();
+                        let becomes = open_comic.as_ref().map(|(_, _, _, existing)| becomes(&script_pages, existing, &spots)).unwrap_or_default();
                         rsx! {
                         h4 { "{script.title}" }
                         p { class: "comic-note", "{pages} pages · {panels} panels" }
@@ -165,7 +168,11 @@ pub fn ImportScript(
                                     p { class: "comic-note", "Choose where each page goes. Pages named Page N are renumbered by place afterwards." }
                                     for (i, name) in script_pages.iter().enumerate() {
                                         div { key: "{i}", class: "comic-import-place",
-                                            span { title: "{name}", "{name}" }
+                                            span { title: "{name}", "{name}"
+                                                if let Some(new) = becomes.get(i).filter(|new| *new != name) {
+                                                    small { class: "comic-import-becomes", " → {new}" }
+                                                }
+                                            }
                                             select {
                                                 class: "comic-select", aria_label: "Where {name} goes",
                                                 "data-import-place": "{i}",
@@ -286,7 +293,7 @@ pub fn ImportScript(
                                 }
                             }
                             let placed = script.places.iter().any(|place| *place != comic_script::Place::End);
-                            match open_comic.as_ref().filter(|_| into_open.peek().unwrap_or(placed)) {
+                            match open_comic.as_ref().filter(|_| into_open.peek().unwrap_or(placed || in_comic)) {
                                 Some((id, data, _, existing)) => {
                                     let values = spot_values(&script.places, existing, &picked.peek());
                                     if let Some((i, name)) = values.iter().enumerate().find_map(|(i, value)| value.strip_prefix("missing:").map(|name| (i, name))) {
@@ -313,12 +320,45 @@ pub fn ImportScript(
                     },
                     {
                         let placed = preview.read().as_ref().is_some_and(|script| script.places.iter().any(|place| *place != comic_script::Place::End));
-                        if open_comic.is_some() && into_open().unwrap_or(placed) { "Add to comic" } else { "Create comic" }
+                        if open_comic.is_some() && into_open().unwrap_or(placed || in_comic) { "Add to comic" } else { "Create comic" }
                     }
                 }
             }
         }
     }
+}
+
+/// The name each script page will have in the comic, by the places chosen
+/// (`spots` as from spot_values): the replaced page's name, or its own
+/// name with the number of its place ("Page 1 — Kitchen" put after three
+/// pages is "Page 4 — Kitchen").
+fn becomes(names: &[String], existing: &[(String, String)], spots: &[String]) -> Vec<String> {
+    let mut order: Vec<String> = existing.iter().map(|(id, _)| id.clone()).collect();
+    let mut after: Vec<(String, String)> = Vec::new();
+    for (i, spot) in spots.iter().enumerate().take(names.len()) {
+        let me = format!("\u{0}{i}");
+        let anchor = if spot == "first" { Some(String::new()) } else { spot.strip_prefix("after:").map(str::to_owned) };
+        match anchor {
+            _ if spot.starts_with("replace:") || spot.starts_with("missing:") => {}
+            None => order.push(me),
+            Some(anchor) => {
+                let behind = after.iter().rev().find(|(a, _)| *a == anchor).map_or(anchor.clone(), |(_, last)| last.clone());
+                let at = if behind.is_empty() { 0 } else { order.iter().position(|id| *id == behind).map_or(order.len(), |at| at + 1) };
+                order.insert(at, me.clone());
+                after.push((anchor, me));
+            }
+        }
+    }
+    names.iter().enumerate().map(|(i, name)| {
+        let spot = spots.get(i).map_or("end", String::as_str);
+        if let Some(id) = spot.strip_prefix("replace:") {
+            return existing.iter().find(|(known, _)| known == id).map_or_else(|| name.clone(), |(_, old)| old.clone());
+        }
+        let me = format!("\u{0}{i}");
+        order.iter().position(|id| *id == me)
+            .and_then(|at| pw_core::comic::renumbered(name, at + 1))
+            .unwrap_or_else(|| name.clone())
+    }).collect()
 }
 
 /// Where each script page goes, as the import list's values: what the user
