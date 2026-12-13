@@ -297,6 +297,7 @@ pub fn parse(input: &str) -> Result<Script, ScriptError> {
     // A Chapter line waits for the Page line after it.
     let mut chapter: Option<(usize, String)> = None;
     let mut last_letter = false;
+    let mut first_page = None::<usize>;
     for (index, raw) in input.trim_start_matches('\u{feff}').lines().enumerate() {
         let line = index + 1;
         let text = raw.trim().trim_start_matches('#').trim_start();
@@ -308,12 +309,15 @@ pub fn parse(input: &str) -> Result<Script, ScriptError> {
                 script.places.push(page.place.clone());
                 script.pages.push(page.finish()?);
             }
-            if number != script.pages.len() + 1 || number > MAX_PAGES {
+            // The first page may have any number (pages written to go
+            // into a comic: "Page 3" after its Page 2); the rest follow on.
+            let first = *first_page.get_or_insert(number);
+            let expected = first + script.pages.len();
+            if number != expected || script.pages.len() >= MAX_PAGES {
                 return Err(error(
                     line,
                     format!(
-                        "Expected Page {} (maximum {MAX_PAGES} pages)",
-                        script.pages.len() + 1
+                        "Expected Page {expected} (maximum {MAX_PAGES} pages)"
                     ),
                 ));
             }
