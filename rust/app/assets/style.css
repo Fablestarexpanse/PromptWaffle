@@ -11168,3 +11168,4 @@ button.comic-page-entry:hover,
 .comic-edit-region { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
 .comic-edit-region > .control-btn:first-child { padding: 4px 9px; }
 .comic-edit-region input { flex: 1; min-width: 0; }
+.comic-edit-panel-words { align-self: flex-start; margin: -2px 0 6px; padding: 4px 10px; font-size: 12px; }

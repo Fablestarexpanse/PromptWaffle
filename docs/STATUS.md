@@ -44,7 +44,7 @@ In rough order of value (details in the audit, sections 2.3 and 3):
 
 - (A Settings dialog was built 2026-12-11; its controls were driven with `rust/app/tests/drive.mjs` the same day, except Open folder, Back up, Restore, Verify and Check now. Still missing from it: theme, font size, timeouts, moving the data folder.)
 - Simplify the Comic view's Page tab; an empty-page hint; one export path.
-- Redo a single panel.
+- (Redo a single panel: built 2026-12-12 in Edit, the Panel tool plus "Use panel N's words" and Fix; driven by script only.)
 - Character reference pictures used for page art.
 - Covers, spreads, bleed.
 - Lettering layers (the hand layout already doubles as the model's template; the original art is kept).

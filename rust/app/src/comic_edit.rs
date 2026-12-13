@@ -64,6 +64,8 @@ pub struct EditPanel {
     pub y: f64,
     pub w: f64,
     pub h: f64,
+    /// The panel's shot text from the page, for Fix's prompt.
+    pub shot: String,
 }
 
 /// What the canvas needs to know besides the picture.
@@ -277,6 +279,8 @@ pub struct EditState {
     pub mine: Signal<String>,
     /// The user's own workflows, as kept in comfyui/edit-workflows.json.
     pub workflows: Signal<Vec<comfy::EditWorkflow>>,
+    /// Each layout panel's shot text, from the page.
+    pub shots: Signal<Vec<String>>,
 }
 
 pub fn use_edit_state() -> EditState {
@@ -310,6 +314,7 @@ pub fn use_edit_state() -> EditState {
         extend: use_signal(Extend::default),
         file: use_signal(|| crate::edit_models::DEFAULT_FILE.to_string()),
         installed: use_signal(Vec::new),
+        shots: use_signal(Vec::new),
     }
 }
 
@@ -1335,6 +1340,8 @@ pub struct Selection {
     pub box_: Option<[u32; 4]>,
     pub undo: usize,
     pub redo: usize,
+    /// The layout panel the Panel tool picked last, while the selection is that.
+    pub panel: Option<usize>,
 }
 
 #[derive(Deserialize)]
@@ -1342,6 +1349,8 @@ struct Report {
     pixels: u64,
     #[serde(rename = "box")]
     bounds: Option<[u32; 4]>,
+    #[serde(default)]
+    panel: Option<usize>,
     #[serde(default)]
     undo: usize,
     #[serde(default)]
@@ -1412,6 +1421,8 @@ pub fn EditTools() -> Element {
 pub fn EditCanvas(plan: ReadSignal<EditPlan>, edit: EditState, target: Target) -> Element {
     let ui = use_context::<Ui>();
     let mut selection = edit.selection;
+    let mut shots = edit.shots;
+    use_effect(move || shots.set(plan().panels.iter().map(|p| p.shot.clone()).collect()));
     // A new take: its own layers and its own unkept answers.
     use_hook(move || {
         let mut edit = edit;
@@ -1474,7 +1485,7 @@ pub fn EditCanvas(plan: ReadSignal<EditPlan>, edit: EditState, target: Target) -
                         return;
                     }
                     if let Ok(report) = serde_json::from_str::<Report>(&value) {
-                        selection.set(Selection { pixels: report.pixels, box_: report.bounds, undo: report.undo, redo: report.redo });
+                        selection.set(Selection { pixels: report.pixels, box_: report.bounds, undo: report.undo, redo: report.redo, panel: report.panel });
                     }
                 },
             }
@@ -1725,6 +1736,10 @@ pub fn EditFix(edit: EditState) -> Element {
         groups
     };
     let regions = (edit.selections)();
+    // The Panel tool picked a panel with shot text: offer its words.
+    let panel_words = (edit.selection)().panel
+        .and_then(|i| Some((i, edit.shots.read().get(i)?.clone())))
+        .filter(|(_, w)| !w.is_empty() && *w != prompt());
     let extras = [krea && guide() != Guide::Off, !krea && reference().is_some()].iter().filter(|on| **on).count();
     rsx! {
         div { class: "comic-edit-fix", role: "group", aria_label: "Fix",
@@ -1826,6 +1841,11 @@ pub fn EditFix(edit: EditState) -> Element {
                 value: "{prompt}",
                 oninput: move |e| prompt.set(e.value()),
                 onkeydown: move |e| if e.key() == Key::Enter && !e.modifiers().shift() && selected && !busy { e.prevent_default(); run_fix(ui, edit) },
+            }
+            if let Some((i, words)) = panel_words {
+                button { id: "editPanelWords", r#type: "button", class: "control-btn comic-edit-panel-words",
+                    title: "Put panel {i + 1}'s shot text from the page in the box: Fix then draws the panel again from it",
+                    onclick: move |_| prompt.set(words.clone()), "Use panel {i + 1}'s words" }
             }
             if redraws {
                 label { class: "comic-edit-strength", title: "100% draws the selection anew. Lower keeps more of what is there (Refine).",

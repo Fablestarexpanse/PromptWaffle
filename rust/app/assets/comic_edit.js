@@ -154,7 +154,7 @@ function startComicEdit(layer, plan) {
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (state.sel[y * w + x] >= 128) {
         n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
       }
-      send({ kind: "selection", pixels: n, box: n ? [x0, y0, x1 + 1, y1 + 1] : null, undo: state.history.length, redo: state.future.length });
+      send({ kind: "selection", pixels: n, box: n ? [x0, y0, x1 + 1, y1 + 1] : null, undo: state.history.length, redo: state.future.length, panel: state.panel ?? null });
     };
     // One undo list for the selection and for painted pixels. A pixel step
     // holds a whole layer or mask, so only the last 12 of those are kept.
@@ -166,7 +166,7 @@ function startComicEdit(layer, plan) {
     };
     const set = (next, remember = true) => {
       if (remember) remember_({ sel: state.sel });
-      state.sel = next; redraw(); report();
+      state.sel = next; state.panel = state.panelNext ?? null; state.panelNext = null; redraw(); report();
     };
     // Marching ants without the march: the edge in black and white dashes,
     // or the whole selection as a red mask.
@@ -426,8 +426,9 @@ function startComicEdit(layer, plan) {
       const f = plan.panels.reduce((best, p) => {
         const px = p.x * xf, py = p.y * yf, pw = p.w * xf, ph = p.h * yf;
         const d = Math.hypot(Math.max(px - x, 0, x - px - pw), Math.max(py - y, 0, y - py - ph));
-        return !best || d < best.d ? { d, cx: px + pw / 2, cy: py + ph / 2 } : best;
+        return !best || d < best.d ? { d, i: plan.panels.indexOf(p), cx: px + pw / 2, cy: py + ph / 2 } : best;
       }, null);
+      if (f) state.panelNext = f.i;
       return f && editSnapPanel(pixels(), w, h, Math.round(f.cx), Math.round(f.cy));
     };
     const samJobs = new Map();
@@ -584,7 +585,7 @@ function startComicEdit(layer, plan) {
           const from = name === "undo" ? state.history : state.future, to = name === "undo" ? state.future : state.history;
           const entry = from.pop();
           if (!entry) return;
-          if (entry.sel) { to.push({ sel: state.sel }); state.sel = entry.sel; }
+          if (entry.sel) { to.push({ sel: state.sel }); state.sel = entry.sel; state.panel = null; }
           else {
             const target = (entry.mask ? masks : images).get(entry.px);
             if (target) {

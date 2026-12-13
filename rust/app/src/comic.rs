@@ -1385,7 +1385,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                             key: "{src}",
                                             plan: crate::comic_edit::EditPlan {
                                                 width: layout.width, height: layout.height,
-                                                panels: layout.panels.iter().map(|p| crate::comic_edit::EditPanel { x: p.x, y: p.y, w: p.w, h: p.h }).collect(),
+                                                panels: layout.panels.iter().enumerate().map(|(i, p)| crate::comic_edit::EditPanel { x: p.x, y: p.y, w: p.w, h: p.h, shot: page.read().text(i).trim().to_string() }).collect(),
                                             },
                                             edit: edit_tab,
                                             target: crate::comic_edit::Target {
