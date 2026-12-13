@@ -54,6 +54,12 @@ pub fn create_with_pages(
             "A comic needs at least one page",
         )
     })?;
+    // Two pages with one name would share a file: the second would be lost.
+    let mut names: Vec<String> = pages.iter().map(|page| page.name.trim().to_lowercase()).collect();
+    names.sort();
+    if names.windows(2).any(|pair| pair[0] == pair[1]) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Two pages have the same name"));
+    }
     let parent = library.join("comics/projects");
     let id = first.id().to_owned();
     let path = parent.join(&id);

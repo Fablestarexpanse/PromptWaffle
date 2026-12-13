@@ -26,6 +26,35 @@ pub struct Script {
     pub title: String,
     pub style: String,
     pub pages: Vec<Page>,
+    /// Where each page goes when it is put into a comic that already has
+    /// pages, from its `Place:` line; `End` when it has none.
+    pub places: Vec<Place>,
+}
+
+/// A page's `Place:` line: where it goes in a comic that already has pages.
+/// The names are as written ("Page 3", "Page 3 — The dock"); the importer
+/// matches them to the comic's pages.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Place {
+    End,
+    First,
+    After(String),
+    Replaces(String),
+}
+
+impl Place {
+    fn read(text: &str) -> Option<Place> {
+        let lower = text.trim().to_ascii_lowercase();
+        let rest = |prefix: &str| text.trim()[prefix.len()..].trim().to_string();
+        Some(match lower.as_str() {
+            "end" | "last" | "at the end" => Place::End,
+            "first" | "start" | "front" | "at the start" => Place::First,
+            _ if lower.starts_with("replaces ") => Place::Replaces(rest("replaces ")),
+            _ if lower.starts_with("replace ") => Place::Replaces(rest("replace ")),
+            _ if lower.starts_with("after ") => Place::After(rest("after ")),
+            _ => return None,
+        }).filter(|place| !matches!(place, Place::After(n) | Place::Replaces(n) if n.is_empty()))
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -62,6 +91,8 @@ struct PageDraft {
     size: (f64, f64),
     rtl: bool,
     chapter: String,
+    place: Place,
+    placed: bool,
 }
 
 impl PageDraft {
@@ -210,6 +241,8 @@ fn lettering(label: &str, text: &str, built_ins: &[comic_styles::Preset]) -> Opt
         "radio" => Some("Radio"),
         "sfx" => Some("SFX"),
         "title" => Some("Title"),
+        "subtitle" => Some("Subtitle"),
+        "credits" => Some("Credits"),
         _ => None,
     };
     let mut style = reserved.unwrap_or("Speech");
@@ -255,6 +288,7 @@ pub fn parse(input: &str) -> Result<Script, ScriptError> {
         title: String::new(),
         style: String::new(),
         pages: Vec::new(),
+        places: Vec::new(),
     };
     let built_ins = comic_styles::built_ins();
     let mut draft: Option<PageDraft> = None;
@@ -271,6 +305,7 @@ pub fn parse(input: &str) -> Result<Script, ScriptError> {
         }
         if let Some((number, title)) = heading("page", text) {
             if let Some(page) = draft.take() {
+                script.places.push(page.place.clone());
                 script.pages.push(page.finish()?);
             }
             if number != script.pages.len() + 1 || number > MAX_PAGES {
@@ -301,6 +336,8 @@ pub fn parse(input: &str) -> Result<Script, ScriptError> {
                 size: size.unwrap_or((comic::WIDTH, comic::HEIGHT)),
                 rtl: rtl.unwrap_or(false),
                 chapter: chapter.take().map(|(_, title)| title).unwrap_or_default(),
+                place: Place::End,
+                placed: false,
             });
             last_letter = false;
             continue;
@@ -353,7 +390,7 @@ pub fn parse(input: &str) -> Result<Script, ScriptError> {
         // colon or not, unless that line is plainly lettering. After that,
         // a line with no label carries on the shot or lettering above it.
         let labelled = text.split_once(':').map(|(label, _)| label.trim().to_ascii_lowercase());
-        let reserved = matches!(labelled.as_deref(), Some("caption" | "narration" | "thought" | "radio" | "sfx" | "title"));
+        let reserved = matches!(labelled.as_deref(), Some("caption" | "narration" | "thought" | "radio" | "sfx" | "title" | "subtitle" | "credits" | "place"));
         if let Some(panel) = draft.as_mut().and_then(|page| page.panels.last_mut()) {
             if panel.shot.is_empty() && panel.lettering.is_empty() && !reserved {
                 panel.shot = text.into();
@@ -426,6 +463,17 @@ pub fn parse(input: &str) -> Result<Script, ScriptError> {
                     _ => return Err(error(line, "Use Reading: right to left, or Reading: left to right")),
                 });
             }
+            // Where the page goes in a comic that has pages.
+            "place" => {
+                let page = draft.as_mut().ok_or_else(|| error(line, "Put Place under a Page line"))?;
+                // Under a panel it would read as a balloon and the page
+                // would quietly go to the end.
+                if !page.panels.is_empty() || page.placed {
+                    return Err(error(line, "Put one Place line before the page's first Panel"));
+                }
+                page.place = Place::read(content).ok_or_else(|| error(line, "Use Place: first, Place: after Page 2, Place: replaces Page 3, or Place: end"))?;
+                page.placed = true;
+            }
             "layout" => {
                 let page = draft
                     .as_mut()
@@ -441,7 +489,7 @@ pub fn parse(input: &str) -> Result<Script, ScriptError> {
                     .as_mut()
                     .and_then(|page| page.panels.last_mut())
                     .ok_or_else(|| error(line, "Start a Panel before adding lettering"))?;
-                panel.lettering.push(lettering(label, content, &built_ins).ok_or_else(|| error(line, "Use a speaker or Caption, Thought, Title, Radio, or SFX. Check bracketed tags."))?);
+                panel.lettering.push(lettering(label, content, &built_ins).ok_or_else(|| error(line, "Use a speaker or Caption, Thought, Title, Subtitle, Credits, Radio, or SFX. Check bracketed tags."))?);
                 last_letter = true;
             }
         }
@@ -455,7 +503,9 @@ pub fn parse(input: &str) -> Result<Script, ScriptError> {
     if let Some((line, _)) = chapter {
         return Err(error(line, "Put the Chapter line just before the Page it starts on"));
     }
-    script.pages.push(draft.expect("a page exists").finish()?);
+    let last = draft.expect("a page exists");
+    script.places.push(last.place.clone());
+    script.pages.push(last.finish()?);
     Ok(script)
 }
 

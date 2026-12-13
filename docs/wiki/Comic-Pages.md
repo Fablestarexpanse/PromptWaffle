@@ -64,7 +64,7 @@ The **Pages** list on the left shows a render for each page. **New page** copies
 
 ### Import a script
 
-Open the **Comic** menu under the comic picker and choose **Import script**. Paste text, open a UTF-8 text or Markdown file, or load the example. The preview beside the box follows the text as you type, so check the page layouts, shot descriptions, and lettering there before you create the comic. **Put it in** chooses between **A new comic** and the comic that is open. For the open comic, each script page has its own list: **New page** adds it at the end, and **Replace** puts it onto one of the comic's pages, which keeps its name, renders, chapter and cast but loses its approval. Press **Add to comic**; pages named Page N are then renumbered by place.
+Open the **Comic** menu under the comic picker and choose **Import script**. Paste text, open a UTF-8 text or Markdown file, or load the example. The preview beside the box follows the text as you type, so check the page layouts, shot descriptions, and lettering there before you create the comic. **Put it in** chooses between **A new comic** and the comic that is open. For the open comic, each script page has its own list: a new page at the end, first, or after any page, or **Replace** onto one of the comic's pages, which keeps its name, renders, chapter and cast but loses its approval. A page with a `Place:` line (below) starts on that choice. If its Place line names a page the comic does not have, the list says so and the import waits for you to choose. Press **Add to comic**; pages named Page N are then renumbered by place. **Add page**, beside the list that picks the page to preview, adds a page to the end of the script with one panel to describe.
 
 ```text
 Issue: A signal in the dark
@@ -82,7 +82,7 @@ Control [radio]: Do not dock.
 SFX: KZZZT
 ```
 
-Number pages starting at 1 and restart the panel numbers on each page. Each panel starts with a shot description. Add one lettering item per line. Use `Caption:`, `Title:`, `SFX:`, or the speaker’s name followed by a colon. Add `[thought]`, `[radio]`, `[left]`, `[right]`, or `[center]` after a name when needed. Start a continuation line with `|` to add a line break within the preceding shot or lettering item.
+Number pages starting at 1 and restart the panel numbers on each page. Each panel starts with a shot description. Add one lettering item per line. Use `Caption:`, `Title:`, `Subtitle:`, `Credits:`, `SFX:`, or the speaker’s name followed by a colon. `Title:`, `Subtitle:` and `Credits:` are cover lettering, each with its own look: big title, smaller subtitle, small credits. A page can say where it goes in a comic that has pages with one `Place:` line before its first panel: `Place: first`, `Place: after Page 2`, `Place: replaces Page 3` or `Place: end`. Add `[thought]`, `[radio]`, `[left]`, `[right]`, or `[center]` after a name when needed. Start a continuation line with `|` to add a line break within the preceding shot or lettering item.
 
 **Layout** is optional. Use row counts like `1 / 2` or relative dimensions like `65:100;35:40,60` for a taller top row and an uneven split in the second row. Without a layout, the app chooses one from the panel count. The importer reads the explicit headings and labels, so add page and panel breaks to a prose outline before importing it. Headings may be written `PAGE ONE` or `PANEL TWO`, a panel's shot may sit on the line under its heading, and a line with no label carries on the shot or lettering above it.
 
@@ -171,7 +171,7 @@ In **Page**, choose **Approve page** (under **Review** at the foot of the right 
 
 ### Lettering on the page
 
-Open **Lettering**, the tab after **Page**. Its right side lists **On this page**, every piece of lettering on the page; click one (in the list or on the picture) and only that piece opens below it to edit. **Draw as placed** and **Letter with model** stay at the foot. A strip of tools appears beside the picture: **Speech**, **Shout** (a spiky balloon), **Thought**, **Caption** and **SFX**.
+Open **Lettering**, the tab after **Page**. Its right side lists **On this page**, every piece of lettering on the page; click one (in the list or on the picture) and only that piece opens below it to edit. **Draw as placed** and **Letter with model** are at the top of the right side. A strip of tools appears beside the picture: **Speech**, **Shout** (a spiky balloon), **Thought**, **Caption** and **SFX**.
 
 - **Add:** drag a tool onto the art, or click it and then click the page. Type the words in the box that opens and press Enter (Shift+Enter for a new line, Esc to cancel). This works on a picture with no lettering yet.
 - **Move:** drag the piece. It can sit anywhere on the page, across a border or in a gutter.
@@ -204,9 +204,9 @@ Step **2 Lettering** has two paths.
 
 The line under the buttons names the model. **Use Ideogram 4.6 edit** sets a bundled workflow in one click; it needs the Ideogram 4.6 Dev models that ComfyUI's own "Ideogram 4.6 Dev: Image Edit" template uses, and ComfyUI names any that are missing when the run is sent. To use another edit graph instead, open it in **Workflow** and choose **Use for Lettering**; if it has several **Load Image** nodes, choose the one that receives the page in the Generate panel.
 
-Under **More**, **Model places it too** sends the unlettered art and the lettering text and leaves placement to the model. The row's **Placement note for the image-edit model** goes into the edit prompt as written. An edit model needs the target named: say which figure by panel and look, which empty area the lettering goes in, and how much of it may be covered. For example: “in the white gap at the top centre, just behind the witch in the top-left panel with the wide hat; her hat brim covers only the first letters of each line, every word stays readable; no box or balloon”. A vague note such as “behind the top witch” gives a different result on every run.
+Under **Other model jobs**, **Model places it too** sends the unlettered art and the lettering text and leaves placement to the model. The row's **Placement note for the image-edit model** goes into the edit prompt as written. An edit model needs the target named: say which figure by panel and look, which empty area the lettering goes in, and how much of it may be covered. For example: “in the white gap at the top centre, just behind the witch in the top-left panel with the wide hat; her hat brim covers only the first letters of each line, every word stays readable; no box or balloon”. A vague note such as “behind the top witch” gives a different result on every run.
 
-If the image model drew unwanted text with both art-pass switches off, select that art render and use **More > Clean art** with the same image-edit workflow. Compare the new **Cleaned art** version with its source, then apply the editable lettering to whichever version you prefer.
+If the image model drew unwanted text with both art-pass switches off, select that art render and use **Other model jobs > Clean art** with the same image-edit workflow. Compare the new **Cleaned art** version with its source, then apply the editable lettering to whichever version you prefer.
 
 Use **Lettering prompt for selected render** under **Output** to inspect or copy what will be sent. You can revise the lettering before running it while the layout still matches the selected image. If you restructure the layout after an art render, its edit uses the lettering saved with its original panel order.
 

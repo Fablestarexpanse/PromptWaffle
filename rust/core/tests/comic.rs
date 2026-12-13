@@ -472,9 +472,10 @@ fn pages_are_listed_in_order_renamed_and_the_last_open_one_comes_back() {
     let names: Vec<String> = pages(data).into_iter().map(|p| p.name).collect();
     assert_eq!(&names[..3], ["Page 1", "Page 2", "Page 3"]);
     assert_eq!(names[10], "Page 11");
-    // A gap is filled by the next new page.
+    // A new page goes at the end, so it takes the number after the others,
+    // not a gap a delete left: the names read in order.
     delete_page(data, "Page 4").unwrap();
-    assert_eq!(new_page(data, &Page::new("x", presets().remove(0))).unwrap().name, "Page 4");
+    assert_eq!(new_page(data, &Page::new("x", presets().remove(0))).unwrap().name, "Page 12");
 
     let mut page = pages(data).remove(1);
     page.set_text(0, "kept".into());
@@ -486,8 +487,8 @@ fn pages_are_listed_in_order_renamed_and_the_last_open_one_comes_back() {
     assert!(data.join("comics/pages/Page 2_ kitchen.json").is_file());
     assert_eq!(pages(data).len(), 11);
     // Its number is still taken: the next new page is not "Page 2".
-    assert_eq!(new_page(data, &Page::new("x", presets().remove(0))).unwrap().name, "Page 12");
-    delete_page(data, "Page 12").unwrap();
+    assert_eq!(new_page(data, &Page::new("x", presets().remove(0))).unwrap().name, "Page 13");
+    delete_page(data, "Page 13").unwrap();
 
     save_comic(data, &Comic { style: "Bright.".into(), page: "Page 2: kitchen".into(), ..Comic::default() }).unwrap();
     assert_eq!(load_comic(data).style, "Bright.");
