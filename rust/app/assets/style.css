@@ -10873,3 +10873,53 @@ button.comic-page-entry:hover,
 .comic-edit-region > .control-btn:first-child { padding: 4px 9px; }
 .comic-edit-region input { flex: 1; min-width: 0; }
 .comic-edit-panel-words { align-self: flex-start; margin: -2px 0 6px; padding: 4px 10px; font-size: 12px; }
+
+/* Layout audit 2026-12-12: Prompts side, Assistant, dialogs (P1-P18, K13) */
+/* P5: Generate and Assistant show when their panel is open, like the comic tabs. */
+.board-header .control-btn[aria-pressed="true"] {
+  background: var(--bg-input);
+  border-color: var(--accent-primary);
+  color: var(--text-primary);
+}
+/* P18: the view tabs are as tall as the other toolbar controls. */
+.view-switch {
+  height: 36px;
+  box-sizing: border-box;
+}
+.view-switch-btn {
+  height: 100%;
+}
+/* P4: 1280 wide keeps one row. Under 1200 (the toolbar's own width)
+   Generate and Assistant are their icon and light, and the board picker is
+   narrower; under 1020 the views that are not open show their icon only.
+   Every button keeps its title. */
+@container toolbar (max-width: 1200px) {
+  #generateToggleBtn > span:not(.status-light),
+  #assistantToggleBtn > span:not(.status-light) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  #generateToggleBtn .status-light,
+  #assistantToggleBtn .status-light {
+    margin-left: 0;
+  }
+  .board-header .board-select {
+    max-width: 132px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+@container toolbar (max-width: 1020px) {
+  .view-switch-btn:not(.active) > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
