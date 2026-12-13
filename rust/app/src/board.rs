@@ -569,6 +569,8 @@ fn BoardCard(props: BoardCardProps) -> Element {
 
 /// Write the boards (saveBoards); a failure is shown, not lost.
 pub fn save(mut ui: Ui) -> bool {
+    // This save carries any arrow-key moves still waiting for theirs.
+    NUDGE_PENDING.store(false, std::sync::atomic::Ordering::SeqCst);
     let data = ui.data.peek().clone();
     let active = ui.active_board_id.peek().clone();
     let expanded = *ui.compiled_expanded.peek();
@@ -624,6 +626,7 @@ pub fn reset_baseline(mut ui: Ui) {
 /// Ctrl+Z: put the cards of the last changed board back as they were
 /// before that change (a move, removal, clear, lock, colour or split).
 pub fn undo(mut ui: Ui) {
+    flush_nudges(ui);
     let Some((id, cards)) = ui.history.write().pop() else {
         ui.toast("info", "Nothing to undo");
         return;
@@ -637,6 +640,7 @@ pub fn undo(mut ui: Ui) {
 /// Ctrl+Y (or Ctrl+Shift+Z): put back the change Ctrl+Z took away
 /// (critique 8 F31).
 pub fn redo(mut ui: Ui) {
+    flush_nudges(ui);
     let Some((id, cards)) = ui.future.write().pop() else {
         ui.toast("info", "Nothing to redo");
         return;
@@ -698,7 +702,21 @@ fn toggle_lock(ui: Ui, id: &str) {
     }
 }
 
-/// Arrow keys on a focused card: move it, as a drag would, and save.
+/// The last arrow-key move, and whether its save is still to come.
+static NUDGES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static NUDGE_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Save now if arrow-key moves are waiting (before Ctrl+Z, so it undoes
+/// them and not the change before).
+fn flush_nudges(ui: Ui) {
+    if NUDGE_PENDING.load(std::sync::atomic::Ordering::SeqCst) {
+        save(ui);
+    }
+}
+
+/// Arrow keys on a focused card: move it, as a drag would. A run of
+/// presses is saved once, half a second after the last, so it is one
+/// Ctrl+Z step (each press wrote every board and took a step).
 fn nudge(mut ui: Ui, id: &str, dx: f64, dy: f64) {
     let Some(c) = card(ui, id) else { return };
     if c.locked {
@@ -714,7 +732,15 @@ fn nudge(mut ui: Ui, id: &str, dx: f64, dy: f64) {
         m.insert("y".into(), js_num(y));
     });
     move_chain(ui, &chain, x - c.x, y - c.y);
-    save(ui);
+    use std::sync::atomic::Ordering::SeqCst;
+    let run = NUDGES.fetch_add(1, SeqCst) + 1;
+    NUDGE_PENDING.store(true, SeqCst);
+    spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        if NUDGES.load(SeqCst) == run && NUDGE_PENDING.load(SeqCst) {
+            save(ui);
+        }
+    });
     // A move that changes the prompt order is read out (critique 7 F17).
     let after = prompt_place(ui, id);
     if after != before {
