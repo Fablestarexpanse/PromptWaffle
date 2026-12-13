@@ -97,8 +97,10 @@ fn build(dir: &Path, rel: &str, errors: &mut Vec<String>) -> Vec<Entry> {
         };
         let Ok(ft) = item.file_type() else { continue };
         if ft.is_dir() {
-            // Character images live here; they are not sidebar items.
-            if name == "images" {
+            // The app's own picture folders (characters/images,
+            // boards/images) are not sidebar items. A folder of the user's
+            // named "images" anywhere else is.
+            if name == "images" && (rel == "characters" || rel == "boards") {
                 continue;
             }
             let children = build(&item.path(), &path, errors);
