@@ -27,6 +27,8 @@ The light on the **Assistant** button is green when the chosen server answers an
 - **Check the page's render (vision model)**: sends the open page's picture and script to a model that can see pictures. It lists what does not match (a missing panel or character, wrong lettering) and changes nothing.
 - **Tasks on the prompt**, such as **Improve the prompt**: they read the open board's prompt, and **Add as card** puts the answer on the board. With LLM assist on, each card has an Assistant button that runs a task on that card alone; **Replace card text** changes the card (not its snippet), and Ctrl+Z puts it back.
 
+**Each comic keeps its own chat.** In the Comic view the conversation is saved with the open comic (in its `comics/assistant-chat.json`), so after closing the app, or after the model server stops, opening that comic brings the chat back, and the model is sent it again with your next question: it remembers the pages it already wrote. Switching comics shows that comic's chat; the Prompts board has its own, kept only while the app is open. **New chat** clears the chat and deletes the saved one. Switching comics while an answer is being written stops that answer.
+
 **Stop** ends an answer at once. A long answer is read to the end however long it takes, as long as the model keeps writing; a model that says nothing for ten minutes is given up on.
 
 Your words, and the page or prompt you work on, go only to the server you chose. See also [Comic Pages](Comic-Pages) and [ComfyUI](ComfyUI).
