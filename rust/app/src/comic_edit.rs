@@ -118,6 +118,9 @@ pub struct Recipe {
     /// An Extend rather than a Fix.
     #[serde(default)]
     pub extend: Option<Extend>,
+    /// A Live answer: the area it drew again, as shares of the page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live: Option<[f64; 4]>,
     /// The model file that redrew it; None is the default Krea 2.
     #[serde(default)]
     pub file: Option<String>,
@@ -826,7 +829,7 @@ fn keep(mut edit: EditState, result: FixResult) {
     layers.push(EditLayer {
         id: id.clone(), name: format!("{} {}{}", result.kind().label(), result.number, if words.is_empty() { String::new() } else { format!(": {words}") }), visible: true, opacity: 1.0, mask: false,
         locked: false, blend: String::new(),
-        recipe: Some(Recipe { prompt: result.prompt.clone(), model: result.model, strength: result.strength, guide: result.guide, guide_strength: result.guide_strength, reference: result.reference.is_some(), detail: result.detail, remove: result.remove, extend: result.extend, file: result.file.clone(), workflow: result.workflow.clone() }),
+        recipe: Some(Recipe { prompt: result.prompt.clone(), model: result.model, strength: result.strength, guide: result.guide, guide_strength: result.guide_strength, reference: result.reference.is_some(), detail: result.detail, remove: result.remove, extend: result.extend, live: result.live.then_some(result.place), file: result.file.clone(), workflow: result.workflow.clone() }),
     });
     if let Err(e) = write_layers(&target, &layers) {
         edit.status.set(Some((e, true)));
@@ -1451,10 +1454,51 @@ fn pick_model(mut edit: EditState, kind: Kind, model: Model, file: Option<String
     }
 }
 
+/// The Fix panel's settings, so Redo can run a recipe and leave them as
+/// the user had them.
+struct Panel {
+    prompt: String,
+    model: Model,
+    instruct: Model,
+    file: String,
+    mine: String,
+    strength: f64,
+    live_strength: f64,
+    guide: Guide,
+    guide_strength: f64,
+    reference: Option<Reference>,
+}
+
+impl Panel {
+    fn read(edit: EditState) -> Panel {
+        Panel {
+            prompt: edit.prompt.peek().clone(), model: *edit.model.peek(), instruct: *edit.instruct.peek(),
+            file: edit.file.peek().clone(), mine: edit.mine.peek().clone(), strength: *edit.strength.peek(),
+            live_strength: *edit.live_strength.peek(), guide: *edit.guide.peek(), guide_strength: *edit.guide_strength.peek(),
+            reference: edit.reference.peek().clone(),
+        }
+    }
+
+    fn put(self, mut edit: EditState) {
+        edit.prompt.set(self.prompt);
+        edit.model.set(self.model);
+        edit.instruct.set(self.instruct);
+        edit.file.set(self.file);
+        edit.mine.set(self.mine);
+        edit.strength.set(self.strength);
+        edit.live_strength.set(self.live_strength);
+        edit.guide.set(self.guide);
+        edit.guide_strength.set(self.guide_strength);
+        edit.reference.set(self.reference);
+    }
+}
+
 /// Make a kept result again with its prompt and selection, on the page as
-/// it is now: the layer itself is hidden first, so the model sees what is
-/// under it today, not what was under it then.
+/// it is now: the layer itself is hidden while it runs, so the model sees
+/// what is under it today, not what was under it then. The Fix panel keeps
+/// the user's own settings; a Redo that makes no answer shows the layer again.
 fn redo_layer(ui: Ui, mut edit: EditState, index: usize) {
+    if *edit.busy.peek() { return }
     let Some(target) = edit.target.peek().clone() else { return };
     let Some(layer) = edit.layers.peek().get(index).cloned() else { return };
     let Some(recipe) = layer.recipe.clone() else { return };
@@ -1471,19 +1515,38 @@ fn redo_layer(ui: Ui, mut edit: EditState, index: usize) {
     } else {
         None
     };
-    change_layers(edit, |l| l[index].visible = false);
+    // The recipe goes into the panel only long enough to plan the run.
+    let users = Panel::read(edit);
+    let kind = Kind::of(recipe.detail, recipe.remove, recipe.live, recipe.extend);
     edit.prompt.set(recipe.prompt);
-    let kind = Kind::of(recipe.detail, recipe.remove, None, recipe.extend);
     pick_model(edit, kind, recipe.model, recipe.file.clone(), recipe.workflow.clone());
     edit.strength.set(recipe.strength);
+    edit.live_strength.set(recipe.strength);
     edit.guide.set(recipe.guide);
     edit.guide_strength.set(recipe.guide_strength);
     edit.reference.set(reference);
+    let planned = plan(edit, kind, false);
+    users.put(edit);
+    let run = match planned {
+        Ok(run) => run,
+        Err(why) => return edit.status.set(Some((why, true))),
+    };
+    let id = layer.id.clone();
+    let show = move |edit: EditState, visible: bool| change_layers(edit, |l| if let Some(x) = l.iter_mut().find(|x| x.id == id) { x.visible = visible });
+    edit.busy.set(true);
+    edit.cancel.set(false);
+    show(edit, false);
     spawn(async move {
         let mut load = document::eval(r#"const src = await dioxus.recv(); await document.getElementById("comicEditLayer")?.editLoadSel(src, "replace"); dioxus.send(true);"#);
         let _ = load.send(data_url(&sel));
         let _ = load.recv::<bool>().await;
-        start_fix(ui, edit, kind);
+        let answered = run_planned(ui, edit, &run).await;
+        if !matches!(answered, Some(n) if n > 0) && edit.target.peek().as_ref() == Some(&run.target) {
+            show(edit, true);
+        }
+        edit.cancel.set(false);
+        edit.busy.set(false);
+        live_waiting(ui, edit);
     });
 }
 
@@ -2420,7 +2483,7 @@ fn layer_kind(layer: &EditLayer) -> (&'static str, &'static str) {
     let named = [Kind::Detail, Kind::Remove, Kind::Extend(Extend::default()), Kind::Live([0.0; 4]), Kind::Fix].into_iter()
         .find(|k| layer.name.starts_with(k.label()));
     match (&layer.recipe, named) {
-        (Some(r), _) => made(Kind::of(r.detail, r.remove, None, r.extend)),
+        (Some(r), _) => made(Kind::of(r.detail, r.remove, r.live, r.extend)),
         (None, Some(kind)) => made(kind),
         _ if layer.name.starts_with("Paint") => ("paint", "Paint"),
         _ if layer.name.to_lowercase().contains("mark") => ("marks", "Marks"),
