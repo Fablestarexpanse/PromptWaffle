@@ -15,7 +15,7 @@ A ComfyUI node whose output is the prompt of the board you have open. It updates
 
 By hand: copy `comfyui-node\promptwaffle` into ComfyUI's `custom_nodes` folder and restart ComfyUI. `update.bat` brings an installed node up to date.
 
-The same install also brings **PromptWaffle Krea 2 Guide** and **PromptWaffle Depth**, which the Comic Edit tab's **Guide** uses. They need no other node pack. Krea 2 Guide loads a Krea 2 control file from the `loras` folder (such as `depth-control-lora.safetensors` from Patil/Krea-2-depth-controlnet) and takes the model, VAE, the latent being sampled and a control picture; its MODEL output goes to the sampler. Depth makes a depth picture (near = white) with a Depth Anything V2 model kept in Hugging Face form under `models/depth_anything`.
+The same install also brings **PromptWaffle Krea 2 Guide** and **PromptWaffle Depth**, which the [Comic Edit](Comic-Edit) tab's **Guide** uses. They need no other node pack. Krea 2 Guide loads a Krea 2 control file from the `loras` folder (such as `depth-control-lora.safetensors` from Patil/Krea-2-depth-controlnet) and takes the model, VAE, the latent being sampled and a control picture; its MODEL output goes to the sampler. Depth makes a depth picture (near = white) with a Depth Anything V2 model kept in Hugging Face form under `models/depth_anything`.
 
 ## The Generate panel
 
@@ -55,7 +55,3 @@ If ComfyUI refuses the workflow or stops with an error, the panel shows ComfyUI'
 ## The Workflow view
 
 The **Workflow** tab beside **Prompts** shows ComfyUI's own editor inside the PromptWaffle window. The library folds to a rail, and the board picker and the prompt stay on screen, so you can change boards and watch the PromptWaffle Prompt node follow. **Reload** reloads the editor. The editor stays on ComfyUI's own address; a link elsewhere is not followed. ComfyUI's **Export** downloads are let through.
-
-## The old text-file method
-
-1.x had a **Send to ComfyUI** button that wrote the prompt to `promptwaffle_prompt.txt` for a file-reading node. 2.0 does not have it; use the node or the Generate panel.

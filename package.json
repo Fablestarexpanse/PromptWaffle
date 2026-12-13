@@ -2,12 +2,9 @@
   "name": "promptwaffle",
   "version": "2.1.0",
   "private": true,
-  "description": "A desktop application for creating and managing AI prompt snippets and boards (Rust)",
+  "description": "Build AI image prompts and comic pages from reusable pieces (Rust desktop app)",
   "scripts": {
-    "build": "node scripts/build-rust-installer.js",
-    "test": "cargo test --manifest-path rust/Cargo.toml && node --test rust/app/tests/comic-lettering.cjs",
-    "format": "prettier --write \"**/*.{js,json,md}\"",
-    "format:check": "prettier --check \"**/*.{js,json,md}\""
+    "test": "cargo test --manifest-path rust/Cargo.toml && node --test rust/app/tests/comic-lettering.cjs"
   },
   "repository": {
     "type": "git",
@@ -26,27 +23,5 @@
   "bugs": {
     "url": "https://github.com/Fablestarexpanse/PromptWaffle/issues"
   },
-  "homepage": "https://github.com/Fablestarexpanse/PromptWaffle#readme",
-  "devDependencies": {
-    "electron-builder": "^26.0.12",
-    "prettier": "^3.6.2"
-  },
-  "build": {
-    "appId": "com.promptwaffle.app",
-    "productName": "PromptWaffle",
-    "publish": null,
-    "directories": {
-      "output": "dist-rust",
-      "buildResources": "rust/app/assets"
-    },
-    "win": {
-      "target": "nsis",
-      "signAndEditExecutable": false
-    },
-    "nsis": {
-      "artifactName": "${productName}-Setup-${version}.${ext}",
-      "differentialPackage": false
-    },
-    "icon": "rust/app/assets/icon.png"
-  }
+  "homepage": "https://github.com/Fablestarexpanse/PromptWaffle#readme"
 }

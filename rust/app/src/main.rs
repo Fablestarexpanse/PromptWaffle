@@ -1,6 +1,6 @@
 //! PromptWaffle, Rust edition. Opens the user's data folder (the same one the
 //! Electron app used), seeds bundled defaults on first run, and shows the
-//! sidebar and the board. See docs/RUST_PORT_PLAN.md.
+//! sidebar and the board. See docs/ARCHITECTURE.md.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 

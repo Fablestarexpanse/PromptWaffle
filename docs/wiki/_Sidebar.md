@@ -6,6 +6,7 @@
 - [Wildcard Studio](Wildcard-Studio)
 - [Images](Images)
 - [Comic Pages](Comic-Pages)
+- [Comic Edit](Comic-Edit)
 - [ComfyUI](ComfyUI)
 - [Assistant](Assistant)
 - [Keyboard Shortcuts](Keyboard-Shortcuts)

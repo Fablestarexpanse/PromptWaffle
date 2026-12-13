@@ -32,7 +32,14 @@ The app opens with a short tour that points at each part of the window.
 - **Character Builder**: build a character from fields and reference pictures; its card on the board carries the picture.
 - **Wildcard Studio**: roll a prompt from a profile and lists of alternatives.
 - **Images**: reference images on the board, and a watched folder that shows the newest picture.
-- **Comic pages**: lay out panels, add library characters and lettering, then copy or generate with the page's prose prompt or Moss layout. Comics are kept as projects: import a script, keep and approve renders per page, letter them in the app or with an image-edit workflow, and export the book as an EPUB, CBZ, PDF or a folder of pictures. The **Edit** tab redraws, removes, extends or sharpens part of a render (or several areas, each with its own words, or a whole panel from its script) with whichever model your ComfyUI has (Krea 2, MOSS, Qwen, Flux, Anima, H3, FIBO 2), or with one of your own ComfyUI edit workflows. The **Assistant** panel writes the script with a local model (Ollama, LM Studio, llama.cpp), revises a page, and on the Prompts board rewrites the prompt or a single card with tasks you can edit as text files; it is off until you turn it on. Also, an outside LLM can write it with the skill in [`skills/promptwaffle-comic-script`](skills/promptwaffle-comic-script/SKILL.md).
+- **Comic pages**: a comic is a project of pages, made in five tabs:
+  - **Style Lab**: try a ComfyUI workflow, its settings and LoRAs, and keep the look for the whole comic.
+  - **Page**: lay out panels, add library characters, describe each shot, and generate the art with the page's prose prompt or Moss layout (the prompt can be rewritten before it is sent).
+  - **Lettering**: place balloons, captions and sound effects on the art, style them (font, outline, opacity, blend), then draw them as placed or have an image-edit model letter them.
+  - **Edit**: redraw, remove, extend or sharpen part of a render, or several areas at once, with whichever model your ComfyUI has (Krea 2, MOSS, Qwen, Flux, Anima, H3, FIBO 2) or one of your own edit workflows; keep answers as layers.
+  - **Final proof**: order, note and approve pages, then export the book as EPUB, CBZ, PDF or a folder of pictures.
+
+  Scripts can be imported, written by the **Assistant** with a local model (Ollama, LM Studio, llama.cpp; off until you turn it on), or by an outside LLM with the skill in [`skills/promptwaffle-comic-script`](skills/promptwaffle-comic-script/SKILL.md). The Assistant also rewrites the prompt or a single card on the Prompts board.
 - **ComfyUI**: a node that always holds the open board's prompt, a Generate panel that runs your own workflow, and ComfyUI's editor inside the PromptWaffle window.
 - **Settings**: one dialog for the ComfyUI address, the Assistant, the page format of a new comic, the data folder and backups. Lights on the Generate and Assistant buttons show whether ComfyUI and the model server answer.
 - **Your data stays local**: plain JSON files, no account, no telemetry, backup to a ZIP.
@@ -64,6 +71,8 @@ Details are in the [ComfyUI guide](docs/wiki/ComfyUI.md).
 - [Wildcard Studio](docs/wiki/Wildcard-Studio.md)
 - [Images](docs/wiki/Images.md)
 - [Comic Pages](docs/wiki/Comic-Pages.md)
+- [Comic Edit](docs/wiki/Comic-Edit.md)
+- [Assistant](docs/wiki/Assistant.md)
 - [ComfyUI](docs/wiki/ComfyUI.md)
 - [Keyboard Shortcuts](docs/wiki/Keyboard-Shortcuts.md)
 - [Data and Backup](docs/wiki/Data-and-Backup.md)
@@ -72,14 +81,14 @@ Details are in the [ComfyUI guide](docs/wiki/ComfyUI.md).
 
 ```bash
 cargo run --release --manifest-path rust/Cargo.toml -p promptwaffle   # run
-npm test                                                              # cargo test
+npm test                                                              # cargo test + lettering JS tests
 ```
 
 You need Rust (stable, MSVC toolchain with the Visual Studio C++ build tools) and the WebView2 runtime that Windows 11 already has. `update.bat` also needs Git. Node is needed only for `npm test`.
 
 Windows only for now; macOS and Linux builds have not been tried. What is new in 2.1.0 is in [docs/RELEASE_NOTES_2.1.0.md](docs/RELEASE_NOTES_2.1.0.md); every change is in [CHANGELOG.md](CHANGELOG.md).
 
-For developers: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) says what each crate and file is, [docs/STATUS.md](docs/STATUS.md) says what is unfinished, and [docs/AUDIT_2026-12-11.md](docs/AUDIT_2026-12-11.md) lists known problems.
+For developers: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) says what each crate and file is, and [docs/STATUS.md](docs/STATUS.md) says what is unfinished and what is known to be wrong. Old audits and design notes are in [docs/archive](docs/archive).
 
 ## Contributing
 

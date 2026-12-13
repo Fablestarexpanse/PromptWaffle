@@ -19,7 +19,7 @@ boards/ snippets/ profiles/ wildcards/   the starter library copied into a new d
 comfyui-node/    the "PromptWaffle Prompt" custom node for ComfyUI, with its installer .bat
 workflows/       ComfyUI graphs for comics, with a README
 skills/          the comic-script format description, compiled into core
-scripts/         build the installer (NSIS, through electron-builder), icons, starter library
+scripts/         make the icon and the starter library
 docs/wiki/       the user manual; the GitHub wiki is a copy of this folder
 ```
 
@@ -91,4 +91,4 @@ All styling is one file, `assets/style.css`. It still carries rules from 1.x tha
 
 - Why something is the way it is: `git log` (commit messages say why), then `docs/RUST_PORT_LOG.md` (the working log, newest first; long and written in shorthand).
 - What is unfinished: `docs/STATUS.md`.
-- Known problems: `docs/AUDIT_2026-12-11.md`.
+- Known problems and open items: `docs/STATUS.md`. Old audits, design notes and the port plan are in `docs/archive/`.
