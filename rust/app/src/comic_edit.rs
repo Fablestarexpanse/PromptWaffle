@@ -492,12 +492,23 @@ fn read_tries(target: &Target) -> Vec<FixResult> {
     }).collect()
 }
 
+/// Numbers each save of the unkept answers in the order it was asked for.
+static TRIES_ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
 /// Make the take's `edit/tries/` match the unkept answers: new pictures
-/// written, those of kept or thrown-away answers deleted. One at a time.
-fn write_tries(target: &Target, results: &[FixResult]) -> Result<(), String> {
-    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+/// written, those of kept or thrown-away answers deleted. One at a time,
+/// and in order: `asked` is from TRIES_ASKED, and a save that finds a
+/// newer list already on disk does nothing (else a kept answer could come
+/// back as a Try, or a new answer's picture be deleted).
+fn write_tries(target: &Target, results: &[FixResult], asked: u64) -> Result<(), String> {
+    static WRITTEN: std::sync::Mutex<Option<std::collections::HashMap<PathBuf, u64>>> = std::sync::Mutex::new(None);
+    let mut written = WRITTEN.lock().unwrap_or_else(|e| e.into_inner());
+    let written = written.get_or_insert_with(Default::default);
     let folder = target.folder().join("tries");
+    if written.get(&folder).is_some_and(|newest| *newest > asked) {
+        return Ok(());
+    }
+    written.insert(folder.clone(), asked);
     if results.is_empty() && !folder.exists() {
         return Ok(());
     }
@@ -1763,8 +1774,9 @@ pub fn EditCanvas(plan: ReadSignal<EditPlan>, edit: EditState, target: Target) -
         let results = edit.results.read().clone();
         let Some(target) = edit.target.peek().clone() else { return };
         let mut ui = ui;
+        let asked = TRIES_ASKED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         spawn(async move {
-            if let Err(why) = blocking(move || write_tries(&target, &results)).await {
+            if let Err(why) = blocking(move || write_tries(&target, &results, asked)).await {
                 ui.toast("error", why);
             }
         });
@@ -2669,6 +2681,25 @@ mod tests {
         let mut k: super::Recipe = serde_json::from_str(r#"{"prompt": "a duck", "model": "krea", "strength": 100.0, "file": "krea2.safetensors"}"#).unwrap();
         super::workflow_apart(k.model, &mut k.file, &mut k.workflow);
         assert_eq!((k.file.as_deref(), k.workflow), (Some("krea2.safetensors"), None));
+    }
+
+    #[test]
+    fn an_older_save_of_the_tries_does_not_undo_a_newer_one() {
+        let data = std::env::temp_dir().join(format!("pw-edit-tries-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let target = super::Target { data: data.clone(), page: "p".into(), render: "r".into() };
+        let answer = |number: usize| super::FixResult {
+            number, run: 1, place: [0.0; 4], prompt: "a duck".into(), seed: 1, src: super::data_url(b"x"), sel: super::data_url(b"s"),
+            model: super::Model::Krea, strength: 100.0, guide: super::Guide::Off, guide_strength: 100.0, reference: None,
+            detail: false, remove: false, live: false, extend: None, file: None, workflow: None, thumb: super::data_url(b"t"),
+        };
+        super::write_tries(&target, &[answer(1), answer(2)], 20).unwrap();
+        // Asked for earlier, finished later: it must not drop answer 2.
+        super::write_tries(&target, &[answer(1)], 10).unwrap();
+        let tries = target.folder().join("tries");
+        assert!(tries.join("2.png").is_file());
+        assert_eq!(super::read_tries(&target).len(), 2);
+        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[test]
