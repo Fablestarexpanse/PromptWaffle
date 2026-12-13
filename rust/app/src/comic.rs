@@ -195,6 +195,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let mut trash_open = use_signal(|| false);
     let mut exporting = use_signal(|| false);
     let mut rail_version = use_signal(|| 0u32);
+    let mut workflow_version = use_signal(|| 0u32);
     let projects = comic_projects::list(&ui.data.peek());
     let title = projects.iter().find(|(id, _)| id == &*project.peek()).map(|(_, name)| name.clone()).unwrap_or_default();
     let original = *project.peek() == comic_projects::DEFAULT;
@@ -600,6 +601,8 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let (art_text, art_sfx) = (page.read().art_text, page.read().art_sfx);
     let art_only = !art_text && !art_sfx;
     let page_negative = page.read().negative_prompt.clone();
+    // Read again when Stop using this setup moves the file aside.
+    workflow_version.read();
     let adopted_workflow = pw_core::comfy::StyleSetup::load(&scope.peek().join("style-lab/active-workflow.json"));
     let workflow_negative = if let Some(setup) = &adopted_workflow {
         setup.prompt_target().and_then(|target| pw_core::comfy::negative_target(&setup.nodes, &target))
@@ -2302,6 +2305,25 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                                             onclick: move |_| ui.gen.write().open = true,
                                             Icon { name: "share-2" }
                                             span { "{workflow_text}" }
+                                        }
+                                        // The Style Lab setup wins over Generate's choice until it is set aside.
+                                        if adopted_workflow.is_some() {
+                                            button {
+                                                id: "comicStopStyleSetup",
+                                                class: "control-btn",
+                                                title: "Render pages with the workflow chosen in the Generate panel again. The Style Lab setup stays in Style Lab's history.",
+                                                onclick: move |_| {
+                                                    let active = scope.peek().join("style-lab/active-workflow.json");
+                                                    match std::fs::rename(&active, active.with_file_name("active-workflow.stopped.json")) {
+                                                        Ok(()) => {
+                                                            workflow_version.with_mut(|version| *version = version.wrapping_add(1));
+                                                            ui.toast("success", "Pages now use the workflow chosen in the Generate panel.");
+                                                        }
+                                                        Err(error) => ui.toast("error", format!("Could not stop using the Style Lab setup: {error}")),
+                                                    }
+                                                },
+                                                "Stop using this setup"
+                                            }
                                         }
                                     }
                                     label { class: "comic-run-field",
