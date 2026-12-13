@@ -229,7 +229,7 @@ fn main() {
             rfd::MessageDialog::new()
                 .set_level(rfd::MessageLevel::Info)
                 .set_title("PromptWaffle is already open")
-                .set_description("PromptWaffle is already open on this library. Use the window that is open; this one will close.")
+                .set_description("PromptWaffle is already open on this library. Use the window that is open; this one will close. If you cannot see it, end PromptWaffle in Task Manager and start it again.")
                 .set_buttons(rfd::MessageButtons::Ok)
                 .show();
             return;
