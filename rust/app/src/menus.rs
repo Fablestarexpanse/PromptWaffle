@@ -224,6 +224,15 @@ fn BoardMenu(menu: Menu) -> Element {
                 Icon { name: "image" }
                 "Add reference image"
             }
+            div { class: "context-menu-separator", role: "separator" }
+            div { class: "context-menu-item danger", role: "menuitem", tabindex: "-1", onclick: move |_| {
+                    ui.menu.set(None);
+                    let id = ui.active_board_id.peek().clone();
+                    crate::board::ask_delete_board(ui, &id);
+                },
+                Icon { name: "trash-2" }
+                "Delete board"
+            }
         }
     }
 }

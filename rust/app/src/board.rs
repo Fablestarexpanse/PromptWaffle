@@ -1224,10 +1224,29 @@ fn drop_on_board(mut ui: Ui, drag: Drag, (x, y): (f64, f64)) {
     }
 }
 
+/// Ask before deleting the board with this id (the board menu, a drop on
+/// Delete). The default board is never deleted.
+pub fn ask_delete_board(mut ui: Ui, id: &str) {
+    let found = ui.boards.peek().get(id).map(|b| {
+        let text = |k: &str| b.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+        (text("name"), text("filePath"))
+    });
+    let Some((name, path)) = found else {
+        ui.toast("error", "Board not found");
+        return;
+    };
+    if name == "Default Board" || id == "board-default" {
+        ui.toast("error", "Cannot delete the default board");
+        return;
+    }
+    let shown = if name.is_empty() { "Untitled Board" } else { &name };
+    ui.modal.set(crate::dialogs::delete_confirmation(shown, "board", Pending::DeleteBoard { path, id: id.to_string() }));
+}
+
 /// deleteBoardFileImmediate. Electron removes `boards/<path>` (so the file
 /// stays) and saves nothing; this deletes the file and saves.
 pub fn delete_board(mut ui: Ui, path: &str, id: &str) {
-    if ui.try_write(|s| s.delete_file(path)).is_none() {
+    if !path.is_empty() && ui.try_write(|s| s.delete_file(path)).is_none() {
         return;
     }
     let first = {

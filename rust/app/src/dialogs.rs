@@ -544,6 +544,7 @@ fn ConfirmModal(title: String, message: String, confirm: String, action: Pending
     let label = confirm;
     let notice = action == Pending::Nothing;
     let danger = matches!(action, Pending::DeleteSnippet(_) | Pending::DeleteFolder(_) | Pending::DeleteComicPage(_) | Pending::ClearBoard(_) | Pending::DeleteCharacter(_) | Pending::RemoveCharacterImage(_) | Pending::ClearCharacter);
+    let danger = danger || matches!(action, Pending::DeleteBoard { .. });
     let confirm = move |_| {
         ui.modal.set(Modal::None);
         match &action {
@@ -565,6 +566,7 @@ fn ConfirmModal(title: String, message: String, confirm: String, action: Pending
             }
             Pending::Nothing => {}
             Pending::ClearCharacter => crate::characters::clear(ui),
+            Pending::DeleteBoard { path, id } => crate::board::delete_board(ui, path, id),
         }
     };
     rsx! {
