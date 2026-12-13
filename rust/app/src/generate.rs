@@ -237,8 +237,20 @@ pub(crate) fn upload_bytes(address: &str, image: Vec<u8>, mime: &str, filename: 
     }
 }
 
+/// For a finished picture: up to 64 MB, from a ComfyUI that may be on
+/// another computer over a slow link, so it has minutes, not seconds.
+pub(crate) fn picture_agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(30)))
+        .timeout_recv_response(Some(Duration::from_secs(30)))
+        .timeout_global(Some(Duration::from_secs(600)))
+        .http_status_as_error(false)
+        .build()
+        .into()
+}
+
 fn fetch_shot(address: &str, image: &comfy::Image, prompt: &str, seed: u64) -> Option<Shot> {
-    let mut r = agent().get(&comfy::view_url(address, image)).call().ok()?;
+    let mut r = picture_agent().get(&comfy::view_url(address, image)).call().ok()?;
     if r.status() != 200 {
         return None;
     }
