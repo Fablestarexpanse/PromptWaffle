@@ -3,7 +3,7 @@
 //! `assets/comic_edit.js`, as the lettering layer's is in its own script.
 
 use crate::icons::Icon;
-use crate::ui::Ui;
+use crate::ui::{Modal, Pending, Ui};
 use base64::Engine;
 use dioxus::prelude::*;
 use pw_core::comfy;
@@ -682,6 +682,24 @@ fn save_layer_picture(mut edit: EditState, id: String, mask: bool) {
             edit.status.set(Some((format!("Could not save the layer: {e}"), true)));
         }
     });
+}
+
+/// Delete a layer and its files, once the user has said yes. Found by id:
+/// the list may have changed while the question was open.
+fn delete_layer(edit: EditState, id: &str) {
+    let Some(target) = edit.target.peek().clone() else { return };
+    if !valid_layer_id(id) || !edit.layers.peek().iter().any(|l| l.id == id && !l.locked) {
+        return;
+    }
+    change_layers(edit, |l| l.retain(|layer| layer.id != id));
+    // The list is saved first: if that failed, the layer and its files stay.
+    if edit.layers.peek().iter().any(|l| l.id == id) {
+        return;
+    }
+    for file in [format!("{id}.png"), format!("{id}-mask.png"), format!("{id}-sel.png"), format!("{id}-ref.png")] {
+        let _ = std::fs::remove_file(target.folder().join(file));
+    }
+    if edit.active.peek().as_ref().is_some_and(|(a, _)| a == id) { set_active(edit, None); }
 }
 
 /// A new empty layer on top, to paint on.
@@ -2282,16 +2300,17 @@ pub fn EditLayers(edit: EditState) -> Element {
                             onclick: move |e: MouseEvent| { e.stop_propagation(); change_layers(edit, |l| l.swap(index, index - 1)) }, Icon { name: "chevron-down" } }
                         button { r#type: "button", title: "Delete this layer", aria_label: "Delete layer", disabled: layer.locked,
                             onclick: {
-                                let id = layer.id.clone();
+                                let (id, name) = (layer.id.clone(), layer.name.clone());
                                 move |e: MouseEvent| {
                                     e.stop_propagation();
-                                    if let Some(target) = edit.target.peek().as_ref() {
-                                        for file in [format!("{id}.png"), format!("{id}-mask.png"), format!("{id}-sel.png"), format!("{id}-ref.png")] {
-                                            let _ = std::fs::remove_file(target.folder().join(file));
-                                        }
-                                    }
-                                    if edit.active.peek().as_ref().is_some_and(|(a, _)| *a == id) { set_active(edit, None); }
-                                    change_layers(edit, |l| { l.remove(index); });
+                                    let mut ui = ui;
+                                    let id = id.clone();
+                                    ui.modal.set(Modal::Confirm {
+                                        title: "Delete layer".into(),
+                                        message: format!("Delete the layer \"{name}\"? Its picture, its mask and how it was made are deleted for good; this cannot be undone."),
+                                        confirm: "Delete layer".into(),
+                                        action: Pending::DeleteComicPage(EventHandler::new(move |_| delete_layer(edit, &id))),
+                                    });
                                 }
                             },
                             Icon { name: "trash-2" } }
