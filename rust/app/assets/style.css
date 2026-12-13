@@ -11343,7 +11343,7 @@ button.comic-page-entry:hover,
 .comic-pane[data-comic-view="render"] .comic-letter-step,
 .comic-pane[data-comic-view="render"] .comic-letter-path,
 .comic-pane[data-comic-view="layout"] .comic-model-lettering,
-.comic-pane[data-comic-view="layout"] #comicApplyLetteringBtn { display: none; }
+.comic-pane[data-comic-view="layout"] #comicApplyLetteringBtn { display: none !important; } /* beats .comic-letter-choice's grid */
 .comic-page-tools { align-items: center; gap: 10px; }
 .comic-prompt-sent { margin-top: 8px; }
 .comic-prompt-sent > summary { cursor: pointer; font-weight: 600; color: var(--text-secondary); padding: 4px 0; }
