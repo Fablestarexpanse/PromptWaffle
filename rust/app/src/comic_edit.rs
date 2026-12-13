@@ -272,6 +272,8 @@ pub struct EditState {
     pub reference: Signal<Option<Reference>>,
     /// Set by Cancel; the running Fix stops at its next look at ComfyUI.
     pub cancel: Signal<bool>,
+    /// Make take is saving: busy, but there is nothing to cancel.
+    taking: Signal<bool>,
     pub selections: Signal<Vec<SavedSelection>>,
     /// The layer row being dragged, and the one being renamed.
     drag: Signal<Option<usize>>,
@@ -319,6 +321,7 @@ pub fn use_edit_state() -> EditState {
         guide_strength: use_signal(full),
         reference: use_signal(|| None),
         cancel: use_signal(|| false),
+        taking: use_signal(|| false),
         selections: use_signal(Vec::new),
         drag: use_signal(|| None),
         renaming: use_signal(|| None),
@@ -1488,16 +1491,30 @@ fn add_guide(workflow: &mut Value, guide: Guide, strength: f64, (file, depth_mod
     workflow["4"]["inputs"]["model"] = json!(["21", 0]);
 }
 
-/// Stop the running Fix: ComfyUI is told to stop what it is doing.
-fn cancel_fix(ui: Ui, mut edit: EditState) {
+/// Stop the running Fix. Only the flag is set here: the run itself takes
+/// its own prompt back from ComfyUI (see `take_back`), so Cancel between
+/// Fix each's areas, or before anything was queued, stops nothing else
+/// ComfyUI is doing (a Generate run, say). Make take cannot be cancelled.
+fn cancel_fix(mut edit: EditState) {
+    if *edit.taking.peek() { return }
     edit.cancel.set(true);
     // A stroke waiting for Live is cancelled with the run.
     edit.live_next.set(None);
     edit.status.set(Some(("Cancelling…".into(), false)));
-    let address = ui.gen.peek().settings.address.clone();
-    spawn(async move {
-        let _ = blocking(move || crate::generate::post_json(&address, "/interrupt", &json!({})).map(|_| ())).await;
+}
+
+/// Take Edit's own prompt back from ComfyUI: off the queue if it waits,
+/// stopped if it is the one running. ComfyUI is told to stop only when
+/// its running prompt is this one, and with its id, so a run of anything
+/// else carries on.
+fn take_back(address: &str, id: &str) {
+    let _ = crate::generate::post_json(address, "/queue", &json!({"delete": [id]}));
+    let running = crate::generate::get_json(address, "/queue").is_ok_and(|queue| {
+        queue["queue_running"].as_array().is_some_and(|list| list.iter().any(|run| run[1] == id))
     });
+    if running {
+        let _ = crate::generate::post_json(address, "/interrupt", &json!({"prompt_id": id}));
+    }
 }
 
 /// Pick the model a Try or a kept layer was made with, so Again and Redo
@@ -1633,6 +1650,10 @@ fn show_on_disk(target: &Target, id: &str) -> Result<(), String> {
 /// Queue a graph in ComfyUI, wait for it, and fetch the first picture it
 /// saved. A run ComfyUI loses (restart, cleared queue) is an error.
 async fn run_graph(address: &str, workflow: Value, edit: EditState) -> Result<Vec<u8>, String> {
+    // Cancelled while the page was being cut or sent: nothing is queued.
+    if *edit.cancel.peek() {
+        return Err(CANCELLED.into());
+    }
     let a = address.to_string();
     let id = blocking(move || {
         let (status, answer) = crate::generate::post_json(&a, "/prompt", &json!({"prompt": workflow, "client_id": "promptwaffle"}))?;
@@ -1644,8 +1665,8 @@ async fn run_graph(address: &str, workflow: Value, edit: EditState) -> Result<Ve
     let images = loop {
         tokio::time::sleep(Duration::from_millis(1000)).await;
         if *edit.cancel.peek() {
-            let (a, body) = (address.to_string(), json!({"delete": [id.clone()]}));
-            let _ = blocking(move || crate::generate::post_json(&a, "/queue", &body).map(|_| ())).await;
+            let (a, i) = (address.to_string(), id.clone());
+            let _ = blocking(move || { take_back(&a, &i); Ok(()) }).await;
             return Err(CANCELLED.into());
         }
         let (a, i) = (address.to_string(), id.clone());
@@ -2276,8 +2297,10 @@ pub fn EditFix(edit: EditState) -> Element {
             }
             div { class: "comic-edit-fix-run",
                 if busy {
-                    button { id: "editCancelBtn", r#type: "button", class: "control-btn", disabled: (edit.cancel)(),
-                        title: "Stop this run; answers already made stay", onclick: move |_| cancel_fix(ui, edit), "Cancel" }
+                    // Make take only saves the page: nothing to cancel.
+                    button { id: "editCancelBtn", r#type: "button", class: "control-btn", disabled: (edit.cancel)() || (edit.taking)(),
+                        title: if (edit.taking)() { "Saving the new take…" } else { "Stop this run; answers already made stay" },
+                        onclick: move |_| cancel_fix(edit), "Cancel" }
                 } else {
                     button {
                         id: "editFixBtn", r#type: "button", class: "control-btn primary",
@@ -2556,6 +2579,7 @@ fn make_take(ui: Ui, mut edit: EditState) {
         return;
     }
     edit.busy.set(true);
+    edit.taking.set(true);
     spawn_run(edit, async move {
         // Always answers, also when Edit was left meanwhile, so busy is cleared.
         let mut flatten = document::eval(r#"let p = null; try { p = document.getElementById("comicEditLayer").editFlatten(); } catch (e) {} dioxus.send(p);"#);
@@ -2569,6 +2593,8 @@ fn make_take(ui: Ui, mut edit: EditState) {
                 source.art_pass().cloned(), Some("Edit tab".into()), &bytes,
             ).map_err(|e| format!("Could not save the new take: {e}"))
         }.await;
+        edit.taking.set(false);
+        edit.cancel.set(false);
         edit.busy.set(false);
         // A Live stroke made while the take was saved is dropped: the new
         // take opens now, and a failure's message should stay readable.
