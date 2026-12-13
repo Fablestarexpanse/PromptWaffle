@@ -2780,17 +2780,22 @@ fn EditReel(edit: EditState) -> Element {
     let answers: Vec<FixResult> = results.into_iter().filter(|r| r.run == run).collect();
     let waiting = pending.map_or(0, |(_, asked, _)| asked.saturating_sub(answers.len()));
     let Some([x, y, w, h]) = answers.first().map(|a| a.place).or(pending.map(|(.., place)| place)) else { return rsx! {} };
-    // Under the selection if there is room, else over it; kept on the page.
+    // Under the selection if there is room, else over it, else inside the
+    // page's foot (a selection the page's height left it off the screen).
+    // It can be dragged by its grip, and is kept inside the view.
     let below = y + h < 0.82;
-    let top = if below { (y + h) * 100.0 } else { y * 100.0 };
+    let top = if below { (y + h) * 100.0 } else if y > 0.1 { y * 100.0 } else { 100.0 };
     let left = ((x + w / 2.0) * 100.0).clamp(12.0, 88.0);
     rsx! {
         if waiting > 0 {
             div { class: "comic-edit-working", aria_hidden: "true",
                 style: "left: {x * 100.0}%; top: {y * 100.0}%; width: {w * 100.0}%; height: {h * 100.0}%;" }
         }
+        div { class: "comic-edit-reel-move",
         div { class: if below { "comic-edit-reel below" } else { "comic-edit-reel above" },
             style: "left: {left}%; top: {top}%;", role: "group", aria_label: "Answers on the page",
+            span { class: "comic-edit-reel-grip", title: "Drag to move the answers; double-click to put them back",
+                Icon { name: "move" } }
             button { r#type: "button", class: "comic-edit-reel-step", "data-try-step": "-1", title: "Previous answer (mouse wheel)", aria_label: "Previous answer",
                 onclick: move |_| step(edit, -1), Icon { name: "chevron-left" } }
             for (i, answer) in answers.iter().enumerate() {
@@ -2813,6 +2818,7 @@ fn EditReel(edit: EditState) -> Element {
             button { r#type: "button", class: "comic-edit-reel-step", "data-try-step": "1", title: "Next answer (mouse wheel)", aria_label: "Next answer",
                 onclick: move |_| step(edit, 1), Icon { name: "chevron-right" } }
             button { id: "editTryBack", r#type: "button", hidden: true, onclick: move |_| choose(edit, None) }
+        }
         }
     }
 }
