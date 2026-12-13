@@ -1699,7 +1699,53 @@ fn ComicOutputTab(
     can_output: bool,
     edit: Option<(String, u64, String, Option<comic::LetteringPlan>)>,
 ) -> Element {
-    let PageStore { mut ui, page, shared, .. } = store;
+    let PageStore { mut ui, mut page, shared, .. } = store;
+    // In Lettering: the prompt Letter with model sends, to read or rewrite.
+    if let Some((_, _, lettering, _)) = &edit {
+        let made = crate::generate::polish_prompt(lettering);
+        let own = page.read().lettering_prompt.clone();
+        let written = !own.trim().is_empty();
+        let text = if written { own } else { made.clone() };
+        return rsx! {
+            section { class: "comic-card comic-lettering-prompt",
+                div { class: "comic-prompt-head",
+                    h3 { "Lettering prompt" }
+                    span { class: "comic-note quiet", if written { "Your own words" } else { "Made from the lettering" } }
+                    button {
+                        class: "control-btn comic-copy", title: "Copy the lettering prompt",
+                        onclick: {
+                            let text = text.clone();
+                            move |_| { if crate::board::write_clipboard(&text) { ui.toast("success", "Lettering prompt copied to clipboard"); } }
+                        },
+                        Icon { name: "copy" } " " span { "Copy" }
+                    }
+                }
+                p { class: "comic-hint", "What Letter with model sends. Change it here; it is kept with this page." }
+                textarea {
+                    id: "comicLetteringPrompt", class: "comic-text comic-lettering-prompt-text", spellcheck: true,
+                    value: "{text}",
+                    aria_label: "Lettering prompt sent to the model",
+                    oninput: {
+                        let made = made.clone();
+                        move |event: FormEvent| {
+                            let value = event.value();
+                            // Back to the made prompt word for word: nothing of one's own.
+                            page.write().lettering_prompt = if value.trim() == made.trim() { String::new() } else { value };
+                            store.save_page();
+                        }
+                    },
+                }
+                if written {
+                    button {
+                        id: "comicLetteringPromptReset", class: "control-btn",
+                        title: "Forget your words and send the prompt made from the lettering again",
+                        onclick: move |_| { page.write().lettering_prompt.clear(); store.save_page(); },
+                        "Use the made prompt"
+                    }
+                }
+            }
+        };
+    }
     rsx! {
         section { class: "comic-card",
             div { class: "comic-prompt-head",
@@ -1728,22 +1774,50 @@ fn ComicOutputTab(
             if mode == Output::Moss {
                 p { class: "comic-hint", "Match the ComfyUI workflow to this page size." }
             }
-            if let Some((_, _, lettering, _)) = &edit {
-                ComicPromptDetails { title: "Lettering prompt for selected render", text: lettering.clone() }
-            }
             ComicPromptDetails { title: "Full prompt reference", text: page.read().full_prompt(&shared.read().style, &people.read()) }
             match &prompt {
-                Ok(text) => rsx! {
-                    pre {
-                        id: "comicPrompt",
-                        class: if mode == Output::Moss { "comic-prompt moss" } else { "comic-prompt" },
-                        "{text}"
+                Ok(text) => {
+                    // What Generate page sends, to read or rewrite: kept with
+                    // the page until "Use the made prompt".
+                    let made = page.read().made_prompt(mode, &shared.read().style, &people.read()).unwrap_or_default();
+                    let written = !page.read().art_prompt.trim().is_empty();
+                    rsx! {
+                        p { class: "comic-hint comic-prompt-own",
+                            if written { "Your own words: Generate page sends these. " } else { "What Generate page sends. Change it here; it is kept with this page. " }
+                        }
+                        textarea {
+                            id: "comicPrompt",
+                            class: if mode == Output::Moss { "comic-text comic-prompt moss" } else { "comic-text comic-prompt" },
+                            spellcheck: mode != Output::Moss,
+                            value: "{text}",
+                            aria_label: "Page prompt sent to the model",
+                            oninput: move |event: FormEvent| {
+                                let value = event.value();
+                                page.write().art_prompt = if value.trim() == made.trim() { String::new() } else { value };
+                                store.save_page();
+                            },
+                        }
+                        if written {
+                            button {
+                                id: "comicPromptReset", class: "control-btn",
+                                title: "Forget your words and send the prompt made from the panels again",
+                                onclick: move |_| { page.write().art_prompt.clear(); store.save_page(); },
+                                "Use the made prompt"
+                            }
+                        }
                     }
-                },
+                }
                 Err(error) => rsx! { p { class: "comic-note", role: "alert", "{error}" } },
             }
         }
     }
+}
+
+/// What Letter with model sends: the page's own lettering prompt when the
+/// user wrote one, else the one made from `placed` (the lettering as drawn).
+fn lettering_prompt_for(page: &Page, placed: &str) -> String {
+    let own = page.lettering_prompt.trim();
+    if own.is_empty() { crate::generate::polish_prompt(placed) } else { own.to_string() }
 }
 
 /// The steps under the inspector: art (generate, cancel, output and
@@ -2101,7 +2175,7 @@ fn ComicGenerateFooter(
                                     if let Some((id, prompt)) = placed.clone() {
                                         compare.set(Some(id.clone()));
                                         letter_wait.set(Some(id.clone()));
-                                        return crate::generate::letter_comic(ui, data, page_id, id, crate::generate::polish_prompt(&prompt));
+                                        return crate::generate::letter_comic(ui, data, page_id, id, lettering_prompt_for(&page.peek(), &prompt));
                                     }
                                     // Otherwise draw it as placed first, then send that.
                                     let Some((id, seed, prompt, plan)) = apply.clone() else { return };
@@ -2115,7 +2189,7 @@ fn ComicGenerateFooter(
                                             Ok(id) => {
                                                 compare.set(Some(id.clone()));
                                                 letter_wait.set(Some(id.clone()));
-                                                crate::generate::letter_comic(ui, data, page_id, id, crate::generate::polish_prompt(&prompt));
+                                                crate::generate::letter_comic(ui, data, page_id, id, lettering_prompt_for(&page.peek(), &prompt));
                                             }
                                             Err(error) => ui.toast("error", error),
                                         }
@@ -3595,18 +3669,6 @@ fn ComicLettering(mut page: Signal<Page>, panel: usize, number: usize, active: O
                     }
                     if !words_only {
                     if row.kind.has_tail() {
-                        if pin && !row.text.trim().is_empty() && row.style.shape != "plain" && row.style.tail_style != "none" {
-                            button {
-                                id: "comicAimTail-{panel}-{index}", class: "control-btn",
-                                aria_label: "Aim tail for lettering {index + 1} in panel {number}",
-                                onclick: move |_| {
-                                    let _ = document::eval(&format!(
-                                        "document.getElementById('comicLetteringLayer')?.aimTail?.({panel},{index},document.getElementById('comicAimTail-{panel}-{index}'));"
-                                    ));
-                                },
-                                "Aim tail"
-                            }
-                        }
                         div { class: "comic-row comic-speaker-controls",
                           div { class: "comic-edit-field",
                             span { "Speaker" }
@@ -3646,6 +3708,18 @@ fn ComicLettering(mut page: Signal<Page>, panel: usize, number: usize, active: O
                                 option { value: "right", selected: row.tail == TailSide::Right, "Right" }
                             }
                           }
+                        if pin && !row.text.trim().is_empty() && row.style.shape != "plain" && row.style.tail_style != "none" {
+                            button {
+                                id: "comicAimTail-{panel}-{index}", class: "control-btn",
+                                aria_label: "Aim tail for lettering {index + 1} in panel {number}",
+                                onclick: move |_| {
+                                    let _ = document::eval(&format!(
+                                        "document.getElementById('comicLetteringLayer')?.aimTail?.({panel},{index},document.getElementById('comicAimTail-{panel}-{index}'));"
+                                    ));
+                                },
+                                "Aim tail"
+                            }
+                        }
                         }
                     }
                     if row.position.is_some() || row.tip.is_some() || row.tail_origin.is_some() {
@@ -3669,8 +3743,10 @@ fn ComicLettering(mut page: Signal<Page>, panel: usize, number: usize, active: O
                         page, panel, number, index, kind: row.kind, style: row.style.clone(), scope, custom_styles, save
                     }
                     if has_edit || !row.placement.trim().is_empty() {
+                        // Folded: only Model places it reads it.
+                        details { class: "comic-placement-note",
+                        summary { if row.placement.trim().is_empty() { "Placement note for the model" } else { "Placement note for the model (written)" } }
                         label { class: "comic-edit-field",
-                            span { "Placement note for the image-edit model" }
                             span { class: "comic-note",
                                 "Used by Model places it too. Name the figure by panel and look, the empty area the lettering goes in, and how much of it may be covered."
                             }
@@ -3686,6 +3762,7 @@ fn ComicLettering(mut page: Signal<Page>, panel: usize, number: usize, active: O
                                 });
                                 save.call(());
                             },
+                        }
                         }
                         }
                     }

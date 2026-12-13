@@ -11443,3 +11443,76 @@ button.comic-page-entry:hover,
 .comic-stage-making-card p { margin: 0; }
 .comic-stage-making-card .comic-edit-spinner { width: 34px; height: 34px; }
 .comic-import-becomes { color: var(--accent, #a78bfa); font-size: .8em; white-space: nowrap; }
+.comic-lettering-appearance-title { margin: 6px 0 8px; font-size: .85rem; color: var(--text-primary); }
+.comic-appearance-mix { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 8px; align-items: end; margin-bottom: 10px; }
+.comic-appearance-mix .comic-edit-field { margin: 0; min-width: 0; }
+.comic-appearance-mix .comic-select { width: 100%; box-sizing: border-box; }
+.comic-appearance-opacity input[type=range] { width: 100%; accent-color: var(--accent, #a78bfa); }
+.comic-letter-quick-opacity input[type=range] { width: 90px; accent-color: var(--accent, #a78bfa); vertical-align: middle; }
+.comic-letter-quick-opacity .comic-note { min-width: 3.2ch; display: inline-block; }
+/* The chosen piece fits the right side without scrolling (Lettering). */
+.comic-inspector .comic-letter-list-pick { padding-top: 3px; padding-bottom: 3px; }
+.comic-inspector .comic-lettering-row { padding: 6px; margin: 4px 0; }
+.comic-inspector .comic-lettering-row > .comic-row:first-child { margin-bottom: 2px; }
+.comic-inspector .comic-lettering-row .comic-field-head { min-height: 0; margin: 2px 0; }
+.comic-inspector .comic-lettering-row > textarea.comic-text { height: 50px; min-height: 0; resize: vertical; }
+.comic-inspector .comic-speaker-controls { align-items: end; gap: 6px; margin: 4px 0; flex-wrap: nowrap; }
+.comic-inspector .comic-speaker-controls > .control-btn { flex: none; }
+.comic-inspector .comic-lettering-row .comic-edit-field { gap: 2px; font-size: .74rem; }
+.comic-inspector .comic-lettering-row :is(.comic-input, .comic-select) { height: 28px; padding-top: 2px; padding-bottom: 2px; font-size: .78rem; }
+.comic-inspector .comic-lettering-row .control-btn { min-height: 28px; padding-top: 3px; padding-bottom: 3px; }
+.comic-inspector .comic-lettering-appearance-title { margin: 4px 0; }
+.comic-inspector .comic-appearance-mix { margin-bottom: 6px; }
+.comic-inspector .comic-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 0 0 6px; margin-bottom: 6px; }
+.comic-inspector .comic-presets > .comic-row { flex: 1 1 180px; margin: 0; gap: 6px; }
+.comic-inspector .comic-preset-match { flex: 1 1 100%; order: 3; }
+.comic-inspector .comic-appearance-fields { grid-template-columns: repeat(auto-fill, minmax(min(100%, 96px), 1fr)); gap: 4px 6px; }
+.comic-inspector .comic-appearance-fields .comic-color { height: 28px; padding: 2px; }
+.comic-inspector .comic-lettering-appearance > .control-btn { margin-top: 6px; }
+.comic-placement-note > summary { cursor: pointer; font-size: .78rem; color: var(--text-secondary); padding: 4px 0; }
+.comic-inspector .comic-appearance-opacity input[type=range] { height: 28px; margin: 0; }
+.comic-appearance-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.comic-inspector .comic-appearance-reset { min-height: 22px !important; padding: 1px 8px !important; font-size: .74rem; }
+.comic-inspector .comic-appearance-mix { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: center; }
+.comic-inspector .comic-appearance-mix > .comic-edit-field { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px; }
+.comic-inspector .comic-presets > .comic-row { display: contents; }
+.comic-inspector .comic-presets > .comic-row > .comic-select { flex: 1 1 120px; }
+.comic-inspector .comic-preset-match { flex: 0 1 auto; order: 0; font-size: .72rem; }
+.comic-inspector .comic-presets > form.comic-row { display: flex; flex: 1 1 100%; }
+.comic-inspector .comic-letter-list-row { min-height: 0; }
+.comic-inspector .comic-letter-list-pick { min-height: 30px; }
+.comic-inspector .comic-letter-list h4 { margin: 0 0 4px; }
+.comic-inspector .comic-lettering-row .comic-field-head { font-size: .74rem; }
+.comic-inspector .comic-lettering-row .comic-field-head .control-btn { min-height: 22px; padding: 1px 6px; font-size: .72rem; }
+.comic-inspector .comic-lettering-kind .control-btn { min-height: 28px; padding: 2px 9px; }
+.comic-inspector .comic-lettering-head { margin: 4px 0 2px; min-height: 0; }
+.comic-inspector .comic-lettering-head h4 { margin: 0; font-size: .8rem; }
+.comic-inspector .comic-lettering-head .control-btn,
+.comic-inspector .comic-add-lettering { min-height: 24px; padding: 1px 8px; font-size: .74rem; }
+.comic-inspector .comic-letter-list-pick { min-height: 28px; padding-top: 1px; padding-bottom: 1px; }
+.comic-inspector .comic-letter-list-remove { padding-top: 0; padding-bottom: 0; }
+.comic-inspector .comic-lettering-row .comic-field-head { min-height: 0; height: 24px; }
+.comic-inspector .comic-lettering-row .comic-field-actions .control-btn { min-height: 22px; height: 22px; padding: 0 6px; font-size: .72rem; }
+.comic-inspector .comic-presets > .comic-row > .comic-select { flex: 1 1 100px; }
+.comic-inspector .comic-presets .control-btn { padding-left: 8px; padding-right: 8px; }
+.comic-inspector .comic-lettering-row > .comic-row:first-child .control-btn { min-height: 26px; }
+.comic-inspector :is(.comic-lettering, .comic-letter-list) :is(.control-btn, .action-button) { height: auto; }
+.comic-inspector .comic-lettering-row > .comic-row:first-child .action-button { min-height: 26px; width: 26px; }
+.comic-inspector .comic-letter-list :is(.comic-letter-list-pick, .comic-letter-list-remove) { margin-top: 0; }
+.comic-inspector .comic-letter-list-row + .comic-letter-list-row { margin-top: 2px; }
+.comic-inspector .comic-lettering-row > .comic-row:first-child .action-button { margin-top: 0; }
+.comic-inspector .comic-appearance-mix > .comic-edit-field { display: flex; align-items: center; gap: 6px; }
+.comic-inspector .comic-appearance-mix > .comic-edit-field > :is(input, select) { flex: 1; min-width: 0; }
+.comic-inspector .comic-appearance-mix > .comic-edit-field > span { white-space: nowrap; }
+.comic-inspector .comic-appearance-opacity input[type=range] { height: 20px !important; min-height: 0 !important; padding: 0 !important; border: 0 !important; background: transparent !important; }
+.comic-inspector .comic-generate { padding-top: 6px; padding-bottom: 6px; }
+.comic-inspector .comic-letter-pair { margin-top: 4px; gap: 6px; }
+.comic-inspector .comic-letter-path { padding: 6px 8px; gap: 4px; }
+.comic-inspector .comic-letter-path > .control-btn { height: auto; min-height: 30px; }
+.comic-inspector details.comic-prompt-sent { padding-top: 6px; padding-bottom: 6px; margin-top: 4px; }
+.comic-inspector details.comic-prompt-sent > summary { padding: 2px 0; }
+.comic-inspector section.comic-card:has(.comic-letter-list) { padding-top: 8px; padding-bottom: 8px; }
+.comic-lettering-prompt-text { min-height: 160px; font-size: .8rem; line-height: 1.4; resize: vertical; }
+.comic-lettering-prompt .comic-hint { margin: 4px 0 6px; }
+textarea.comic-prompt { width: 100%; box-sizing: border-box; min-height: 180px; resize: vertical; }
+.comic-prompt-own { margin: 4px 0; }

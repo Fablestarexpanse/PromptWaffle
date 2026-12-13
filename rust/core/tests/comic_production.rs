@@ -240,3 +240,21 @@ fn a_script_may_start_at_a_later_page_and_a_new_comic_starts_it_at_page_1() {
     assert_eq!(names, ["Page 1 — Alley", "Page 2"]);
     assert_eq!(comic::load_page(&scope).layout.panels.len(), 2);
 }
+
+#[test]
+fn a_page_sends_its_own_prompt_words_until_they_are_cleared() {
+    let mut page = script::parse("Issue: A\nPage 1\nPanel 1: A cat on a fence.\n").unwrap().pages.remove(0);
+    let made = page.prompt(Output::Art, "Ink", &[]).unwrap();
+    assert!(made.contains("A cat on a fence."));
+    page.art_prompt = "A dog on a roof, my words.".into();
+    assert_eq!(page.prompt(Output::Art, "Ink", &[]).unwrap(), "A dog on a roof, my words.");
+    assert_eq!(page.made_prompt(Output::Art, "Ink", &[]).unwrap(), made);
+    // The lettering prompt is not the art prompt.
+    assert_ne!(page.prompt(Output::LetteringEdit, "Ink", &[]).unwrap(), "A dog on a roof, my words.");
+    // Kept with the page, and gone when cleared.
+    let saved: comic::Page = serde_json::from_value(serde_json::to_value(&page).unwrap()).unwrap();
+    assert_eq!(saved.art_prompt, page.art_prompt);
+    page.art_prompt.clear();
+    assert_eq!(page.prompt(Output::Art, "Ink", &[]).unwrap(), made);
+    assert!(!serde_json::to_string(&page).unwrap().contains("art_prompt"));
+}
