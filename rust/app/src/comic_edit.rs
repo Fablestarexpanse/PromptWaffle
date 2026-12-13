@@ -838,8 +838,8 @@ fn next_layer_id(layers: &[EditLayer]) -> String {
 /// Keep a result as the top layer, with how it was made. Once kept, what
 /// it returns answers when the canvas has drawn the new layer.
 fn keep(mut edit: EditState, result: FixResult) -> Option<document::Eval> {
-    let Some(target) = edit.target.peek().clone() else { return None };
-    let Some(bytes) = from_data_url(&result.src) else { return None };
+    let target = edit.target.peek().clone()?;
+    let bytes = from_data_url(&result.src)?;
     let layers = edit.layers.peek().clone();
     let id = next_layer_id(&layers);
     let folder = target.folder();
