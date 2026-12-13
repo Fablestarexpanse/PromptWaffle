@@ -326,3 +326,19 @@ fn folder_names_windows_would_change_are_refused() {
     assert!(s.rename_folder("Lighting", "aux").is_err());
     assert_eq!(s.rename_folder("Lighting", "Lamps").unwrap(), "Lamps");
 }
+
+#[test]
+fn startup_txt_conversion_skips_clashes_and_unreadable_files() {
+    let (_d, s) = store();
+    let dir = s.snippets_dir();
+    fs::write(dir.join("kept.txt"), "old text").unwrap();
+    fs::write(dir.join("kept.json"), r#"{"text":"newer"}"#).unwrap();
+    fs::write(dir.join("broken.txt"), [0xff, 0xfe, 0x00, 0xc3]).unwrap();
+    fs::write(dir.join("fine.txt"), "hello").unwrap();
+    let report = s.startup().unwrap();
+    assert_eq!(report.migrated, ["fine.txt"]);
+    assert_eq!(report.skipped.len(), 2, "{:?}", report.skipped);
+    assert_eq!(fs::read_to_string(dir.join("kept.json")).unwrap(), r#"{"text":"newer"}"#);
+    assert!(dir.join("kept.txt").exists() && dir.join("broken.txt").exists());
+    assert!(dir.join("fine.json").exists());
+}

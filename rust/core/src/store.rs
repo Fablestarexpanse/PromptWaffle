@@ -124,6 +124,8 @@ const DEFAULT_SNIPPETS: [(&str, &str, &[&str], &str, &str); 3] = [
 pub struct StartupReport {
     pub created: Vec<String>,
     pub migrated: Vec<String>,
+    /// `.txt` snippets left as they are, each with the reason.
+    pub skipped: Vec<String>,
 }
 
 pub struct Store {
@@ -315,7 +317,22 @@ impl Store {
             if !(name.ends_with(".txt") && entry.path().is_file()) {
                 continue;
             }
-            let parsed = crate::txt::parse_snippet_text_file(&fs::read_to_string(entry.path())?);
+            let json_name = name.replacen(".txt", "", 1) + ".json";
+            // Never over a snippet already there (Electron replaced it and
+            // deleted the .txt), and one file that cannot be read leaves
+            // the rest to be converted (it stopped the whole start).
+            if self.snippets_dir().join(&json_name).exists() {
+                report.skipped.push(format!("{name}: {json_name} is already there"));
+                continue;
+            }
+            let content = match fs::read_to_string(entry.path()) {
+                Ok(c) => c,
+                Err(e) => {
+                    report.skipped.push(format!("{name}: {e}"));
+                    continue;
+                }
+            };
+            let parsed = crate::txt::parse_snippet_text_file(&content);
             let Some(text) = parsed["text"].as_str() else {
                 continue;
             };
@@ -334,7 +351,6 @@ impl Store {
                 "category": "",
                 "version": "1.0",
             });
-            let json_name = name.replacen(".txt", "", 1) + ".json";
             Self::write_json(&self.snippets_dir().join(&json_name), &snippet)?;
             fs::remove_file(entry.path())?;
             report.migrated.push(name);
