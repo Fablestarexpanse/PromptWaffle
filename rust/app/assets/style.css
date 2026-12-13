@@ -10928,3 +10928,28 @@ button.comic-page-entry:hover,
 /* K8: the selection modes get a word. */
 .comic-edit-mode-label { margin-right: -6px; font-size: 0.82rem; color: var(--text-secondary); white-space: nowrap; }
 
+/* K7: Style Lab has no page list, so the comic picker sits in the tab row's
+   line and the Lab takes the whole width under it. */
+.board-layout .comic-pane:has(> .in-style-lab) { grid-template: auto minmax(0, 1fr) / max-content minmax(0, 1fr); }
+.board-layout .comic-pane:has(> .in-style-lab) > .comic-pages {
+  grid-area: 1 / 1; container-type: normal; flex-direction: row; align-items: center;
+  box-sizing: border-box; min-width: 0; min-height: 52px; padding: 7px 0 7px 12px;
+  border-right: 0; border-bottom: 1px solid var(--border-subtle);
+}
+.comic-pane:has(> .in-style-lab) > .comic-pages > .pw-split { display: none; }
+.comic-pane:has(> .in-style-lab) .comic-project-controls { display: flex; align-items: center; padding: 0; }
+.comic-pane:has(> .in-style-lab) .comic-project-controls .comic-select { width: auto; max-width: 220px; }
+.comic-workspace.in-style-lab { display: contents; }
+.comic-workspace.in-style-lab > .comic-workspace-head { grid-area: 1 / 2; }
+.comic-workspace.in-style-lab > .comic-style-lab { grid-area: 2 / 1 / 3 / -1; }
+.in-style-lab .comic-head-tools { display: none; }
+[data-pages-shut] .comic-pane:has(> .in-style-lab) .comic-pages > * { visibility: visible; }
+[data-pages-shut] .comic-pane:has(> .in-style-lab) .comic-pages { padding: 7px 0 7px 12px; overflow: visible; }
+/* K7: the Lab's controls at the inspector's sizes; the prompt input gets the full width. */
+.comic-style-controls { font-size: 0.85rem; }
+.comic-style-controls > label { font-size: 0.8rem; font-weight: 560; color: var(--text-secondary); }
+.comic-style-controls .style-workflow > summary { font-size: 0.82rem; }
+.comic-style-controls .style-workflow-fields > legend { font-size: 0.76rem; }
+.comic-style-controls .generate-field :is(input, select) { padding: 5px 8px; }
+.comic-style-controls .style-workflow-fields > .generate-field:has(#stylePromptTarget) { grid-column: 1 / -1; }
+
