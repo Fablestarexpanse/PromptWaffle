@@ -112,8 +112,8 @@ fn use_render_assets(ui: Ui) {
 /// What a render is, with its number among the page's renders.
 fn take_label(render: &comic::Render, number: usize) -> String {
     let kind = match render.output {
-        Output::LetteringEdit => "Image edit",
-        Output::LetteringOverlay => "Lettered",
+        Output::LetteringEdit => "Model lettered",
+        Output::LetteringOverlay => "Lettered by hand",
         Output::CleanArt => "Cleaned art",
         Output::CharacterSwap => "Character swap",
         Output::Moss => "Moss art",
@@ -213,6 +213,9 @@ struct PageStore {
     render_choice: Signal<Option<String>>,
     render_view: Signal<Option<bool>>,
     compare: Signal<Option<String>>,
+    /// The take drawn as placed while the model letters it: shown on the
+    /// left, with the model's answer coming on the right.
+    letter_wait: Signal<Option<String>>,
     full_size: Signal<bool>,
     lettering_preview: Signal<bool>,
     inspector: Signal<Inspector>,
@@ -1784,7 +1787,7 @@ fn ComicGenerateFooter(
     seed: u64,
     seed_mode: SeedMode,
 ) -> Element {
-    let PageStore { mut ui, scope, mut page, shared, mut names, mut compare, mut full_size, mut inspector, mut lettering_preview, mut render_choice, mut rail_version, .. } = store;
+    let PageStore { mut ui, scope, mut page, shared, mut names, mut compare, mut letter_wait, mut full_size, mut inspector, mut lettering_preview, mut render_choice, mut rail_version, .. } = store;
     let save_page = move || store.save_page();
     let page_names = move || store.page_names();
     let history = renders.read();
@@ -2097,6 +2100,7 @@ fn ComicGenerateFooter(
                                     // Already drawn as placed: send that take.
                                     if let Some((id, prompt)) = placed.clone() {
                                         compare.set(Some(id.clone()));
+                                        letter_wait.set(Some(id.clone()));
                                         return crate::generate::letter_comic(ui, data, page_id, id, crate::generate::polish_prompt(&prompt));
                                     }
                                     // Otherwise draw it as placed first, then send that.
@@ -2110,6 +2114,7 @@ fn ComicGenerateFooter(
                                         match drawn {
                                             Ok(id) => {
                                                 compare.set(Some(id.clone()));
+                                                letter_wait.set(Some(id.clone()));
                                                 crate::generate::letter_comic(ui, data, page_id, id, crate::generate::polish_prompt(&prompt));
                                             }
                                             Err(error) => ui.toast("error", error),
@@ -2214,11 +2219,13 @@ fn ComicStage(
     empty: usize,
     image: Option<String>,
     lettering_stage: Option<comic::LetteringPlan>,
-    compared: Option<((String, String), (String, String))>,
+    compared: Option<((String, String), Option<(String, String)>)>,
     readout: String,
     show_render: bool,
     workflow: Option<String>,
     current: String,
+    /// This page's art is being made: the run's status line.
+    #[props(default)] making: Option<String>,
 ) -> Element {
     let PageStore { mut ui, scope, mut page, mut selected, mut inspector, mut lettering_preview, mut proof_row, mut render_choice, mut render_view, full_size, .. } = store;
     let save_page = move || store.save_page();
@@ -2373,17 +2380,37 @@ fn ComicStage(
             }
         }
         div { id: "comicCanvas", class: if zoom && show_render { "comic-stage actual-size" } else { "comic-stage" },
+            if let Some(status) = making.as_ref().filter(|_| !lettering_preview() && !edit_view()) {
+                div { class: "comic-stage-making", role: "status",
+                    div { class: "comic-stage-making-card",
+                        div { class: "comic-edit-spinner now" }
+                        p { "Making this page's art. The picture shows here when it is done." }
+                        if !status.is_empty() { p { class: "comic-compare-status", "{status}" } }
+                    }
+                }
+            }
             if show_render {
                 if let Some(src) = &image {
-                    if let Some(((left, left_label), (right, right_label))) = &compared {
+                    if let Some(((left, left_label), right)) = &compared {
                         div { class: "comic-compare",
                             figure {
                                 figcaption { "{left_label}" }
                                 img { src: "{left}", alt: "{left_label}" }
                             }
-                            figure {
-                                figcaption { "{right_label}" }
-                                img { src: "{right}", alt: "{right_label}" }
+                            if let Some((right, right_label)) = right {
+                                figure {
+                                    figcaption { "{right_label}" }
+                                    img { src: "{right}", alt: "{right_label}" }
+                                }
+                            } else {
+                                figure { class: "comic-compare-wait", role: "status",
+                                    figcaption { "Model lettered (coming)" }
+                                    div { class: "comic-compare-waiting",
+                                        div { class: "comic-edit-spinner now" }
+                                        p { "The model is lettering this page. Its answer shows here when it is done." }
+                                        p { class: "comic-compare-status", "{ui.gen.read().status}" }
+                                    }
+                                }
                             }
                         }
                     } else {
@@ -2601,6 +2628,14 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let mut style_lab = ui.comic_style_lab;
     // The take held on the left while another is looked at beside it.
     let mut compare = use_signal(|| None::<String>);
+    let mut letter_wait = use_signal(|| None::<String>);
+    // A run that ends (done, failed or stopped) ends the wait.
+    let mut was_busy = use_signal(|| false);
+    use_effect(move || {
+        let busy = ui.gen.read().busy();
+        if *was_busy.peek() && !busy { letter_wait.set(None); }
+        was_busy.set(busy);
+    });
     // Undo for the open page: what it was before each saved change. Changes
     // that follow each other within a moment (typing) are one step.
     let undo = use_signal(Vec::<Page>::new);
@@ -2692,7 +2727,9 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
             seen.set(done.clone());
             if done.as_ref().is_some_and(|(id, _)| id == page.peek().id()) && grab.peek().is_none() {
                 let next = done.as_ref().map(|(_, id)| id.clone());
-                let can_select = !*lettering_preview.peek() || next.as_ref().is_some_and(|id| {
+                // While two takes are compared, a new one shows on the right
+                // (the model's lettering), editable or not.
+                let can_select = !*lettering_preview.peek() || compare.peek().is_some() || next.as_ref().is_some_and(|id| {
                     comic::renders(&scope.peek(), page.peek().id()).iter().any(|render| {
                         &render.id == id && page.peek().lettering_plan(render).is_some_and(|plan| plan.editable)
                     })
@@ -2705,7 +2742,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
         }
     });
 
-    let store = PageStore { ui, scope, page, shared, names, page_name, name, selected, render_choice, render_view, compare, full_size, lettering_preview, inspector, proof_row, undo, redo, last_saved, last_push, rail_version };
+    let store = PageStore { ui, scope, page, shared, names, page_name, name, selected, render_choice, render_view, compare, letter_wait, full_size, lettering_preview, inspector, proof_row, undo, redo, last_saved, last_push, rail_version };
     let save_page = move || store.save_page();
     let save_shared = move || store.save_shared();
     let choose_page = move |chosen: &str| store.choose_page(chosen);
@@ -2852,7 +2889,12 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
             .map(|prompt| (render.id.clone(), render.seed, prompt, page.read().lettering_plan(render)))
     });
     let comparing = show_render && compare.read().is_some();
-    let compared = compare.read().as_ref().filter(|_| show_render).and_then(|left| {
+    // The model is lettering a take: it on the left, the answer to come.
+    let waiting = letter_wait.read().clone().and_then(|placed| {
+        let i = history.iter().position(|render| render.id == placed)?;
+        Some(((render_url(&project.peek(), &page_id.read(), &placed), take_label(&history[i], history.len() - i)), None))
+    });
+    let compared = waiting.or_else(|| compare.read().as_ref().filter(|_| show_render).and_then(|left| {
         let shown = chosen.filter(|render| render.id != *left)?;
         let l = history.iter().position(|render| render.id == *left)?;
         let r = history.iter().position(|render| render.id == shown.id)?;
@@ -2864,8 +2906,8 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
             render_url(&project.peek(), &page_id.read(), &history[i].id),
             take_label(&history[i], history.len() - i),
         );
-        Some((side(l), side(r)))
-    });
+        Some((side(l), Some(side(r))))
+    }));
     let edit_label = lettering_workflow.as_deref().unwrap_or("Choose an edit workflow");
     let proof = edit.as_ref().and_then(|(_, _, _, plan)| plan.as_ref()).filter(|plan| !plan.panels.is_empty());
     // What the lettering tools work on: a render whose lettering can still
@@ -3000,6 +3042,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                     layout: layout.clone(), sel, panel_texts: panel_texts.clone(), empty, image: image.clone(),
                     lettering_stage: lettering_stage.clone(), compared: compared.clone(), readout: readout.clone(),
                     show_render, workflow: workflow.clone(), current: current.clone(),
+                    making: (generating && comic_run && letter_wait.read().is_none()).then(|| gen_status.clone()),
                 }
                 ComicRenderStrip {
                     store, renders, project, page_id, chosen_id: chosen.map(|render| render.id.clone()),
