@@ -103,29 +103,50 @@ pub struct AppData {
     pub boards: pw_core::board::Boards,
     /// `boards/` files that could not be read and were set aside at start.
     pub damaged: Vec<&'static str>,
+    /// What went wrong while reading or setting up the library, shown once
+    /// as notices (it went only to a console nobody sees).
+    pub notices: Vec<String>,
+    /// Shown once as information, not as errors.
+    pub infos: Vec<String>,
 }
 
 impl AppData {
     fn load(data: PathBuf) -> Self {
         // First, so everything below starts as it does without the file.
+        let mut notices = Vec::new();
         let damaged = pw_core::board::set_aside_damaged(&data).unwrap_or_else(|e| {
-            eprintln!("[pw] could not set a damaged state file aside: {e}");
+            notices.push(format!("A damaged file in the boards folder could not be moved aside ({e}), so boards cannot be saved. Close PromptWaffle and move it out of the folder."));
             pw_core::board::damaged_in(&data)
         });
         let mut errors = Vec::new();
         let tree = build_tree(&data.join("snippets"), &mut errors);
-        for e in &errors {
-            eprintln!("[pw] skipped {e}");
+        if !errors.is_empty() {
+            for e in &errors {
+                eprintln!("[pw] skipped {e}");
+            }
+            notices.push(format!("Some files in your library could not be read and are not shown: {}", errors.join("; ")));
         }
-        let boards = pw_core::board::Boards::load(&data, &tree);
-        if !boards.orphans.is_empty() {
-            // Electron deletes these cards at startup; they are kept, not drawn.
-            eprintln!(
-                "[pw] cards with no snippet (not drawn): {:?}",
-                boards.orphans
-            );
+        let mut boards = pw_core::board::Boards::load(&data, &tree);
+        let mut infos = Vec::new();
+        // Cards whose snippet was deleted are never drawn, so they could
+        // not be removed by hand, and an error said so on every start. They
+        // are taken off (as Electron did) and saved, and said once. Not when
+        // some files could not be read: a snippet among them is not gone.
+        if !boards.orphans.is_empty() && errors.is_empty() {
+            eprintln!("[pw] cards with no snippet, removed: {:?}", boards.orphans);
+            let removed = boards.remove_orphans();
+            let n: usize = removed.iter().map(|(_, n)| n).sum();
+            let names: Vec<_> = removed.into_iter().map(|(name, _)| name).collect();
+            infos.push(format!("{n} card{} whose snippet was deleted {} removed from {}.", if n == 1 { "" } else { "s" }, if n == 1 { "was" } else { "were" }, names.join(", ")));
+            if let Err(e) = boards.save(&data, &boards.first_id(), boards.settings.compiled_expanded) {
+                eprintln!("[pw] could not save the boards after removing those cards: {e}");
+            }
+        } else if !boards.orphans.is_empty() {
+            eprintln!("[pw] cards with no snippet (not drawn): {:?}", boards.orphans);
         }
         AppData {
+            notices,
+            infos,
             damaged,
             boards,
             startup: load_startup_state(&data),
@@ -185,30 +206,80 @@ pub(crate) fn bundled_dir() -> PathBuf {
     }
 }
 
+/// The release build has no console: say why it cannot start, then quit.
+fn refuse_to_start(why: &str) -> ! {
+    eprintln!("[pw] {why}");
+    rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Error)
+        .set_title("PromptWaffle cannot start")
+        .set_description(why)
+        .set_buttons(rfd::MessageButtons::Ok)
+        .show();
+    std::process::exit(1);
+}
+
 fn main() {
-    let user_data = user_data_dir(user_data_arg().as_deref()).expect("no user data folder");
+    let user_data = user_data_dir(user_data_arg().as_deref()).unwrap_or_else(|e| {
+        refuse_to_start(&format!(
+            "PromptWaffle could not find a folder to keep your library in ({e})."
+        ))
+    });
     let data = data_dir(&user_data);
+    if let Err(e) = std::fs::create_dir_all(&data) {
+        refuse_to_start(&format!(
+            "PromptWaffle could not make its library folder:\n{}\n\n{e}\n\nCheck that the drive is there and that you may write to it.",
+            data.display()
+        ));
+    }
+
+    // One copy of the app per library: a second one would save its own
+    // copy of every board over the first one's.
+    let _lock = match Store::new(data.clone()).lock() {
+        Ok(Some(lock)) => Some(lock),
+        Ok(None) => {
+            rfd::MessageDialog::new()
+                .set_level(rfd::MessageLevel::Info)
+                .set_title("PromptWaffle is already open")
+                .set_description("PromptWaffle is already open on this library. Use the window that is open; this one will close. If you cannot see it, end PromptWaffle in Task Manager and start it again.")
+                .set_buttons(rfd::MessageButtons::Ok)
+                .show();
+            return;
+        }
+        // The lock could not be made (a read-only folder, say): start
+        // anyway, as before.
+        Err(e) => {
+            eprintln!("[pw] could not lock {}: {e}", data.display());
+            None
+        }
+    };
+    let mut notices = Vec::new();
     match seed_data_dir(&data, &bundled_dir()) {
         Ok(seeded) if !seeded.is_empty() => {
             eprintln!("[pw] seeded {seeded:?} into {}", data.display())
         }
         Ok(_) => {}
-        Err(e) => eprintln!("[pw] could not set up {}: {e}", data.display()),
+        Err(e) => notices.push(format!("The starter library could not be copied into {}: {e}", data.display())),
     }
     // Electron's startup writes (Start Here, default board and snippets,
     // .txt migration), before the tree is read.
     match Store::new(data.clone()).startup() {
-        Ok(r) if !r.created.is_empty() || !r.migrated.is_empty() => {
-            eprintln!(
-                "[pw] startup created {:?}, migrated {:?}",
-                r.created, r.migrated
-            )
+        Ok(r) => {
+            if !r.created.is_empty() || !r.migrated.is_empty() {
+                eprintln!(
+                    "[pw] startup created {:?}, migrated {:?}",
+                    r.created, r.migrated
+                )
+            }
+            if !r.skipped.is_empty() {
+                notices.push(format!("Some old .txt snippets were left as they are: {}", r.skipped.join("; ")));
+            }
         }
-        Ok(_) => {}
-        Err(e) => eprintln!("[pw] startup writes failed: {e}"),
+        Err(e) => notices.push(format!("PromptWaffle could not finish setting up your library: {e}")),
     }
     eprintln!("[pw] data folder {}", data.display());
-    let app = AppData::load(data);
+    let mut app = AppData::load(data);
+    notices.append(&mut app.notices);
+    app.notices = notices;
 
     let window = WindowBuilder::new()
         .with_title("PromptWaffle")
@@ -241,16 +312,24 @@ fn Main(generation: u32) -> Element {
         _ => AppData::load(first.data.clone()),
     });
     let damaged = app.damaged.clone();
+    let notices = app.notices.clone();
+    let infos = app.infos.clone();
     let mut ui = use_context_provider(|| ui::Ui::new(app.data, app.tree, &app.startup, app.boards));
     // A state file that could not be read was loaded as if it were not
     // there. Say so once; an error notice stays until it is closed.
     use_hook(move || {
         for name in damaged {
             let (lost, kept) = match name {
-                "app-state.json" => ("The board list was rebuilt from the board files, and settings are back to their defaults.", "app-state.damaged.json"),
-                _ => ("The board list was rebuilt from the board files.", "boards.damaged.json"),
+                "app-state.json" => ("The board list was rebuilt from the board files, and settings are back to their defaults.", "app-state"),
+                _ => ("The board list was rebuilt from the board files.", "boards"),
             };
-            ui.toast("error", format!("PromptWaffle found boards/{name} damaged and did not use it. {lost} The damaged file is now boards/{kept} in the data folder."));
+            ui.toast("error", format!("PromptWaffle found boards/{name} damaged and did not use it. {lost} The damaged file is kept in the boards folder of the data folder as \"{kept} (damaged …).txt\"."));
+        }
+        for notice in notices {
+            ui.toast("error", notice);
+        }
+        for info in infos {
+            ui.toast("info", info);
         }
     });
     generate::use_status_lights(ui);
@@ -278,8 +357,7 @@ fn Main(generation: u32) -> Element {
     // Electron changes the title but its icon never flips (feather has
     // already replaced the <i> it looks for); the Rust app flips both.
     let (toggle_title, toggle_icon) = match *ui.all_expanded.read() {
-        // "Open all" / "Close all": the dock's Expand is another thing
-        // (critique 8 F36).
+        // "Open all" / "Close all": the dock's Expand is another thing.
         true => ("Close all folders", "chevrons-up"),
         false => ("Open all folders", "chevrons-down"),
     };
@@ -334,7 +412,7 @@ fn Main(generation: u32) -> Element {
                             aria_pressed: "{wide()}",
                             onclick: move |_| wide.toggle(),
                             // A panel icon: a bare chevron read as "go" or
-                            // "collapse", not "widen" (critique 8 F40).
+                            // "collapse", not "widen".
                             Icon { name: "sidebar" }
                         }
                         button {
@@ -352,7 +430,8 @@ fn Main(generation: u32) -> Element {
                                     ui.menu.set(Some(ui::Menu { kind: ui::MenuKind::App, x: r.min_x(), y: r.max_y() + 4.0, path: String::new(), promptkit: false }));
                                 });
                             },
-                            Icon { name: "more-horizontal" }
+                            // The app's menu, unlike the library's "…" below.
+                            Icon { name: "menu" }
                         }
                     }
                     // Search first; one button to make a snippet, one menu

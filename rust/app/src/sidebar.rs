@@ -339,7 +339,7 @@ fn Items(entries: Vec<Entry>, depth: usize, parent_path: String) -> Element {
 #[component]
 fn TreeIndicator(depth: usize, is_last: bool) -> Element {
     // The stub leaves the parent's line and stops short of the chevron (it
-    // started at the chevron and read as an arrow; critique 7 F28).
+    // started at the chevron and read as an arrow).
     let line_left = depth.saturating_sub(1) * DEPTH + 10;
     rsx! {
         div {
@@ -383,7 +383,7 @@ fn Folder(
 ) -> Element {
     let mut ui = use_context::<Ui>();
     // While searching, every folder left in the tree holds a hit, so it is
-    // shown open: hits are seen, not guessed at (critique 8 F6).
+    // shown open: hits are seen, not guessed at.
     let searching = !ui.search.read().trim().is_empty();
     let open = searching || ui.expanded.read().contains(&full_path);
     let mut entries = entries;

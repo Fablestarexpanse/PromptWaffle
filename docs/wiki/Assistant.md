@@ -1,0 +1,32 @@
+# Assistant
+
+The **Assistant** is a chat with a language model that runs on your own computer, or on another one on your network. It writes comic scripts, revises a page, checks a page's picture against its script, and runs tasks on the board's prompt. It changes nothing in your library by itself: you look at what it wrote and press the button that uses it.
+
+PromptWaffle does not start a model server. Start one first, such as LM Studio or Ollama, and load a model in it.
+
+## Turning it on
+
+1. Press **Assistant** in the toolbar, and tick **LLM assist** in its panel (or **Use a language model** in **⋯ ▸ Settings…**). Off, PromptWaffle contacts no model server at all.
+2. Open the settings (the gear in the panel, or **⋯ ▸ Settings…**). PromptWaffle looks at LM Studio and Ollama on this computer, and at every server you add under **Add a server** with a name and an address (anything with an OpenAI-style API, such as llama.cpp; for example `http://192.168.1.20:1234/v1`). **Look again** asks them all again.
+3. Each server that answers lists its models. Press **Use** beside one to talk to it. LM Studio also says what each model can do: **tools**, **sees pictures**, how long a conversation it holds (**up to 128k**), and whether it is **loaded** now.
+
+The light on the **Assistant** button is green when the chosen server answers and red when it does not. A server on this computer is checked every ten seconds; a server on another computer only while the Assistant panel is open, and its light is grey while the panel is closed.
+
+## Settings
+
+- **Let the model think first**: for a reasoning model. Ticked, the model can think before it writes; unticked, it is asked to answer at once, which is much faster.
+- **Temperature**: 0 to 2. Empty leaves it to the server.
+- **API key**: only if the server asks for one. Type it and press **Save key**. It is kept in your system's credential store (Windows Credential Manager, macOS Keychain) for that server only, never in the data folder, and it is sent only over https or to this computer. **Remove key** forgets it.
+- **Free the graphics card**: ticked, LM Studio or Ollama is asked to unload the model each time you press **Generate**, so ComfyUI has the graphics card to itself. The next question to the model loads it again. If the model server does not answer within a few seconds, the picture is made anyway. **Unload now** does it at once, and waits up to a minute for a big model to leave.
+- **Tasks**: **Open tasks folder** opens `assistant/tasks` in your data folder. Each text file there is a task: the first line is its name, the rest is what the model is told. Edit them or add your own. A file named `comic-script.md` replaces the built-in rules for writing a script.
+
+## Using it
+
+- **A new comic**: under **Cast**, tick the library characters the story is about; **Look** keeps the style of a comic you already have. Then describe the comic: who, where, what happens, how many pages. The script is checked, and a script the checker refuses is sent back to the model to fix. Nothing is added to your library until you press **Review and import**, look over the pages, and press **Create comic**.
+- **Revise the open page** (in the **Task** list): in the Comic view, rewrites the open page's script with the same number of panels.
+- **Check the page's render (vision model)**: sends the open page's picture and script to a model that can see pictures. It lists what does not match (a missing panel or character, wrong lettering) and changes nothing.
+- **Tasks on the prompt**, such as **Improve the prompt**: they read the open board's prompt, and **Add as card** puts the answer on the board. With LLM assist on, each card has an Assistant button that runs a task on that card alone; **Replace card text** changes the card (not its snippet), and Ctrl+Z puts it back.
+
+**Stop** ends an answer at once. A long answer is read to the end however long it takes, as long as the model keeps writing; a model that says nothing for ten minutes is given up on.
+
+Your words, and the page or prompt you work on, go only to the server you chose. See also [Comic Pages](Comic-Pages) and [ComfyUI](ComfyUI).

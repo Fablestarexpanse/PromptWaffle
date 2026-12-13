@@ -137,9 +137,12 @@ pub fn BoardTags() -> Element {
 #[component]
 pub fn PromptBoard() -> Element {
     let mut ui = use_context::<Ui>();
-    // Each board shown starts a fresh baseline for Ctrl+Z.
+    // Each board shown starts a fresh baseline for Ctrl+Z. Arrow-key moves
+    // still waiting for their save are saved first, as a step of the board
+    // they were made on.
     use_effect(move || {
         let _ = ui.active_board_id.read();
+        flush_nudges(ui);
         reset_baseline(ui);
     });
     let boards = ui.boards.read();
@@ -457,7 +460,7 @@ fn BoardCard(props: BoardCardProps) -> Element {
             }
             div {
                 // No tags: the header is just the badge, with no divider
-                // under an empty row (critique 8 F33).
+                // under an empty row.
                 class: if props.tags.is_empty() { "card-header no-tags" } else { "card-header" },
                 title: "Drag to move card",
                 draggable: "true",
@@ -569,6 +572,8 @@ fn BoardCard(props: BoardCardProps) -> Element {
 
 /// Write the boards (saveBoards); a failure is shown, not lost.
 pub fn save(mut ui: Ui) -> bool {
+    // This save carries any arrow-key moves still waiting for theirs.
+    NUDGE_PENDING.store(false, std::sync::atomic::Ordering::SeqCst);
     let data = ui.data.peek().clone();
     let active = ui.active_board_id.peek().clone();
     let expanded = *ui.compiled_expanded.peek();
@@ -596,13 +601,13 @@ fn cards_of(ui: Ui, id: &str) -> Option<serde_json::Value> {
         .map(|b| b.get("cards").cloned().unwrap_or_else(|| json!([])))
 }
 
-/// After a save: if the active board's cards changed since the last save,
-/// keep the old list for Ctrl+Z (the last 50 changes).
+/// After a save: if the cards of the board last shown changed since the
+/// last save, keep the old list for Ctrl+Z (the last 50 changes). That is
+/// the active board, or the one just left when a waiting save lands after
+/// a switch.
 fn record(mut ui: Ui) {
-    let active = ui.active_board_id.peek().clone();
-    let Some(now) = cards_of(ui, &active) else { return };
     if let Some((id, before)) = ui.baseline.peek().clone() {
-        if id == active && before != now {
+        if cards_of(ui, &id).is_some_and(|now| now != before) {
             let mut h = ui.history.write();
             h.push((id, before));
             if h.len() > 50 {
@@ -611,6 +616,8 @@ fn record(mut ui: Ui) {
             ui.future.write().clear();
         }
     }
+    let active = ui.active_board_id.peek().clone();
+    let Some(now) = cards_of(ui, &active) else { return };
     ui.baseline.set(Some((active, now)));
 }
 
@@ -624,6 +631,7 @@ pub fn reset_baseline(mut ui: Ui) {
 /// Ctrl+Z: put the cards of the last changed board back as they were
 /// before that change (a move, removal, clear, lock, colour or split).
 pub fn undo(mut ui: Ui) {
+    flush_nudges(ui);
     let Some((id, cards)) = ui.history.write().pop() else {
         ui.toast("info", "Nothing to undo");
         return;
@@ -634,9 +642,9 @@ pub fn undo(mut ui: Ui) {
     restore(ui, id, cards);
 }
 
-/// Ctrl+Y (or Ctrl+Shift+Z): put back the change Ctrl+Z took away
-/// (critique 8 F31).
+/// Ctrl+Y (or Ctrl+Shift+Z): put back the change Ctrl+Z took away.
 pub fn redo(mut ui: Ui) {
+    flush_nudges(ui);
     let Some((id, cards)) = ui.future.write().pop() else {
         ui.toast("info", "Nothing to redo");
         return;
@@ -698,7 +706,30 @@ fn toggle_lock(ui: Ui, id: &str) {
     }
 }
 
-/// Arrow keys on a focused card: move it, as a drag would, and save.
+/// The last arrow-key move, and whether its save is still to come.
+static NUDGES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static NUDGE_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Save now if arrow-key moves are waiting (before Ctrl+Z, so it undoes
+/// them and not the change before; before another board is shown).
+fn flush_nudges(ui: Ui) {
+    if NUDGE_PENDING.load(std::sync::atomic::Ordering::SeqCst) {
+        save(ui);
+    }
+}
+
+/// Forget arrow-key moves waiting for their save: the window is about to
+/// be rebuilt from the data folder (Reload after a restore), and the old
+/// boards must not be written over the restored files.
+pub fn cancel_nudges() {
+    use std::sync::atomic::Ordering::SeqCst;
+    NUDGES.fetch_add(1, SeqCst);
+    NUDGE_PENDING.store(false, SeqCst);
+}
+
+/// Arrow keys on a focused card: move it, as a drag would. A run of
+/// presses is saved once, half a second after the last, so it is one
+/// Ctrl+Z step (each press wrote every board and took a step).
 fn nudge(mut ui: Ui, id: &str, dx: f64, dy: f64) {
     let Some(c) = card(ui, id) else { return };
     if c.locked {
@@ -714,8 +745,19 @@ fn nudge(mut ui: Ui, id: &str, dx: f64, dy: f64) {
         m.insert("y".into(), js_num(y));
     });
     move_chain(ui, &chain, x - c.x, y - c.y);
-    save(ui);
-    // A move that changes the prompt order is read out (critique 7 F17).
+    use std::sync::atomic::Ordering::SeqCst;
+    let run = NUDGES.fetch_add(1, SeqCst) + 1;
+    NUDGE_PENDING.store(true, SeqCst);
+    // spawn_forever: tied to the card, the save was lost when the card went
+    // away within the half second (a board switch, a removal), and the
+    // pending mark stayed set. `cancel_nudges` (Reload) stops it.
+    dioxus::core::spawn_forever(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        if NUDGES.load(SeqCst) == run && NUDGE_PENDING.load(SeqCst) && ui.data.try_peek().is_ok() {
+            save(ui);
+        }
+    });
+    // A move that changes the prompt order is read out.
     let after = prompt_place(ui, id);
     if after != before {
         if let Some((i, n)) = after {
@@ -914,7 +956,6 @@ fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
-/// removeCardFromBoard: a locked card stays.
 /// Give a card its own text in place of its snippet's (the snippet file is
 /// not touched). One undo step. False if the card is locked or gone.
 pub(crate) fn set_card_text(mut ui: Ui, id: &str, text: &str) -> bool {
@@ -931,6 +972,7 @@ pub(crate) fn set_card_text(mut ui: Ui, id: &str, text: &str) -> bool {
     save(ui)
 }
 
+/// removeCardFromBoard: a locked card stays.
 fn remove_card(mut ui: Ui, id: &str) {
     if card(ui, id).is_some_and(|c| c.locked) {
         ui.toast("warning", "Cannot remove locked card. Unlock it first.");
@@ -966,10 +1008,17 @@ pub(crate) fn compiled_text(ui: Ui) -> String {
 }
 
 /// navigator.clipboard.writeText. The system clipboard directly: the
-/// webview's clipboard API fails unless its page has focus.
-pub(crate) fn write_clipboard(text: &str) {
-    if let Err(e) = arboard::Clipboard::new().and_then(|mut c| c.set_text(text)) {
-        eprintln!("clipboard write failed: {e}");
+/// webview's clipboard API fails unless its page has focus. A failure is
+/// shown; false then, so the caller does not also say "copied".
+pub(crate) fn write_clipboard(text: &str) -> bool {
+    match arboard::Clipboard::new().and_then(|mut c| c.set_text(text)) {
+        Ok(()) => true,
+        Err(e) => {
+            if let Some(mut ui) = try_consume_context::<Ui>() {
+                ui.toast("error", format!("Could not copy to the clipboard: {e}"));
+            }
+            false
+        }
     }
 }
 
@@ -988,8 +1037,9 @@ fn copy_compiled(mut ui: Ui) {
         ui.toast("warning", "The board is empty. Add a snippet to build a prompt.");
         return;
     }
-    write_clipboard(&text);
-    ui.toast("success", "Compiled prompt copied to clipboard");
+    if write_clipboard(&text) {
+        ui.toast("success", "Compiled prompt copied to clipboard");
+    }
 }
 
 /// toggleCompiledColors. Electron does not save the setting; this does.
@@ -1165,7 +1215,7 @@ fn ask_clear_board(mut ui: Ui) {
             cards.iter().filter(|c| c.locked).count(),
         )
     };
-    // Locked cards stay: that is what the lock is for (critique 8 F30).
+    // Locked cards stay: that is what the lock is for.
     if locked == n {
         ui.toast("warning", "Every card on this board is locked; nothing to clear.");
         return;
@@ -1224,10 +1274,29 @@ fn drop_on_board(mut ui: Ui, drag: Drag, (x, y): (f64, f64)) {
     }
 }
 
+/// Ask before deleting the board with this id (the board menu, a drop on
+/// Delete). The default board is never deleted.
+pub fn ask_delete_board(mut ui: Ui, id: &str) {
+    let found = ui.boards.peek().get(id).map(|b| {
+        let text = |k: &str| b.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+        (text("name"), text("filePath"))
+    });
+    let Some((name, path)) = found else {
+        ui.toast("error", "Board not found");
+        return;
+    };
+    if name == "Default Board" || id == "board-default" {
+        ui.toast("error", "Cannot delete the default board");
+        return;
+    }
+    let shown = if name.is_empty() { "Untitled Board" } else { &name };
+    ui.modal.set(crate::dialogs::delete_confirmation(shown, "board", Pending::DeleteBoard { path, id: id.to_string() }));
+}
+
 /// deleteBoardFileImmediate. Electron removes `boards/<path>` (so the file
 /// stays) and saves nothing; this deletes the file and saves.
 pub fn delete_board(mut ui: Ui, path: &str, id: &str) {
-    if ui.try_write(|s| s.delete_file(path)).is_none() {
+    if !path.is_empty() && ui.try_write(|s| s.delete_file(path)).is_none() {
         return;
     }
     let first = {
@@ -1430,7 +1499,7 @@ pub fn GestureLayer() -> Element {
                     // The card follows the pointer from where it started.
                     // No clamp at the right or bottom: the board scrolls, and
                     // a clamp to the visible width made a card that already
-                    // ran past the edge jump on grab (critique 8 F7).
+                    // ran past the edge jump on grab.
                     let floor = group_floor((g.start.0, g.start.1), &g.chain);
                     let (dx, dy) = ((p.x - g.mouse.0).max(floor.0), (p.y - g.mouse.1).max(floor.1));
                     let (x, y) = (g.start.0 + dx, g.start.1 + dy);
@@ -1698,7 +1767,7 @@ pub fn ColorPicker() -> Element {
         PRESETS.iter().map(|(h, n, s)| (*h, *n, s.to_string())).collect()
     };
     let unreadable = card && is_hex6(&p.color) && card_text_contrast(&p.color) < 4.5;
-    // What is typed must be a whole colour before Apply takes it (F34).
+    // What is typed must be a whole colour before Apply takes it.
     let typed = p.input.trim();
     let hex_ok = is_hex6(&if typed.starts_with('#') { typed.to_string() } else { format!("#{typed}") });
     let pointer = p
@@ -1745,7 +1814,7 @@ pub fn ColorPicker() -> Element {
                     div { class: "preset-colors-grid",
                         for (hex, name, swatch) in presets {
                             // The colour in use is marked, picked here or
-                            // not (F33).
+                            // not.
                             div {
                                 class: if p.color.eq_ignore_ascii_case(hex) { "preset-color selected" } else { "preset-color" },
                                 "data-color": hex,
@@ -1785,7 +1854,7 @@ pub fn ColorPicker() -> Element {
                     }
                     " "
                     // The wheel gives 50% lightness only; this reaches the
-                    // deeper and paler shades (critique 8 F35).
+                    // deeper and paler shades.
                     label { class: "color-lightness",
                         span { "Lightness" }
                         input {
@@ -1818,7 +1887,7 @@ pub fn ColorPicker() -> Element {
                             class: "color-hex-input",
                             id: "colorHexInput",
                             // Opening focus stays on the hex box, ahead of
-                            // the lightness slider (critique 8 F35).
+                            // the lightness slider.
                             autofocus: true,
                             placeholder: "#FF0000",
                             maxlength: "7",
@@ -1952,7 +2021,7 @@ pub fn CompiledPrompt() -> Element {
                         Icon { name: "droplet" }
                         span { "Card colors" }
                     }
-                    // Save as snippet and Export .md live in More (F37).
+                    // Save as snippet and Export .md live in More.
                     button { id: "dockMoreBtn", class: "dock-btn",
                         title: "Save the prompt as a snippet, or export it",
                         aria_haspopup: "menu",

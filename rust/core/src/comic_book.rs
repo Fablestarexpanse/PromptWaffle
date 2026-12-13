@@ -53,13 +53,7 @@ pub fn proof(data: &Path) -> Vec<ProofPage> {
     comic::pages(data)
         .into_iter()
         .map(|page| {
-            let history = comic::renders(data, page.id());
-            let render = page
-                .preferred_render
-                .as_ref()
-                .filter(|id| history.iter().any(|render| &render.id == *id))
-                .or(history.first().map(|render| &render.id))
-                .cloned();
+            let render = chosen(data, &page);
             ProofPage {
                 approved: page.approved_render().is_some(),
                 id: page.id().to_owned(),
@@ -72,6 +66,16 @@ pub fn proof(data: &Path) -> Vec<ProofPage> {
         .collect()
 }
 
+/// The picture an export uses for `page`: the preferred render, or the newest.
+fn chosen(data: &Path, page: &comic::Page) -> Option<String> {
+    let history = comic::renders(data, page.id());
+    page.preferred_render
+        .as_ref()
+        .filter(|id| history.iter().any(|render| &render.id == *id))
+        .or(history.first().map(|render| &render.id))
+        .cloned()
+}
+
 struct Art {
     name: String,
     chapter: String,
@@ -81,19 +85,26 @@ struct Art {
     height: u32,
 }
 
-fn art(data: &Path) -> io::Result<Vec<Art>> {
-    let pages = proof(data);
+/// Each page's picture; with `approved_only`, its approved one, and a page
+/// without approval refuses.
+fn art(data: &Path, approved_only: bool) -> io::Result<Vec<Art>> {
+    let pages = comic::pages(data);
     if pages.is_empty() {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "This comic has no saved pages"));
     }
     pages
         .into_iter()
         .map(|page| {
+            let render = if approved_only {
+                let unapproved = || io::Error::new(io::ErrorKind::InvalidInput, format!("{} needs approval", page.name));
+                Some(page.approved_render().ok_or_else(unapproved)?.to_owned())
+            } else {
+                chosen(data, &page)
+            };
             let missing = || io::Error::new(io::ErrorKind::NotFound, format!("{} has no picture to export", page.name));
-            let (path, _) = page
-                .render
+            let (path, _) = render
                 .as_deref()
-                .and_then(|render| comic::render_image(data, &page.id, render))
+                .and_then(|render| comic::render_image(data, page.id(), render))
                 .ok_or_else(missing)?;
             let (width, height) = image::image_dimensions(&path)
                 .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, format!("{}: {error}", page.name)))?;
@@ -108,24 +119,30 @@ fn art(data: &Path) -> io::Result<Vec<Art>> {
 /// book's own title is empty. Unapproved pages are exported like the rest; a
 /// page with no picture at all refuses the export.
 pub fn export(data: &Path, title: &str, destination: &Path, format: Format) -> io::Result<usize> {
+    bundle(data, title, destination, format, false)
+}
+
+/// As [`export`], with each page's approved picture; a page not approved
+/// refuses the export.
+pub fn export_approved(data: &Path, title: &str, destination: &Path, format: Format) -> io::Result<usize> {
+    bundle(data, title, destination, format, true)
+}
+
+fn bundle(data: &Path, title: &str, destination: &Path, format: Format, approved_only: bool) -> io::Result<usize> {
     let mut book = comic::load_comic(data).book;
     if book.title.trim().is_empty() {
         book.title = title.to_owned();
     }
-    let pages = art(data)?;
+    let pages = art(data, approved_only)?;
+    let mut name = destination.file_name().unwrap_or_default().to_owned();
+    name.push(".part");
+    let part = destination.with_file_name(name);
     if format == Format::Folder {
-        fs::create_dir_all(destination)?;
-        for (index, page) in pages.iter().enumerate() {
-            fs::copy(&page.path, destination.join(format!("{:04}.{}", index + 1, page.extension)))?;
-        }
-        return Ok(pages.len());
+        return folder(&pages, destination, &part);
     }
     // The save dialog has already asked before replacing a file. Written
     // beside the destination and renamed, so a failed export leaves the old
     // file as it was.
-    let mut name = destination.file_name().unwrap_or_default().to_owned();
-    name.push(".part");
-    let part = destination.with_file_name(name);
     let result = (|| {
         let file = File::create(&part)?;
         match format {
@@ -140,6 +157,55 @@ pub fn export(data: &Path, title: &str, destination: &Path, format: Format) -> i
         let _ = fs::remove_file(&part);
     }
     result.map(|()| pages.len())
+}
+
+/// The pictures in a fresh folder, swapped in for `destination` once all are
+/// written: a shorter export never leaves an earlier one's last pages behind.
+/// A folder that holds anything but an earlier export's pictures is refused.
+fn folder(pages: &[Art], destination: &Path, part: &Path) -> io::Result<usize> {
+    let ours = |entry: &fs::DirEntry| {
+        let name = entry.file_name().to_string_lossy().to_lowercase();
+        // Windows and macOS put these into picture folders on their own.
+        if ["desktop.ini", "thumbs.db", ".ds_store"].contains(&name.as_str()) {
+            return true;
+        }
+        let (stem, extension) = name.split_once('.').unwrap_or((&name, ""));
+        entry.path().is_file() && stem.len() == 4 && stem.bytes().all(|b| b.is_ascii_digit())
+            && ["png", "jpg", "jpeg", "webp", "gif", "bmp"].contains(&extension)
+    };
+    if destination.exists() && !fs::read_dir(destination)?.flatten().all(|entry| ours(&entry)) {
+        return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!(
+            "{} already holds other files. Choose another place, or move them out first.", destination.display())));
+    }
+    let _ = fs::remove_dir_all(part);
+    let written = (|| {
+        fs::create_dir_all(part)?;
+        for (index, page) in pages.iter().enumerate() {
+            fs::copy(&page.path, part.join(format!("{:04}.{}", index + 1, page.extension)))?;
+        }
+        Ok(())
+    })();
+    if let Err(error) = written {
+        let _ = fs::remove_dir_all(part);
+        return Err(error);
+    }
+    // From here the new pictures are whole in the ".part" folder, which is
+    // left in place if the swap fails.
+    // The old export is moved aside before the new one goes in, so a picture
+    // held open in a viewer cannot leave it half deleted.
+    let old = part.with_extension("old");
+    if destination.exists() {
+        let _ = fs::remove_dir_all(&old);
+        fs::rename(destination, &old)?;
+    }
+    if let Err(error) = fs::rename(part, destination) {
+        if old.exists() {
+            let _ = fs::rename(&old, destination);
+        }
+        return Err(error);
+    }
+    let _ = fs::remove_dir_all(&old);
+    Ok(pages.len())
 }
 
 fn xml(text: &str) -> String {

@@ -11,6 +11,96 @@ All notable changes to PromptWaffle will be documented in this file.
 - Edit gives the page more room: the inspector steps aside while Edit is open (the **Inspector** button beside **Fit** brings it back), and **Fix** moved from the row above the page into a panel over **Layers** on the right, with a Strength slider and a ⚙ menu for Guide, Hold and the reference picture. At 1280×800 the page is now 251×377 px instead of 94×142.
 - Edit's **Extend** asks for one continuous picture instead of "comic book art": with that wording, every model but Krea 2 filled the new room with other comic panels, people and titles. Detail and Extend were tried with every model family.
 - **Regions** in Edit's Fix panel: several areas, each with its own words. Select an area, write what it should become, press **Add area**; repeat; **Fix each** fixes them one after the other with the model picked above and keeps each answer as a layer. The areas are kept selections, so they stay with the take and show in the Select menu too.
+- **Redo one panel** in Edit: when the **Panel** tool picks a panel that has shot text on the page, the Fix panel offers **Use panel N's words**, which puts that shot text in the prompt box; **Fix** then draws the panel again from it, with any model in the list.
+- Fixes from the full audit of 2026-12-12 (docs/AUDIT_2026-12-12.md):
+  - Deleting a snippet or board by dragging it onto Delete now asks first; boards can also be deleted from the board's right-click menu.
+  - Backups now include your Generate and Edit workflows and settings and the Assistant's settings and tasks.
+  - After restoring a backup, PromptWaffle must reload; the old boards can no longer be saved over the restored ones.
+  - Deleting a folder no longer brings back the boards that were in it.
+  - Creating a Wildcard Studio profile never replaces another profile of the same name.
+  - Only one copy of PromptWaffle can have a library open; a second copy says so and closes.
+  - Files are flushed to disk before they replace the old ones, so a power cut cannot leave an empty file.
+  - Damaged files are kept as dated text files and never overwritten; a set-aside comic page no longer stays in the "cannot be read" list.
+  - Folder names Windows would change (a trailing dot, CON, NUL…) are refused.
+  - A folder you name "images" now shows in the library.
+  - A board file that cannot be read is kept before it is saved over.
+  - Problems that were only written to a log (a failed character delete, unreadable character or profile files, startup problems) are now shown.
+  - Old .txt snippets are never converted over a snippet of the same name, and one bad file no longer stops the rest.
+  - Reference pictures on a drive that is not plugged in stay on the board.
+  - launch.bat rebuilds after the code changes; update.bat says what is missing and why an update stopped.
+  - Restore says plainly that it merges, no longer freezes the window, and keeps only the three newest safety copies.
+  - A run of arrow-key moves is one save and one undo step.
+  - The starter wildcards no longer have two eye-colour lists and two hair lists.
+  - Comic Edit: Edit's layer, answer and kept-selection lists are saved safely; a damaged list is no longer overwritten with an empty one.
+  - Comic Edit: deleting a layer asks first.
+  - Comic Edit: Redo and Again on an answer from one of your own workflows use that workflow again, instead of breaking the Model list.
+  - Comic Edit: after a cancelled Fix, Object and By words work again straight away.
+  - Comic Edit: Fix each keeps the panel busy until it finishes, can be cancelled between areas, and stops if you open another take.
+  - Comic Edit: Cancel also stops a Live stroke that was waiting its turn.
+  - Comic Edit: Redo works on kept Live answers, leaves your Fix settings as they were, and shows the layer again if it makes nothing.
+  - Comic Edit: Again uses the model the Try was made with.
+  - Comic Edit: Merge down no longer merges a hidden layer, and merges the right layers if the list changed meanwhile.
+  - Comic Edit: Guide is offered only for models it works with (Krea 2).
+  - Comic Edit: your own workflows get the page in the right Load Image when a reference one is numbered first, and each answer gets a new seed even when the seed comes from its own node.
+  - Comic Edit: clearer messages and shorter tips.
+  - Comic trash: Put back that cannot finish now leaves everything in the trash, so Empty trash can no longer delete half of a page.
+  - A comic cannot be put back while another comic has its title.
+  - Renaming a page is refused, and nothing changes, if its old file cannot be removed.
+  - Style Lab: settings saved as whole numbers (like denoise 1 or CFG 7) now take decimals.
+  - New page always goes to the end of the comic.
+  - Import images no longer freezes the window while it reads big pictures.
+  - Image-folder export replaces the earlier export's pictures, and will not touch a folder that holds other files.
+  - Comic ▸ Export draft and Export approved make the same CBZ as Final proof, with book details and right-to-left.
+  - Render tab: "Stop using this setup" goes back to the Generate panel's workflow after Style Lab's "Use this setup for the comic".
+  - At 1280 wide with the Assistant open, the Comic tabs wrap so Render, Edit and Final proof can be reached.
+  - Generate all pages asks with a plain button, not a red one.
+  - The trash marks entries that belong to the Original comic.
+  - Messages about files another program has open now say so in plain words.
+  - Prose and Moss layout each get a short explanation.
+  - If PromptWaffle cannot make its library folder, it now says so in a message box instead of closing without a word.
+  - One slow or missed answer from ComfyUI no longer stops a run or Generate all pages; the picture still reaches the page.
+  - "Free the graphics card" waits only a few seconds for the model server, and Cancel works while a run is still being sent.
+  - Generate all pages uses each page as it is when its turn comes, including changes made during the run.
+  - The prompt can go to Flux's and SD3's own text nodes, into each of their text boxes, and is never put into the negative prompt by guess.
+  - A workflow with paid online partner nodes is refused, naming those nodes.
+  - The Assistant's light stays correct for a server on another computer while the panel is open in the Comic view.
+  - A ComfyUI or model server that is off or slow now says "nothing answered at that address" or "did not answer in time", not "check your internet connection".
+  - The ComfyUI editor inside the app stays on ComfyUI's address.
+  - Long Assistant answers are no longer cut off after 10 minutes, and Stop works at once.
+  - Ideogram 4.6 lettering and character swap check that ComfyUI has their models (LoRAs too) before running.
+  - Big pictures from a ComfyUI on a slow link have minutes to download.
+  - An API key is never sent to an address with a user name in it, and one server keeps one key with or without "/v1".
+  - A seed above 4294967295 is refused instead of being changed quietly.
+  - A lost run is noticed within about 5 seconds.
+  - Watching a folder no longer makes the window stutter.
+  - The PromptWaffle Prompt node still loads on an older ComfyUI where the Krea 2 guide nodes cannot.
+  - Wiki: the ComfyUI page is up to date with a "What your workflow needs" table, and there is a new Assistant page.
+  - Comic: Cancel run shows while a page is still being sent to ComfyUI, not only once ComfyUI has started it. ComicWorkspace, one 2,400-line function, is split into ten parts (nothing changes on screen).
+  - Edit's "Add my ComfyUI workflow" refuses a workflow with paid partner nodes too, and the Assistant's and Generate's Copy buttons (and the Comic view's) no longer say "copied" when copying failed.
+- Fixes from a second look at those fixes, the same day:
+  - Comic Edit: leaving the Edit tab during a run no longer leaves Edit stuck until a restart; Fix each puts your own words back, and Redo shows its layer again, also on a take you have left.
+  - Comic Edit: Cancel stops only Edit's own run in ComfyUI, never a Generate run or anything else; it is greyed out during Make take.
+  - Comic Edit: a damaged layers, answers or kept-selections list is named when the take opens, and a list cut off mid-letter is no longer written over; an empty list file no longer blocks saving.
+  - Comic Edit: Again and Redo refuse a workflow taken out of the Model list; merging into a hidden layer is refused; Delete says when the layer was locked meanwhile.
+  - Workflow view: a ComfyUI address with :80 or :443 no longer shows a blank editor; ComfyUI's Export downloads work.
+  - Paid online nodes are checked before every run, also for Style Lab and Comic Edit workflows; the panel says when ComfyUI could not be asked.
+  - Model lists from newer ComfyUI nodes are read, so bundled workflows no longer report their models missing there.
+  - SDXL: a style line of its own in the second text box is kept.
+  - Generate all pages passes over a page that got a render meanwhile.
+  - Character swap: a second press during the model check is ignored, Cancel stops it, and closing the Comic view no longer leaves it on "Checking…".
+  - Unload now waits up to a minute.
+  - An Assistant address like https://localhost@other.host gets no API key.
+  - The "already open" message says to end PromptWaffle in Task Manager if its window can't be seen.
+  - While a backup is being restored, a dialog stays in front, and nothing is saved until you press Reload.
+  - Cards whose snippet was deleted are removed from their board at start, with a one-time notice, instead of an error on every start.
+  - If the build fails, launch.bat offers to start the earlier build. PromptWaffle needs Rust 1.89 or newer; both bat files now suggest rustup update.
+  - Saving a board no longer rewrites board files that did not change. A save never leaves a .tmp file behind, and a damaged board file is copied aside once, not on every save.
+  - If old safety copies can't be deleted after a restore, a warning now says so.
+  - The app's own "Images" picture folder stays hidden from the library whatever its capital letters.
+  - Comic: a second Import images waits for the first, and pages added or moved meanwhile keep their place; Style Lab fields such as width and seed no longer take decimals; Export to a folder can no longer leave the old export half deleted, and desktop.ini or Thumbs.db no longer block it; old set-aside page copies are no longer listed as unreadable; Generate all pages names the Style Lab setup when one is in use; file errors say a program has the file open instead of os error 32.
+- Fixes from opening a 2.1.0 library in this build, 2026-12-12:
+  - A board with reference pictures keeps the toolbar one row: the pictures sit in the row as small thumbnails (Expand and Remove on hover) instead of 120 px squares under a label that doubled the toolbar's height and, at 1280 wide, put the View button over the picture.
+  - Final proof: **Export book** is greyed out while a page has no picture, instead of asking where to save and then refusing. Disabled buttons now look disabled everywhere.
 - Edit's Model list takes **your own ComfyUI workflows**: run one in ComfyUI and pick **Add my ComfyUI workflow (last run)…**. Edit finds the picture, mask (Load Image Mask, or the picture's transparency), prompt, seed and denoise itself, so any edit or inpaint setup works, custom nodes included. Rename or take one out beside the list.
 - Edit's Model list has **FIBO 2 Edit (fast)** beside Ideogram 4.6 under Instruction edit, when ComfyUI has it: the same kind of written change and Remove, in about 5-10 seconds an answer instead of about 40. Remove uses the instruction model picked last.
 - Edit's **Model** list shows every redraw model ComfyUI has, by family (Krea 2, MOSS, Qwen Image 2.1, Flux 3 Klein, Anima, H3 Image, FIBO 2), not only Krea 2; Fix, Detail, Live and Extend use the one picked, each with its family's encoder, VAE and settings. The choice is kept.

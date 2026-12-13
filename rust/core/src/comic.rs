@@ -1287,6 +1287,9 @@ pub fn unreadable(data: &Path) -> Vec<String> {
             .flatten()
             .map(|e| e.path())
             .filter(|p| p.extension().is_some_and(|e| e == "json"))
+            // 2.1.0 kept set-aside copies here as "Page 2.damaged.json": they
+            // are copies, not pages that failed to load.
+            .filter(|p| !p.to_string_lossy().ends_with(".damaged.json"))
             .filter(|p| std::fs::read_to_string(p).ok().and_then(|s| serde_json::from_str::<T>(&s).ok()).is_none())
             .filter_map(|p| Some(format!("{kind}/{}", p.file_name()?.to_str()?)))
             .collect();
@@ -1359,7 +1362,7 @@ pub fn save_comic(data: &Path, comic: &Comic) -> std::io::Result<()> {
     // the new one, so its style, page order and book details can be recovered.
     if let Ok(text) = std::fs::read_to_string(&file) {
         if serde_json::from_str::<Comic>(&text).is_err() {
-            std::fs::copy(&file, data.join("comics/comic.damaged.json"))?;
+            Store::set_aside(&file, &dir(data, "damaged"))?;
         }
     }
     Store::write_json(&file, &serde_json::to_value(comic)?)
@@ -1479,9 +1482,7 @@ pub const MAX_IMPORT_BYTES: u64 = 64 * 1024 * 1024;
 /// render. Returns the names of the pages made and, for each file left out,
 /// its name and why. Nothing already in the comic is changed.
 pub fn import_images(data: &Path, files: &[PathBuf]) -> io::Result<(Vec<String>, Vec<(String, String)>)> {
-    let existing = pages(data);
-    let mut taken = page_files(data);
-    let mut order = ids(data, existing)?;
+    let mut added = Vec::new();
     let (mut made, mut skipped) = (Vec::new(), Vec::new());
     let mut files = files.to_vec();
     files.sort_by_key(|file| natural(&file.file_name().unwrap_or_default().to_string_lossy()));
@@ -1498,6 +1499,9 @@ pub fn import_images(data: &Path, files: &[PathBuf]) -> io::Result<(Vec<String>,
         };
         let stem = file.file_stem().and_then(|n| n.to_str()).map(str::trim).filter(|n| !n.is_empty()).unwrap_or("Page");
         let stem: String = stem.chars().filter(|c| !c.is_control()).take(100).collect();
+        // Read again for each picture: the user may add or rename pages
+        // while big pictures are being read.
+        let taken = page_files(data);
         let name = (1..).map(|n| if n == 1 { stem.clone() } else { format!("{stem} {n}") })
             .find(|name| !taken.contains(&file_name(name).to_lowercase())).expect("a free name exists");
         // Page width as usual; height follows the picture, in steps of 16.
@@ -1525,11 +1529,14 @@ pub fn import_images(data: &Path, files: &[PathBuf]) -> io::Result<(Vec<String>,
         };
         page.preferred_render = Some(render.id);
         save_page(data, &page)?;
-        taken.push(file_name(&name).to_lowercase());
-        order.push(page.id);
+        added.push(page.id);
         made.push(name);
     }
     if !made.is_empty() {
+        // The order as it is now (pages moved or added meanwhile stay where
+        // they are), with the imported pages last.
+        let mut order: Vec<String> = ids(data, pages(data))?.into_iter().filter(|id| !added.contains(id)).collect();
+        order.extend(added);
         let mut comic = load_comic(data);
         comic.order = order;
         save_comic(data, &comic)?;
@@ -1620,7 +1627,14 @@ pub fn rename_page(data: &Path, page: &mut Page, name: &str) -> std::io::Result<
     renamed.name = name.to_string();
     save_page(data, &renamed)?;
     if !old.eq_ignore_ascii_case(&new) {
-        let _ = std::fs::remove_file(folder.join(old));
+        // Two files with one page id would let deleting the stale one take
+        // the real page's renders to the trash: take the new file back.
+        if let Err(error) = std::fs::remove_file(folder.join(old)) {
+            if error.kind() != io::ErrorKind::NotFound {
+                let _ = std::fs::remove_file(folder.join(new));
+                return Err(io::Error::new(error.kind(), "The page's old file could not be removed; another program may have it open. Close it and try again."));
+            }
+        }
     }
     *page = renamed;
     Ok(())
@@ -1665,14 +1679,22 @@ pub(crate) fn bin(data: &Path, kind: TrashKind, name: &str, homes: &[String]) ->
     Store::write_json(&folder.join("item.json"), &serde_json::to_value(&entry)?)?;
     for (n, home) in kept.iter().enumerate() {
         if let Err(error) = fs::rename(data.join(home), folder.join(format!("payload{n}"))) {
-            // The first move failing leaves everything where it was.
-            if n == 0 {
+            // Any move failing puts back those already made: the thing is
+            // either all in the trash or all where it was, never split.
+            let back: Vec<(PathBuf, PathBuf)> = (0..n).map(|m| (folder.join(format!("payload{m}")), data.join(&kept[m]))).collect();
+            if undo_moves(&back) {
                 let _ = fs::remove_dir_all(&folder);
-                return Err(error);
             }
+            return Err(error);
         }
     }
     Ok(())
+}
+
+/// Move each `(from, to)` back; whether every one went. One that will not
+/// move is left where it is (still listed in the trash entry).
+fn undo_moves(moves: &[(PathBuf, PathBuf)]) -> bool {
+    moves.iter().rev().fold(true, |all, (from, to)| fs::rename(from, to).is_ok() && all)
 }
 
 /// What is in the trash, newest first.
@@ -1708,13 +1730,26 @@ pub fn restore(data: &Path, id: &str) -> io::Result<Trashed> {
             return Err(io::Error::new(io::ErrorKind::NotFound, "The page this render belongs to is gone. Restore the page first."));
         }
     }
+    // A comic deleted while another took its title would come back as a
+    // second comic of that name.
+    if item.kind == TrashKind::Comic {
+        crate::comic_projects::free_title(data, &item.name, None)
+            .map_err(|_| io::Error::new(io::ErrorKind::AlreadyExists, format!("Another comic is now called {}. Rename it first.", item.name)))?;
+    }
     let folder = dir(data, "trash").join(id);
     for (n, home) in item.homes.iter().enumerate() {
         let to = data.join(home);
-        if let Some(parent) = to.parent() {
-            fs::create_dir_all(parent)?;
+        let moved = match to.parent() {
+            Some(parent) => fs::create_dir_all(parent).and_then(|_| fs::rename(folder.join(format!("payload{n}")), &to)),
+            None => fs::rename(folder.join(format!("payload{n}")), &to),
+        };
+        if let Err(error) = moved {
+            // Back into the trash with what was already moved, so the entry
+            // still holds all of it and Empty trash cannot lose half.
+            let back: Vec<(PathBuf, PathBuf)> = (0..n).map(|m| (data.join(&item.homes[m]), folder.join(format!("payload{m}")))).collect();
+            undo_moves(&back);
+            return Err(error);
         }
-        fs::rename(folder.join(format!("payload{n}")), to)?;
     }
     let _ = fs::remove_dir_all(folder);
     Ok(item)
@@ -1749,9 +1784,10 @@ pub fn save_page(data: &Path, page: &Page) -> std::io::Result<()> {
         value.as_object_mut().expect("page is a JSON object").remove("approval");
     }
     let file = folder.join(file_name(&page.name));
-    // The file of a page that could not be read is kept beside the new one.
+    // The file of a page that could not be read is kept in comics/damaged/,
+    // out of the pages folder, so the "cannot be read" notice lets it go.
     if std::fs::read_to_string(&file).is_ok_and(|s| serde_json::from_str::<Page>(&s).is_err()) {
-        Store::set_aside(&file)?;
+        Store::set_aside(&file, &dir(data, "damaged"))?;
     }
     Store::write_json(&file, &value)
 }

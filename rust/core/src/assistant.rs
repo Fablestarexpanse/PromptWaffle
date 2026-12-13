@@ -116,11 +116,17 @@ pub fn temperature(typed: &str) -> Option<f64> {
 /// computer. Plain http to another machine would show the key to the network.
 pub fn key_allowed(address: &str) -> bool {
     let at = url(address, "");
-    if at.starts_with("https://") {
+    let https = at.starts_with("https://");
+    let rest = at.trim_start_matches("https://").trim_start_matches("http://");
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    // "localhost:x@other.host" is other.host, with a user name in front: an
+    // address that hides where the key goes gets none, https or not.
+    if host.contains(['@', '\\']) {
+        return false;
+    }
+    if https {
         return true;
     }
-    let rest = at.trim_start_matches("http://");
-    let host = rest.split('/').next().unwrap_or_default();
     let host = match host.strip_prefix('[') {
         Some(v6) => v6.split(']').next().unwrap_or_default(),
         None => host.split(':').next().unwrap_or_default(),
@@ -777,10 +783,14 @@ mod tests {
             assert_eq!(temperature(bad), None, "{bad}");
         }
 
+        // An @ after the host (a path or query) is no user name.
+        assert!(key_allowed("https://api.example.com/v1?from=me@home"));
+        assert!(!key_allowed("https://localhost@other.host"), "https does not excuse a hidden host");
+        assert!(!key_allowed("https://user:pass@api.example.com/v1"));
         for ok in ["https://api.example.com/v1", "127.0.0.1:11434", "http://localhost:1234/v1", "http://[::1]:8080"] {
             assert!(key_allowed(ok), "{ok}");
         }
-        for no in ["http://192.168.1.20:1234", "http://api.example.com", "example.com", "http://localhost.evil.com"] {
+        for no in ["http://192.168.1.20:1234", "http://api.example.com", "example.com", "http://localhost.evil.com", "http://localhost:x@other.host", "http://127.0.0.1@other.host/v1", "http://localhost\\@other.host"] {
             assert!(!key_allowed(no), "{no}");
         }
     }

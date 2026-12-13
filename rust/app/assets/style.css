@@ -60,140 +60,6 @@
   --transition-normal: 0.25s ease;
 }
 
-/* Loading Screen */
-.loading-screen {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background: linear-gradient(135deg, var(--bg-app) 0%, var(--bg-sidebar) 100%);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 9999;
-  transition:
-    opacity 0.5s ease,
-    visibility 0.5s ease;
-}
-
-.loading-screen.hidden {
-  opacity: 0;
-  visibility: hidden;
-}
-
-.loading-content {
-  text-align: center;
-  max-width: 400px;
-  padding: 2rem;
-}
-
-.loading-logo {
-  margin-bottom: 1.5rem;
-}
-
-.loading-logo img {
-  width: 150px;
-  height: 150px;
-  border-radius: 0;
-  box-shadow: none;
-  animation: pulse 2s ease-in-out infinite;
-  object-fit: contain;
-  background: transparent;
-  border: none;
-}
-
-.loading-title {
-  font-size: 2.5rem;
-  font-weight: 700;
-  color: var(--text-on-accent);
-  margin: 0 0 0.5rem 0;
-  background: linear-gradient(
-    135deg,
-    var(--accent-primary),
-    var(--accent-info)
-  );
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-}
-
-.loading-subtitle {
-  font-size: 1.1rem;
-  color: var(--text-secondary);
-  margin: 0 0 2rem 0;
-  font-weight: 400;
-}
-
-.loading-progress {
-  margin-top: 2rem;
-}
-
-.loading-bar {
-  width: 100%;
-  height: 8px;
-  background: var(--bg-active);
-  border-radius: 4px;
-  overflow: hidden;
-  margin-bottom: 1rem;
-  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.2);
-}
-
-.loading-fill {
-  height: 100%;
-  background: linear-gradient(90deg, var(--accent-primary), var(--accent-info));
-  border-radius: 4px;
-  width: 0%;
-  animation: loadingProgress 2s ease-in-out infinite;
-  box-shadow: 0 0 10px rgba(88, 101, 242, 0.5);
-}
-
-.loading-text {
-  font-size: 0.9rem;
-  color: var(--text-muted);
-  font-weight: 500;
-  animation: loadingText 2s ease-in-out infinite;
-}
-
-@keyframes pulse {
-  0%,
-  100% {
-    transform: scale(1);
-    box-shadow: none;
-  }
-
-  50% {
-    transform: scale(1.05);
-    box-shadow: none;
-  }
-}
-
-@keyframes loadingProgress {
-  0% {
-    width: 0%;
-  }
-
-  50% {
-    width: 70%;
-  }
-
-  100% {
-    width: 100%;
-  }
-}
-
-@keyframes loadingText {
-  0%,
-  100% {
-    opacity: 0.7;
-  }
-
-  50% {
-    opacity: 1;
-  }
-}
-
-
 .sidebar-logo {
   /* Removed fixed height and borders for cleaner look */
   height: auto;
@@ -404,21 +270,6 @@ body {
   border-radius: 4px;
 }
 
-.tree-item-content {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  /* Increased padding */
-  cursor: pointer;
-  border-radius: var(--radius-md);
-  /* More rounded */
-  color: var(--text-secondary);
-  transition: 0.2s ease;
-  transition-property: var(--pw-tprops);
-  font-weight: 500;
-}
-
 .sidebar-header .vr {
   width: 1px;
   height: 24px;
@@ -565,68 +416,6 @@ body {
   color: var(--text-on-accent);
 }
 
-/* The old #foldersContainer rule will be replaced by the one above */
-
-.tree-item {
-  padding: 4px 8px;
-  border-radius: var(--radius-sm);
-  user-select: none;
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
-  margin-bottom: 1px;
-}
-
-.tree-item-header {
-  display: flex;
-  align-items: center;
-  cursor: pointer;
-  position: relative;
-  padding: 6px 4px;
-  border-radius: var(--radius-sm);
-  transition: var(--transition-fast);
-  transition-property: var(--pw-tprops);
-}
-
-.tree-item-header:hover {
-  background-color: var(--bg-hover);
-}
-
-.tree-item-header.drag-over {
-  background-color: var(--bg-active);
-  border: 1px dashed var(--accent-primary);
-}
-
-.tree-item-actions {
-  display: flex;
-  gap: 4px;
-}
-
-.tree-item-actions button {
-  background: transparent;
-  border: 1px solid transparent;
-  color: var(--text-muted);
-  padding: 4px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  line-height: 1;
-  transition: var(--transition-fast);
-  transition-property: var(--pw-tprops);
-}
-
-.tree-item-actions button:hover {
-  background-color: var(--bg-active);
-  color: var(--text-primary);
-  transform: none;
-  box-shadow: none;
-}
-
-.tree-item-actions button svg {
-  width: 14px;
-  height: 14px;
-  vertical-align: middle;
-}
-
 .tree-toggle {
   width: 16px;
   text-align: center;
@@ -639,10 +428,6 @@ body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.tree-item-children {
-  padding-left: 20px;
 }
 
 .snippet-item {
@@ -2544,75 +2329,6 @@ select {
   margin-top: 1rem;
 }
 
-.image-card {
-  background: #2f3136;
-  border: 1px solid #202225;
-  border-radius: 6px;
-  overflow: hidden;
-  transition:
-    transform 0.2s,
-    box-shadow 0.2s;
-  position: relative;
-}
-
-.image-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-}
-
-.image-card img {
-  width: 100%;
-  height: 120px;
-  object-fit: cover;
-  display: block;
-}
-
-.image-card-actions {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  display: flex;
-  gap: 4px;
-  opacity: 0;
-  transition: opacity 0.2s;
-}
-
-.image-card:hover .image-card-actions {
-  opacity: 1;
-}
-
-.image-card-actions button {
-  background: rgba(0, 0, 0, 0.7);
-  border: none;
-  color: #ffffff;
-  padding: 4px;
-  border-radius: 4px;
-  cursor: pointer;
-  transition: background-color 0.2s;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.image-card-actions button:hover {
-  background: rgba(0, 0, 0, 0.9);
-}
-
-.image-card-actions button svg {
-  width: 14px;
-  height: 14px;
-}
-
-.image-card-filename {
-  padding: 8px;
-  font-size: 0.8rem;
-  color: var(--text-secondary);
-  text-align: center;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* Image Viewer Modal */
 .image-viewer-overlay {
   position: fixed;
@@ -3109,10 +2825,6 @@ select {
     gap: 0.5rem;
   }
 
-  .image-card img {
-    height: 100px;
-  }
-
   .image-viewer-content {
     max-width: 95vw;
     max-height: 95vh;
@@ -3164,23 +2876,6 @@ select {
     height: 50px;
     font-size: 0.6rem;
   }
-}
-
-/* Performance optimization: Shimmer loading animation for lazy loading */
-@keyframes shimmer {
-  0% {
-    background-position: -200px 0;
-  }
-
-  100% {
-    background-position: calc(200px + 100%) 0;
-  }
-}
-
-.loading-shimmer {
-  animation: shimmer 1.5s ease-in-out infinite;
-  background: linear-gradient(90deg, #f0f0f0 25%, #e0e0e0 50%, #f0f0f0 75%);
-  background-size: 200px 100%;
 }
 
 @media (max-width: 400px) {
@@ -4708,7 +4403,7 @@ select {
   border-color: var(--border-focus);
 }
 
-/* ========================================
+/* =================================
    CHARACTER BUILDER STYLES
    ======================================== */
 
@@ -8361,11 +8056,20 @@ mark.search-hit {
 }
 .comic-pane {
   --comic-preview-width: clamp(294px, calc((100dvh - 294px) * 2 / 3 + 24px), 474px);
+  /* The usual widths; a width dragged by hand (--pw-pages, --pw-inspector,
+     kept in app-state.json) wins, but never past the caps below, so a wide
+     inspector saved at 1920 cannot crush the page at 1280 with the
+     Assistant open. The inspector gives way first: it narrows to 250 px to
+     keep 440 px for the canvas. Percentages are of this grid's width. */
+  --pw-pages-usual: clamp(122px, 12%, 164px);
+  --pw-inspector-usual: clamp(340px, 30%, 460px);
+  --pw-pages-col: min(var(--pw-pages, var(--pw-pages-usual)), 22%);
+  --pw-inspector-col: min(var(--pw-inspector, var(--pw-inspector-usual)), max(250px, 100% - var(--pw-pages-col) - 440px));
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template: minmax(0, 1fr) / var(--pw-pages, clamp(122px, 12%, 164px)) minmax(0, 1fr) var(--pw-inspector, clamp(340px, 30%, 460px));
+  grid-template: minmax(0, 1fr) / var(--pw-pages-col) minmax(0, 1fr) var(--pw-inspector-col);
   background: var(--bg-app);
 }
 .comic-run-toolbar {
@@ -8499,10 +8203,23 @@ mark.search-hit {
   color: var(--text-secondary);
   flex: 1 1 auto;
 }
+/* The same small button as the Panel tab's Copy and Clear. */
 .comic-copy {
   min-width: 0;
+  height: auto;
+  min-height: 26px;
+  padding: 3px 6px;
+  font-size: 0.72rem;
 }
+.comic-copy svg {
+  width: 12px;
+  height: 12px;
+}
+/* The prompt scrolls in its own box, so the tab never runs on under the
+   steps footer. */
 .comic-prompt {
+  max-height: 46vh;
+  overflow-y: auto;
   margin: 0;
   padding: 10px 12px;
   background: var(--bg-app);
@@ -8510,8 +8227,8 @@ mark.search-hit {
   border-radius: var(--radius-md);
   color: var(--text-primary);
   font-family: inherit;
-  font-size: 0.85rem;
-  line-height: 1.55;
+  font-size: 0.8rem;
+  line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
@@ -8819,7 +8536,7 @@ mark.search-hit {
   align-items: center;
   gap: 8px;
   min-width: 0;
-  padding: 7px;
+  padding: 4px 6px;
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   background: transparent;
@@ -8847,10 +8564,12 @@ button.comic-page-entry:hover,
   border-color: var(--accent-primary);
   color: var(--text-primary);
 }
+/* A bigger picture in a row no taller than before: a wide page is a strip,
+   not a sliver, on its dark box. */
 .comic-page-thumb {
-  flex: 0 0 28px;
-  width: 28px;
-  height: 42px;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 52px;
   object-fit: contain;
   display: grid;
   place-items: center;
@@ -8868,7 +8587,10 @@ button.comic-page-entry:hover,
   min-width: 0;
   min-height: 0;
 }
+/* The same 52 px, border included, as the inspector's tab row beside it, so
+   their lines meet. */
 .comic-workspace-head {
+  box-sizing: border-box;
   min-width: 0;
   min-height: 52px;
   padding: 7px 12px;
@@ -9077,12 +8799,15 @@ button.comic-page-entry:hover,
   container-type: inline-size;
 }
 .comic-inspector-tabs {
+  box-sizing: border-box;
   padding: 0 14px;
   min-height: 52px;
   align-items: stretch;
   border-bottom: 1px solid var(--border-subtle);
 }
 .comic-inspector-tabs .control-btn {
+  /* The full row's height, so the chosen tab's underline sits on the row's line. */
+  height: auto;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -9456,7 +9181,8 @@ button.comic-page-entry:hover,
 }
 @media (max-width: 1100px) {
   .comic-pane {
-    grid-template-columns: var(--pw-pages, 130px) minmax(0, 1fr) var(--pw-inspector, clamp(300px, 36%, 380px));
+    --pw-pages-usual: 130px;
+    --pw-inspector-usual: clamp(300px, 36%, 380px);
   }
   .comic-page-thumb { flex-basis: 23px; width: 23px; height: 35px; }
 }
@@ -10268,7 +9994,7 @@ button.comic-page-entry:hover,
 .comic-proof-book h3:first-child { margin-top: 0; }
 .comic-proof-book > label, .comic-proof-chosen > label { font-size: 0.76rem; color: var(--text-secondary); }
 .comic-proof-count { margin: 0 0 10px; font-size: 0.8rem; color: var(--text-secondary); }
-.comic-proof-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 260px)); gap: 12px; user-select: none; }
+.comic-proof-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; user-select: none; }
 .comic-proof-card {
   display: flex;
   flex-direction: column;
@@ -10292,12 +10018,19 @@ button.comic-page-entry:hover,
 .comic-proof-card-foot svg { width: 14px; height: 14px; }
 .comic-proof-ok { color: var(--accent-success); }
 .comic-proof-noted { color: var(--text-secondary); }
-.comic-proof-chosen { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
+/* The chosen page's note stays in sight at the foot of the pages column. */
+.comic-proof-chosen { position: sticky; bottom: 0; z-index: 1; display: flex; flex-direction: column; gap: 6px; margin: 14px -14px -14px; padding: 12px 14px 14px; border-top: 1px solid var(--border-subtle); background: var(--bg-app); }
 .comic-proof-check { display: flex; align-items: baseline; gap: 8px; font-size: 0.84rem; color: var(--text-primary); }
 .comic-proof-check small { color: var(--text-secondary); font-size: 0.74rem; }
 .comic-proof-formats { display: flex; flex-direction: column; gap: 4px; }
+/* A narrow column puts the hint under the format's name, not beside it in pieces. */
+.comic-proof-formats .comic-proof-check { flex-wrap: wrap; column-gap: 8px; row-gap: 0; }
+.comic-proof-formats .comic-proof-check > span { white-space: nowrap; }
+.comic-proof-formats .comic-proof-check > small { flex: 1 1 120px; }
 .comic-proof-warning { margin: 6px 0 0; font-size: 0.78rem; }
-.comic-proof-book > .control-btn.primary { margin-top: 8px; justify-content: center; }
+/* Export book and its warning stay at the foot of the column while the details scroll. */
+.comic-proof-export { position: sticky; bottom: 0; display: flex; flex-direction: column; margin: auto -14px -14px; padding: 6px 14px 14px; border-top: 1px solid var(--border-subtle); background: var(--bg-panel); }
+.comic-proof-export > .control-btn.primary { margin-top: 8px; justify-content: center; }
 
 /* Five page buttons in the narrow pages rail: share its width evenly. */
 .comic-pages-head .comic-page-actions {
@@ -10480,7 +10213,9 @@ button.comic-page-entry:hover,
   align-items: center;
   gap: 6px;
   width: 100%;
-  padding: 8px 4px;
+  /* The same side padding as the cards, so values end where the name field does. */
+  box-sizing: border-box;
+  padding: 8px 14px;
   border: 0;
   border-top: 1px solid var(--border-subtle);
   background: none;
@@ -10557,7 +10292,8 @@ button.comic-page-entry:hover,
 .board-layout.comic-view > .assistant-panel > * { direction: ltr; }
 .board-layout.comic-view > .generate-panel:not(.assistant-panel) { z-index: 5; }
 .comic-view:has(> .assistant-panel) .comic-pane {
-  grid-template-columns: var(--pw-pages, clamp(122px, 11%, 164px)) minmax(0, 1fr) var(--pw-inspector, clamp(260px, 26%, 400px));
+  --pw-pages-usual: clamp(122px, 11%, 164px);
+  --pw-inspector-usual: clamp(260px, 26%, 400px);
 }
 .comic-pane:has(.in-style-lab) .comic-inspector { display: none; }
 .comic-workspace.in-style-lab {
@@ -10663,7 +10399,10 @@ button.comic-page-entry:hover,
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.comic-workspace-head .comic-view-toggle { flex-wrap: nowrap; }
+/* Always one row: a narrow canvas (1280 wide with the Assistant open)
+   scrolls the tabs sideways rather than wrapping them over the page. */
+.comic-workspace-head .comic-view-toggle { flex-wrap: wrap; min-width: 0; row-gap: 4px; }
+.comic-workspace-head .comic-view-toggle .control-btn { flex: none; white-space: nowrap; }
 .comic-head-tools { display: flex; gap: 4px; }
 .comic-head-tools .comic-head-hidden,
 .in-style-lab .comic-head-tools,
@@ -10672,7 +10411,15 @@ button.comic-page-entry:hover,
 @container workspace (max-width: 720px) {
   .comic-workspace-head .comic-view-toggle .control-btn { padding-inline: 8px; }
   #comicRenderZoom { min-width: 0; }
-  #comicRenderZoom svg { display: none; }
+  /* Fit and Inspector keep their icon and lose their word (it stays in the tooltip). */
+  .comic-head-tools .control-btn > span { display: none; }
+}
+/* Narrower still: smaller tabs; the tools stay on the same row. */
+@container workspace (max-width: 560px) {
+  .comic-workspace-head { column-gap: 6px; }
+  .comic-workspace-head .comic-view-toggle .control-btn { padding-inline: 6px; font-size: 0.78rem; }
+  .in-style-lab .comic-head-tools,
+  .comic-workspace-head:has(~ .comic-proof) .comic-head-tools { display: none; }
 }
 /* The inspector's column is the inspector's width; without it the grid grew
    to its widest content and spilled under the Assistant dock. */
@@ -10953,9 +10700,13 @@ button.comic-page-entry:hover,
 .comic-pane.edit-wide .comic-inspector { display: none; }
 .comic-pane.edit-wide .comic-workspace { grid-column: 2 / -1; }
 /* Comic Edit: the right column, Fix over Layers. */
-.comic-stage-fit:has(.comic-edit-side) { padding-right: calc(var(--pw-edit-side, 258px) + 24px); }
+/* Its width grows a little with the canvas (22%, 240-340 px); a width dragged
+   by hand wins, up to 40% of the canvas. Both percentages are of the canvas
+   width (.comic-stage-fit's own width is the canvas's). */
+.comic-stage-fit { --pw-edit-side-col: min(var(--pw-edit-side, clamp(240px, 22%, 340px)), 40%); }
+.comic-stage-fit:has(.comic-edit-side) { padding-right: calc(var(--pw-edit-side-col) + 24px); }
 .comic-edit-side {
-  position: absolute; right: 12px; top: 12px; bottom: 12px; z-index: 3; width: var(--pw-edit-side, 258px);
+  position: absolute; right: 12px; top: 12px; bottom: 12px; z-index: 3; width: var(--pw-edit-side-col);
   display: flex; flex-direction: column; gap: 8px; min-height: 0;
 }
 .comic-edit-side .comic-edit-layers { position: static; width: auto; flex: 1 1 auto; min-height: 120px; max-height: none; overflow-y: auto; }
@@ -11127,9 +10878,19 @@ button.comic-page-entry:hover,
 
 /* Renders strip: heading and buttons in their own box, takes scroll beside it (audit F). */
 .comic-renders { overflow: hidden; }
-.comic-renders-tools { flex: none; display: flex; align-items: center; gap: 8px; }
+.comic-renders-tools { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .comic-renders-tools > * { flex: none; }
-.comic-render-takes { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; overflow-x: auto; scrollbar-width: thin; padding: 2px 0; }
+/* The takes always keep room to show at least one. */
+.comic-render-takes { flex: 1 1 auto; min-width: min(170px, 45%); display: flex; align-items: center; gap: 8px; overflow-x: auto; scrollbar-width: thin; padding: 2px 0; }
+/* A narrow canvas: Prefer and Compare show their icon only (the word stays in the tooltip). */
+@container workspace (max-width: 720px) {
+  .comic-renders-tools { gap: 4px; }
+  .comic-renders-tools .control-btn > span { display: none; }
+  .comic-renders-tools .control-btn { padding-inline: 8px; }
+}
+@container workspace (max-width: 480px) {
+  .comic-renders-tools h3 { display: none; }
+}
 
 /* Pages list (audit G): names on one line, page buttons one row of small
    squares, and dragged narrow it shows thumbnails only. */
@@ -11168,3 +10929,360 @@ button.comic-page-entry:hover,
 .comic-edit-region { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
 .comic-edit-region > .control-btn:first-child { padding: 4px 9px; }
 .comic-edit-region input { flex: 1; min-width: 0; }
+.comic-edit-panel-words { align-self: flex-start; margin: -2px 0 6px; padding: 4px 10px; font-size: 12px; }
+
+/* Layout audit 2026-12-12: Prompts side, Assistant, dialogs (P1-P18, K13) */
+/* P5: Generate and Assistant show when their panel is open, like the comic tabs. */
+.board-header .control-btn[aria-pressed="true"] {
+  background: var(--bg-input);
+  border-color: var(--accent-primary);
+  color: var(--text-primary);
+}
+/* P18: the view tabs are as tall as the other toolbar controls. */
+.view-switch {
+  height: 36px;
+  box-sizing: border-box;
+}
+.view-switch-btn {
+  height: 100%;
+}
+/* P4: 1280 wide keeps one row. Under 1200 (the toolbar's own width)
+   Generate and Assistant are their icon and light, and the board picker is
+   narrower; under 1020 the views that are not open show their icon only.
+   Every button keeps its title. */
+@container toolbar (max-width: 1200px) {
+  #generateToggleBtn > span:not(.status-light),
+  #assistantToggleBtn > span:not(.status-light) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  #generateToggleBtn .status-light,
+  #assistantToggleBtn .status-light {
+    margin-left: 0;
+  }
+  .board-header .board-select {
+    max-width: 132px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+@container toolbar (max-width: 1020px) {
+  .view-switch-btn:not(.active) > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+/* P7: Generate and the Assistant share one width beside the board, so the
+   board's edge stays put when you switch between them. */
+.board-layout:not(.comic-view) > .generate-panel,
+.board-layout:not(.comic-view) > .generate-panel.assistant-panel {
+  box-sizing: border-box;
+  flex: 0 0 clamp(300px, 25vw, 360px);
+}
+/* K1 (the Assistant's part): a saved drag width never takes more than a
+   third of the window. The Comic layout itself is the other fixer's. */
+.board-layout.comic-view > .assistant-panel {
+  width: min(var(--pw-assistant, 400px), 32vw);
+}
+/* P3: the workflow is one line, "Workflow  15 nodes loaded  Change"; the
+   four choices open under Change. Block, not flex: the choices are full
+   width with their own spacing whether or not <details> lays out as flex. */
+.generate-workflow {
+  display: block;
+}
+.generate-workflow > .generate-btn {
+  display: flex;
+  width: 100%;
+  margin-top: 6px;
+}
+.generate-workflow > .generate-note {
+  margin-top: 6px;
+}
+.generate-workflow > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  list-style: none;
+  cursor: pointer;
+}
+.generate-workflow > summary::-webkit-details-marker {
+  display: none;
+}
+.generate-workflow-label {
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+}
+.generate-workflow-now {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.generate-workflow-change {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+}
+.generate-workflow-change svg {
+  width: 13px;
+  height: 13px;
+  transition: transform 0.15s;
+}
+.generate-workflow[open] .generate-workflow-change svg {
+  transform: rotate(180deg);
+}
+.generate-workflow > summary:hover .generate-workflow-change {
+  color: var(--text-primary);
+}
+.generate-workflow > summary:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+/* P1: Generate (or Cancel) and its status stay at the panel's foot while
+   the settings above scroll. */
+.generate-run {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+  margin: 0 -16px;
+  padding: 10px 16px;
+  background: var(--bg-panel);
+  border-top: 1px solid var(--border-subtle);
+}
+/* P2, K13: the message box and Send stay at the Assistant's foot; only the
+   task, cast, look and conversation scroll. Before the first message the
+   box sits under the hint, not at the bottom of empty space. */
+.assistant-compose {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin: 0 -16px -14px;
+  padding: 10px 16px 14px;
+  background: var(--bg-panel);
+}
+.assistant-turns:has(> .generate-note:only-child) {
+  flex: 0 0 auto;
+  min-height: 0;
+}
+/* K13: the box starts at two lines and grows with what is typed. */
+.assistant-compose textarea {
+  field-sizing: content;
+  min-height: calc(2lh + 16px);
+  max-height: 30vh;
+}
+/* P17: the model and address on one line; the button's title has it all. */
+.assistant-connection {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* P6, P14: about six models show, the chosen one first, and every row is
+   the same height. */
+.llm-models {
+  max-height: 228px;
+}
+.llm-model.chosen {
+  order: -1;
+}
+.llm-use,
+.settings-dialog .generate-btn.llm-use,
+.llm-badge.llm-use {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  box-sizing: border-box;
+}
+/* P8: in the Workflow view the prompt bar is its header line; Expand still
+   shows the prompt. */
+.main-content.in-workflow .compiled-prompt:not(.expanded) .compiled-prompt-output {
+  display: none;
+}
+/* P9: the address on the left, the three buttons together on the right. */
+.workflow-bar {
+  justify-content: flex-start;
+  gap: 6px;
+}
+.workflow-bar > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workflow-bar > .workflow-reload {
+  flex: 0 0 auto;
+}
+/* P10, P11: Character Builder is centred like the other dialogs and as tall
+   as its content (at most 85% of the window); the library column is wider
+   and the header matches Settings and Wildcard Studio. */
+.character-builder-modal {
+  align-items: center;
+  justify-content: center;
+}
+.character-builder-modal-content {
+  margin: 0;
+  height: auto;
+  max-height: min(85vh, 900px);
+}
+.character-builder-header {
+  padding: 20px 24px 14px;
+}
+.character-builder-left {
+  flex-basis: 260px;
+}
+/* P12: an unready Save keeps the primary colour at half strength, so it
+   still reads as the main button and Cancel does not look strongest. */
+.character-builder-btn.character-builder-btn-primary:disabled,
+.promptkit-btn.promptkit-btn-primary:disabled {
+  background: var(--accent-hover) !important;
+  border-color: var(--accent-hover) !important;
+  color: var(--text-on-accent) !important;
+  opacity: 0.45;
+}
+/* P13: "+ New" is as tall as the profile list; the Prompt heading looks
+   like the dialog's other section headings. */
+.profile-row select,
+.profile-row .profile-new-btn {
+  height: 40px;
+  box-sizing: border-box;
+}
+.promptkit-output > .promptkit-section-group:first-child > .promptkit-result-label {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+  text-transform: none;
+  letter-spacing: 0;
+}
+=======
+/* Layout audit 2026-12-12: Comic view */
+/* K2: Layout's panel tools as icons on a narrow canvas (the words stay in the tooltips). */
+@container workspace (max-width: 620px) {
+  .comic-layout-tools .comic-row .control-btn > span { display: none; }
+  .comic-layout-tools .comic-row .control-btn { padding-inline: 9px; }
+}
+.comic-renders-tools .control-btn { min-width: 0; }
+
+/* K4, K8: Paint layer and Make take are small buttons in the Layers heading,
+   which stays in sight when the list scrolls. */
+.comic-edit-layers-head {
+  position: sticky; top: 0; z-index: 1; flex: none; display: flex; align-items: center; gap: 4px;
+  padding: 1px 0 3px; background: var(--bg-panel);
+}
+.comic-edit-layers-head .comic-edit-group { margin: 0 auto 0 2px; }
+.comic-edit-layers-head .control-btn { flex: none; min-width: 0; height: 26px; padding: 0 7px; gap: 3px; font-size: 0.74rem; }
+.comic-edit-layers-head .control-btn svg { width: 12px; height: 12px; }
+/* K8: the selection modes get a word. */
+.comic-edit-mode-label { margin-right: -6px; font-size: 0.82rem; color: var(--text-secondary); white-space: nowrap; }
+
+/* K7: Style Lab has no page list, so the comic picker sits in the tab row's
+   line and the Lab takes the whole width under it. */
+.board-layout .comic-pane:has(> .in-style-lab) { grid-template: auto minmax(0, 1fr) / max-content minmax(0, 1fr); }
+.board-layout .comic-pane:has(> .in-style-lab) > .comic-pages {
+  grid-area: 1 / 1; container-type: normal; flex-direction: row; align-items: center;
+  box-sizing: border-box; min-width: 0; min-height: 52px; padding: 7px 0 7px 12px;
+  border-right: 0; border-bottom: 1px solid var(--border-subtle);
+}
+.comic-pane:has(> .in-style-lab) > .comic-pages > .pw-split { display: none; }
+.comic-pane:has(> .in-style-lab) .comic-project-controls { display: flex; align-items: center; padding: 0; }
+.comic-pane:has(> .in-style-lab) .comic-project-controls .comic-select { width: auto; max-width: 220px; }
+.comic-workspace.in-style-lab { display: contents; }
+.comic-workspace.in-style-lab > .comic-workspace-head { grid-area: 1 / 2; }
+.comic-workspace.in-style-lab > .comic-style-lab { grid-area: 2 / 1 / 3 / -1; }
+.in-style-lab .comic-head-tools { display: none; }
+[data-pages-shut] .comic-pane:has(> .in-style-lab) .comic-pages > * { visibility: visible; }
+[data-pages-shut] .comic-pane:has(> .in-style-lab) .comic-pages { padding: 7px 0 7px 12px; overflow: visible; }
+/* K7: the Lab's controls at the inspector's sizes; the prompt input gets the full width. */
+.comic-style-controls { font-size: 0.85rem; }
+.comic-style-controls > label { font-size: 0.8rem; font-weight: 560; color: var(--text-secondary); }
+.comic-style-controls .style-workflow > summary { font-size: 0.82rem; }
+.comic-style-controls .style-workflow-fields > legend { font-size: 0.76rem; }
+.comic-style-controls .generate-field :is(input, select) { padding: 5px 8px; }
+.comic-style-controls .style-workflow-fields > .generate-field:has(#stylePromptTarget) { grid-column: 1 / -1; }
+
+/* K11: the page's lettering list comes after the chosen panel, set off by a line. */
+.comic-panel-editor > .comic-letter-list { margin: 16px 0 0; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
+
+/* Layout audit 2026-12-12, after the pictures: tabs wrap rather than hide
+   behind a sideways scroll; a field heading keeps its label on one line and
+   its Copy/Clear on the same row when the inspector is narrow. */
+.comic-field-head { flex-wrap: wrap; gap: 4px 8px; }
+.comic-field-head > label { white-space: nowrap; }
+.comic-field-head > :last-child { margin-left: auto; display: flex; gap: 4px; flex-wrap: nowrap; }
+
+/* Reference pictures sit in the toolbar row as small thumbnails, so a
+   board that has some keeps the toolbar one row high (they were 120 px
+   squares under a label and doubled the toolbar's height). Hover shows
+   Expand and Remove side by side. */
+.reference-image-thumb {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  overflow: hidden;
+  border-radius: 8px;
+}
+.reference-image-thumb img { display: block; }
+.board-header .reference-images-section {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 0;
+  align-self: center;
+}
+.board-header .reference-images-section > .section-label { display: none; }
+.board-header .reference-images-container {
+  min-height: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+.board-header .reference-images-container::before { content: none; display: none; }
+.board-header .reference-images-grid { flex-wrap: nowrap; gap: 4px; overflow: hidden; }
+.reference-image-thumb .controls-overlay {
+  inset: auto 2px 2px auto;
+  flex-direction: row;
+  gap: 2px;
+  opacity: 0;
+}
+.reference-image-thumb:hover .controls-overlay,
+.reference-image-thumb:focus-within .controls-overlay { opacity: 1; }
+.reference-image-thumb .controls-overlay button { width: 20px; height: 20px; padding: 3px; }
+.reference-image-thumb .controls-overlay button svg { width: 11px; height: 11px; }
+/* With reference pictures in the row, a narrow toolbar shows them smaller
+   and closes up the gaps, so the View button stays on the first row. */
+@container toolbar (max-width: 1200px) {
+  .board-header .reference-image-thumb { width: 36px; height: 36px; }
+  .board-header .header-container { column-gap: 6px; }
+  .board-header .board-section { padding-right: 2px; }
+}
+/* The toolbar never wraps: when the row is short of room the reference
+   pictures give way first (they are cut off at the right, the rest of
+   them stays reachable from each card), then the board name. */
+.board-header .header-container { flex-wrap: nowrap; }
+.board-header .reference-images-section { flex: 0 1 auto; min-width: 44px; overflow: hidden; }
+@container toolbar (max-width: 1200px) { .board-header .reference-images-section { min-width: 36px; } }
+.board-header .board-select { min-width: 96px; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; }
+/* A disabled button looks it, wherever it is (Export book with a page
+   still to draw looked ready to press). */
+.control-btn:disabled,
+.control-btn:disabled:hover {
+  opacity: 0.45;
+  cursor: default;
+  filter: none;
+  transform: none;
+}

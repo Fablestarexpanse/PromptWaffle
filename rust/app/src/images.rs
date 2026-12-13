@@ -149,7 +149,6 @@ fn Thumb(image: Map<String, Value>) -> Element {
         div {
             class: "reference-image-thumb",
             title: "{name}",
-            style: "width: 120px; height: 120px; min-width: 120px; min-height: 120px; max-width: 120px; max-height: 120px; overflow: hidden; border-radius: 8px;",
             if let Some(src) = src {
                 img {
                     style: "width: 100%; height: 100%; object-fit: cover; display: block;",
@@ -180,10 +179,26 @@ fn Thumb(image: Map<String, Value>) -> Element {
                     }
                 }
             } else {
-                // img.onerror: the thumbnail becomes this, without controls.
+                // img.onerror: the thumbnail becomes this. A picture on a
+                // drive that is not plugged in stays listed; Remove takes it
+                // off the board (its file is never deleted from there).
                 div {
                     style: "width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: rgb(136, 136, 136); font-size: 12px; background: rgb(238, 238, 238);",
                     "Missing image"
+                }
+                div { class: "controls-overlay",
+                    button {
+                        title: "Remove image",
+                        class: "remove-btn",
+                        onclick: {
+                            let id = id.clone();
+                            move |e: MouseEvent| {
+                                e.stop_propagation();
+                                remove(ui, &id);
+                            }
+                        },
+                        Icon { name: "trash-2" }
+                    }
                 }
             }
         }

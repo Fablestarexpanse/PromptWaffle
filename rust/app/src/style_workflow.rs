@@ -139,10 +139,16 @@ pub(crate) fn WorkflowEditor(value: StyleSetup, busy: bool, on_change: EventHand
                                             let stored = stored.clone();
                                             move |event: FormEvent| {
                                                 let typed = event.value();
-                                                let input = if stored.is_u64() { typed.parse::<u64>().ok().map(Value::from) }
-                                                    else if stored.is_i64() { typed.parse::<i64>().ok().map(Value::from) }
-                                                    else if stored.is_f64() { typed.parse::<f64>().ok().filter(|n| n.is_finite()).map(Value::from) }
-                                                    else { Some(Value::from(typed)) };
+                                                // ComfyUI often saves `denoise: 1` or `cfg: 7`: a whole
+                                                // number stored there must still take 0.6 or 7.5. Width,
+                                                // seed, steps and the like stay whole: ComfyUI refuses
+                                                // a decimal there.
+                                                let decimal = stored.is_f64() || takes_decimal(name);
+                                                let input = if stored.is_number() {
+                                                    typed.parse::<u64>().ok().map(Value::from)
+                                                        .or_else(|| typed.parse::<i64>().ok().map(Value::from))
+                                                        .or_else(|| decimal.then(|| typed.parse::<f64>().ok().filter(|n| n.is_finite()).map(Value::from)).flatten())
+                                                } else { Some(Value::from(typed)) };
                                                 if let Some(input) = input {
                                                     edit(&|s| s.nodes.get_mut(&node_id).unwrap()["inputs"][name] = input.clone());
                                                 }
@@ -216,4 +222,12 @@ pub(crate) fn WorkflowEditor(value: StyleSetup, busy: bool, on_change: EventHand
             }
         }
     }
+}
+
+/// Number settings that take a decimal even when the workflow saved a whole
+/// number there (`cfg: 7`, `denoise: 1`).
+fn takes_decimal(name: &str) -> bool {
+    const DECIMAL: [&str; 9] = ["cfg", "denoise", "guidance", "shift", "strength", "weight", "scale", "ratio", "megapixels"];
+    let name = name.to_ascii_lowercase();
+    DECIMAL.iter().any(|d| name.contains(d))
 }

@@ -5,7 +5,7 @@ Where the project stands, for someone picking it up. Written 2026-12-11. Keep th
 ## Released
 
 - **2.1.0 is published** (2026-12-11, on the owner's word): tag `v2.1.0` on main at `d97539b`, release text from `docs/RELEASE_NOTES_2.1.0.md`, no installer attached. It is the first release of the Rust rewrite; the one before it is 1.5.1 (Electron). Work after that tag is unreleased and goes under `[Unreleased]` in `CHANGELOG.md`.
-- `main` and `redesign` hold the same code (through PR #76). Work happens on `redesign` and reaches `main` by pull request.
+- `main` and `redesign` hold the same code (through PR #77). Work happens on `redesign` and reaches `main` by pull request.
 - The version is **2.1.0** (owner, 2026-12-11: "update the release number"). `[2.0.0] - 2026-12-04` in `CHANGELOG.md` is the Rust rewrite as run from source, never published; everything since is `[2.1.0]`.
 - **There is no updater** (owner, 2026-12-11: removed for security; people download a new version themselves). The app opens the releases page and does nothing else.
 
@@ -31,7 +31,7 @@ Each of these passes its unit tests, or was read, but nobody has done it by hand
 
 ## Known problems
 
-`docs/AUDIT_2026-12-11.md` lists them with file, line, fix and size. The ones to do before a release:
+`docs/AUDIT_2026-12-12.md` (newest; its findings and a second round are fixed on redesign, not yet on main) and `docs/AUDIT_2026-12-11.md` list them with file, line, fix and size. From the older one:
 
 1. (Updater: removed 2026-12-11, so B2, B3 and B4 no longer apply. The installer itself is still unsigned: Windows SmartScreen will warn on it.)
 2. (Damaged files, B5 and B6: fixed 2026-12-11. A damaged state file is set aside at start with a notice; unreadable comic files are named in the Comic view and cannot be written over. Seen in the running app on a throwaway library. Not covered: a damaged board file under `snippets/`, a damaged render record.)
@@ -44,7 +44,7 @@ In rough order of value (details in the audit, sections 2.3 and 3):
 
 - (A Settings dialog was built 2026-12-11; its controls were driven with `rust/app/tests/drive.mjs` the same day, except Open folder, Back up, Restore, Verify and Check now. Still missing from it: theme, font size, timeouts, moving the data folder.)
 - Simplify the Comic view's Page tab; an empty-page hint; one export path.
-- Redo a single panel.
+- (Redo a single panel: built 2026-12-12 in Edit, the Panel tool plus "Use panel N's words" and Fix; driven by script only.)
 - Character reference pictures used for page art.
 - Covers, spreads, bleed.
 - Lettering layers (the hand layout already doubles as the model's template; the original art is kept).

@@ -34,10 +34,10 @@ Rule: nothing here knows about the UI. Everything takes the data folder as a `&P
 | File | What it holds |
 |---|---|
 | `paths.rs` | Where the data folder is; copying the starter library into a new one |
-| `store.rs` | Every write to the data folder (snippets, folders, JSON written to a temp file and renamed) |
+| `store.rs` | Snippet and folder changes; the safe file write most writers use (temp file, flushed to disk, renamed); setting a damaged file aside; the one-copy-per-library lock |
 | `model.rs` | The shapes of the JSON files |
 | `tree.rs`, `txt.rs` | The library tree read from `snippets/`; legacy `.txt` snippets |
-| `board.rs` | Boards and their cards, the compiled prompt, undo |
+| `board.rs` | Boards and their cards, snapping, the compiled prompt, saving boards (undo is in the app's `board.rs`) |
 | `state.rs` | `boards/app-state.json`: what the UI restores at start, the tour flags |
 | `images.rs` | Reference images on a board |
 | `characters.rs`, `wildcards.rs`, `color.rs` | Character Builder files, Wildcard Studio lists, colour maths |
@@ -67,12 +67,16 @@ One file per view. State shared between views is one struct of signals, `Ui`, in
 | `main.rs` | Start-up, the window, serving pictures to the page |
 | `ui.rs`, `dialogs.rs` | Shared state; modals and toasts |
 | `sidebar.rs`, `menus.rs` | The library tree; right-click menus and the app menu |
-| `board.rs`, `board_markup.rs` | The prompt board. `board_markup.rs` was converted once from the 1.x HTML and has been hand-edited since; its "GENERATED, do not edit" header is wrong |
+| `board.rs`, `board_markup.rs` | The prompt board, its undo and redo. `board_markup.rs` was converted once from the 1.x HTML and is edited by hand like any other file |
 | `images.rs`, `live.rs` | Reference images; the watch-folder preview |
+| `icons.rs` | The Feather icons, drawn as inline SVG |
+| `settings.rs` | The Settings dialog |
 | `characters.rs`, `wildcards.rs` | Character Builder; Wildcard Studio |
 | `generate.rs` | The Generate panel, every ComfyUI request, the embedded ComfyUI editor (Workflow view) |
 | `assistant.rs` | The Assistant panel |
-| `comic.rs` | **The whole Comic view in one component** (`ComicWorkspace`, about 2,100 lines): pages rail, canvas, inspector, the three steps, renders strip |
+| `comic.rs` | The Comic view. `ComicWorkspace` (about 520 lines) holds the state and lays out its parts, each its own component: `ComicMenu`, `ComicPageRail` (pages rail), `ComicHeader` (above the canvas), `ComicStage` (the page and its panels), `ComicRenderStrip` (renders strip), the inspector's `ComicPanelTab`, `ComicPageTab` and `ComicOutputTab`, and `ComicGenerateFooter`. `PageStore` keeps the open page and saves it. Also Style Lab, the lettering list and the comic trash |
+| `style_workflow.rs` | Style Lab: a ComfyUI workflow's settings and LoRAs for the comic |
+| `comic_edit.rs`, `edit_models.rs` | The Edit tab (select part of a take and change it; canvas work in `assets/comic_edit.js`); the model families Edit can redraw with |
 | `comic_lettering.rs` | The Place lettering tools |
 | `comic_production.rs` | Import script and Import images dialogs |
 | `comic_proof.rs` | Final proof and Export book |

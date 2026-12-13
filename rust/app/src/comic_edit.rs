@@ -3,7 +3,7 @@
 //! `assets/comic_edit.js`, as the lettering layer's is in its own script.
 
 use crate::icons::Icon;
-use crate::ui::Ui;
+use crate::ui::{Modal, Pending, Ui};
 use base64::Engine;
 use dioxus::prelude::*;
 use pw_core::comfy;
@@ -64,6 +64,8 @@ pub struct EditPanel {
     pub y: f64,
     pub w: f64,
     pub h: f64,
+    /// The panel's shot text from the page, for Fix's prompt.
+    pub shot: String,
 }
 
 /// What the canvas needs to know besides the picture.
@@ -118,15 +120,29 @@ pub struct Recipe {
     /// An Extend rather than a Fix.
     #[serde(default)]
     pub extend: Option<Extend>,
+    /// A Live answer: the area it drew again, as shares of the page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live: Option<[f64; 4]>,
     /// The model file that redrew it; None is the default Krea 2.
     #[serde(default)]
     pub file: Option<String>,
+    /// The id of the user's own workflow that made it, when one did.
+    #[serde(default)]
+    pub workflow: Option<String>,
+}
+
+/// Before the workflow had its own field, a user's workflow's id was kept
+/// as the model file; move it where it belongs.
+fn workflow_apart(model: Model, file: &mut Option<String>, workflow: &mut Option<String>) {
+    if model == Model::Mine && workflow.is_none() {
+        *workflow = file.take();
+    }
 }
 
 /// How hard a Detail pass redraws. At 25% the test face and cat stayed
 /// themselves with finer ink; at 40% the face's expression changed.
 const DETAIL_STRENGTH: f64 = 0.25;
-/// Said to Krea 2 on a Detail pass; the user's words go in front.
+/// Said to the redraw model on a Detail pass; the user's words go in front.
 const DETAIL_WORDS: &str = "comic book art, clean black ink lines, sharp detail";
 
 /// What Ideogram is told on a Remove. Krea 2 was tried first (2026-12-12,
@@ -142,7 +158,7 @@ fn remove_instruction(words: &str) -> String {
 /// Live's strength to start with, in percent: enough to turn a rough
 /// stroke into drawing, little enough to keep where it was put.
 const LIVE_STRENGTH: f64 = 60.0;
-/// Said to Krea 2 on a Live run with no prompt.
+/// Said to the redraw model on a Live run with no prompt.
 const LIVE_WORDS: &str = "comic book art, clean black ink lines, flat colours";
 
 /// Extend: which sides get the room, and how much smaller what is there
@@ -160,7 +176,7 @@ impl Default for Extend {
     fn default() -> Self { Extend { left: false, right: false, top: false, bottom: false, amount: 0.2 } }
 }
 
-/// Said to Krea 2 on an Extend with no prompt.
+/// Said to the redraw model on an Extend with no prompt.
 /// Said after the prompt too: without "no frame" Krea 2 drew a border
 /// round the smaller picture.
 const EXTEND_WORDS: &str = "one single continuous illustration, the same scene seen wider, the background continues to the edges, same art style and colours, no panels, no frame, no border, no text, no new people";
@@ -214,6 +230,8 @@ pub struct FixResult {
     pub extend: Option<Extend>,
     /// The model file that redrew it, for the redraw path.
     pub file: Option<String>,
+    /// The id of the user's own workflow that made it, when one did.
+    pub workflow: Option<String>,
     /// The changed square, small.
     pub thumb: String,
 }
@@ -254,6 +272,8 @@ pub struct EditState {
     pub reference: Signal<Option<Reference>>,
     /// Set by Cancel; the running Fix stops at its next look at ComfyUI.
     pub cancel: Signal<bool>,
+    /// Make take is saving: busy, but there is nothing to cancel.
+    taking: Signal<bool>,
     pub selections: Signal<Vec<SavedSelection>>,
     /// The layer row being dragged, and the one being renamed.
     drag: Signal<Option<usize>>,
@@ -277,6 +297,8 @@ pub struct EditState {
     pub mine: Signal<String>,
     /// The user's own workflows, as kept in comfyui/edit-workflows.json.
     pub workflows: Signal<Vec<comfy::EditWorkflow>>,
+    /// Each layout panel's shot text, from the page.
+    pub shots: Signal<Vec<String>>,
 }
 
 pub fn use_edit_state() -> EditState {
@@ -299,6 +321,7 @@ pub fn use_edit_state() -> EditState {
         guide_strength: use_signal(full),
         reference: use_signal(|| None),
         cancel: use_signal(|| false),
+        taking: use_signal(|| false),
         selections: use_signal(Vec::new),
         drag: use_signal(|| None),
         renaming: use_signal(|| None),
@@ -310,6 +333,7 @@ pub fn use_edit_state() -> EditState {
         extend: use_signal(Extend::default),
         file: use_signal(|| crate::edit_models::DEFAULT_FILE.to_string()),
         installed: use_signal(Vec::new),
+        shots: use_signal(Vec::new),
     }
 }
 
@@ -317,22 +341,59 @@ fn valid_layer_id(id: &str) -> bool {
     id.len() <= 32 && id.starts_with("layer-") && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
-/// The take's layers, bottom first. A layer whose picture is missing is left out.
-fn read_layers(target: &Target) -> Vec<EditLayer> {
+/// A kept selection's id, as `sel-NNNN`: nothing that leaves the edit folder.
+fn valid_sel_id(id: &str) -> bool {
+    id.starts_with("sel-") && valid_layer_id(&id.replacen("sel-", "layer-", 1))
+}
+
+/// The take's layers, bottom first. A layer whose picture is missing is
+/// left out. A damaged list is an error naming the file.
+fn read_layers(target: &Target) -> Result<Vec<EditLayer>, String> {
     let folder = target.folder();
-    let listed: Vec<EditLayer> = std::fs::read_to_string(folder.join("layers.json")).ok()
-        .and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
-    listed.into_iter()
+    let listed: Vec<EditLayer> = read_list(&folder.join("layers.json"))?;
+    Ok(listed.into_iter()
         .filter(|layer| valid_layer_id(&layer.id) && folder.join(format!("{}.png", layer.id)).is_file())
-        .map(|layer| EditLayer { opacity: layer.opacity.clamp(0.0, 1.0), ..layer })
-        .collect()
+        .map(|mut layer| {
+            if let Some(r) = layer.recipe.as_mut() { workflow_apart(r.model, &mut r.file, &mut r.workflow) }
+            EditLayer { opacity: layer.opacity.clamp(0.0, 1.0), ..layer }
+        })
+        .collect())
 }
 
 fn write_layers(target: &Target, layers: &[EditLayer]) -> Result<(), String> {
-    let folder = target.folder();
-    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-    let text = serde_json::to_string_pretty(layers).map_err(|e| e.to_string())?;
-    std::fs::write(folder.join("layers.json"), text).map_err(|e| format!("Could not save the layers: {e}"))
+    write_list(&target.folder().join("layers.json"), layers, "layers").map_err(|e| format!("Could not save the layers: {e}"))
+}
+
+/// Read one of Edit's lists. Only a missing file is no list; an empty one
+/// (a save cut off before it wrote anything) is an empty list. Anything
+/// else that cannot be read is an error naming the file.
+fn read_list<T: serde::de::DeserializeOwned>(path: &std::path::Path) -> Result<Vec<T>, String> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(format!("{} could not be read ({e})", path.display())),
+    };
+    if bytes.trim_ascii().is_empty() {
+        return Ok(Vec::new());
+    }
+    serde_json::from_slice(&bytes).map_err(|_| format!("{} is damaged", path.display()))
+}
+
+/// Write one of Edit's lists the safe way: to a new file, then renamed over
+/// the old one, so a crash never leaves half a list. A list on disk that
+/// cannot be read is not written over: it read as empty, and saving now
+/// would wipe what it held. Read as bytes, so a list cut off inside a
+/// letter like "é" counts as damaged, not as missing.
+fn write_list<T: Serialize + serde::de::DeserializeOwned>(path: &std::path::Path, list: &[T], what: &str) -> Result<(), String> {
+    if read_list::<T>(path).is_err() {
+        return Err(format!("the list of {what} for this take is damaged or cannot be read, so it was not saved over. Move {} out of the take's edit folder to start a new list.", path.display()));
+    }
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+    }
+    let text = serde_json::to_string_pretty(list).map_err(|e| e.to_string())?;
+    let temp = path.with_extension("json.tmp");
+    std::fs::write(&temp, text).and_then(|_| std::fs::rename(&temp, path)).map_err(|e| e.to_string())
 }
 
 fn data_url(bytes: &[u8]) -> String {
@@ -361,9 +422,11 @@ fn layer_list(target: &Target, layers: &[EditLayer], with_pictures: &[String]) -
     }).collect())
 }
 
-fn show_layers(list: Value) {
-    let eval = document::eval(r#"const list = await dioxus.recv(); await document.getElementById("comicEditLayer")?.editLayers(list);"#);
+/// Give the canvas the layers; what it returns answers once they are drawn.
+fn show_layers(list: Value) -> document::Eval {
+    let eval = document::eval(r#"const list = await dioxus.recv(); try { await document.getElementById("comicEditLayer")?.editLayers(list); } finally { dioxus.send(true); }"#);
     let _ = eval.send(list);
+    eval
 }
 
 fn preview(src: Option<String>, place: Option<[f64; 4]>) {
@@ -436,31 +499,45 @@ struct SavedTry {
     extend: Option<Extend>,
     #[serde(default)]
     file: Option<String>,
+    #[serde(default)]
+    workflow: Option<String>,
 }
 
-/// The take's unkept answers, oldest first. One whose picture is missing is left out.
-fn read_tries(target: &Target) -> Vec<FixResult> {
+/// The take's unkept answers, oldest first. One whose picture is missing is
+/// left out. A damaged list is an error naming the file.
+fn read_tries(target: &Target) -> Result<Vec<FixResult>, String> {
     let folder = target.folder().join("tries");
-    let listed: Vec<SavedTry> = std::fs::read_to_string(folder.join("tries.json")).ok()
-        .and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+    let listed: Vec<SavedTry> = read_list(&folder.join("tries.json"))?;
     let png = |name: String| std::fs::read(folder.join(name)).ok().map(|b| data_url(&b));
-    listed.into_iter().filter_map(|t| {
+    Ok(listed.into_iter().filter_map(|mut t| {
         let n = t.number;
+        workflow_apart(t.model, &mut t.file, &mut t.workflow);
         Some(FixResult {
             src: png(format!("{n}.png"))?, sel: png(format!("{n}-sel.png"))?, thumb: png(format!("{n}-thumb.png")).unwrap_or_default(),
             reference: t.reference.and_then(|name| Some(Reference { name, png: std::fs::read(folder.join(format!("{n}-ref.png"))).ok()? })),
             number: n, run: t.run, place: t.place, prompt: t.prompt, seed: t.seed, model: t.model, strength: t.strength,
-            guide: t.guide, guide_strength: t.guide_strength, detail: t.detail, remove: t.remove, live: t.live, extend: t.extend, file: t.file,
+            guide: t.guide, guide_strength: t.guide_strength, detail: t.detail, remove: t.remove, live: t.live, extend: t.extend, file: t.file, workflow: t.workflow,
         })
-    }).collect()
+    }).collect())
 }
 
+/// Numbers each save of the unkept answers in the order it was asked for.
+static TRIES_ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
 /// Make the take's `edit/tries/` match the unkept answers: new pictures
-/// written, those of kept or thrown-away answers deleted. One at a time.
-fn write_tries(target: &Target, results: &[FixResult]) -> Result<(), String> {
-    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+/// written, those of kept or thrown-away answers deleted. One at a time,
+/// and in order: `asked` is from TRIES_ASKED, and a save that finds a
+/// newer list already on disk does nothing (else a kept answer could come
+/// back as a Try, or a new answer's picture be deleted).
+fn write_tries(target: &Target, results: &[FixResult], asked: u64) -> Result<(), String> {
+    static WRITTEN: std::sync::Mutex<Option<std::collections::HashMap<PathBuf, u64>>> = std::sync::Mutex::new(None);
+    let mut written = WRITTEN.lock().unwrap_or_else(|e| e.into_inner());
+    let written = written.get_or_insert_with(Default::default);
     let folder = target.folder().join("tries");
+    if written.get(&folder).is_some_and(|newest| *newest > asked) {
+        return Ok(());
+    }
+    written.insert(folder.clone(), asked);
     if results.is_empty() && !folder.exists() {
         return Ok(());
     }
@@ -480,10 +557,9 @@ fn write_tries(target: &Target, results: &[FixResult]) -> Result<(), String> {
     }
     let list: Vec<SavedTry> = results.iter().map(|r| SavedTry {
         number: r.number, run: r.run, place: r.place, prompt: r.prompt.clone(), seed: r.seed, model: r.model, strength: r.strength,
-        guide: r.guide, guide_strength: r.guide_strength, reference: r.reference.as_ref().map(|x| x.name.clone()), detail: r.detail, remove: r.remove, live: r.live, extend: r.extend, file: r.file.clone(),
+        guide: r.guide, guide_strength: r.guide_strength, reference: r.reference.as_ref().map(|x| x.name.clone()), detail: r.detail, remove: r.remove, live: r.live, extend: r.extend, file: r.file.clone(), workflow: r.workflow.clone(),
     }).collect();
-    let text = serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?;
-    std::fs::write(folder.join("tries.json"), text).map_err(|e| format!("Could not keep the answers: {e}"))?;
+    write_list(&folder.join("tries.json"), &list, "answers").map_err(|e| format!("Could not keep the answers: {e}"))?;
     for entry in std::fs::read_dir(&folder).map_err(|e| e.to_string())?.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
         if name.ends_with(".png") && !keep.contains(&name) {
@@ -493,13 +569,12 @@ fn write_tries(target: &Target, results: &[FixResult]) -> Result<(), String> {
     Ok(())
 }
 
-fn read_selections(target: &Target) -> Vec<SavedSelection> {
-    std::fs::read_to_string(target.folder().join("selections.json")).ok()
-        .and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+fn read_selections(target: &Target) -> Result<Vec<SavedSelection>, String> {
+    read_list(&target.folder().join("selections.json"))
 }
 
-fn write_selections(target: &Target, list: &[SavedSelection]) -> std::io::Result<()> {
-    std::fs::write(target.folder().join("selections.json"), serde_json::to_string_pretty(list).unwrap_or_default())
+fn write_selections(target: &Target, list: &[SavedSelection]) -> Result<(), String> {
+    write_list(&target.folder().join("selections.json"), list, "kept selections")
 }
 
 /// Keep the selection with the take, as `sel-NNNN.png`, with the words
@@ -516,6 +591,7 @@ fn save_selection(mut edit: EditState, prompt: String) {
         let folder = target.folder();
         let saved = std::fs::create_dir_all(&folder)
             .and_then(|_| std::fs::write(folder.join(format!("{id}.png")), bytes))
+            .map_err(|e| e.to_string())
             .and_then(|_| write_selections(&target, &list));
         match saved {
             Ok(()) => { edit.selections.set(list); edit.status.set(Some((format!("Kept as Selection {next}."), false))); }
@@ -525,22 +601,43 @@ fn save_selection(mut edit: EditState, prompt: String) {
 }
 
 /// Put a kept selection back, combined by the mode (or by `mode`); done
-/// once the canvas has it.
-async fn load_selection(edit: EditState, id: &str, mode: Option<&str>) {
-    let Some(target) = edit.target.peek().clone() else { return };
-    if !id.starts_with("sel-") || !valid_layer_id(&id.replacen("sel-", "layer-", 1)) { return; }
-    let Ok(bytes) = std::fs::read(target.folder().join(format!("{id}.png"))) else { return };
-    let mut load = document::eval(r#"const [src, mode] = await dioxus.recv(); await document.getElementById("comicEditLayer")?.editLoadSel(src, mode); dioxus.send(true);"#);
+/// once the canvas has it, or why it could not be.
+async fn load_selection(edit: EditState, id: &str, mode: Option<&str>) -> Result<(), String> {
+    let Some(target) = edit.target.peek().clone() else { return Err("No take is open.".into()) };
+    let name = edit.selections.peek().iter().find(|s| s.id == id).map_or_else(|| "This kept selection".to_string(), |s| s.name.clone());
+    let missing = || format!("{name}'s picture is missing from the take's edit folder, so it cannot be selected again.");
+    if !valid_sel_id(id) { return Err(missing()); }
+    let Ok(bytes) = std::fs::read(target.folder().join(format!("{id}.png"))) else { return Err(missing()) };
+    let mut load = document::eval(r#"
+        const [src, mode] = await dioxus.recv();
+        try { await document.getElementById("comicEditLayer").editLoadSel(src, mode); dioxus.send(true); } catch (e) { dioxus.send(false); }
+    "#);
     let _ = load.send((data_url(&bytes), mode));
-    let _ = load.recv::<bool>().await;
+    match load.recv::<bool>().await {
+        Ok(true) => Ok(()),
+        _ => Err(format!("{name} could not be put back on the page.")),
+    }
+}
+
+/// Put a kept selection back, saying so when it cannot be.
+fn reselect(mut edit: EditState, id: String, mode: Option<&'static str>) {
+    spawn(async move {
+        if let Err(why) = load_selection(edit, &id, mode).await { edit.status.set(Some((why, true))) }
+    });
 }
 
 fn forget_selection(mut edit: EditState, id: &str) {
     let Some(target) = edit.target.peek().clone() else { return };
+    // selections.json can be edited by hand: its id must not name a file
+    // outside the take's edit folder.
+    if !valid_sel_id(id) { return }
     let mut list = edit.selections.peek().clone();
     list.retain(|s| s.id != id);
+    if let Err(e) = write_selections(&target, &list) {
+        edit.status.set(Some((format!("Could not forget the selection: {e}"), true)));
+        return;
+    }
     let _ = std::fs::remove_file(target.folder().join(format!("{id}.png")));
-    let _ = write_selections(&target, &list);
     edit.selections.set(list);
 }
 
@@ -558,30 +655,71 @@ fn set_region_words(mut edit: EditState, id: &str, prompt: String) {
 /// Regions: Fix each kept selection that has words, one after the other,
 /// each on the page as the one before left it, and keep each first answer
 /// as a layer. Any model in the list works, as for Fix.
+///
+/// The panel stays busy from the first area to the last, so Fix, Fix each
+/// and the rest wait; Cancel stops it, also between areas. It works on the
+/// take it started on: if another take is opened meanwhile, it stops.
 pub fn run_regions(ui: Ui, mut edit: EditState) {
-    if *edit.busy.peek() || edit.target.peek().is_none() { return }
+    if *edit.busy.peek() { return }
+    let Some(target) = edit.target.peek().clone() else { return };
     let list: Vec<SavedSelection> = edit.selections.peek().iter().filter(|s| !s.prompt.trim().is_empty()).cloned().collect();
     if list.is_empty() {
         edit.status.set(Some(("Give a kept selection some words first.".into(), true)));
         return;
     }
     let typed = edit.prompt.peek().clone();
-    spawn(async move {
+    edit.busy.set(true);
+    edit.cancel.set(false);
+    spawn_run(edit, async move {
         let started = std::time::Instant::now();
+        let total = list.len();
         let mut kept = 0;
+        // Why it stopped early, and whether that is a failure; None when it
+        // went through, or when the failed run has said why itself.
+        let mut stopped: Option<(String, bool)> = None;
+        let moved = |edit: EditState| edit.target.peek().as_ref() != Some(&target);
+        let changed_take = |kept: usize| (format!("Fix each stopped: another take was opened. {kept} of {total} done on the take it started on."), true);
         for s in &list {
-            load_selection(edit, &s.id, Some("replace")).await;
+            if *edit.cancel.peek() {
+                stopped = Some((format!("Cancelled after {kept} of {total}."), false));
+                break;
+            }
+            if moved(edit) { stopped = Some(changed_take(kept)); break }
+            if let Err(why) = load_selection(edit, &s.id, Some("replace")).await {
+                stopped = Some((why, true));
+                break;
+            }
             edit.prompt.set(s.prompt.clone());
-            let Some(n) = fix_now(ui, edit, false, false, None, None, true).await else { break };
-            let run = *edit.run_seq.peek();
-            let first = edit.results.peek().iter().find(|r| r.run == run).cloned();
-            match first { Some(r) if n > 0 => { keep(edit, r); kept += 1 } _ => break }
+            let run = match plan(edit, Kind::Fix, true) {
+                Ok(run) => run,
+                Err(why) => { stopped = Some((why, true)); break }
+            };
+            let answered = run_planned(ui, edit, &run).await;
+            if moved(edit) { stopped = Some(changed_take(kept)); break }
+            let try_run = *edit.run_seq.peek();
+            let first = edit.results.peek().iter().find(|r| r.run == try_run).cloned();
+            match (answered, first) {
+                // The next area is cut from the page as it looks with this layer
+                // on it, so wait until the canvas has drawn it.
+                (Some(n), Some(r)) if n > 0 => match keep(edit, r) {
+                    Some(mut drawn) => { let _ = drawn.recv::<bool>().await; kept += 1 }
+                    None => break,
+                },
+                (Some(0), _) => { stopped = Some((format!("Cancelled after {kept} of {total}."), false)); break }
+                // Failed: the run has said why.
+                _ => break,
+            }
         }
         edit.prompt.set(typed);
+        edit.cancel.set(false);
+        edit.busy.set(false);
+        live_waiting(ui, edit);
         let failed = edit.status.peek().as_ref().is_some_and(|(_, f)| *f);
-        if !failed {
-            edit.status.set(Some((format!("{kept} of {} {} fixed in {} s, each kept as a layer.", list.len(),
-                if list.len() == 1 { "region" } else { "regions" }, started.elapsed().as_secs()), false)));
+        match stopped {
+            Some(message) => edit.status.set(Some(message)),
+            None if !failed && kept == total => edit.status.set(Some((format!("{kept} {} fixed in {} s, each kept as a layer.",
+                if total == 1 { "area" } else { "areas" }, started.elapsed().as_secs()), false))),
+            None => {}
         }
     });
 }
@@ -622,6 +760,14 @@ fn merge_down(mut edit: EditState, index: usize) {
         edit.status.set(Some((format!("{} is locked.", lower.name), true)));
         return;
     }
+    if !upper.visible {
+        edit.status.set(Some((format!("{} is hidden: show it first to merge it down.", upper.name), true)));
+        return;
+    }
+    if !lower.visible {
+        edit.status.set(Some((format!("{} is hidden: show it first to merge into it.", lower.name), true)));
+        return;
+    }
     spawn(async move {
         let mut merge = document::eval(r#"const [u, l] = await dioxus.recv(); dioxus.send(document.getElementById("comicEditLayer")?.editMerge(u, l) ?? false);"#);
         let _ = merge.send((&upper.id, &lower.id));
@@ -631,10 +777,12 @@ fn merge_down(mut edit: EditState, index: usize) {
             let _ = std::fs::remove_file(folder.join(file));
         }
         if edit.active.peek().as_ref().is_some_and(|(a, _)| *a == upper.id) { set_active(edit, Some((lower.id.clone(), false))); }
+        // By id: a layer may have been moved or deleted during the wait.
         change_layers(edit, |l| {
-            l.remove(index);
-            let low = &mut l[index - 1];
-            (low.mask, low.opacity, low.recipe) = (false, 1.0, None);
+            l.retain(|x| x.id != upper.id);
+            if let Some(low) = l.iter_mut().find(|x| x.id == lower.id) {
+                (low.mask, low.opacity, low.recipe) = (false, 1.0, None);
+            }
         });
     });
 }
@@ -666,6 +814,28 @@ fn save_layer_picture(mut edit: EditState, id: String, mask: bool) {
     });
 }
 
+/// Delete a layer and its files, once the user has said yes. Found by id:
+/// the list may have changed while the question was open.
+fn delete_layer(mut edit: EditState, id: &str) {
+    let Some(target) = edit.target.peek().clone() else { return };
+    if !valid_layer_id(id) { return }
+    let locked = edit.layers.peek().iter().find(|l| l.id == id).map(|l| (l.locked, l.name.clone()));
+    match locked {
+        None => return,
+        Some((true, name)) => return edit.status.set(Some((format!("{name} was locked, so it was not deleted. Unlock it first."), true))),
+        Some((false, _)) => {}
+    }
+    change_layers(edit, |l| l.retain(|layer| layer.id != id));
+    // The list is saved first: if that failed, the layer and its files stay.
+    if edit.layers.peek().iter().any(|l| l.id == id) {
+        return;
+    }
+    for file in [format!("{id}.png"), format!("{id}-mask.png"), format!("{id}-sel.png"), format!("{id}-ref.png")] {
+        let _ = std::fs::remove_file(target.folder().join(file));
+    }
+    if edit.active.peek().as_ref().is_some_and(|(a, _)| a == id) { set_active(edit, None); }
+}
+
 /// A new empty layer on top, to paint on.
 fn new_paint_layer(edit: EditState) {
     let layers = edit.layers.peek().clone();
@@ -694,10 +864,11 @@ fn next_layer_id(layers: &[EditLayer]) -> String {
     format!("layer-{next:04}")
 }
 
-/// Keep a result as the top layer, with how it was made.
-fn keep(mut edit: EditState, result: FixResult) {
-    let Some(target) = edit.target.peek().clone() else { return };
-    let Some(bytes) = from_data_url(&result.src) else { return };
+/// Keep a result as the top layer, with how it was made. Once kept, what
+/// it returns answers when the canvas has drawn the new layer.
+fn keep(mut edit: EditState, result: FixResult) -> Option<document::Eval> {
+    let target = edit.target.peek().clone()?;
+    let bytes = from_data_url(&result.src)?;
     let layers = edit.layers.peek().clone();
     let id = next_layer_id(&layers);
     let folder = target.folder();
@@ -713,23 +884,66 @@ fn keep(mut edit: EditState, result: FixResult) {
         });
     if let Err(e) = saved {
         edit.status.set(Some((format!("Could not save the layer: {e}"), true)));
-        return;
+        return None;
     }
     let words: String = result.prompt.split_whitespace().take(5).collect::<Vec<_>>().join(" ");
     let mut layers = layers;
     layers.push(EditLayer {
-        id: id.clone(), name: format!("{} {}{}", if result.extend.is_some() { "Extend" } else if result.remove { "Remove" } else if result.detail { "Detail" } else { "Fix" }, result.number, if words.is_empty() { String::new() } else { format!(": {words}") }), visible: true, opacity: 1.0, mask: false,
+        id: id.clone(), name: format!("{} {}{}", result.kind().label(), result.number, if words.is_empty() { String::new() } else { format!(": {words}") }), visible: true, opacity: 1.0, mask: false,
         locked: false, blend: String::new(),
-        recipe: Some(Recipe { prompt: result.prompt.clone(), model: result.model, strength: result.strength, guide: result.guide, guide_strength: result.guide_strength, reference: result.reference.is_some(), detail: result.detail, remove: result.remove, extend: result.extend, file: result.file.clone() }),
+        recipe: Some(Recipe { prompt: result.prompt.clone(), model: result.model, strength: result.strength, guide: result.guide, guide_strength: result.guide_strength, reference: result.reference.is_some(), detail: result.detail, remove: result.remove, extend: result.extend, live: result.live.then_some(result.place), file: result.file.clone(), workflow: result.workflow.clone() }),
     });
     if let Err(e) = write_layers(&target, &layers) {
         edit.status.set(Some((e, true)));
-        return;
+        return None;
     }
     choose(edit, None);
-    show_layers(layer_list(&target, &layers, &[id]));
+    let drawn = show_layers(layer_list(&target, &layers, &[id]));
     edit.layers.set(layers);
     edit.results.write().retain(|r| r.number != result.number);
+    Some(drawn)
+}
+
+/// What a run does: a Fix, or one of the buttons beside it.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Fix,
+    Detail,
+    Remove,
+    /// The area a paint stroke asked to have drawn again, as shares of the page.
+    Live([f64; 4]),
+    Extend(Extend),
+}
+
+impl Kind {
+    fn of(detail: bool, remove: bool, live: Option<[f64; 4]>, extend: Option<Extend>) -> Kind {
+        match (detail, remove, live, extend) {
+            (_, _, _, Some(x)) => Kind::Extend(x),
+            (_, true, _, _) => Kind::Remove,
+            (true, _, _, _) => Kind::Detail,
+            (_, _, Some(place), _) => Kind::Live(place),
+            _ => Kind::Fix,
+        }
+    }
+
+    /// Its name on a Try, a kept layer and a layer's colour chip.
+    fn label(self) -> &'static str {
+        match self { Kind::Fix => "Fix", Kind::Detail => "Detail", Kind::Remove => "Remove", Kind::Live(_) => "Live", Kind::Extend(_) => "Extend" }
+    }
+
+    fn live(self) -> Option<[f64; 4]> {
+        if let Kind::Live(place) = self { Some(place) } else { None }
+    }
+
+    fn extend(self) -> Option<Extend> {
+        if let Kind::Extend(x) = self { Some(x) } else { None }
+    }
+}
+
+impl FixResult {
+    fn kind(&self) -> Kind {
+        Kind::of(self.detail, self.remove, self.live.then_some(self.place), self.extend)
+    }
 }
 
 /// Change the selected part: the canvas cuts a square round the selection
@@ -737,14 +951,14 @@ fn keep(mut edit: EditState, result: FixResult) {
 /// (each with its own seed), and the canvas pastes each answer back inside
 /// the selection as it was when Fix was pressed.
 pub fn run_fix(ui: Ui, edit: EditState) {
-    start_fix(ui, edit, false, false, None, None)
+    start_fix(ui, edit, Kind::Fix)
 }
 
-/// Make what is in the selection's box smaller and let Krea 2 draw the
-/// room round it: show more of the scene in a panel.
+/// Make what is in the selection's box smaller and let the redraw model
+/// picked draw the room round it: show more of the scene in a panel.
 pub fn run_extend(ui: Ui, edit: EditState) {
     let extend = *edit.extend.peek();
-    start_fix(ui, edit, false, false, None, Some(extend))
+    start_fix(ui, edit, Kind::Extend(extend))
 }
 
 /// Live: draw a paint stroke's area again from the prompt, as one answer
@@ -763,43 +977,89 @@ fn run_live(ui: Ui, mut edit: EditState, place: [f64; 4]) {
     }
     // The answer replaces the last Live one, so it covers that one's area too.
     let last = edit.results.peek().iter().rev().find(|r| r.live).map(|r| r.place);
-    start_fix(ui, edit, false, false, Some(last.map_or(place, |p| join(p, place))), None)
+    start_fix(ui, edit, Kind::Live(last.map_or(place, |p| join(p, place))))
 }
 
-/// Take the selected thing out and draw what is behind it, with Ideogram
-/// 4.6. The prompt is optional: it names what to take out.
+/// Take the selected thing out and draw what is behind it, with the
+/// instruction model picked last. The prompt is optional: it names what to
+/// take out.
 pub fn run_remove(ui: Ui, edit: EditState) {
-    start_fix(ui, edit, false, true, None, None)
+    start_fix(ui, edit, Kind::Remove)
 }
 
 /// Draw the selected part again at four times the size and put it back:
-/// finer lines and sharper eyes, same drawing. Always Krea 2, at 25%.
+/// finer lines and sharper eyes, same drawing. With the redraw model
+/// picked, at 25%.
 pub fn run_detail(ui: Ui, edit: EditState) {
-    start_fix(ui, edit, true, false, None, None)
+    start_fix(ui, edit, Kind::Detail)
 }
 
-fn start_fix(ui: Ui, mut edit: EditState, detail: bool, remove: bool, live: Option<[f64; 4]>, extend: Option<Extend>) {
+/// Start a run that holds the panel busy. It belongs to the component that
+/// keeps the Edit state, not to the Fix or Layers panel it was started
+/// from: those go when the user leaves the Edit tab, and their tasks with
+/// them, which left `busy` set for good (Edit stuck until a restart), the
+/// area words of Fix each in the prompt box, and a Redo's layer hidden.
+/// The run and the state it must clear now live and die together.
+fn spawn_run(edit: EditState, run: impl std::future::Future<Output = ()> + 'static) {
+    dioxus::core::Runtime::current().spawn(edit.busy.origin_scope(), run);
+}
+
+fn start_fix(ui: Ui, edit: EditState, kind: Kind) {
     if *edit.busy.peek() || edit.target.peek().is_none() {
         return;
     }
-    spawn(async move {
-        fix_now(ui, edit, detail, remove, live, extend, false).await;
-        let waiting = edit.live_next.take();
-        if let Some(place) = waiting { run_live(ui, edit, place) }
+    spawn_run(edit, async move {
+        fix_now(ui, edit, kind, false).await;
+        live_waiting(ui, edit);
     });
 }
 
-/// One press of Fix (or Detail, Remove, Live, Extend) from start to end;
-/// how many answers came, or None when it was refused or failed. `one`
-/// asks for a single answer whatever the dots say.
-async fn fix_now(ui: Ui, mut edit: EditState, detail: bool, remove: bool, live: Option<[f64; 4]>, extend: Option<Extend>, one: bool) -> Option<usize> {
-    if *edit.busy.peek() || edit.target.peek().is_none() {
-        return None;
+/// Run the Live stroke that waited for the panel to be free, if one did.
+/// Every run that holds the panel busy ends with this, so a stroke never
+/// waits for some later, unrelated run.
+fn live_waiting(ui: Ui, mut edit: EditState) {
+    let waiting = edit.live_next.take();
+    if let Some(place) = waiting { run_live(ui, edit, place) }
+}
+
+/// One run's settings, read from the Fix panel as it starts.
+struct Run {
+    /// The take it works on; its answers belong to no other.
+    target: Target,
+    kind: Kind,
+    prompt: String,
+    /// 0-1.
+    strength: f64,
+    model: Model,
+    /// The redraw model file, for the redraw path.
+    file: String,
+    /// The user's own workflow, when it is the model.
+    mine: Option<comfy::EditWorkflow>,
+    guide: Guide,
+    guide_strength: f64,
+    reference: Option<Reference>,
+    answers: usize,
+}
+
+impl Run {
+    /// Who does the work, in the messages.
+    fn name(&self) -> &str {
+        match self.model {
+            Model::Krea => crate::edit_models::family_of(&self.file).map_or("The model", |f| f.name),
+            Model::Ideogram | Model::Fibo => self.model.name(),
+            Model::Mine => self.mine.as_ref().map_or("Your workflow", |w| w.name.as_str()),
+        }
     }
+}
+
+/// What a press of Fix (or Detail, Remove, Live, Extend) will do, from the
+/// panel as it is now; or why it cannot. `one` asks for a single answer
+/// whatever the dots say.
+fn plan(edit: EditState, kind: Kind, one: bool) -> Result<Run, String> {
+    let target = edit.target.peek().clone().ok_or("No take is open.")?;
     let prompt = edit.prompt.peek().trim().to_string();
-    if prompt.is_empty() && !detail && !remove && live.is_none() && extend.is_none() {
-        edit.status.set(Some(("Say what the selected part should become.".into(), true)));
-        return None;
+    if prompt.is_empty() && kind == Kind::Fix {
+        return Err("Say what the selected part should become.".into());
     }
     let file = edit.file.peek().clone();
     let mine = edit.workflows.peek().iter().find(|w| w.id == *edit.mine.peek()).cloned();
@@ -807,35 +1067,60 @@ async fn fix_now(ui: Ui, mut edit: EditState, detail: bool, remove: bool, live: 
     // model; one that does not, for the instruction model.
     let masks = mine.as_ref().map(|w| w.mask().is_some());
     let redraw = if *edit.model.peek() == Model::Mine && masks == Some(true) { Model::Mine } else { Model::Krea };
-    let (strength, model, answers) = if detail {
-        (DETAIL_STRENGTH, Model::Krea, (*edit.answers.peek()).clamp(1, 8))
-    } else if remove {
-        let instruct = match *edit.instruct.peek() { Model::Mine if masks != Some(false) => Model::Ideogram, m => m };
-        (1.0, instruct, (*edit.answers.peek()).clamp(1, 8))
-    } else if live.is_some() {
-        ((*edit.live_strength.peek()).clamp(10.0, 100.0) / 100.0, redraw, 1)
-    } else if extend.is_some() {
-        (1.0, redraw, (*edit.answers.peek()).clamp(1, 8))
-    } else if *edit.model.peek() == Model::Mine && mine.is_none() {
-        edit.status.set(Some(("That workflow is gone. Pick another in the Model list.".into(), true)));
-        return None;
-    } else {
-        (*edit.strength.peek() / 100.0, *edit.model.peek(), (*edit.answers.peek()).clamp(1, 8))
+    let dots = (*edit.answers.peek()).clamp(1, 8);
+    let (strength, model, answers) = match kind {
+        Kind::Detail => (DETAIL_STRENGTH, Model::Krea, dots),
+        Kind::Remove => {
+            let instruct = match *edit.instruct.peek() { Model::Mine if masks != Some(false) => Model::Ideogram, m => m };
+            (1.0, instruct, dots)
+        }
+        Kind::Live(_) => ((*edit.live_strength.peek()).clamp(10.0, 100.0) / 100.0, redraw, 1),
+        Kind::Extend(_) => (1.0, redraw, dots),
+        Kind::Fix if *edit.model.peek() == Model::Mine && mine.is_none() => {
+            return Err("That workflow is gone. Pick another in the Model list.".into());
+        }
+        Kind::Fix => (*edit.strength.peek() / 100.0, *edit.model.peek(), dots),
     };
     let guides = crate::edit_models::family_of(&file).is_some_and(|f| f.guide);
-    let guide = if model == Model::Krea && guides && !detail && !remove && live.is_none() && extend.is_none() { *edit.guide.peek() } else { Guide::Off };
-    let guide_strength = *edit.guide_strength.peek();
+    let guide = if model == Model::Krea && guides && kind == Kind::Fix { *edit.guide.peek() } else { Guide::Off };
     let mine = mine.filter(|_| model == Model::Mine);
-    let reference = if model != Model::Krea && !remove && mine.as_ref().is_none_or(|w| w.reference().is_some()) { edit.reference.peek().clone() } else { None };
+    let reference = if model != Model::Krea && kind != Kind::Remove && mine.as_ref().is_none_or(|w| w.reference().is_some()) { edit.reference.peek().clone() } else { None };
+    Ok(Run {
+        target, kind, prompt, strength, model, file, mine, guide, guide_strength: *edit.guide_strength.peek(), reference,
+        answers: if one { 1 } else { answers },
+    })
+}
+
+/// One press of Fix (or Detail, Remove, Live, Extend) from start to end;
+/// how many answers came, or None when it was refused or failed. `one`
+/// asks for a single answer whatever the dots say.
+async fn fix_now(ui: Ui, mut edit: EditState, kind: Kind, one: bool) -> Option<usize> {
+    if *edit.busy.peek() || edit.target.peek().is_none() {
+        return None;
+    }
+    let run = match plan(edit, kind, one) {
+        Ok(run) => run,
+        Err(why) => { edit.status.set(Some((why, true))); return None; }
+    };
     edit.busy.set(true);
     edit.cancel.set(false);
+    let done = run_planned(ui, edit, &run).await;
+    // A Cancel is for this run only: SAM 3 (Object, By words) looks at the
+    // same flag, and would cancel itself until the next Fix.
+    edit.cancel.set(false);
+    edit.busy.set(false);
+    done
+}
+
+/// A planned run, with the panel already busy; how many answers came.
+async fn run_planned(ui: Ui, mut edit: EditState, run: &Run) -> Option<usize> {
+    let kind = run.kind;
     edit.status.set(Some(("Preparing the selection…".into(), false)));
-    let answers = if one { 1 } else { answers };
     let address = ui.gen.peek().settings.address.clone();
     let started = std::time::Instant::now();
-    let outcome = fix(address, &prompt, strength, (model, file, mine), (guide, guide_strength), reference, (detail, remove, live, extend), answers, edit).await;
+    let outcome = fix(address, run, edit).await;
     // One Live answer at a time: the newest replaces the others.
-    if live.is_some() && matches!(outcome, Ok(n) if n > 0) {
+    if kind.live().is_some() && matches!(outcome, Ok(n) if n > 0) {
         let newest = *edit.run_seq.peek();
         edit.results.write().retain(|r| !r.live || r.run == newest);
     }
@@ -850,7 +1135,6 @@ async fn fix_now(ui: Ui, mut edit: EditState, detail: bool, remove: bool, live: 
         }
         Err(why) => { edit.status.set(Some((why, true))); None }
     };
-    edit.busy.set(false);
     done
 }
 
@@ -858,73 +1142,115 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + 
     tokio::task::spawn_blocking(work).await.unwrap_or_else(|e| Err(e.to_string()))
 }
 
-/// Run a Fix and put each answer in the results strip as it comes; how many came.
-async fn fix(address: String, prompt: &str, strength: f64, (model, file, mine): (Model, String, Option<comfy::EditWorkflow>), (guide, guide_strength): (Guide, f64), reference: Option<Reference>, (detail, remove, live, extend): (bool, bool, Option<[f64; 4]>, Option<Extend>), answers: usize, mut edit: EditState) -> Result<usize, String> {
-    let mut prepare = document::eval(r#"
+/// What the canvas cut for a run: its job (kept by the canvas until
+/// `editDone`), the selection's box as shares of the page, the selection
+/// as a PNG data URL, and the square and its mask for ComfyUI.
+struct Prepared {
+    job: String,
+    place: [f64; 4],
+    sel: String,
+    image: Vec<u8>,
+    mask: Vec<u8>,
+}
+
+async fn prepare(kind: Kind) -> Result<Prepared, String> {
+    let mut ask = document::eval(r#"
         const [detail, region, extend] = await dioxus.recv();
         const layer = document.getElementById("comicEditLayer");
         try { dioxus.send(layer.editPrepare(detail, region, extend)); } catch (e) { dioxus.send({error: e.message || String(e)}); }
     "#);
-    let _ = prepare.send((detail, live, extend));
-    let prepared: Value = prepare.recv().await.map_err(|e| e.to_string())?;
+    let _ = ask.send((kind == Kind::Detail, kind.live(), kind.extend()));
+    let prepared: Value = ask.recv().await.map_err(|e| e.to_string())?;
     if let Some(why) = prepared["error"].as_str() {
         return Err(why.to_string());
     }
+    let p = |i: usize| prepared["place"][i].as_f64().unwrap_or_default();
     let job = prepared["job"].as_str().unwrap_or_default().to_string();
-    let place = {
-        let p = |i: usize| prepared["place"][i].as_f64().unwrap_or_default();
-        [p(0), p(1), p(2), p(3)]
+    let (Some(image), Some(mask)) = (prepared["image"].as_str().and_then(from_data_url), prepared["mask"].as_str().and_then(from_data_url)) else {
+        job_done(&job);
+        return Err("The page could not be read from the screen. Try again.".into());
     };
+    Ok(Prepared { job, place: [p(0), p(1), p(2), p(3)], sel: prepared["sel"].as_str().unwrap_or_default().to_string(), image, mask })
+}
+
+/// Let the canvas drop a run's working pictures.
+fn job_done(job: &str) {
+    let finished = document::eval(r#"const job = await dioxus.recv(); document.getElementById("comicEditLayer")?.editDone(job);"#);
+    let _ = finished.send(job);
+}
+
+/// Run a Fix and put each answer in the results strip as it comes; how many came.
+async fn fix(address: String, run: &Run, mut edit: EditState) -> Result<usize, String> {
+    let ready = prepare(run.kind).await?;
     let try_run = { let mut seq = edit.run_seq.write(); *seq += 1; *seq };
-    let sel = prepared["sel"].as_str().unwrap_or_default().to_string();
-    let image = prepared["image"].as_str().and_then(from_data_url).ok_or("The canvas gave no picture.")?;
-    let mask = prepared["mask"].as_str().and_then(from_data_url).ok_or("The canvas gave no mask.")?;
     edit.status.set(Some(("Checking ComfyUI for the models…".into(), false)));
-    let name = match model {
-        Model::Krea => crate::edit_models::family_of(&file).map_or("The model", |f| f.name),
-        Model::Ideogram | Model::Fibo => model.name(),
-        Model::Mine => mine.as_ref().map_or("Your workflow", |w| w.name.as_str()),
-    };
-    let workflow = if let Some(wf) = &mine {
-        mine_workflow(&address, wf, (image, mask), reference.as_ref().map(|r| r.png.clone()), &mine_words(prompt, remove, live.is_some(), extend.is_some()), strength).await?
-    } else {
+    let mut done = 0;
+    // However the run ends, the canvas lets go of its working pictures.
+    let outcome = async {
+        let workflow = build_graph(&address, run, ready.image.clone(), ready.mask.clone(), edit).await?;
+        answers(&address, run, &ready, try_run, workflow, &mut done, edit).await
+    }.await;
+    job_done(&ready.job);
+    match outcome {
+        Err(why) if why == CANCELLED => {
+            edit.status.set(Some((format!("Cancelled after {done} {}.", if done == 1 { "answer" } else { "answers" }), false)));
+            Ok(0)
+        }
+        Err(why) => Err(why),
+        Ok(()) => Ok(done),
+    }
+}
+
+/// What the redraw path tells the model: the prompt, or for Detail, Live
+/// and Extend with it the words that make them work.
+fn redraw_words(prompt: &str, kind: Kind) -> String {
+    match (kind, prompt.is_empty()) {
+        (Kind::Detail, true) => DETAIL_WORDS.to_string(),
+        (Kind::Detail, false) => format!("{prompt}, {DETAIL_WORDS}"),
+        (Kind::Live(_), true) => LIVE_WORDS.to_string(),
+        (Kind::Extend(_), true) => EXTEND_WORDS.to_string(),
+        (Kind::Extend(_), false) => format!("{prompt}, {EXTEND_WORDS}"),
+        _ => prompt.to_string(),
+    }
+}
+
+/// The graph to queue for a run, with the square, its mask, the reference
+/// and the words in it; the seed is set per answer.
+async fn build_graph(address: &str, run: &Run, image: Vec<u8>, mask: Vec<u8>, mut edit: EditState) -> Result<Value, String> {
+    let (model, prompt, kind) = (run.model, run.prompt.as_str(), run.kind);
+    if let Some(wf) = &run.mine {
+        return mine_workflow(address, wf, (image, mask), run.reference.as_ref().map(|r| r.png.clone()), &mine_words(prompt, kind), run.strength).await;
+    }
     let graph = match model {
         Model::Ideogram => serde_json::from_str(IDEOGRAM_EDIT).map_err(|e| e.to_string())?,
         Model::Fibo => serde_json::from_str(FIBO_EDIT).map_err(|e| e.to_string())?,
-        _ => { let (a, f) = (address.clone(), file.clone()); blocking(move || crate::edit_models::graph(&a, &f)).await? }
+        _ => { let (a, f) = (address.to_string(), run.file.clone()); blocking(move || crate::edit_models::graph(&a, &f)).await? }
     };
-    let Value::Object(graph) = graph else { return Err("The graph was not an object.".into()) };
-    let (graph, missing, reached) = crate::generate::resolve_models(address.clone(), graph).await;
+    let Value::Object(graph) = graph else { return Err(format!("PromptWaffle's own workflow for {} could not be read.", run.name())) };
+    let (graph, missing, reached) = crate::generate::resolve_models(address.to_string(), graph).await;
     if !reached {
         return Err("ComfyUI did not answer. Is it running?".into());
     }
     if !missing.is_empty() {
-        return Err(format!("ComfyUI does not have what {name} needs: {}.", missing.join(", ")));
+        return Err(format!("ComfyUI does not have what {} needs: {}.", run.name(), missing.join(", ")));
     }
     let mut workflow = Value::Object(graph);
     if model == Model::Krea {
-        workflow["5"]["inputs"]["text"] = json!(crate::edit_models::words(&file, &match (detail, prompt.is_empty()) {
-            (false, true) if live.is_some() => LIVE_WORDS.to_string(),
-            (false, true) if extend.is_some() => EXTEND_WORDS.to_string(),
-            (false, false) if extend.is_some() => format!("{prompt}, {EXTEND_WORDS}"),
-            (false, _) => prompt.to_string(),
-            (true, true) => DETAIL_WORDS.to_string(),
-            (true, false) => format!("{prompt}, {DETAIL_WORDS}"),
-        }));
-        workflow["11"]["inputs"]["denoise"] = json!(strength.clamp(0.05, 1.0));
-        if detail {
-            let a = address.clone();
+        workflow["5"]["inputs"]["text"] = json!(crate::edit_models::words(&run.file, &redraw_words(prompt, kind)));
+        workflow["11"]["inputs"]["denoise"] = json!(run.strength.clamp(0.05, 1.0));
+        if kind == Kind::Detail {
+            let a = address.to_string();
             let upscaler = blocking(move || upscale_model(&a)).await?;
             add_upscale(&mut workflow, &upscaler);
         }
-        if guide != Guide::Off {
-            let a = address.clone();
+        if run.guide != Guide::Off {
+            let (a, guide) = (address.to_string(), run.guide);
             let found = blocking(move || guide_file(&a, guide)).await?;
-            add_guide(&mut workflow, guide, guide_strength / 100.0, &found);
+            add_guide(&mut workflow, run.guide, run.guide_strength / 100.0, &found);
         }
     } else {
-        workflow["5"]["inputs"]["value"] = json!(match &reference {
-            _ if remove => remove_instruction(prompt),
+        workflow["5"]["inputs"]["value"] = json!(match &run.reference {
+            _ if kind == Kind::Remove => remove_instruction(prompt),
             // Ideogram follows a reference when the prompt names it as image 2.
             Some(_) => format!("{prompt}\n\nImage 2 is a reference: draw it with the same look as in image 2 (face, hair, clothes, colours and details), in image 1's style. Keep everything else in image 1 unchanged."),
             None => prompt.to_string(),
@@ -932,9 +1258,9 @@ async fn fix(address: String, prompt: &str, strength: f64, (model, file, mine): 
         workflow["18"]["inputs"]["filename_prefix"] = json!("promptwaffle/edit");
     }
     edit.status.set(Some(("Sent to ComfyUI…".into(), false)));
-    let a = address.clone();
-    let reference_png = reference.as_ref().map(|r| r.png.clone());
-    let workflow = blocking(move || {
+    let a = address.to_string();
+    let reference_png = run.reference.as_ref().map(|r| r.png.clone());
+    blocking(move || {
         let crop = crate::generate::upload_bytes(&a, image, "image/png", "edit-crop.png")?;
         if model == Model::Krea {
             workflow["7"]["inputs"]["image"] = json!(crop);
@@ -953,72 +1279,69 @@ async fn fix(address: String, prompt: &str, strength: f64, (model, file, mine): 
             }
         }
         Ok(workflow)
-    }).await?;
-    workflow
-    };
-    let mut done = 0;
-    let selection_only = model == Model::Krea || mine.as_ref().is_some_and(|w| w.mask().is_some());
-    let outcome = async {
-        for n in 0..answers {
-            let seed = crate::generate::random_seed() % (1 << 48);
-            let mut run = workflow.clone();
-            if model == Model::Mine {
-                for node in run.as_object_mut().into_iter().flat_map(|m| m.values_mut()) {
-                    for key in ["seed", "noise_seed"] {
-                        if node["inputs"][key].is_number() { node["inputs"][key] = json!(seed % (1 << 32)) }
-                    }
-                }
-            } else if model == Model::Krea {
-                run["11"]["inputs"]["seed"] = json!(seed);
-            } else {
-                run["11"]["inputs"]["noise_seed"] = json!(seed);
-                if model == Model::Ideogram { run["7"]["inputs"]["seed"] = json!(seed) }
-            }
-            let of = if answers > 1 { format!(" ({} of {answers})", n + 1) } else { String::new() };
-            edit.status.set(Some((format!("{name} is working on it{of}…"), false)));
-            let bytes = run_graph(&address, run, edit).await?;
-            let mut paste = document::eval(r#"
-                const [job, src, mode] = await dioxus.recv();
-                try { dioxus.send(await document.getElementById("comicEditLayer").editPaste(job, src, mode)); }
-                catch (e) { dioxus.send({error: e.message || String(e)}); }
-            "#);
-            let _ = paste.send((&job, data_url(&bytes), if selection_only { "selection" } else { "changed" }));
-            let pasted: Value = paste.recv().await.map_err(|e| e.to_string())?;
-            let (Some(src), Some(thumb)) = (pasted["layer"].as_str(), pasted["thumb"].as_str()) else {
-                return Err(pasted["error"].as_str().unwrap_or("The answer could not be pasted back.").to_string());
-            };
-            let number = { let mut runs = edit.runs.write(); *runs += 1; *runs };
-            edit.results.write().push(FixResult {
-                number, run: try_run, place, prompt: prompt.to_string(), seed, src: src.to_string(), thumb: thumb.to_string(),
-                sel: sel.clone(), model, strength: strength * 100.0, guide, guide_strength, reference: reference.clone(), detail, remove, live: live.is_some(), extend, file: match model { Model::Krea => Some(file.clone()), Model::Mine => mine.as_ref().map(|w| w.id.clone()), _ => None },
-            });
-            if n == 0 { choose(edit, Some(number)); }
-            done += 1;
+    }).await
+}
+
+/// Queue the graph once per answer, each with its own seed, and put each
+/// answer on the page and in the Try as it comes; `done` counts them.
+async fn answers(address: &str, run: &Run, ready: &Prepared, try_run: usize, workflow: Value, done: &mut usize, mut edit: EditState) -> Result<(), String> {
+    let model = run.model;
+    let selection_only = model == Model::Krea || run.mine.as_ref().is_some_and(|w| w.mask().is_some());
+    for n in 0..run.answers {
+        let seed = crate::generate::random_seed() % (1 << 48);
+        let mut graph = workflow.clone();
+        if model == Model::Mine {
+            if let Some(nodes) = graph.as_object_mut() { comfy::EditWorkflow::reseed(nodes, seed % (1 << 32)) }
+        } else if model == Model::Krea {
+            graph["11"]["inputs"]["seed"] = json!(seed);
+        } else {
+            graph["11"]["inputs"]["noise_seed"] = json!(seed);
+            if model == Model::Ideogram { graph["7"]["inputs"]["seed"] = json!(seed) }
         }
-        Ok(())
-    }.await;
-    let finished = document::eval(r#"const job = await dioxus.recv(); document.getElementById("comicEditLayer")?.editDone(job);"#);
-    let _ = finished.send(&job);
-    match outcome {
-        Err(why) if why == CANCELLED => {
-            edit.status.set(Some((format!("Cancelled after {done} {}.", if done == 1 { "answer" } else { "answers" }), false)));
-            Ok(0)
+        let of = if run.answers > 1 { format!(" ({} of {})", n + 1, run.answers) } else { String::new() };
+        edit.status.set(Some((format!("{} is working on it{of}…", run.name()), false)));
+        let bytes = run_graph(address, graph, edit).await?;
+        let mut paste = document::eval(r#"
+            const [job, src, mode] = await dioxus.recv();
+            try {
+                const layer = document.getElementById("comicEditLayer");
+                if (!layer) throw new Error("The Edit tab was closed while this ran, so the answer was not put on the page.");
+                dioxus.send(await layer.editPaste(job, src, mode));
+            } catch (e) { dioxus.send({error: e.message || String(e)}); }
+        "#);
+        let _ = paste.send((&ready.job, data_url(&bytes), if selection_only { "selection" } else { "changed" }));
+        let pasted: Value = paste.recv().await.map_err(|e| e.to_string())?;
+        let (Some(src), Some(thumb)) = (pasted["layer"].as_str(), pasted["thumb"].as_str()) else {
+            return Err(pasted["error"].as_str().unwrap_or("The answer could not be pasted back.").to_string());
+        };
+        // Another take opened meanwhile has its own answers; this is not one.
+        if edit.target.peek().as_ref() != Some(&run.target) {
+            return Err("Another take was opened while this ran, so the answer was not kept.".into());
         }
-        Err(why) => Err(why),
-        Ok(()) => Ok(done),
+        let number = { let mut runs = edit.runs.write(); *runs += 1; *runs };
+        let kind = run.kind;
+        edit.results.write().push(FixResult {
+            number, run: try_run, place: ready.place, prompt: run.prompt.clone(), seed, src: src.to_string(), thumb: thumb.to_string(),
+            sel: ready.sel.clone(), model, strength: run.strength * 100.0, guide: run.guide, guide_strength: run.guide_strength, reference: run.reference.clone(),
+            detail: kind == Kind::Detail, remove: kind == Kind::Remove, live: kind.live().is_some(), extend: kind.extend(),
+            file: (model == Model::Krea).then(|| run.file.clone()), workflow: run.mine.as_ref().map(|w| w.id.clone()),
+        });
+        if n == 0 { choose(edit, Some(number)); }
+        *done += 1;
     }
+    Ok(())
 }
 
 const CANCELLED: &str = "Cancelled.";
 
 /// What a workflow of the user's is told: the prompt, or for Remove, Live
 /// and Extend the words the built-in models get.
-fn mine_words(prompt: &str, remove: bool, live: bool, extend: bool) -> String {
-    match (prompt.is_empty(), remove, live, extend) {
-        (_, true, _, _) => remove_instruction(prompt),
-        (true, _, true, _) => LIVE_WORDS.to_string(),
-        (true, _, _, true) => EXTEND_WORDS.to_string(),
-        (false, _, _, true) => format!("{prompt}, {EXTEND_WORDS}"),
+fn mine_words(prompt: &str, kind: Kind) -> String {
+    match (prompt.is_empty(), kind) {
+        (_, Kind::Remove) => remove_instruction(prompt),
+        (true, Kind::Live(_)) => LIVE_WORDS.to_string(),
+        (true, Kind::Extend(_)) => EXTEND_WORDS.to_string(),
+        (false, Kind::Extend(_)) => format!("{prompt}, {EXTEND_WORDS}"),
         _ => prompt.to_string(),
     }
 }
@@ -1176,20 +1499,101 @@ fn add_guide(workflow: &mut Value, guide: Guide, strength: f64, (file, depth_mod
     workflow["4"]["inputs"]["model"] = json!(["21", 0]);
 }
 
-/// Stop the running Fix: ComfyUI is told to stop what it is doing.
-fn cancel_fix(ui: Ui, mut edit: EditState) {
+/// Stop the running Fix. Only the flag is set here: the run itself takes
+/// its own prompt back from ComfyUI (see `take_back`), so Cancel between
+/// Fix each's areas, or before anything was queued, stops nothing else
+/// ComfyUI is doing (a Generate run, say). Make take cannot be cancelled.
+fn cancel_fix(mut edit: EditState) {
+    if *edit.taking.peek() { return }
     edit.cancel.set(true);
+    // A stroke waiting for Live is cancelled with the run.
+    edit.live_next.set(None);
     edit.status.set(Some(("Cancelling…".into(), false)));
-    let address = ui.gen.peek().settings.address.clone();
-    spawn(async move {
-        let _ = blocking(move || crate::generate::post_json(&address, "/interrupt", &json!({})).map(|_| ())).await;
+}
+
+/// Take Edit's own prompt back from ComfyUI: off the queue if it waits,
+/// stopped if it is the one running. ComfyUI is told to stop only when
+/// its running prompt is this one, and with its id, so a run of anything
+/// else carries on.
+fn take_back(address: &str, id: &str) {
+    let _ = crate::generate::post_json(address, "/queue", &json!({"delete": [id]}));
+    let running = crate::generate::get_json(address, "/queue").is_ok_and(|queue| {
+        queue["queue_running"].as_array().is_some_and(|list| list.iter().any(|run| run[1] == id))
     });
+    if running {
+        let _ = crate::generate::post_json(address, "/interrupt", &json!({"prompt_id": id}));
+    }
+}
+
+/// Pick the model a Try or a kept layer was made with, so Again and Redo
+/// run on it: its redraw file, its instruction model or the user's own
+/// workflow. Detail always redraws with the file; Remove uses the
+/// instruction model, so the model picked for Fix stays as it is.
+/// A workflow taken out of the list since is refused, list unchanged.
+fn pick_model(mut edit: EditState, kind: Kind, model: Model, file: Option<String>, workflow: Option<String>) -> Result<(), String> {
+    if let Some(id) = &workflow {
+        if !edit.workflows.peek().iter().any(|w| w.id == *id) {
+            return Err("The workflow this was made with is no longer in the Model list. Add it again, or pick another model and press Fix.".into());
+        }
+    }
+    if let Some(file) = file { edit.file.set(file) }
+    if let Some(id) = workflow { edit.mine.set(id) }
+    match kind {
+        Kind::Detail => {}
+        Kind::Remove => edit.instruct.set(model),
+        _ => {
+            edit.model.set(model);
+            if matches!(model, Model::Ideogram | Model::Fibo) { edit.instruct.set(model) }
+        }
+    }
+    Ok(())
+}
+
+/// The Fix panel's settings, so Redo can run a recipe and leave them as
+/// the user had them.
+struct Panel {
+    prompt: String,
+    model: Model,
+    instruct: Model,
+    file: String,
+    mine: String,
+    strength: f64,
+    live_strength: f64,
+    guide: Guide,
+    guide_strength: f64,
+    reference: Option<Reference>,
+}
+
+impl Panel {
+    fn read(edit: EditState) -> Panel {
+        Panel {
+            prompt: edit.prompt.peek().clone(), model: *edit.model.peek(), instruct: *edit.instruct.peek(),
+            file: edit.file.peek().clone(), mine: edit.mine.peek().clone(), strength: *edit.strength.peek(),
+            live_strength: *edit.live_strength.peek(), guide: *edit.guide.peek(), guide_strength: *edit.guide_strength.peek(),
+            reference: edit.reference.peek().clone(),
+        }
+    }
+
+    fn put(self, mut edit: EditState) {
+        edit.prompt.set(self.prompt);
+        edit.model.set(self.model);
+        edit.instruct.set(self.instruct);
+        edit.file.set(self.file);
+        edit.mine.set(self.mine);
+        edit.strength.set(self.strength);
+        edit.live_strength.set(self.live_strength);
+        edit.guide.set(self.guide);
+        edit.guide_strength.set(self.guide_strength);
+        edit.reference.set(self.reference);
+    }
 }
 
 /// Make a kept result again with its prompt and selection, on the page as
-/// it is now: the layer itself is hidden first, so the model sees what is
-/// under it today, not what was under it then.
+/// it is now: the layer itself is hidden while it runs, so the model sees
+/// what is under it today, not what was under it then. The Fix panel keeps
+/// the user's own settings; a Redo that makes no answer shows the layer again.
 fn redo_layer(ui: Ui, mut edit: EditState, index: usize) {
+    if *edit.busy.peek() { return }
     let Some(target) = edit.target.peek().clone() else { return };
     let Some(layer) = edit.layers.peek().get(index).cloned() else { return };
     let Some(recipe) = layer.recipe.clone() else { return };
@@ -1206,27 +1610,67 @@ fn redo_layer(ui: Ui, mut edit: EditState, index: usize) {
     } else {
         None
     };
-    change_layers(edit, |l| l[index].visible = false);
+    // The recipe goes into the panel only long enough to plan the run.
+    let users = Panel::read(edit);
+    let kind = Kind::of(recipe.detail, recipe.remove, recipe.live, recipe.extend);
+    if let Err(why) = pick_model(edit, kind, recipe.model, recipe.file.clone(), recipe.workflow.clone()) {
+        return edit.status.set(Some((why, true)));
+    }
     edit.prompt.set(recipe.prompt);
-    edit.model.set(recipe.model);
-    if recipe.model != Model::Krea { edit.instruct.set(recipe.model) }
-    if let Some(file) = recipe.file.clone() { edit.file.set(file) }
     edit.strength.set(recipe.strength);
+    edit.live_strength.set(recipe.strength);
     edit.guide.set(recipe.guide);
     edit.guide_strength.set(recipe.guide_strength);
     edit.reference.set(reference);
-    let (detail, remove, extend) = (recipe.detail, recipe.remove, recipe.extend);
-    spawn(async move {
+    let planned = plan(edit, kind, false);
+    users.put(edit);
+    let run = match planned {
+        Ok(run) => run,
+        Err(why) => return edit.status.set(Some((why, true))),
+    };
+    let id = layer.id.clone();
+    let show = move |edit: EditState, visible: bool| change_layers(edit, |l| if let Some(x) = l.iter_mut().find(|x| x.id == id) { x.visible = visible });
+    edit.busy.set(true);
+    edit.cancel.set(false);
+    show(edit, false);
+    spawn_run(edit, async move {
         let mut load = document::eval(r#"const src = await dioxus.recv(); await document.getElementById("comicEditLayer")?.editLoadSel(src, "replace"); dioxus.send(true);"#);
         let _ = load.send(data_url(&sel));
         let _ = load.recv::<bool>().await;
-        start_fix(ui, edit, detail, remove, None, extend);
+        let answered = run_planned(ui, edit, &run).await;
+        if !matches!(answered, Some(n) if n > 0) {
+            if edit.target.peek().as_ref() == Some(&run.target) {
+                show(edit, true);
+            } else if let Err(why) = show_on_disk(&run.target, &layer.id) {
+                // Another take is open now: its own list is not touched.
+                let mut edit = edit;
+                edit.status.set(Some((format!("{} stays hidden on the take it was redone on: {why}", layer.name), true)));
+            }
+        }
+        edit.cancel.set(false);
+        edit.busy.set(false);
+        live_waiting(ui, edit);
     });
+}
+
+/// Show a layer again in a take's saved list when that take is no longer
+/// the one open (a Redo that ended after another take was opened). The
+/// list is read as saved, not filtered, so nothing else in it changes.
+fn show_on_disk(target: &Target, id: &str) -> Result<(), String> {
+    let path = target.folder().join("layers.json");
+    let mut layers: Vec<EditLayer> = read_list(&path)?;
+    let Some(layer) = layers.iter_mut().find(|l| l.id == id) else { return Ok(()) };
+    layer.visible = true;
+    write_list(&path, &layers, "layers")
 }
 
 /// Queue a graph in ComfyUI, wait for it, and fetch the first picture it
 /// saved. A run ComfyUI loses (restart, cleared queue) is an error.
 async fn run_graph(address: &str, workflow: Value, edit: EditState) -> Result<Vec<u8>, String> {
+    // Cancelled while the page was being cut or sent: nothing is queued.
+    if *edit.cancel.peek() {
+        return Err(CANCELLED.into());
+    }
     let a = address.to_string();
     let id = blocking(move || {
         let (status, answer) = crate::generate::post_json(&a, "/prompt", &json!({"prompt": workflow, "client_id": "promptwaffle"}))?;
@@ -1238,8 +1682,8 @@ async fn run_graph(address: &str, workflow: Value, edit: EditState) -> Result<Ve
     let images = loop {
         tokio::time::sleep(Duration::from_millis(1000)).await;
         if *edit.cancel.peek() {
-            let (a, body) = (address.to_string(), json!({"delete": [id.clone()]}));
-            let _ = blocking(move || crate::generate::post_json(&a, "/queue", &body).map(|_| ())).await;
+            let (a, i) = (address.to_string(), id.clone());
+            let _ = blocking(move || { take_back(&a, &i); Ok(()) }).await;
             return Err(CANCELLED.into());
         }
         let (a, i) = (address.to_string(), id.clone());
@@ -1259,7 +1703,7 @@ async fn run_graph(address: &str, workflow: Value, edit: EditState) -> Result<Ve
     let picture = images.into_iter().next().ok_or("ComfyUI finished but saved no picture.")?;
     let a = address.to_string();
     blocking(move || {
-        let mut r = crate::generate::agent().get(&comfy::view_url(&a, &picture)).call().map_err(|e| e.to_string())?;
+        let mut r = crate::generate::picture_agent().get(&comfy::view_url(&a, &picture)).call().map_err(|e| e.to_string())?;
         r.body_mut().with_config().limit(64 * 1024 * 1024).read_to_vec().map_err(|e| e.to_string())
     }).await
 }
@@ -1335,6 +1779,8 @@ pub struct Selection {
     pub box_: Option<[u32; 4]>,
     pub undo: usize,
     pub redo: usize,
+    /// The layout panel the Panel tool picked last, while the selection is that.
+    pub panel: Option<usize>,
 }
 
 #[derive(Deserialize)]
@@ -1342,6 +1788,8 @@ struct Report {
     pixels: u64,
     #[serde(rename = "box")]
     bounds: Option<[u32; 4]>,
+    #[serde(default)]
+    panel: Option<usize>,
     #[serde(default)]
     undo: usize,
     #[serde(default)]
@@ -1351,7 +1799,8 @@ struct Report {
 /// Every selection tool, grouped as in the tool box: (group, tool, icon, name, how).
 /// The tool box, by group: name, colour, tools (id, icon, name, how to use).
 /// The colour marks the group and the chosen tool: select blue, by colour and
-/// brush cyan, paint orange, comic green, find (AI) violet.
+/// brush (wand, similar colour, selection brush and eraser) cyan, paint
+/// orange, comic green, find (AI) violet.
 /// Each tool: name in the canvas, its key, icon, label, how to use it.
 /// L, R and P are taken (Layout, Render, Final proof; see tutorial.rs).
 const TOOLS: &[(&str, &str, &[(&str, &str, &str, &str, &str)])] = &[
@@ -1364,7 +1813,8 @@ const TOOLS: &[(&str, &str, &[(&str, &str, &str, &str, &str)])] = &[
         ("magnetic", "N", "link", "Magnetic lasso", "Click points round a shape: the line between them follows its edges. Close as with the polygon."),
         ("transform", "T", "move", "Move selection", "Drag inside the selection to move it; drag a corner of its box to scale it (Shift keeps its shape)."),
     ]),
-    ("Colour, brush", "#22d3ee", &[
+    // One short word, so the label fits the box on one line.
+    ("Brush", "#22d3ee", &[
         ("wand", "W", "zap", "Magic wand", "Click a colour: selects the touching area within the threshold."),
         ("similar", "S", "droplet", "Similar colour", "Click a colour: selects it everywhere on the page."),
         ("brush", "B", "edit-2", "Selection brush", "Paint the selection on."),
@@ -1412,14 +1862,26 @@ pub fn EditTools() -> Element {
 pub fn EditCanvas(plan: ReadSignal<EditPlan>, edit: EditState, target: Target) -> Element {
     let ui = use_context::<Ui>();
     let mut selection = edit.selection;
+    let mut shots = edit.shots;
+    use_effect(move || shots.set(plan().panels.iter().map(|p| p.shot.clone()).collect()));
     // A new take: its own layers and its own unkept answers.
     use_hook(move || {
         let mut edit = edit;
-        let layers = read_layers(&target);
-        let tries = read_tries(&target);
+        // A damaged list shows as empty and is not saved over; say so now,
+        // not at the first save.
+        fn or_empty<T>(read: Result<Vec<T>, String>, damaged: &mut Vec<String>) -> Vec<T> {
+            read.unwrap_or_else(|why| { damaged.push(why); Vec::new() })
+        }
+        let mut damaged = Vec::new();
+        let layers = or_empty(read_layers(&target), &mut damaged);
+        let tries = or_empty(read_tries(&target), &mut damaged);
+        let selections = or_empty(read_selections(&target), &mut damaged);
+        if !damaged.is_empty() {
+            edit.status.set(Some((format!("Part of this take's Edit work could not be read, so it shows as empty and will not be saved over: {}. Move that file out of the take's edit folder to start afresh.", damaged.join("; ")), true)));
+        }
         // Numbered on from the take's kept and unkept answers, so names do not repeat.
         let kept = layers.iter().filter_map(|l| {
-            let rest = ["Fix ", "Detail ", "Remove ", "Extend "].iter().find_map(|p| l.name.strip_prefix(p))?;
+            let rest = ["Fix ", "Detail ", "Remove ", "Live ", "Extend "].iter().find_map(|p| l.name.strip_prefix(p))?;
             rest.split(':').next()?.parse::<usize>().ok()
         });
         edit.runs.set(kept.chain(tries.iter().map(|t| t.number)).max().unwrap_or(0));
@@ -1427,7 +1889,7 @@ pub fn EditCanvas(plan: ReadSignal<EditPlan>, edit: EditState, target: Target) -
         edit.results.set(tries);
         edit.chosen.set(None);
         edit.layers.set(layers);
-        edit.selections.set(read_selections(&target));
+        edit.selections.set(selections);
         edit.target.set(Some(target));
         edit.active.set(None);
     });
@@ -1437,8 +1899,9 @@ pub fn EditCanvas(plan: ReadSignal<EditPlan>, edit: EditState, target: Target) -
         let results = edit.results.read().clone();
         let Some(target) = edit.target.peek().clone() else { return };
         let mut ui = ui;
+        let asked = TRIES_ASKED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         spawn(async move {
-            if let Err(why) = blocking(move || write_tries(&target, &results)).await {
+            if let Err(why) = blocking(move || write_tries(&target, &results, asked)).await {
                 ui.toast("error", why);
             }
         });
@@ -1474,7 +1937,7 @@ pub fn EditCanvas(plan: ReadSignal<EditPlan>, edit: EditState, target: Target) -
                         return;
                     }
                     if let Ok(report) = serde_json::from_str::<Report>(&value) {
-                        selection.set(Selection { pixels: report.pixels, box_: report.bounds, undo: report.undo, redo: report.redo });
+                        selection.set(Selection { pixels: report.pixels, box_: report.bounds, undo: report.undo, redo: report.redo, panel: report.panel });
                     }
                 },
             }
@@ -1522,6 +1985,7 @@ pub fn EditOptions(edit: EditState) -> Element {
     };
     rsx! {
         div { class: "comic-edit-options",
+            span { class: "comic-edit-mode-label comic-edit-opt-select", "Mode" }
             div { class: "comic-edit-modes comic-edit-opt-select", role: "group", aria_label: "Selection mode",
                 for (mode, name, how, fill) in modes {
                     button { key: "{mode}", r#type: "button", class: "control-btn", "data-edit-mode": mode,
@@ -1555,7 +2019,7 @@ pub fn EditOptions(edit: EditState) -> Element {
                 input { id: "editColour", class: "comic-edit-colour", r#type: "color", value: "#1a1a1a" }
             }
             label { class: "comic-edit-check comic-edit-opt-paint",
-                title: "Live: each time you let go of a paint stroke, Krea 2 draws the area round it again from the Fix prompt (or as plain comic art with none). The answer waits on the page; Enter keeps it, and the next stroke's answer replaces it.",
+                title: "Live: each time you let go of a paint stroke, the redraw model picked in the Model list draws the area round it again from the Fix prompt (or as plain comic art with none). The answer waits on the page; Enter keeps it, and the next stroke's answer replaces it.",
                 input { id: "editLive", r#type: "checkbox" }
                 "Live"
             }
@@ -1569,12 +2033,7 @@ pub fn EditOptions(edit: EditState) -> Element {
                 "Smooth edges"
             }
             span { class: "comic-edit-spacer" }
-            button { r#type: "button", class: "control-btn comic-icon-btn", "data-edit-cmd": "undo",
-                title: "Undo the last selection, paint or mask change", aria_label: "Undo in Edit", disabled: s.undo == 0,
-                Icon { name: "rotate-ccw" } }
-            button { r#type: "button", class: "control-btn comic-icon-btn", "data-edit-cmd": "redo",
-                title: "Redo", aria_label: "Redo in Edit", disabled: s.redo == 0,
-                Icon { name: "rotate-cw" } }
+            // Undo and redo are on the tab row, where every tab has them.
             details { class: "comic-edit-menu",
                 summary { class: "control-btn", "Select" }
                 div { class: "comic-edit-menu-list", role: "menu",
@@ -1591,7 +2050,7 @@ pub fn EditOptions(edit: EditState) -> Element {
                     for sel in saved {
                         div { key: "{sel.id}", class: "comic-edit-saved", role: "menuitem",
                             button { r#type: "button", title: "Put this selection back (the mode says how it combines)",
-                                onclick: { let id = sel.id.clone(); move |_| { let id = id.clone(); spawn(async move { load_selection(edit, &id, None).await }); document::eval("document.querySelector('.comic-edit-menu')?.removeAttribute('open')"); } },
+                                onclick: { let id = sel.id.clone(); move |_| { let id = id.clone(); reselect(edit, id, None); document::eval("document.querySelector('.comic-edit-menu')?.removeAttribute('open')"); } },
                                 "{sel.name}" }
                             button { r#type: "button", class: "comic-icon-btn", title: "Forget this selection", aria_label: "Forget {sel.name}",
                                 onclick: { let id = sel.id.clone(); move |_| forget_selection(edit, &id) },
@@ -1621,12 +2080,17 @@ fn add_workflow(ui: Ui, mut edit: EditState) {
     // "Add…" is an action, not a choice: show the current choice again.
     document::eval(r#"const s = document.getElementById("editModel"); const o = [...s.options].find(o => o.defaultSelected); if (o) s.value = o.value;"#);
     spawn(async move {
-        let got = blocking(move || crate::generate::get_json(&address, "/history?max_items=1")).await;
+        let a = address.clone();
+        let got = blocking(move || crate::generate::get_json(&a, "/history?max_items=1")).await;
         let nodes = match got.map(|h| comfy::workflow_from_history(&h)) {
             Ok(Some(n)) => n,
             Ok(None) => return edit.status.set(Some(("ComfyUI has no finished run yet. Run your edit workflow once in ComfyUI, then add it.".into(), true))),
             Err(e) => return edit.status.set(Some((e, true))),
         };
+        // A workflow with paid partner nodes costs money each run: refused.
+        if let Err(why) = crate::generate::refuse_paid_nodes(address, nodes.clone()).await {
+            return edit.status.set(Some((why, true)));
+        }
         let id = format!("{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis()));
         let wf = comfy::EditWorkflow { id: id.clone(), name: comfy::edit_workflow_name(&nodes), nodes };
         let why = wf.problem().or(wf.prompt_target().is_none().then_some("It has no text input for the prompt."));
@@ -1725,13 +2189,19 @@ pub fn EditFix(edit: EditState) -> Element {
         groups
     };
     let regions = (edit.selections)();
-    let extras = [krea && guide() != Guide::Off, !krea && reference().is_some()].iter().filter(|on| **on).count();
+    // The Panel tool picked a panel with shot text: offer its words.
+    let panel_words = (edit.selection)().panel
+        .and_then(|i| Some((i, edit.shots.read().get(i)?.clone())))
+        .filter(|(_, w)| !w.is_empty() && *w != prompt());
+    // Guide works only with a family it was made for (Krea 2).
+    let guides = krea && crate::edit_models::family_of(&file()).is_some_and(|f| f.guide);
+    let extras = [guides && guide() != Guide::Off, !krea && reference().is_some()].iter().filter(|on| **on).count();
     rsx! {
         div { class: "comic-edit-fix", role: "group", aria_label: "Fix",
             div { class: "comic-edit-fix-head",
                 span { class: "comic-edit-group", "Fix" }
                 select { id: "editModel", class: "comic-input", aria_label: "Model",
-                    title: "Redraw models draw only inside the selection; Fix, Detail, Live and Extend use the one picked here. Ideogram 4.6 and FIBO 2 Edit follow an instruction instead: they redraw the square round the selection and keep what changed, and can follow a reference picture. FIBO 2 Edit is several times quicker. Remove uses the one picked last.",
+                    title: "Who makes the change. Redraw models draw only inside the selection; Fix, Detail, Live and Extend use the one picked. Instruction models (Ideogram 4.6, FIBO 2 Edit) follow what you write and can use a reference picture; Remove uses the one picked last.",
                     onchange: move |e| {
                         let v = e.value();
                         let data = ui.data.peek().clone();
@@ -1827,6 +2297,11 @@ pub fn EditFix(edit: EditState) -> Element {
                 oninput: move |e| prompt.set(e.value()),
                 onkeydown: move |e| if e.key() == Key::Enter && !e.modifiers().shift() && selected && !busy { e.prevent_default(); run_fix(ui, edit) },
             }
+            if let Some((i, words)) = panel_words {
+                button { id: "editPanelWords", r#type: "button", class: "control-btn comic-edit-panel-words",
+                    title: "Put panel {i + 1}'s shot text from the page in the box: Fix then draws the panel again from it",
+                    onclick: move |_| prompt.set(words.clone()), "Use panel {i + 1}'s words" }
+            }
             if redraws {
                 label { class: "comic-edit-strength", title: "100% draws the selection anew. Lower keeps more of what is there (Refine).",
                     "Strength"
@@ -1837,8 +2312,10 @@ pub fn EditFix(edit: EditState) -> Element {
             }
             div { class: "comic-edit-fix-run",
                 if busy {
-                    button { id: "editCancelBtn", r#type: "button", class: "control-btn", disabled: (edit.cancel)(),
-                        title: "Stop this run; answers already made stay", onclick: move |_| cancel_fix(ui, edit), "Cancel" }
+                    // Make take only saves the page: nothing to cancel.
+                    button { id: "editCancelBtn", r#type: "button", class: "control-btn", disabled: (edit.cancel)() || (edit.taking)(),
+                        title: if (edit.taking)() { "Saving the new take…" } else { "Stop this run; answers already made stay" },
+                        onclick: move |_| cancel_fix(edit), "Cancel" }
                 } else {
                     button {
                         id: "editFixBtn", r#type: "button", class: "control-btn primary",
@@ -1850,7 +2327,7 @@ pub fn EditFix(edit: EditState) -> Element {
                     button {
                         id: "editDetailBtn", r#type: "button", class: "control-btn",
                         disabled: !selected,
-                        title: "Draw the selected part again at four times the size, for finer lines and sharper eyes; the drawing stays the same. Uses Krea 2 at 25%; the prompt is optional (say what it is, like \"a woman's face\").",
+                        title: "Draw the selected part again at four times the size, for finer lines and sharper eyes; the drawing stays the same. Uses the redraw model picked in the Model list, at 25%; the prompt is optional (say what it is, like \"a woman's face\").",
                         onclick: move |_| run_detail(ui, edit),
                         "Detail"
                     }
@@ -1864,7 +2341,7 @@ pub fn EditFix(edit: EditState) -> Element {
                     button {
                         id: "editExtendBtn", r#type: "button", class: "control-btn",
                         disabled: !selected,
-                        title: "Show more of the scene: what is in the selection's box is made smaller and Krea 2 draws the room round it. Select a panel with the Panel tool (F) to do it inside its frame; Ctrl+A for a one-picture page. Which sides and how much are under the gear; the prompt is optional (naming the place helps).",
+                        title: "Show more of the scene: what is in the selection's box is made smaller and the redraw model picked in the Model list draws the room round it. Select a panel with the Panel tool (F) to do it inside its frame; Ctrl+A for a one-picture page. Which sides and how much are under the gear; the prompt is optional (naming the place helps).",
                         onclick: move |_| run_extend(ui, edit),
                         "Extend"
                     }
@@ -1879,7 +2356,7 @@ pub fn EditFix(edit: EditState) -> Element {
                     }
                 }
                 details { class: "comic-edit-menu comic-edit-more",
-                    summary { class: "control-btn comic-icon-btn", title: if krea { "Guide" } else { "Reference picture" },
+                    summary { class: "control-btn comic-icon-btn", title: if guides { "Extend and Guide" } else if krea { "Extend" } else { "Extend and Reference picture" },
                         aria_label: "More settings", Icon { name: "settings" }
                         if extras > 0 { span { class: "comic-edit-more-on" } } }
                     div { class: "comic-edit-menu-list",
@@ -1902,7 +2379,7 @@ pub fn EditFix(edit: EditState) -> Element {
                                 "%"
                             }
                         }
-                        if krea {
+                        if guides {
                             label { title: "Keep the shape of what is there while it is redrawn: Depth keeps shapes and distances, Lines keeps outlines. Needs PromptWaffle's ComfyUI nodes and a Krea 2 control file.",
                                 "Guide"
                                 select { id: "editGuide", class: "comic-input",
@@ -1919,7 +2396,7 @@ pub fn EditFix(edit: EditState) -> Element {
                                     oninput: move |e| if let Ok(v) = e.value().parse::<f64>() { guide_strength.set(v.clamp(10.0, 150.0)) } }
                                 "%"
                             }
-                        } else {
+                        } else if !krea {
                             div { class: "comic-edit-reference", role: "group", aria_label: "Reference picture",
                                 title: "A picture the instruction model is shown beside the page, so what it draws looks like it: a character's sheet, a file, or a selected part of the page.",
                                 span { class: "comic-edit-reference-label", "Reference" }
@@ -1951,7 +2428,7 @@ pub fn EditFix(edit: EditState) -> Element {
                 for (i, sel) in regions.iter().cloned().enumerate() {
                     div { key: "{sel.id}", class: "comic-edit-region",
                         button { r#type: "button", class: "control-btn", title: "{sel.name}: select this area again", aria_label: "Select {sel.name} again",
-                            onclick: { let id = sel.id.clone(); move |_| { let id = id.clone(); spawn(async move { load_selection(edit, &id, Some("replace")).await }); } },
+                            onclick: { let id = sel.id.clone(); move |_| { let id = id.clone(); reselect(edit, id, Some("replace")); } },
                             "{i + 1}" }
                         input { class: "comic-input", value: "{sel.prompt}", placeholder: "What this area should become",
                             aria_label: "Words for {sel.name}",
@@ -1994,16 +2471,18 @@ fn EditTry(edit: EditState) -> Element {
     for r in results.iter().rev().filter(|r| r.run != run) {
         match runs.iter_mut().find(|(id, _, _)| *id == r.run) {
             Some(found) => found.2 += 1,
-            None => runs.push((r.run, if !r.prompt.is_empty() { r.prompt.clone() } else if r.remove { "Remove".into() } else if r.live { "Live".into() } else if r.extend.is_some() { "Extend".into() } else { "Detail".into() }, 1)),
+            None => runs.push((r.run, if r.prompt.is_empty() { r.kind().label().to_string() } else { r.prompt.clone() }, 1)),
         }
     }
     let busy = (edit.busy)();
-    let label = if !first.prompt.is_empty() { first.prompt.clone() } else if first.remove { "Remove".to_string() } else if first.live { "Live".to_string() } else if first.extend.is_some() { "Extend".to_string() } else { "Detail".to_string() };
+    let kind = first.kind();
+    let label = if first.prompt.is_empty() { kind.label().to_string() } else { first.prompt.clone() };
+    let head = if kind == Kind::Fix { "Try" } else { kind.label() };
     rsx! {
-        div { class: if first.detail { "comic-edit-try detail" } else if first.remove { "comic-edit-try remove" } else if first.extend.is_some() { "comic-edit-try extend" } else { "comic-edit-try" }, role: "group", aria_label: "Try: {label}",
+        div { class: match kind { Kind::Detail => "comic-edit-try detail", Kind::Remove => "comic-edit-try remove", Kind::Extend(_) => "comic-edit-try extend", _ => "comic-edit-try" }, role: "group", aria_label: "Try: {label}",
             div { class: "comic-edit-try-head",
                 span { class: "comic-edit-try-chip" }
-                b { if first.detail { "Detail" } else if first.remove { "Remove" } else if first.live { "Live" } else if first.extend.is_some() { "Extend" } else { "Try" } }
+                b { "{head}" }
                 span { class: "comic-edit-layer-name", title: "{label}", "{label}" }
                 span { class: "comic-edit-try-count", if let Some(i) = at { "{i + 1}/{answers.len()}" } else { "{answers.len()}" } }
             }
@@ -2018,14 +2497,26 @@ fn EditTry(edit: EditState) -> Element {
             div { class: "comic-edit-try-run",
                 button { id: "editTryKeep", r#type: "button", class: "control-btn primary", disabled: at.is_none(),
                     title: "Make the answer on the page a layer (Enter)",
-                    onclick: move |_| if let Some(r) = chosen.and_then(|n| edit.results.peek().iter().find(|r| r.number == n).cloned()) { keep(edit, r) },
+                    onclick: move |_| if let Some(r) = chosen.and_then(|n| edit.results.peek().iter().find(|r| r.number == n).cloned()) { keep(edit, r); },
                     if let Some(i) = at { "Keep {i + 1}" } else { "Keep" } }
                 button { id: "editTryAgain", r#type: "button", class: "control-btn", disabled: busy || (edit.selection)().pixels == 0,
-                    title: "More answers to the same prompt, on the selection as it is now",
+                    title: "More answers to the same prompt, on the selection as it is now. The Model list switches to the model this Try was made with.",
                     onclick: {
-                        let (prompt, detail, remove, live, extend, file) = (first.prompt.clone(), first.detail, first.remove, first.live.then_some(first.place), first.extend, first.file.clone());
+                        let (prompt, file, workflow) = (first.prompt.clone(), first.file.clone(), first.workflow.clone());
                         let made_by = first.model;
-                        move |_| { let mut edit = edit; edit.prompt.set(prompt.clone()); if made_by != Model::Krea { edit.instruct.set(made_by) } if let Some(f) = file.clone() { edit.file.set(f) } if detail { run_detail(ui, edit) } else if remove { run_remove(ui, edit) } else if let Some(place) = live { run_live(ui, edit, place) } else if let Some(x) = extend { edit.extend.set(x); run_extend(ui, edit) } else { run_fix(ui, edit) } }
+                        move |_| {
+                            let mut edit = edit;
+                            // Again switches the Model list to the Try's model, and leaves it there.
+                            if let Err(why) = pick_model(edit, kind, made_by, file.clone(), workflow.clone()) {
+                                return edit.status.set(Some((why, true)));
+                            }
+                            edit.prompt.set(prompt.clone());
+                            match kind {
+                                Kind::Live(place) => run_live(ui, edit, place),
+                                Kind::Extend(x) => { edit.extend.set(x); start_fix(ui, edit, kind) }
+                                _ => start_fix(ui, edit, kind),
+                            }
+                        }
                     },
                     "Again" }
                 button { id: "editTryDrop", r#type: "button", class: "control-btn comic-icon-btn", title: "Throw these answers away", aria_label: "Throw this Try away",
@@ -2106,11 +2597,13 @@ fn make_take(ui: Ui, mut edit: EditState) {
         return;
     }
     edit.busy.set(true);
-    spawn(async move {
-        let mut flatten = document::eval(r#"dioxus.send(document.getElementById("comicEditLayer").editFlatten());"#);
+    edit.taking.set(true);
+    spawn_run(edit, async move {
+        // Always answers, also when Edit was left meanwhile, so busy is cleared.
+        let mut flatten = document::eval(r#"let p = null; try { p = document.getElementById("comicEditLayer").editFlatten(); } catch (e) {} dioxus.send(p);"#);
         let saved = async {
-            let picture: String = flatten.recv().await.map_err(|e| e.to_string())?;
-            let bytes = from_data_url(&picture).ok_or("The canvas gave no picture.")?;
+            let picture = flatten.recv::<Option<String>>().await.ok().flatten().unwrap_or_default();
+            let bytes = from_data_url(&picture).ok_or("The page could not be read from the screen. Try again.")?;
             let source = pw_core::comic::renders(&target.data, &target.page).into_iter().find(|r| r.id == target.render)
                 .ok_or("The take being edited is gone.")?;
             pw_core::comic::save_render_with_workflow(
@@ -2118,7 +2611,12 @@ fn make_take(ui: Ui, mut edit: EditState) {
                 source.art_pass().cloned(), Some("Edit tab".into()), &bytes,
             ).map_err(|e| format!("Could not save the new take: {e}"))
         }.await;
+        edit.taking.set(false);
+        edit.cancel.set(false);
         edit.busy.set(false);
+        // A Live stroke made while the take was saved is dropped: the new
+        // take opens now, and a failure's message should stay readable.
+        edit.live_next.set(None);
         match saved {
             Ok(render) => {
                 edit.status.set(Some(("Saved as a new take, now open. Its layers stay with the take they were made on.".into(), false)));
@@ -2133,18 +2631,21 @@ fn make_take(ui: Ui, mut edit: EditState) {
 /// What kind of layer it is, for its colour chip: a kept Fix, a kept Detail,
 /// paint, marks, or something else (a copy keeps its original's name and kind).
 fn layer_kind(layer: &EditLayer) -> (&'static str, &'static str) {
-    match &layer.recipe {
-        Some(r) if r.detail => ("detail", "Detail"),
-        Some(r) if r.remove => ("remove", "Remove"),
-        Some(r) if r.extend.is_some() => ("extend", "Extend"),
-        Some(_) => ("fix", "Fix"),
-        None if layer.name.starts_with("Detail") => ("detail", "Detail"),
-        None if layer.name.starts_with("Remove") => ("remove", "Remove"),
-        None if layer.name.starts_with("Extend") => ("extend", "Extend"),
-        None if layer.name.starts_with("Fix") => ("fix", "Fix"),
-        None if layer.name.starts_with("Paint") => ("paint", "Paint"),
-        None if layer.name.to_lowercase().contains("mark") => ("marks", "Marks"),
-        None => ("other", "Layer"),
+    let made = |kind: Kind| match kind {
+        Kind::Detail => ("detail", "Detail"),
+        Kind::Remove => ("remove", "Remove"),
+        Kind::Extend(_) => ("extend", "Extend"),
+        // Live is drawn like a Fix: its chip has the Fix colour.
+        kind => ("fix", kind.label()),
+    };
+    let named = [Kind::Detail, Kind::Remove, Kind::Extend(Extend::default()), Kind::Live([0.0; 4]), Kind::Fix].into_iter()
+        .find(|k| layer.name.starts_with(k.label()));
+    match (&layer.recipe, named) {
+        (Some(r), _) => made(Kind::of(r.detail, r.remove, r.live, r.extend)),
+        (None, Some(kind)) => made(kind),
+        _ if layer.name.starts_with("Paint") => ("paint", "Paint"),
+        _ if layer.name.to_lowercase().contains("mark") => ("marks", "Marks"),
+        _ => ("other", "Layer"),
     }
 }
 
@@ -2162,7 +2663,16 @@ pub fn EditLayers(edit: EditState) -> Element {
     let renaming_now = renaming();
     rsx! {
         div { class: "comic-edit-layers", aria_label: "Layers",
-            span { class: "comic-edit-group", "Layers" }
+            // The two actions are buttons in the heading, always in sight
+            // and never squeezed by a long list.
+            div { class: "comic-edit-layers-head",
+                span { class: "comic-edit-group", "Layers" }
+                button { id: "editNewPaintBtn", r#type: "button", class: "control-btn", title: "A new empty layer on top, to paint on",
+                    onclick: move |_| new_paint_layer(edit), Icon { name: "plus" } span { "Paint layer" } }
+                button { id: "editMakeTakeBtn", r#type: "button", class: "control-btn", disabled: !can_take,
+                    title: "Save the page as you see it as a new take",
+                    onclick: move |_| make_take(ui, edit), "Make take" }
+            }
             EditTry { edit }
             if count == 0 {
                 p { class: "comic-hint", "Results you keep come here." }
@@ -2264,16 +2774,17 @@ pub fn EditLayers(edit: EditState) -> Element {
                             onclick: move |e: MouseEvent| { e.stop_propagation(); change_layers(edit, |l| l.swap(index, index - 1)) }, Icon { name: "chevron-down" } }
                         button { r#type: "button", title: "Delete this layer", aria_label: "Delete layer", disabled: layer.locked,
                             onclick: {
-                                let id = layer.id.clone();
+                                let (id, name) = (layer.id.clone(), layer.name.clone());
                                 move |e: MouseEvent| {
                                     e.stop_propagation();
-                                    if let Some(target) = edit.target.peek().as_ref() {
-                                        for file in [format!("{id}.png"), format!("{id}-mask.png"), format!("{id}-sel.png"), format!("{id}-ref.png")] {
-                                            let _ = std::fs::remove_file(target.folder().join(file));
-                                        }
-                                    }
-                                    if edit.active.peek().as_ref().is_some_and(|(a, _)| *a == id) { set_active(edit, None); }
-                                    change_layers(edit, |l| { l.remove(index); });
+                                    let mut ui = ui;
+                                    let id = id.clone();
+                                    ui.modal.set(Modal::Confirm {
+                                        title: "Delete layer".into(),
+                                        message: format!("Delete the layer \"{name}\"? Its picture, its mask and how it was made are deleted for good; this cannot be undone."),
+                                        confirm: "Delete layer".into(),
+                                        action: Pending::DeleteComicPage(EventHandler::new(move |_| delete_layer(edit, &id))),
+                                    });
                                 }
                             },
                             Icon { name: "trash-2" } }
@@ -2291,17 +2802,65 @@ pub fn EditLayers(edit: EditState) -> Element {
                     button { r#type: "button", class: "control-btn", "data-edit-cmd": "show_sel", title: "Show the selected part of this layer again", "Show selected" }
                 }
             }
-            button { id: "editNewPaintBtn", r#type: "button", class: "control-btn", title: "A new empty layer on top, to paint on",
-                onclick: move |_| new_paint_layer(edit), "New paint layer" }
-            button { id: "editMakeTakeBtn", r#type: "button", class: "control-btn", disabled: !can_take,
-                title: "Save the page as you see it as a new take",
-                onclick: move |_| make_take(ui, edit), "Make take" }
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_damaged_list_is_not_written_over() {
+        let folder = std::env::temp_dir().join(format!("pw-edit-list-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let path = folder.join("selections.json");
+        let one = vec![super::SavedSelection { id: "sel-0001".into(), name: "Selection 1".into(), prompt: String::new() }];
+        super::write_list(&path, &one, "kept selections").unwrap();
+        assert!(std::fs::read_to_string(&path).unwrap().contains("sel-0001"));
+        assert!(!path.with_extension("json.tmp").exists());
+        std::fs::write(&path, "[{\"id\": \"sel-0001\", \"na").unwrap();
+        assert!(super::write_list::<super::SavedSelection>(&path, &[], "kept selections").is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[{\"id\": \"sel-0001\", \"na");
+        assert!(super::read_list::<super::SavedSelection>(&path).err().unwrap().contains("selections.json"));
+        // Cut off inside "é": not text at all, but still a damaged list, not a missing one.
+        std::fs::write(&path, b"[{\"id\": \"sel-0001\", \"name\": \"Caf\xC3").unwrap();
+        assert!(super::write_list::<super::SavedSelection>(&path, &[], "kept selections").is_err());
+        // An empty file held nothing: it may be written over.
+        std::fs::write(&path, b"").unwrap();
+        assert!(super::read_list::<super::SavedSelection>(&path).unwrap().is_empty());
+        super::write_list(&path, &one, "kept selections").unwrap();
+        assert_eq!(super::read_list::<super::SavedSelection>(&path).unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn an_old_recipe_keeps_its_workflow_apart_from_the_file() {
+        let mut r: super::Recipe = serde_json::from_str(r#"{"prompt": "a duck", "model": "mine", "strength": 100.0, "file": "18c0ffee"}"#).unwrap();
+        super::workflow_apart(r.model, &mut r.file, &mut r.workflow);
+        assert_eq!((r.file, r.workflow.as_deref()), (None, Some("18c0ffee")));
+        let mut k: super::Recipe = serde_json::from_str(r#"{"prompt": "a duck", "model": "krea", "strength": 100.0, "file": "krea2.safetensors"}"#).unwrap();
+        super::workflow_apart(k.model, &mut k.file, &mut k.workflow);
+        assert_eq!((k.file.as_deref(), k.workflow), (Some("krea2.safetensors"), None));
+    }
+
+    #[test]
+    fn an_older_save_of_the_tries_does_not_undo_a_newer_one() {
+        let data = std::env::temp_dir().join(format!("pw-edit-tries-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let target = super::Target { data: data.clone(), page: "p".into(), render: "r".into() };
+        let answer = |number: usize| super::FixResult {
+            number, run: 1, place: [0.0; 4], prompt: "a duck".into(), seed: 1, src: super::data_url(b"x"), sel: super::data_url(b"s"),
+            model: super::Model::Krea, strength: 100.0, guide: super::Guide::Off, guide_strength: 100.0, reference: None,
+            detail: false, remove: false, live: false, extend: None, file: None, workflow: None, thumb: super::data_url(b"t"),
+        };
+        super::write_tries(&target, &[answer(1), answer(2)], 20).unwrap();
+        // Asked for earlier, finished later: it must not drop answer 2.
+        super::write_tries(&target, &[answer(1)], 10).unwrap();
+        let tries = target.folder().join("tries");
+        assert!(tries.join("2.png").is_file());
+        assert_eq!(super::read_tries(&target).unwrap().len(), 2);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
     #[test]
     fn detail_prefers_a_4x_upscaler() {
         let names = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();

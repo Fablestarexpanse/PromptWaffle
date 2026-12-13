@@ -128,7 +128,7 @@ pub fn load_categories(data: &Path) -> std::io::Result<Vec<Category>> {
             let dir = root.join(folder);
             std::fs::create_dir_all(&dir)?;
             for (name, text) in files {
-                std::fs::write(dir.join(name), text)?;
+                crate::store::Store::write_file(&dir.join(name), text.as_bytes())?;
             }
         }
     }
@@ -255,6 +255,12 @@ pub fn parse_text_profile(text: &str, file: &str) -> Option<Profile> {
 /// loadProfiles: `profiles/*.json` and `*.txt` in directory order. A file
 /// that does not parse is skipped (Electron would stop loading the studio).
 pub fn load_profiles(data: &Path) -> Vec<Profile> {
+    load_profiles_reporting(data, &mut Vec::new())
+}
+
+/// `load_profiles`, with the names of the files it skipped added to
+/// `skipped`, for Wildcard Studio to tell the user.
+pub fn load_profiles_reporting(data: &Path, skipped: &mut Vec<String>) -> Vec<Profile> {
     let Ok(dir) = std::fs::read_dir(data.join("profiles")) else {
         return Vec::new();
     };
@@ -264,21 +270,23 @@ pub fn load_profiles(data: &Path) -> Vec<Profile> {
         if !f.file_type().is_ok_and(|t| t.is_file()) {
             continue;
         }
+        if !(name.ends_with(".json") || name.ends_with(".txt")) {
+            continue;
+        }
         let Ok(text) = std::fs::read_to_string(f.path()) else {
+            skipped.push(name);
             continue;
         };
         let profile = if name.ends_with(".json") {
             serde_json::from_str::<Value>(&text)
                 .ok()
                 .and_then(|v| Profile::from_json(&v))
-        } else if name.ends_with(".txt") {
-            parse_text_profile(&text, &name)
         } else {
-            continue;
+            parse_text_profile(&text, &name)
         };
         match profile {
             Some(p) => out.push(p),
-            None => eprintln!("profiles/{name}: not a profile, skipped"),
+            None => skipped.push(name),
         }
     }
     out
@@ -380,7 +388,10 @@ pub fn check_profile(name: &str, positive: &str) -> Result<(), &'static str> {
 }
 
 /// createNewProfile: `profiles/<name>.json` (lower case, other characters
-/// `_`, replacing a file of that name) with id `profile_<ms>`.
+/// `_`) with id `profile_<ms>`. Refuses a name another profile has, in any
+/// case (Electron replaced the file, so "Portrait" wrote over the bundled
+/// portrait.json); two names that give one file name ("A b", "a_b") get
+/// `_2`, `_3`, and a name with no a-z or 0-9 is saved as `profile.json`.
 pub fn create_profile(
     data: &Path,
     name: &str,
@@ -388,6 +399,12 @@ pub fn create_profile(
     positive: &str,
 ) -> std::io::Result<Profile> {
     let (name, description) = (js_trim(name), js_trim(description));
+    if load_profiles(data).iter().any(|p| p.name.to_lowercase() == name.to_lowercase()) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            format!("A profile named \"{name}\" already exists. Choose another name"),
+        ));
+    }
     let profile = Profile {
         id: format!("profile_{}", crate::store::now_ms()),
         name: name.to_string(),
@@ -411,10 +428,17 @@ pub fn create_profile(
         "positive": profile.positive,
         "negative": profile.negative,
     });
-    let file = data
-        .join("profiles")
-        .join(format!("{}.json", file_safe(name, true)));
-    crate::store::Store::write_json(&file, &json)?;
+    let stem = file_safe(name, true);
+    let stem = if stem.trim_matches('_').is_empty() { "profile".to_string() } else { stem };
+    let dir = data.join("profiles");
+    let taken = |stem: &str| ["json", "txt"].iter().any(|x| dir.join(format!("{stem}.{x}")).exists());
+    let mut free = stem.clone();
+    let mut n = 2;
+    while taken(&free) {
+        free = format!("{stem}_{n}");
+        n += 1;
+    }
+    crate::store::Store::write_json(&dir.join(format!("{free}.json")), &json)?;
     Ok(profile)
 }
 

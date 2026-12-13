@@ -1,6 +1,6 @@
 //! Backup ZIPs (electron/ipc/backup.js): export the data folder's
-//! `snippets`, `boards`, `profiles` and `wildcards` with an
-//! `export_manifest.json`, import one over the data folder (after copying
+//! `snippets`, `boards`, `profiles`, `wildcards`, `comics`, `comfyui` and
+//! `assistant` with an `export_manifest.json`, import one over the data folder (after copying
 //! the current folders to `backup_before_import_<ms>`), and verify one.
 
 use serde_json::{json, Map, Value};
@@ -9,8 +9,9 @@ use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use zip::write::SimpleFileOptions;
 
-/// The folders a backup holds: Electron's four in its order, then comics.
-pub const FOLDERS: [&str; 5] = ["snippets", "boards", "profiles", "wildcards", "comics"];
+/// The folders a backup holds: Electron's four in its order, then comics,
+/// then the Generate panel's and the Assistant's settings and workflows.
+pub const FOLDERS: [&str; 7] = ["snippets", "boards", "profiles", "wildcards", "comics", "comfyui", "assistant"];
 
 /// `PromptWaffle_Backup_<yyyymmdd>.zip`, the UTC date of `ms`.
 pub fn file_name(ms: i64) -> String {
@@ -190,7 +191,7 @@ pub fn import(data: &Path, zip_file: &Path, ms: i64) -> io::Result<Imported> {
         }
         let mut bytes = Vec::new();
         entry.read_to_end(&mut bytes)?;
-        fs::write(&to, bytes)?;
+        crate::store::Store::write_file(&to, &bytes)?;
         files += 1;
     }
     Ok(Imported {
@@ -198,6 +199,30 @@ pub fn import(data: &Path, zip_file: &Path, ms: i64) -> io::Result<Imported> {
         files,
         skipped,
     })
+}
+
+/// How many `backup_before_import_<ms>` safety copies an import keeps.
+pub const SAFETY_COPIES: usize = 3;
+
+/// Delete all but the newest `keep` `backup_before_import_<ms>` folders in
+/// `data` (each import makes one; they were never removed). Returns how
+/// many were deleted.
+pub fn prune_safety_copies(data: &Path, keep: usize) -> io::Result<usize> {
+    let mut copies: Vec<(i64, PathBuf)> = fs::read_dir(data)?
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|e| {
+            let ms = e.file_name().to_str()?.strip_prefix("backup_before_import_")?.parse().ok()?;
+            Some((ms, e.path()))
+        })
+        .collect();
+    copies.sort_by(|a, b| b.0.cmp(&a.0));
+    let mut removed = 0;
+    for (_, dir) in copies.into_iter().skip(keep) {
+        fs::remove_dir_all(dir)?;
+        removed += 1;
+    }
+    Ok(removed)
 }
 
 /// verify-backup's answer.

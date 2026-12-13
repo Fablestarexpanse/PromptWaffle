@@ -1,12 +1,10 @@
-//! Comic project discovery and ordered comic-book archives.
+//! Comic project discovery: the comics in a library, and which one is open.
 
 use crate::{comic, store::Store};
 use std::{
-    fs::{self, File},
-    io,
+    fs, io,
     path::{Path, PathBuf},
 };
-use zip::{ZipWriter, write::SimpleFileOptions};
 
 pub const DEFAULT: &str = "default";
 
@@ -86,7 +84,7 @@ pub fn create_with_pages(
 
 /// The title trimmed, or why it cannot be used: empty, too long, or taken
 /// by a comic other than `own`.
-fn free_title<'a>(library: &Path, title: &'a str, own: Option<&str>) -> io::Result<&'a str> {
+pub(crate) fn free_title<'a>(library: &Path, title: &'a str, own: Option<&str>) -> io::Result<&'a str> {
     let title = title.trim();
     if title.is_empty() || title.chars().count() > 120 || title.contains(['\r', '\n']) {
         return Err(io::Error::new(
@@ -151,79 +149,4 @@ pub fn set_active(library: &Path, id: &str) -> io::Result<()> {
     }
     fs::create_dir_all(library.join("comics"))?;
     Store::write_json(&library.join("comics/active.json"), &serde_json::json!(id))
-}
-
-/// Publish every page in reading order, refusing incomplete issues.
-pub fn export(data: &Path, destination: &Path) -> io::Result<usize> {
-    export_pages(data, destination, false)
-}
-
-pub fn export_approved(data: &Path, destination: &Path) -> io::Result<usize> {
-    export_pages(data, destination, true)
-}
-
-fn export_pages(data: &Path, destination: &Path, approved_only: bool) -> io::Result<usize> {
-    let files = comic::pages(data)
-        .into_iter()
-        .map(|page| {
-            let history = comic::renders(data, page.id());
-            let preferred = if approved_only {
-                Some(page.approved_render().ok_or_else(|| {
-                    io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        format!("{} needs approval", page.name),
-                    )
-                })?)
-            } else {
-                page.preferred_render.as_deref()
-            };
-            let chosen = if let Some(id) = preferred {
-                history.iter().find(|render| render.id == id)
-            } else {
-                history.first()
-            };
-            chosen
-                .and_then(|render| comic::render_image(data, page.id(), &render.id))
-                .map(|(path, _)| path)
-                .ok_or_else(|| {
-                    io::Error::new(
-                        io::ErrorKind::NotFound,
-                        format!("{} has no available render to export", page.name),
-                    )
-                })
-        })
-        .collect::<io::Result<Vec<_>>>()?;
-    if files.is_empty() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "This comic has no saved pages",
-        ));
-    }
-    // The save dialog has already asked before replacing a file. Written
-    // beside the destination and renamed, so a failed export leaves the old
-    // archive as it was.
-    let mut name = destination.file_name().unwrap_or_default().to_owned();
-    name.push(".part");
-    let part = destination.with_file_name(name);
-    let result = (|| {
-        let mut zip = ZipWriter::new(File::create(&part)?);
-        for (index, path) in files.iter().enumerate() {
-            let extension = path
-                .extension()
-                .and_then(|ext| ext.to_str())
-                .unwrap_or("png");
-            zip.start_file(
-                format!("{:04}.{extension}", index + 1),
-                SimpleFileOptions::default(),
-            )?;
-            io::copy(&mut File::open(path)?, &mut zip)?;
-        }
-        zip.finish()?.sync_all()?;
-        fs::rename(&part, destination)?;
-        Ok(files.len())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&part);
-    }
-    result
 }

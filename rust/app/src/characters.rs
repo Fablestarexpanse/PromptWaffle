@@ -106,13 +106,13 @@ const INPUTS: [(&str, &str, &str, usize); 10] = [
     (
         "Age",
         "characterAge",
-        "e.g., young adult, middle-aged, elderly…",
+        "e.g., young adult, elderly…",
         2,
     ),
     (
         "Hair",
         "characterHair",
-        "e.g., long blonde hair, short black hair…",
+        "e.g., long blonde hair…",
         3,
     ),
     (
@@ -130,13 +130,13 @@ const INPUTS: [(&str, &str, &str, usize); 10] = [
     (
         "Style or theme",
         "characterStyle",
-        "e.g., cyberpunk, medieval, modern…",
+        "e.g., cyberpunk, medieval…",
         6,
     ),
     (
         "Personality",
         "characterPersonality",
-        "e.g., confident, mysterious, cheerful…",
+        "e.g., confident, cheerful…",
         7,
     ),
     (
@@ -148,7 +148,7 @@ const INPUTS: [(&str, &str, &str, usize); 10] = [
     (
         "Tags",
         "characterTags",
-        "e.g., warrior, mage, engineer (comma separated)",
+        "e.g., warrior, mage",
         9,
     ),
 ];
@@ -157,7 +157,11 @@ const INPUTS: [(&str, &str, &str, usize); 10] = [
 /// name field focused. (Electron reads the library once at startup.)
 pub fn open(mut ui: Ui) {
     let data = ui.data.peek().clone();
-    let characters = ch::load(&data);
+    let mut skipped = Vec::new();
+    let characters = ch::load_reporting(&data, &mut skipped);
+    if !skipped.is_empty() {
+        ui.toast("warning", format!("Some character files could not be read and are not listed: {}. They are in the characters folder of your library.", skipped.join("; ")));
+    }
     // Closing (Escape, x, backdrop) keeps an unsaved draft: it is still
     // here when the builder is opened again, until saved or cleared.
     {
@@ -263,7 +267,6 @@ fn save(mut ui: Ui) -> bool {
     let moved = current.project_id() != project;
     current.set_project_id(&project);
     if let Err(e) = ch::save(&data, &mut current, &form, &pending) {
-        eprintln!("Error saving character: {e}");
         ui.toast("error", format!("Could not save the character: {e}. Check that the data folder is writable, then try Save again."));
         return false;
     }
@@ -305,8 +308,9 @@ fn copy(mut ui: Ui) {
         ui.toast("warning", "Fill in at least one field to copy a prompt.");
         return;
     }
-    crate::board::write_clipboard(&prompt);
-    ui.toast("success", "Character prompt copied to clipboard!");
+    if crate::board::write_clipboard(&prompt) {
+        ui.toast("success", "Character prompt copied to clipboard!");
+    }
 }
 
 /// addCharacterToBoard: a card for the saved character at a random spot.
@@ -366,8 +370,11 @@ pub fn delete(mut ui: Ui, id: &str) {
         return;
     };
     let data = ui.data.peek().clone();
+    // A file that is still there would bring the character back at the
+    // next start: say so, and leave it listed.
     if let Err(e) = ch::delete(&data, &c) {
-        eprintln!("Could not delete character file: {e}");
+        ui.toast("error", format!("Could not delete the character: {e}"));
+        return;
     }
     {
         let mut b = ui.builder.write();
@@ -403,6 +410,13 @@ fn duplicate(mut ui: Ui, id: String) {
     match ch::duplicate(&data, &original, &taken) {
         Ok(copy) => {
             let name = copy.get("name").to_string();
+            let lost: Vec<String> = (1..=2)
+                .filter(|n| !original.get(&format!("imagePath{n}")).is_empty() && copy.get(&format!("imagePath{n}")).is_empty())
+                .map(|n| n.to_string())
+                .collect();
+            if !lost.is_empty() {
+                ui.toast("warning", format!("The copy was made without picture {}: it could not be copied.", lost.join(" and ")));
+            }
             {
                 let mut b = ui.builder.write();
                 b.characters.push(copy);
@@ -518,10 +532,7 @@ fn keep_pick(mut ui: Ui, n: usize, name: String, bytes: Result<Vec<u8>, String>)
             b.pending[n - 1] = Some(Picked { bytes, name });
             b.cleared[n - 1] = false;
         }
-        Err(e) => {
-            eprintln!("Error handling image upload: {e}");
-            document::eval("alert('Error uploading image. Please try again.')");
-        }
+        Err(e) => ui.toast("error", format!("Could not read that picture: {e}. Please try again.")),
     }
 }
 
@@ -606,10 +617,7 @@ fn export_markdown(mut ui: Ui) {
         };
         match std::fs::write(file.path(), md) {
             Ok(()) => ui.toast("success", "Character exported to markdown!"),
-            Err(e) => {
-                eprintln!("Error exporting to markdown: {e}");
-                ui.toast("error", format!("Could not write the Markdown file: {e}. Pick another folder and try again."));
-            }
+            Err(e) => ui.toast("error", format!("Could not write the Markdown file: {e}. Pick another folder and try again.")),
         }
     });
 }
@@ -676,7 +684,7 @@ pub fn CharacterBuilder() -> Element {
         div {
             id: "characterBuilderModal",
             class: "character-builder-modal", role: "dialog", aria_modal: "true",
-            style: "display: block;",
+            style: "display: flex;",
             onclick: move |_| close(ui),
             div {
                 class: "character-builder-modal-content",
@@ -860,7 +868,7 @@ pub fn CharacterBuilder() -> Element {
                                         id: "saveCharacterBtn",
                                         class: "character-builder-btn character-builder-btn-primary",
                                         title: if add_to_comic.is_some() { "Add this character to the comic page" } else if none_selected { "Save as a new character in the library" } else if unchanged { "No changes to save" } else { "Save changes to this character" },
-                                        // A saved character with no edits has nothing to save (F24).
+                                        // A saved character with no edits has nothing to save.
                                         disabled: refused.is_some() || (unchanged && add_to_comic.is_none()),
                                         aria_describedby: if refused.is_some() && !blank { "characterSaveHint" } else { "" },
                                         onclick: move |_| {

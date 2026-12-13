@@ -23,7 +23,7 @@ fn wheel_picks_match_js() {
 #[test]
 fn pointer_sits_where_wheel_pick_reads_the_colour() {
     // Saturation is the distance from the centre (Electron clamped almost
-    // every colour to the rim; critique 7 F1).
+    // every colour to the rim).
     let cases = [
         ("#40444b", 112.5353231290613, 114.12971322437986),
         ("#E74C3C", 213.24920150579402, 129.16622649074208),

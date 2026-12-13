@@ -104,7 +104,10 @@ pub fn installed(address: &str) -> Result<Vec<(&'static str, String)>, String> {
 /// Krea 2 one (5 prompt, 7 picture, 8 mask, 9 encode, 11 sampler), so
 /// Detail's upscale and the Guide fit into it the same way.
 pub fn graph(address: &str, file: &str) -> Result<Value, String> {
-    let family = family_of(file).ok_or_else(|| format!("Edit does not know how to run {file}."))?;
+    let family = family_of(file).ok_or_else(|| {
+        let name = file.rsplit(['/', '\\']).next().unwrap_or(file);
+        format!("{name} is not a model Edit can redraw with. Pick another in the Model list.")
+    })?;
     let pick = |class: &str, input: &str, wanted: &[&str]| -> Result<String, String> {
         let have = listed(address, class, input)?;
         wanted.iter()

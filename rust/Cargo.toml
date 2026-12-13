@@ -6,6 +6,9 @@ members = ["core", "app"]
 version = "2.1.0"
 edition = "2021"
 license = "MIT"
+# File::try_lock (the one-copy-per-library lock) and the zip and uuid
+# crates need Rust 1.89; an older one fails with errors that do not say so.
+rust-version = "1.89"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }

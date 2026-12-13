@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 pub const DEFAULT_ADDRESS: &str = "http://127.0.0.1:8188";
 
 /// Input names that hold prompt text on the usual text nodes.
-const TEXT_INPUTS: [&str; 8] = [
+const TEXT_INPUTS: [&str; 11] = [
     "text",
     "value",
     "string",
@@ -19,8 +19,16 @@ const TEXT_INPUTS: [&str; 8] = [
     "wildcard_text",
     "text_g",
     "text_l",
+    "clip_l",
+    "clip_g",
+    "t5xxl",
     "positive",
 ];
+
+/// The text boxes of one encoder node, one per text encoder it feeds
+/// (CLIPTextEncodeSDXL, CLIPTextEncodeFlux, CLIPTextEncodeSD3): the prompt
+/// goes into each of them, or the others keep the workflow's old text.
+const ENCODER_INPUTS: [&str; 5] = ["text_g", "text_l", "clip_l", "clip_g", "t5xxl"];
 
 /// Seeds sent stay below this: some nodes take no more than 32 bits, and
 /// ComfyUI drops every output that depends on a node it finds out of range.
@@ -483,7 +491,8 @@ pub fn save_lettering_workflow(data: &Path, workflow: &LetteringWorkflow) -> std
 
 /// One of the user's own ComfyUI workflows that Comic Edit can run, taken
 /// from ComfyUI's last run. PromptWaffle finds its parts by node: the
-/// picture (the first Load Image), the mask (a Load Image Mask, or the
+/// picture (a Load Image, told from a reference one by what it feeds), the
+/// mask (a Load Image Mask, or the
 /// picture's own transparency when its MASK output is used), the prompt
 /// (as Generate finds it) and the result (its saved image). Kept in
 /// `comfyui/edit-workflows.json`.
@@ -504,14 +513,77 @@ pub enum EditMask<'a> {
 }
 
 impl EditWorkflow {
-    /// The Load Image node the picture goes to.
-    pub fn picture(&self) -> Option<&str> {
-        ordered(&self.nodes).into_iter().find(|id| image_slot(&self.nodes[*id])).map(String::as_str)
+    /// The Load Image nodes, in node order.
+    fn image_slots(&self) -> Vec<&String> {
+        ordered(&self.nodes).into_iter().filter(|id| image_slot(&self.nodes[*id])).collect()
     }
 
-    /// A second Load Image, where a reference picture can go.
+    /// The inputs node `id`'s outputs go to: (input name, output slot).
+    fn feeds(&self, id: &str) -> Vec<(&str, u64)> {
+        self.nodes.values().filter_map(|n| n["inputs"].as_object()).flatten()
+            .filter_map(|(name, v)| {
+                let link = v.as_array().filter(|a| a.len() == 2 && a[0] == id)?;
+                Some((name.as_str(), link[1].as_u64().unwrap_or(0)))
+            })
+            .collect()
+    }
+
+    /// Whether a Load Image feeds an input meant for a second picture
+    /// (`image2`, `image_2`, a reference).
+    fn feeds_reference(&self, id: &str) -> bool {
+        self.feeds(id).iter().any(|(name, _)| {
+            let name = name.to_lowercase();
+            name.ends_with("image2") || name.ends_with("image_2") || name.contains("reference")
+        })
+    }
+
+    /// The Load Image node the picture goes to: the one whose mask output
+    /// is used, else one that is encoded (`pixels`) or is image 1, else the
+    /// first that is not fed in as a reference, else the first.
+    pub fn picture(&self) -> Option<&str> {
+        let score = |id: &str| -> i32 {
+            let feeds = self.feeds(id);
+            if self.feeds_reference(id) { -1 }
+            else if feeds.iter().any(|(_, slot)| *slot == 1) { 2 }
+            else if feeds.iter().any(|(name, _)| { let n = name.to_lowercase(); n == "pixels" || n.ends_with("image1") || n.ends_with("image_1") }) { 1 }
+            else { 0 }
+        };
+        let slots = self.image_slots();
+        // The first of the best: max_by_key keeps the last, so go backwards.
+        slots.iter().rev().max_by_key(|id| score(id)).map(|id| id.as_str())
+    }
+
+    /// Another Load Image, where a reference picture can go: one fed in as
+    /// a reference if there is one, else the first after the picture.
     pub fn reference(&self) -> Option<&str> {
-        ordered(&self.nodes).into_iter().filter(|id| image_slot(&self.nodes[*id])).nth(1).map(String::as_str)
+        let picture = self.picture()?;
+        let others: Vec<&String> = self.image_slots().into_iter().filter(|id| *id != picture).collect();
+        others.iter().find(|id| self.feeds_reference(id)).or(others.first()).map(|id| id.as_str())
+    }
+
+    /// Give every seed of a filled workflow the value `seed`: number inputs
+    /// named `seed` or `noise_seed`, and the node a linked one comes from
+    /// (a seed or number node), so each answer is a new one.
+    pub fn reseed(nodes: &mut Map<String, Value>, seed: u64) {
+        let mut sources = Vec::new();
+        for node in nodes.values_mut() {
+            let Some(inputs) = node["inputs"].as_object_mut() else { continue };
+            for key in ["seed", "noise_seed"] {
+                match inputs.get(key) {
+                    Some(v) if v.is_number() => { inputs.insert(key.into(), json!(seed)); }
+                    Some(Value::Array(link)) if link.len() == 2 => sources.extend(link[0].as_str().map(String::from)),
+                    _ => {}
+                }
+            }
+        }
+        for id in sources {
+            let Some(inputs) = nodes.get_mut(&id).and_then(|n| n["inputs"].as_object_mut()) else { continue };
+            for (name, v) in inputs.iter_mut() {
+                if v.is_number() && ["seed", "noise_seed", "value", "int"].contains(&name.as_str()) {
+                    *v = json!(seed);
+                }
+            }
+        }
     }
 
     /// None: the workflow changes the whole picture from an instruction,
@@ -640,6 +712,36 @@ pub fn is_workflow(workflow: &Map<String, Value>) -> bool {
             .all(|n| n["class_type"].is_string() && n["inputs"].is_object())
 }
 
+/// The choices ComfyUI's `/object_info` answer lists for a node's pick-one
+/// input: `[[choices…], {…}]`, or `["COMBO", {"options": [choices…]}]` as
+/// newer (V3) nodes give it. Empty when the input is not there.
+pub fn choices<'a>(object_info: &'a Value, class: &str, input: &str) -> Vec<&'a str> {
+    let inputs = &object_info[class]["input"];
+    let field = if inputs["required"][input].is_null() { &inputs["optional"][input] } else { &inputs["required"][input] };
+    let list = field[0].as_array().or_else(|| field[1]["options"].as_array());
+    list.into_iter().flatten().filter_map(Value::as_str).collect()
+}
+
+/// The nodes of `workflow` that ComfyUI's `/object_info` answer marks as
+/// paid partner nodes (they run on someone else's server and cost money):
+/// `api_node` true, or filed under ComfyUI's "api node" category. Each as
+/// "title (class)", or the class when the title is the class.
+pub fn paid_nodes(object_info: &Value, workflow: &Map<String, Value>) -> Vec<String> {
+    let mut found = Vec::new();
+    for id in ordered(workflow) {
+        let node = &workflow[id];
+        let Some(class) = node["class_type"].as_str() else { continue };
+        let info = &object_info[class];
+        let paid = info["api_node"] == true
+            || info["category"].as_str().is_some_and(|c| c.to_lowercase().starts_with("api node"));
+        let name = if title(node) == class { class.to_string() } else { format!("{} ({class})", title(node)) };
+        if paid && !found.contains(&name) {
+            found.push(name);
+        }
+    }
+    found
+}
+
 /// The workflow of the newest run in ComfyUI's `/history?max_items=1`
 /// answer: what the user last queued from the editor.
 pub fn workflow_from_history(history: &Value) -> Option<Map<String, Value>> {
@@ -694,9 +796,37 @@ pub fn targets(workflow: &Map<String, Value>) -> Vec<Target> {
         .collect()
 }
 
+/// The nodes `nodes` are fed from, themselves included, leaving out the
+/// model, CLIP and VAE loaders.
+fn branch<'a>(workflow: &'a Map<String, Value>, mut nodes: Vec<&'a str>) -> std::collections::HashSet<&'a str> {
+    let mut seen = std::collections::HashSet::new();
+    while let Some(id) = nodes.pop() {
+        if !seen.insert(id) {
+            continue;
+        }
+        if let Some(inputs) = workflow.get(id).and_then(|node| node["inputs"].as_object()) {
+            nodes.extend(inputs.iter().filter_map(|(name, input)| {
+                if matches!(name.as_str(), "model" | "clip" | "vae") {
+                    return None;
+                }
+                input.get(0).and_then(Value::as_str)
+            }));
+        }
+    }
+    seen
+}
+
+/// Every node that feeds a `negative` input.
+fn negative_nodes(workflow: &Map<String, Value>) -> std::collections::HashSet<&str> {
+    branch(workflow, workflow.values()
+        .filter_map(|node| node["inputs"].get("negative")?.get(0)?.as_str())
+        .collect())
+}
+
 /// The target to use when none is chosen: the first text input found
 /// walking back from a sampler's `positive` input (the positive prompt,
-/// however many nodes it passes through), else the first target.
+/// however many nodes it passes through), else the first target that does
+/// not feed a negative prompt. None rather than a guess at the negative.
 pub fn default_target(workflow: &Map<String, Value>) -> Option<Target> {
     let all = targets(workflow);
     // PromptWaffle's own node is there to take the prompt.
@@ -722,32 +852,14 @@ pub fn default_target(workflow: &Map<String, Value>) -> Option<Target> {
         }
         seen.push(id);
     }
-    all.into_iter().next()
+    let negative = negative_nodes(workflow);
+    all.into_iter().find(|t| !negative.contains(t.node.as_str()))
 }
 
 /// A single writable prompt feeding a negative conditioning input. Ignore
-/// loader branches and any text shared with positive conditioning.
+/// loader branches and any text shared with positive conditioning. One
+/// encoder node with several text boxes counts once.
 pub fn negative_target(workflow: &Map<String, Value>, positive: &Target) -> Option<Target> {
-    use std::collections::HashSet;
-
-    fn branch<'a>(workflow: &'a Map<String, Value>, mut nodes: Vec<&'a str>) -> HashSet<&'a str> {
-        let mut seen = HashSet::new();
-        while let Some(id) = nodes.pop() {
-            if !seen.insert(id) {
-                continue;
-            }
-            if let Some(inputs) = workflow.get(id).and_then(|node| node["inputs"].as_object()) {
-                nodes.extend(inputs.iter().filter_map(|(name, input)| {
-                    if matches!(name.as_str(), "model" | "clip" | "vae") {
-                        return None;
-                    }
-                    input.get(0).and_then(Value::as_str)
-                }));
-            }
-        }
-        seen
-    }
-
     let conditioning = workflow.values().filter_map(|node| node["inputs"].as_object())
         .filter(|inputs| inputs.contains_key("positive"));
     let positive_nodes = branch(workflow, conditioning.clone()
@@ -760,7 +872,7 @@ pub fn negative_target(workflow: &Map<String, Value>, positive: &Target) -> Opti
             && !positive_nodes.contains(target.node.as_str())
     });
     let target = candidates.next()?;
-    candidates.next().is_none().then_some(target)
+    candidates.all(|other| other.node == target.node).then_some(target)
 }
 
 /// A link to another node's output: `[node id, output index]`.
@@ -808,7 +920,22 @@ pub fn prepare(
 pub fn put_prompt(workflow: &mut Map<String, Value>, target: &Target, prompt: &str) -> Option<()> {
     let inputs = workflow.get_mut(&target.node)?.get_mut("inputs")?;
     let slot = inputs.get_mut(&target.input).filter(|value| value.is_string())?;
+    let old = slot.as_str().unwrap_or_default().to_string();
     *slot = json!(prompt);
+    // An encoder with a text box per text encoder gets the prompt in each.
+    // SDXL's text_l is the exception when it holds words of its own (a
+    // style line, say, not the same text as text_g): those are kept.
+    if ENCODER_INPUTS.contains(&target.input.as_str()) {
+        for name in ENCODER_INPUTS {
+            if let Some(other) = inputs.get_mut(name).filter(|v| v.is_string()) {
+                let own_words = target.input == "text_g" && name == "text_l"
+                    && other.as_str().is_some_and(|text| !text.trim().is_empty() && text.trim() != old.trim());
+                if !own_words {
+                    *other = json!(prompt);
+                }
+            }
+        }
+    }
     // Impact's wildcard node consumes the populated value.
     if target.input == "wildcard_text" {
         if let Some(populated) = inputs.get_mut("populated_text").filter(|v| v.is_string()) {

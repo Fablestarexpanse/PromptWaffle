@@ -216,6 +216,7 @@ pub fn LivePreview() -> Element {
                 start(ui, folder);
             } else {
                 ui.boards.write().settings.monitored_folder = None;
+                crate::board::save(ui);
             }
         }
     });
@@ -225,7 +226,15 @@ pub fn LivePreview() -> Element {
             let Some(live) = ui.live.peek().clone() else {
                 continue;
             };
-            if let Some(shown) = scan(&live.folder, Some(&live.shown)) {
+            // Off the window's thread: a big folder, or a big newest
+            // picture, would make the window stutter every 3 s.
+            let (folder, before) = (live.folder.clone(), live.shown.clone());
+            let scanned = tokio::task::spawn_blocking(move || scan(&folder, Some(&before))).await;
+            // Stopped, or another folder chosen, while it was read.
+            if ui.live.peek().as_ref().map(|now| &now.folder) != Some(&live.folder) {
+                continue;
+            }
+            if let Ok(Some(shown)) = scanned {
                 ui.live.set(Some(Live { shown, ..live }));
             }
         }
