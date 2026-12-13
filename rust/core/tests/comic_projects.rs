@@ -720,9 +720,17 @@ fn script_pages_go_first_after_a_page_or_replace_one_by_their_place_lines() {
     assert_eq!(pages[4].text(0), "Rain.");
     assert_eq!(pages[5].text(0), "The end.");
     assert_eq!(std::fs::read_dir(scope.join("comics").join("pages")).unwrap().count(), 6);
+    // The comic opens on the first page put in, by its renumbered name, not
+    // on the page that was open before.
+    assert_eq!(comic::load_page(scope).text(0), "The hero on a cliff.");
     // Two script pages onto one page are refused, and nothing is written.
     let two = pw_core::comic_script::parse("Issue: X\nPage 1\nPanel 1: A.\nPage 2\nPanel 1: B.\n").unwrap();
     let same = [comic::Spot::Replace(third.id().into()), comic::Spot::Replace(third.id().into())];
     assert!(comic::place_pages(scope, &two.pages, &same).is_err());
     assert_eq!(comic::pages(scope).len(), 6);
+    // A page added at the end is the one opened, with its own two panels.
+    let more = pw_core::comic_script::parse("Issue: X\nPage 1 — Kitchen\nPanel 1: A table.\nPanel 2: A cat.\n").unwrap();
+    comic::place_pages(scope, &more.pages, &[comic::Spot::End]).unwrap();
+    let open = comic::load_page(scope);
+    assert_eq!((open.name.as_str(), open.layout.panels.len()), ("Page 7 — Kitchen", 2));
 }
