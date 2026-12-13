@@ -10663,7 +10663,9 @@ button.comic-page-entry:hover,
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.comic-workspace-head .comic-view-toggle { flex-wrap: nowrap; }
+/* One row while it fits; a narrow canvas (1280 wide with the Assistant open)
+   wraps the tabs rather than cutting off Render, Edit and Final proof. */
+.comic-workspace-head .comic-view-toggle { flex-wrap: wrap; min-width: 0; }
 .comic-head-tools { display: flex; gap: 4px; }
 .comic-head-tools .comic-head-hidden,
 .in-style-lab .comic-head-tools,
@@ -10673,6 +10675,13 @@ button.comic-page-entry:hover,
   .comic-workspace-head .comic-view-toggle .control-btn { padding-inline: 8px; }
   #comicRenderZoom { min-width: 0; }
   #comicRenderZoom svg { display: none; }
+}
+/* Too narrow for tabs and tools side by side: the tools go under the tabs. */
+@container workspace (max-width: 560px) {
+  .comic-workspace-head { grid-template-columns: minmax(0, 1fr); row-gap: 6px; }
+  .comic-workspace-head .comic-head-tools { grid-column: 1; }
+  .in-style-lab .comic-head-tools,
+  .comic-workspace-head:has(~ .comic-proof) .comic-head-tools { display: none; }
 }
 /* The inspector's column is the inspector's width; without it the grid grew
    to its widest content and spilled under the Assistant dock. */
