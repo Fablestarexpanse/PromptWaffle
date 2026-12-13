@@ -11345,3 +11345,9 @@ button.comic-page-entry:hover,
 .comic-prompt-sent { margin-top: 8px; }
 .comic-prompt-sent > summary { cursor: pointer; font-weight: 600; color: var(--text-secondary); padding: 4px 0; }
 .comic-prompt-sent[open] > summary { margin-bottom: 6px; }
+
+/* Import: where the script's pages go. */
+.comic-import-target { display: grid; gap: 6px; margin: 8px 0 12px; }
+.comic-import-target > label { font-size: 0.82rem; font-weight: 600; }
+.comic-import-place { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); align-items: center; gap: 8px; font-size: 0.82rem; }
+.comic-import-place > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

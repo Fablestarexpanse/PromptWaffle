@@ -158,9 +158,14 @@ pub fn ComicView() -> Element {
         let _ = eval.send(pw_core::state::load_layout(&ui.data.peek()));
     });
     let mut project = use_signal(|| comic_projects::active(&ui.data.peek()));
-    // A comic made elsewhere (the Assistant's import) asks to be shown.
+    // Bumped to read the open comic again after pages were imported into it.
+    let mut reload = use_signal(|| 0u32);
+    // A comic made or changed elsewhere (the Assistant's import) asks to be shown.
     use_effect(move || {
         if let Some(id) = ui.open_comic.cloned() {
+            if *project.peek() == id {
+                reload.with_mut(|n| *n += 1);
+            }
             project.set(id);
             ui.open_comic.set(None);
         }
@@ -168,11 +173,16 @@ pub fn ComicView() -> Element {
     if !*ui.comic_view.read() { return rsx! {} }
     rsx! {
         for id in [project()] {
-            ComicWorkspace { key: "{id}", project_id: id,
+            ComicWorkspace { key: "{id}-{reload}", project_id: id,
                 switch: move |id: String| {
                     let library = ui.data.peek().clone();
                     match comic_projects::set_active(&library, &id) {
-                        Ok(()) => project.set(id),
+                        Ok(()) => {
+                            if *project.peek() == id {
+                                reload.with_mut(|n| *n += 1);
+                            }
+                            project.set(id);
+                        }
                         Err(error) => ui.toast("error", error.to_string()),
                     }
                 }
@@ -356,9 +366,34 @@ impl PageStore {
                 self.save_shared();
                 names.set(self.page_names());
                 rail_version.with_mut(|version| *version = version.wrapping_add(1));
+                self.renumber();
             }
             Ok(None) => {}
             Err(e) => ui.toast("error", format!("The page was not moved: {}", plain(&e))),
+        }
+    }
+
+    /// After a move: "Page N" pages take their place's number. The open
+    /// page's name follows its file, or the next save would write the old one.
+    fn renumber(self) {
+        let Self { mut ui, scope, mut page, mut shared, mut names, mut page_name, mut last_saved, mut rail_version, .. } = self;
+        let renumbered = comic::renumber_pages(&scope.peek());
+        match renumbered {
+            Ok(renamed) => {
+                let open = page.peek().name.clone();
+                if let Some((_, new)) = renamed.iter().find(|(old, _)| *old == open) {
+                    page.write().name = new.clone();
+                    last_saved.write().name = new.clone();
+                    page_name.set(new.clone());
+                    shared.write().page = new.clone();
+                    self.save_shared();
+                }
+                if !renamed.is_empty() {
+                    names.set(self.page_names());
+                    rail_version.with_mut(|version| *version = version.wrapping_add(1));
+                }
+            }
+            Err(e) => ui.toast("error", format!("The pages were moved but not renumbered: {}", plain(&e))),
         }
     }
 
@@ -2891,7 +2926,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                     crate::comic_production::ImportScript {
                         library: ui.data.peek().clone(),
                         cancel: move |_| importing.set(false),
-                        imported: move |id| {
+                        imported: move |(id, _)| {
                             importing.set(false);
                             switch.call(id);
                         }
@@ -2949,6 +2984,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                             choose_page(&name);
                         },
                         changed: move |_| names.set(page_names()),
+                        moved: move |_| store.renumber(),
                     }
                 }
                 ComicStage {

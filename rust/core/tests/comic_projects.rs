@@ -329,6 +329,37 @@ fn a_page_is_dropped_into_any_place_in_the_order() {
 }
 
 #[test]
+fn moved_pages_take_the_number_of_their_place() {
+    let library = tempfile::tempdir().unwrap();
+    let scope = library.path();
+    let mut first = comic::load_page(scope);
+    first.name = "Page 1 — The hook".into();
+    first.set_text(0, "kitchen".into());
+    comic::save_page(scope, &first).unwrap();
+    let second = comic::new_page(scope, &first).unwrap();
+    let mut cover = comic::new_page(scope, &first).unwrap();
+    comic::rename_page(scope, &mut cover, "Cover").unwrap();
+    let names = |scope: &std::path::Path| comic::pages(scope).into_iter().map(|page| page.name).collect::<Vec<_>>();
+    // The cover sorts first by name; then the two pages swapped.
+    let mut shared = comic::load_comic(scope);
+    shared.order = comic::placed_order(scope, &second.name, 1).unwrap().unwrap();
+    comic::save_comic(scope, &shared).unwrap();
+    assert_eq!(names(scope), ["Cover", "Page 2", "Page 1 — The hook"]);
+    let renamed = comic::renumber_pages(scope).unwrap();
+    assert_eq!(renamed, [("Page 1 — The hook".to_string(), "Page 3 — The hook".to_string())]);
+    assert_eq!(names(scope), ["Cover", "Page 2", "Page 3 — The hook"]);
+    // Its text came along, and no stale file is left behind.
+    assert_eq!(comic::pages(scope)[2].text(0), "kitchen");
+    assert_eq!(std::fs::read_dir(scope.join("comics").join("pages")).map(|d| d.count()).unwrap(), 3);
+    // A swap of two numbered pages.
+    shared.order = comic::placed_order(scope, "Page 3 — The hook", 1).unwrap().unwrap();
+    comic::save_comic(scope, &shared).unwrap();
+    comic::renumber_pages(scope).unwrap();
+    assert_eq!(names(scope), ["Cover", "Page 2 — The hook", "Page 3"]);
+    assert_eq!(comic::pages(scope).len(), 3);
+}
+
+#[test]
 fn a_page_is_duplicated_without_its_renders_or_approval() {
     let library = tempfile::tempdir().unwrap();
     let data = library.path();
@@ -630,4 +661,35 @@ fn damaged_copies(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     let mut out: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
     out.sort();
     out
+}
+
+#[test]
+fn script_pages_replace_a_chosen_page_or_are_added_at_the_end() {
+    let library = tempfile::tempdir().unwrap();
+    let scope = library.path();
+    let mut first = comic::load_page(scope);
+    first.set_text(0, "old shot".into());
+    first.chapter = "Part One".into();
+    comic::save_page(scope, &first).unwrap();
+    let render = comic::save_render(scope, first.id(), comic::Output::Art, "p", 1, None, &[137, 80, 78, 71, 13, 10, 26, 10, 0]).unwrap();
+    first.preferred_render = Some(render.id.clone());
+    first.approve_render(scope, &render.id).unwrap();
+    comic::save_page(scope, &first).unwrap();
+    let mut cover = comic::new_page(scope, &first).unwrap();
+    comic::rename_page(scope, &mut cover, "Cover").unwrap();
+    let script = pw_core::comic_script::parse("Issue: Cat\n\nPage 1\nPanel 1\nNew shot\n\nPage 2\nPanel 1\nAnother\n\nPage 3\nPanel 1\nThird\n").unwrap();
+    // Script page 1 replaces Page 1; pages 2 and 3 are new.
+    comic::put_pages(scope, &script.pages, &[Some(first.id().to_string()), None, None]).unwrap();
+    let pages = comic::pages(scope);
+    let names: Vec<_> = pages.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["Cover", "Page 2", "Page 3", "Page 4"]);
+    let replaced = pages.iter().find(|p| p.id() == first.id()).unwrap();
+    assert_eq!(replaced.text(0), "New shot");
+    assert_eq!(replaced.chapter, "Part One");
+    assert_eq!(replaced.preferred_render.as_deref(), Some(render.id.as_str()));
+    assert!(!replaced.has_review());
+    assert_eq!(comic::renders(scope, first.id()).len(), 1);
+    assert_eq!(pages[2].text(0), "Another");
+    assert_eq!(pages[3].text(0), "Third");
+    assert_eq!(std::fs::read_dir(scope.join("comics").join("pages")).unwrap().count(), 4);
 }

@@ -873,7 +873,7 @@ pub(crate) fn applied(mut ui: Ui, index: usize) {
 
 /// A comic was made in the import dialog from the script of turn `index`:
 /// give its pages their cast, and open it.
-fn imported(mut ui: Ui, index: usize, id: String) {
+fn imported(mut ui: Ui, index: usize, id: String, added: bool) {
     let library = ui.data.peek().clone();
     let cast = chosen_cast(ui);
     // A chosen character named on a page joins that page's cast, so the
@@ -922,7 +922,11 @@ fn imported(mut ui: Ui, index: usize, id: String) {
     ui.open_comic.set(Some(id));
     ui.workflow_view.set(false);
     ui.comic_view.set(true);
-    ui.toast("success", format!("Comic “{title}” created.{linked} Delete it from the Comic menu if you do not want it."));
+    if added {
+        ui.toast("success", format!("The pages were put into “{title}”.{linked}"));
+    } else {
+        ui.toast("success", format!("Comic “{title}” created.{linked} Delete it from the Comic menu if you do not want it."));
+    }
 }
 
 /// The toolbar button that shows or hides the panel.
@@ -1018,7 +1022,7 @@ pub fn AssistantPanel() -> Element {
                     library: ui.data.peek().clone(),
                     initial: script,
                     cancel: move |_| ui.assistant.write().reviewing = None,
-                    imported: move |id| imported(ui, index, id),
+                    imported: move |(id, added)| imported(ui, index, id, added),
                 }
             }
             div { class: "generate-head",
