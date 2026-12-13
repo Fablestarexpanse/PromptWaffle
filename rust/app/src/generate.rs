@@ -41,6 +41,12 @@ pub struct Gen {
     pub lettering: Option<LetteringWorkflow>,
     /// The queue request is in flight and has not returned a run id yet.
     submitting: bool,
+    /// The run is being sent (model unloaded, pictures uploaded, queued):
+    /// Cancel drops it.
+    sending: bool,
+    /// Counts sends; Cancel moves it on so the send that was cancelled
+    /// takes its run back off ComfyUI's queue when it returns.
+    sends: u64,
     /// The warning that this workflow loads no Moss model has been shown for
     /// it: the next Moss layout run is sent as asked.
     moss_warned: bool,
@@ -76,6 +82,11 @@ impl Gen {
 
     pub fn busy(&self) -> bool {
         self.submitting || self.running.is_some()
+    }
+
+    /// Being sent or waited for: Cancel stops it.
+    pub(crate) fn cancellable(&self) -> bool {
+        self.sending || self.running.is_some()
     }
 
     pub(crate) fn workflow_label(&self) -> Option<String> {
@@ -854,13 +865,16 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
         }
     }
     // This run has its seed; the field moves on to the next run's.
-    {
+    let send = {
         let mut state = ui.gen.write();
         state.submitting = true;
+        state.sending = true;
+        state.sends += 1;
         if style_test.is_none() {
             state.settings.seed = g.settings.seed_mode.next(seed, random_seed());
         }
-    }
+        state.sends
+    };
     save_settings(ui);
     let address = g.settings.address.clone();
     let unload = crate::assistant::unload_before_generate(ui);
@@ -912,9 +926,22 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
             Ok((_, answer)) => Err(comfy::refusal(&answer)),
             Err(e) => Err(e),
         };
+        // Cancelled while it was being sent: a run that got queued is taken
+        // back, and nothing more is said or waited for.
+        if ui.gen.peek().sends != send {
+            if let Ok(id) = queued {
+                let _ = tokio::task::spawn_blocking(move || {
+                    let _ = post_json(&address, "/queue", &json!({"delete": [&id]}));
+                    let _ = post_json(&address, "/interrupt", &json!({"prompt_id": id}));
+                })
+                .await;
+            }
+            return;
+        }
         let id = {
             let mut state = ui.gen.write();
             state.submitting = false;
+            state.sending = false;
             match queued {
                 Ok(id) => {
                     state.running = Some(id.clone());
@@ -1045,6 +1072,17 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
 pub(crate) fn cancel(mut ui: Ui) {
     if ui.gen.peek().batch.is_some() {
         ui.gen.write().batch = None;
+    }
+    // Still being sent (a model server or an upload is slow): let go of it
+    // now; the send takes its run back off the queue when it returns.
+    if ui.gen.peek().sending {
+        {
+            let mut g = ui.gen.write();
+            g.sending = false;
+            g.submitting = false;
+            g.sends += 1;
+        }
+        return say(ui, "Cancelled.", false);
     }
     let Some(id) = ui.gen.write().running.take() else {
         return;
@@ -1281,7 +1319,7 @@ pub fn GeneratePanel() -> Element {
             if comic || *ui.workflow_view.read() {
                 LetteringSettings {}
             }
-            if g.running.is_some() {
+            if g.cancellable() {
                 button { id: "generateCancelBtn", class: "generate-btn", onclick: move |_| cancel(ui),
                     Icon { name: "square" }
                     " Cancel"

@@ -451,10 +451,18 @@ fn open_render(library: &std::path::Path) -> Option<(String, bool)> {
 }
 
 /// Ask the server to unload `model`, freeing its memory. LM Studio and
-/// Ollama each have their own way; other servers have none.
+/// Ollama each have their own way; other servers have none. Each request
+/// has a few seconds: Generate waits on this before it sends its run.
 pub(crate) fn unload(address: &str, model: &str) -> Result<&'static str, String> {
     let root = assistant::server_root(address);
     let key = key_for(address);
+    let agent = || -> ureq::Agent {
+        ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(5)))
+            .http_status_as_error(false)
+            .build()
+            .into()
+    };
     let json_of = |sent: Result<ureq::http::Response<ureq::Body>, ureq::Error>| sent.ok().and_then(|mut r| r.body_mut().read_to_string().ok()).and_then(|text| serde_json::from_str::<Value>(&text).ok());
     let get = |path: &str| {
         let ask = agent().get(&format!("{root}{path}"));
