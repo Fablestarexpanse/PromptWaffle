@@ -325,6 +325,11 @@ fn set_board_size(mut ui: Ui, size: Option<comfy::CanvasSize>) {
 
 pub(crate) fn set_seed(mut ui: Ui, value: &str) {
     if let Ok(seed) = value.trim().parse::<u64>() {
+        // Seeds are sent below 2^32 (some nodes take no more); a bigger one
+        // is refused rather than quietly changed into another seed.
+        if seed > u64::from(u32::MAX) {
+            return say(ui, format!("A seed can be at most {}.", u32::MAX), true);
+        }
         ui.gen.write().settings.seed = SeedMode::Hold.next(seed, 0);
         save_settings(ui);
     } else {
