@@ -1,6 +1,6 @@
 //! Backup ZIPs (electron/ipc/backup.js): export the data folder's
-//! `snippets`, `boards`, `profiles` and `wildcards` with an
-//! `export_manifest.json`, import one over the data folder (after copying
+//! `snippets`, `boards`, `profiles`, `wildcards`, `comics`, `comfyui` and
+//! `assistant` with an `export_manifest.json`, import one over the data folder (after copying
 //! the current folders to `backup_before_import_<ms>`), and verify one.
 
 use serde_json::{json, Map, Value};
@@ -9,8 +9,9 @@ use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use zip::write::SimpleFileOptions;
 
-/// The folders a backup holds: Electron's four in its order, then comics.
-pub const FOLDERS: [&str; 5] = ["snippets", "boards", "profiles", "wildcards", "comics"];
+/// The folders a backup holds: Electron's four in its order, then comics,
+/// then the Generate panel's and the Assistant's settings and workflows.
+pub const FOLDERS: [&str; 7] = ["snippets", "boards", "profiles", "wildcards", "comics", "comfyui", "assistant"];
 
 /// `PromptWaffle_Backup_<yyyymmdd>.zip`, the UTC date of `ms`.
 pub fn file_name(ms: i64) -> String {
