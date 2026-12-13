@@ -1915,6 +1915,11 @@ pub fn ViewSwitch() -> Element {
     let mut show = move |comic: bool, workflow: bool| {
         ui.comic_view.set(comic);
         ui.workflow_view.set(workflow);
+        // ComfyUI's editor needs the room; the Assistant has no part in it.
+        // Generate stays: its Workflow choice is used from here.
+        if workflow {
+            ui.assistant.write().open = false;
+        }
     };
     rsx! {
         div { class: "view-switch", role: "group", aria_label: "View",

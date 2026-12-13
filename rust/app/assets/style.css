@@ -11052,3 +11052,23 @@ button.comic-page-entry:hover,
   min-height: 28px;
   box-sizing: border-box;
 }
+/* P8: in the Workflow view the prompt bar is its header line; Expand still
+   shows the prompt. */
+.main-content.in-workflow .compiled-prompt:not(.expanded) .compiled-prompt-output {
+  display: none;
+}
+/* P9: the address on the left, the three buttons together on the right. */
+.workflow-bar {
+  justify-content: flex-start;
+  gap: 6px;
+}
+.workflow-bar > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workflow-bar > .workflow-reload {
+  flex: 0 0 auto;
+}
