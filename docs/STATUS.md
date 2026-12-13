@@ -9,7 +9,7 @@ Where the project stands, for someone picking it up. Written 2026-12-11. Keep th
 - The version is **2.1.0** (owner, 2026-12-11: "update the release number"). `[2.0.0] - 2026-12-04` in `CHANGELOG.md` is the Rust rewrite as run from source, never published; everything since is `[2.1.0]`.
 - **There is no updater** (owner, 2026-12-11: removed for security; people download a new version themselves). The app opens the releases page and does nothing else.
 
-**No exe installer for now** (owner, 2026-12-05 and again 2026-12-11: "a .bat will suffice until we are ready"). 2.x is run from source with `launch.bat` and updated with `update.bat`. Do not build or propose the installer until he asks; `scripts/build-rust-installer.js` stays for that day and writes no `latest.yml`. The app's **What's new** link opens the newest release, now 2.1.0.
+**No exe installer for now** (owner, 2026-12-05 and again 2026-12-11: "a .bat will suffice until we are ready"). 2.x is run from source with `launch.bat` and updated with `update.bat`. Do not build or propose the installer until he asks. The installer script and its electron-builder setup were removed in the 2026-12-13 cleanup (on his word); they are in git history (`scripts/build-rust-installer.js`, `package.json` `build`) for that day. The app's **What's new** link opens the newest release, now 2.1.0.
 
 ## Built but not tried in the running app
 
@@ -31,7 +31,7 @@ Each of these passes its unit tests, or was read, but nobody has done it by hand
 
 ## Known problems
 
-`docs/AUDIT_2026-12-12.md` (newest; its findings and a second round are fixed on redesign, not yet on main) and `docs/AUDIT_2026-12-11.md` list them with file, line, fix and size. From the older one:
+`docs/archive/AUDIT_2026-12-12.md` (newest; its findings and a second round are fixed on redesign, not yet on main) and `docs/archive/AUDIT_2026-12-11.md` list them with file, line, fix and size. From the older one:
 
 1. (Updater: removed 2026-12-11, so B2, B3 and B4 no longer apply. The installer itself is still unsigned: Windows SmartScreen will warn on it.)
 2. (Damaged files, B5 and B6: fixed 2026-12-11. A damaged state file is set aside at start with a notice; unreadable comic files are named in the Comic view and cannot be written over. Seen in the running app on a throwaway library. Not covered: a damaged board file under `snippets/`, a damaged render record.)

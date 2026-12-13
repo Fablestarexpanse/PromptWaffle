@@ -19,7 +19,6 @@ logs/
 *.pfx
 *.p12
 .npmrc
-electron-builder.env
 
 # Editors and OS
 .vscode/

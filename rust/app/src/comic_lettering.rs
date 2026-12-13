@@ -606,7 +606,7 @@ pub fn LetteringQuick(mut page: Signal<Page>, chosen: Option<(usize, usize)>, sa
                     for (value, name) in pw_core::comic::LETTERING_BLENDS.iter() { option { value: "{value}", selected: row.style.blend == *value, "{name}" } }
                 }
             }
-            button { id: "letterQuickMore", class: "control-btn", title: "Colours, outline, tail and the rest, in the Panel tab", onclick: move |_| more.call(()), "More…" }
+            button { id: "letterQuickMore", class: "control-btn", title: "Colours, outline, tail and the rest, in Appearance on the right", onclick: move |_| more.call(()), "More…" }
         }
     }
 }
