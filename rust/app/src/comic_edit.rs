@@ -395,9 +395,11 @@ fn layer_list(target: &Target, layers: &[EditLayer], with_pictures: &[String]) -
     }).collect())
 }
 
-fn show_layers(list: Value) {
-    let eval = document::eval(r#"const list = await dioxus.recv(); await document.getElementById("comicEditLayer")?.editLayers(list);"#);
+/// Give the canvas the layers; what it returns answers once they are drawn.
+fn show_layers(list: Value) -> document::Eval {
+    let eval = document::eval(r#"const list = await dioxus.recv(); try { await document.getElementById("comicEditLayer")?.editLayers(list); } finally { dioxus.send(true); }"#);
     let _ = eval.send(list);
+    eval
 }
 
 fn preview(src: Option<String>, place: Option<[f64; 4]>) {
@@ -668,7 +670,12 @@ pub fn run_regions(ui: Ui, mut edit: EditState) {
             let try_run = *edit.run_seq.peek();
             let first = edit.results.peek().iter().find(|r| r.run == try_run).cloned();
             match (answered, first) {
-                (Some(n), Some(r)) if n > 0 => { keep(edit, r); kept += 1 }
+                // The next area is cut from the page as it looks with this layer
+                // on it, so wait until the canvas has drawn it.
+                (Some(n), Some(r)) if n > 0 => match keep(edit, r) {
+                    Some(mut drawn) => { let _ = drawn.recv::<bool>().await; kept += 1 }
+                    None => break,
+                },
                 (Some(0), _) => { stopped = Some((format!("Cancelled after {kept} of {total}."), false)); break }
                 // Failed: the run has said why.
                 _ => break,
@@ -814,10 +821,11 @@ fn next_layer_id(layers: &[EditLayer]) -> String {
     format!("layer-{next:04}")
 }
 
-/// Keep a result as the top layer, with how it was made.
-fn keep(mut edit: EditState, result: FixResult) {
-    let Some(target) = edit.target.peek().clone() else { return };
-    let Some(bytes) = from_data_url(&result.src) else { return };
+/// Keep a result as the top layer, with how it was made. Once kept, what
+/// it returns answers when the canvas has drawn the new layer.
+fn keep(mut edit: EditState, result: FixResult) -> Option<document::Eval> {
+    let Some(target) = edit.target.peek().clone() else { return None };
+    let Some(bytes) = from_data_url(&result.src) else { return None };
     let layers = edit.layers.peek().clone();
     let id = next_layer_id(&layers);
     let folder = target.folder();
@@ -833,7 +841,7 @@ fn keep(mut edit: EditState, result: FixResult) {
         });
     if let Err(e) = saved {
         edit.status.set(Some((format!("Could not save the layer: {e}"), true)));
-        return;
+        return None;
     }
     let words: String = result.prompt.split_whitespace().take(5).collect::<Vec<_>>().join(" ");
     let mut layers = layers;
@@ -844,12 +852,13 @@ fn keep(mut edit: EditState, result: FixResult) {
     });
     if let Err(e) = write_layers(&target, &layers) {
         edit.status.set(Some((e, true)));
-        return;
+        return None;
     }
     choose(edit, None);
-    show_layers(layer_list(&target, &layers, &[id]));
+    let drawn = show_layers(layer_list(&target, &layers, &[id]));
     edit.layers.set(layers);
     edit.results.write().retain(|r| r.number != result.number);
+    Some(drawn)
 }
 
 /// What a run does: a Fix, or one of the buttons beside it.
@@ -2358,7 +2367,7 @@ fn EditTry(edit: EditState) -> Element {
             div { class: "comic-edit-try-run",
                 button { id: "editTryKeep", r#type: "button", class: "control-btn primary", disabled: at.is_none(),
                     title: "Make the answer on the page a layer (Enter)",
-                    onclick: move |_| if let Some(r) = chosen.and_then(|n| edit.results.peek().iter().find(|r| r.number == n).cloned()) { keep(edit, r) },
+                    onclick: move |_| if let Some(r) = chosen.and_then(|n| edit.results.peek().iter().find(|r| r.number == n).cloned()) { keep(edit, r); },
                     if let Some(i) = at { "Keep {i + 1}" } else { "Keep" } }
                 button { id: "editTryAgain", r#type: "button", class: "control-btn", disabled: busy || (edit.selection)().pixels == 0,
                     title: "More answers to the same prompt, on the selection as it is now",
