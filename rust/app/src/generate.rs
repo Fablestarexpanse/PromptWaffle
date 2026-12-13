@@ -1054,6 +1054,8 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
         // History answers that failed in a row. One slow or failed answer
         // does not end the wait: ComfyUI goes on with the run regardless.
         let mut misses = 0;
+        // When it was last seen that ComfyUI still has the run.
+        let mut checked = std::time::Instant::now();
         let outcome = loop {
             say(ui, format!("Generating… {} s", started.elapsed().as_secs()), false);
             tokio::time::sleep(Duration::from_secs(1)).await;
@@ -1070,8 +1072,9 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
             misses = 0;
             match asked {
                 Ok(Ok(history)) => match comfy::run_state(&history, &id) {
-                    // Every fifth second, see that ComfyUI still has the run.
-                    Run::Pending if started.elapsed().as_secs() % 5 == 4 => {
+                    // Every five seconds, see that ComfyUI still has the run.
+                    Run::Pending if checked.elapsed() >= Duration::from_secs(5) => {
+                        checked = std::time::Instant::now();
                         let (a, i) = (address.clone(), id.clone());
                         let lost = tokio::task::spawn_blocking(move || {
                             let gone = |v: Result<Value, String>| v.is_ok_and(|queue| !comfy::in_queue(&queue, &i));
