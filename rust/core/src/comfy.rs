@@ -491,7 +491,8 @@ pub fn save_lettering_workflow(data: &Path, workflow: &LetteringWorkflow) -> std
 
 /// One of the user's own ComfyUI workflows that Comic Edit can run, taken
 /// from ComfyUI's last run. PromptWaffle finds its parts by node: the
-/// picture (the first Load Image), the mask (a Load Image Mask, or the
+/// picture (a Load Image, told from a reference one by what it feeds), the
+/// mask (a Load Image Mask, or the
 /// picture's own transparency when its MASK output is used), the prompt
 /// (as Generate finds it) and the result (its saved image). Kept in
 /// `comfyui/edit-workflows.json`.
@@ -512,14 +513,77 @@ pub enum EditMask<'a> {
 }
 
 impl EditWorkflow {
-    /// The Load Image node the picture goes to.
-    pub fn picture(&self) -> Option<&str> {
-        ordered(&self.nodes).into_iter().find(|id| image_slot(&self.nodes[*id])).map(String::as_str)
+    /// The Load Image nodes, in node order.
+    fn image_slots(&self) -> Vec<&String> {
+        ordered(&self.nodes).into_iter().filter(|id| image_slot(&self.nodes[*id])).collect()
     }
 
-    /// A second Load Image, where a reference picture can go.
+    /// The inputs node `id`'s outputs go to: (input name, output slot).
+    fn feeds(&self, id: &str) -> Vec<(&str, u64)> {
+        self.nodes.values().filter_map(|n| n["inputs"].as_object()).flatten()
+            .filter_map(|(name, v)| {
+                let link = v.as_array().filter(|a| a.len() == 2 && a[0] == id)?;
+                Some((name.as_str(), link[1].as_u64().unwrap_or(0)))
+            })
+            .collect()
+    }
+
+    /// Whether a Load Image feeds an input meant for a second picture
+    /// (`image2`, `image_2`, a reference).
+    fn feeds_reference(&self, id: &str) -> bool {
+        self.feeds(id).iter().any(|(name, _)| {
+            let name = name.to_lowercase();
+            name.ends_with("image2") || name.ends_with("image_2") || name.contains("reference")
+        })
+    }
+
+    /// The Load Image node the picture goes to: the one whose mask output
+    /// is used, else one that is encoded (`pixels`) or is image 1, else the
+    /// first that is not fed in as a reference, else the first.
+    pub fn picture(&self) -> Option<&str> {
+        let score = |id: &str| -> i32 {
+            let feeds = self.feeds(id);
+            if self.feeds_reference(id) { -1 }
+            else if feeds.iter().any(|(_, slot)| *slot == 1) { 2 }
+            else if feeds.iter().any(|(name, _)| { let n = name.to_lowercase(); n == "pixels" || n.ends_with("image1") || n.ends_with("image_1") }) { 1 }
+            else { 0 }
+        };
+        let slots = self.image_slots();
+        // The first of the best: max_by_key keeps the last, so go backwards.
+        slots.iter().rev().max_by_key(|id| score(id)).map(|id| id.as_str())
+    }
+
+    /// Another Load Image, where a reference picture can go: one fed in as
+    /// a reference if there is one, else the first after the picture.
     pub fn reference(&self) -> Option<&str> {
-        ordered(&self.nodes).into_iter().filter(|id| image_slot(&self.nodes[*id])).nth(1).map(String::as_str)
+        let picture = self.picture()?;
+        let others: Vec<&String> = self.image_slots().into_iter().filter(|id| *id != picture).collect();
+        others.iter().find(|id| self.feeds_reference(id)).or(others.first()).map(|id| id.as_str())
+    }
+
+    /// Give every seed of a filled workflow the value `seed`: number inputs
+    /// named `seed` or `noise_seed`, and the node a linked one comes from
+    /// (a seed or number node), so each answer is a new one.
+    pub fn reseed(nodes: &mut Map<String, Value>, seed: u64) {
+        let mut sources = Vec::new();
+        for node in nodes.values_mut() {
+            let Some(inputs) = node["inputs"].as_object_mut() else { continue };
+            for key in ["seed", "noise_seed"] {
+                match inputs.get(key) {
+                    Some(v) if v.is_number() => { inputs.insert(key.into(), json!(seed)); }
+                    Some(Value::Array(link)) if link.len() == 2 => sources.extend(link[0].as_str().map(String::from)),
+                    _ => {}
+                }
+            }
+        }
+        for id in sources {
+            let Some(inputs) = nodes.get_mut(&id).and_then(|n| n["inputs"].as_object_mut()) else { continue };
+            for (name, v) in inputs.iter_mut() {
+                if v.is_number() && ["seed", "noise_seed", "value", "int"].contains(&name.as_str()) {
+                    *v = json!(seed);
+                }
+            }
+        }
     }
 
     /// None: the workflow changes the whole picture from an instruction,
