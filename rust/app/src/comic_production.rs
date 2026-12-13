@@ -207,7 +207,7 @@ pub fn ImportScript(
                             // Another page at the end of the script, to fill in.
                             button {
                                 id: "comicScriptAddPage", class: "control-btn", r#type: "button",
-                                title: "Add a page to the end of the script, with one panel to describe",
+                                title: "Write an empty page at the end of this script, with one panel to describe. To put the script's pages into your comic, use Add to comic below.",
                                 onclick: move |_| {
                                     let text = source.peek().trim_end().to_string();
                                     source.set(format!("{text}\n\nPage {}\nPanel 1: Describe the shot.\n", pages + 1));
@@ -215,7 +215,7 @@ pub fn ImportScript(
                                     selected.set(pages);
                                 },
                                 Icon { name: "plus" }
-                                " Add page"
+                                " Blank page"
                             }
                         }
                         div { class: "comic-script-sheet", aria_hidden: "true",

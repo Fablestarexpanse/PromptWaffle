@@ -1549,6 +1549,8 @@ pub fn place_pages(data: &Path, pages: &[Page], spots: &[Spot]) -> io::Result<()
         }
     }
     let mut taken = page_files(data);
+    // The first page put in: the one the comic opens on afterwards.
+    let mut first = None;
     // The last page put after each place, so several go in script order.
     let mut after: Vec<(String, String)> = Vec::new();
     for (i, from) in pages.iter().enumerate() {
@@ -1570,6 +1572,7 @@ pub fn place_pages(data: &Path, pages: &[Page], spots: &[Spot]) -> io::Result<()
                 page.note = old.note.clone();
             }
             save_page(data, &page)?;
+            first.get_or_insert_with(|| page.id.clone());
             continue;
         }
         page.id = page_id();
@@ -1584,6 +1587,7 @@ pub fn place_pages(data: &Path, pages: &[Page], spots: &[Spot]) -> io::Result<()
         taken.push(file_name(&name).to_lowercase());
         page.name = name;
         save_page(data, &page)?;
+        first.get_or_insert_with(|| page.id.clone());
         let anchor = match &target {
             Spot::First => Some(String::new()),
             Spot::After(id) => Some(id.clone()),
@@ -1603,6 +1607,13 @@ pub fn place_pages(data: &Path, pages: &[Page], spots: &[Spot]) -> io::Result<()
     shared.order = order;
     save_comic(data, &shared)?;
     renumber_pages(data)?;
+    // Open on the first page put in (by its name after renumbering), not
+    // on the page that was open before.
+    if let Some(page) = first.and_then(|id| self::pages(data).into_iter().find(|p| p.id == id)) {
+        let mut shared = load_comic(data);
+        shared.page = page.name;
+        save_comic(data, &shared)?;
+    }
     Ok(())
 }
 
