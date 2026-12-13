@@ -1047,6 +1047,14 @@ fn encode(s: &str) -> String {
         .collect()
 }
 
+/// The preview picture ComfyUI keeps for a LoRA (`name.preview.png`,
+/// `name.webp`… beside the file): `folder` is its models-folder index from
+/// `/experiment/models/loras`, `name` the file as LoraLoader lists it.
+pub fn lora_preview_url(address: &str, folder: usize, name: &str) -> String {
+    let path: Vec<String> = name.split(['\\', '/']).map(encode).collect();
+    format!("{}/experiment/models/preview/loras/{folder}/{}", base(address), path.join("/"))
+}
+
 /// The address with no trailing slash and a scheme ("127.0.0.1:8188" works).
 pub fn base(address: &str) -> String {
     let a = address.trim().trim_end_matches('/');

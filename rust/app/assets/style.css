@@ -11286,3 +11286,37 @@ button.comic-page-entry:hover,
   filter: none;
   transform: none;
 }
+
+/* Style Lab: the LoRAs ComfyUI has, as cards with their preview pictures. */
+.lora-picker { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.lora-picker-list { max-height: 360px; overflow-y: auto; padding-right: 4px; }
+.lora-picker-group {
+  margin: 8px 0 4px; font-size: 0.7rem; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.5px; color: var(--text-secondary);
+}
+.lora-picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; }
+.lora-card {
+  position: relative; display: flex; flex-direction: column; gap: 3px; padding: 4px;
+  min-width: 0; background: rgba(0, 0, 0, 0.2); border: 1px solid var(--border-subtle);
+  border-radius: 8px; color: var(--text-primary); cursor: pointer; text-align: left;
+}
+.lora-card:hover, .lora-card:focus-visible { border-color: var(--border-focus); }
+.lora-card[aria-pressed="true"] { border-color: var(--accent-primary); }
+.lora-card img, .lora-card-blank {
+  width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 5px; display: block;
+}
+.lora-card-blank {
+  display: grid; place-items: center; background: var(--bg-active);
+  color: var(--text-muted); font-size: 0.7rem;
+}
+.lora-card-name {
+  font-size: 0.72rem; line-height: 1.2; overflow: hidden; text-overflow: ellipsis;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word;
+}
+.lora-card-added {
+  position: absolute; top: 6px; right: 6px; padding: 1px 5px; border-radius: 4px;
+  background: var(--accent-primary); color: white; font-size: 0.65rem;
+}
+.style-workflow-fields > .lora-picker { grid-column: 1 / -1; }
+.lora-picker-fits { color: var(--accent-primary); text-transform: none; letter-spacing: 0; font-weight: 600; }
+.style-workflow-fields:has(> .lora-picker) > label { grid-column: 1 / -1; }

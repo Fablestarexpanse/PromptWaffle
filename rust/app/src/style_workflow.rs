@@ -1,7 +1,8 @@
 use dioxus::prelude::*;
 use pw_core::comfy::{self, StyleSetup};
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::{LazyLock, Mutex};
 
 use crate::ui::Ui;
 
@@ -33,7 +34,6 @@ fn choices_at(address: &str, classes: BTreeSet<String>) -> Result<Choices, Strin
 #[component]
 pub(crate) fn WorkflowEditor(value: StyleSetup, busy: bool, on_change: EventHandler<StyleSetup>) -> Element {
     let ui = use_context::<Ui>();
-    let mut lora_name = use_signal(String::new);
     let mut source = use_signal(String::new);
     let mut catalog = use_signal(Choices::new);
     let mut status = use_signal(String::new);
@@ -53,11 +53,6 @@ pub(crate) fn WorkflowEditor(value: StyleSetup, busy: bool, on_change: EventHand
     let size = comfy::canvas_size(&value.nodes);
     let branches = value.lora_sources();
     let chosen_branch = branches.iter().find(|id| **id == source()).or_else(|| branches.first()).cloned();
-    let model_only = chosen_branch.as_ref().is_some_and(|id| {
-        matches!(value.nodes[id]["class_type"].as_str(), Some("UNETLoader" | "LoraLoaderModelOnly"))
-    });
-    let loader = if model_only { "LoraLoaderModelOnly" } else { "LoraLoader" };
-    let available = catalog.read().get(&(loader.into(), "lora_name".into())).cloned().unwrap_or_default();
     let refresh = move |_| {
         if loading() { return; }
         loading.set(true);
@@ -205,16 +200,13 @@ pub(crate) fn WorkflowEditor(value: StyleSetup, busy: bool, on_change: EventHand
                             }
                         }
                     }
-                    label { class: "generate-field", span { "LoRA file on ComfyUI" }
-                        input { id: "styleLoraName", value: "{lora_name}", list: "styleLoraOptions", oninput: move |e| lora_name.set(e.value()) }
-                        datalist { id: "styleLoraOptions", for name in available { option { value: "{name}" } } }
-                    }
-                    button { id: "styleAddLora", class: "control-btn", disabled: lora_name.read().trim().is_empty(),
-                        onclick: move |_| {
-                            edit(&|setup| { setup.add_lora(&branch, lora_name.peek().trim()); });
-                            lora_name.set(String::new());
-                        },
-                        "Add LoRA"
+                    LoraPicker {
+                        address: ui.gen.peek().settings.address.clone(),
+                        chosen: value.nodes.values().filter_map(|node| node["inputs"]["lora_name"].as_str().map(str::to_owned)).collect::<Vec<_>>(),
+                        models: value.nodes.values().filter_map(|node| {
+                            node["inputs"]["unet_name"].as_str().or_else(|| node["inputs"]["ckpt_name"].as_str()).map(str::to_lowercase)
+                        }).collect::<Vec<_>>(),
+                        on_pick: move |name: String| edit(&|setup| { setup.add_lora(&branch, &name); }),
                     }
                 }
             } else {
@@ -230,4 +222,154 @@ fn takes_decimal(name: &str) -> bool {
     const DECIMAL: [&str; 9] = ["cfg", "denoise", "guidance", "shift", "strength", "weight", "scale", "ratio", "megapixels"];
     let name = name.to_ascii_lowercase();
     DECIMAL.iter().any(|d| name.contains(d))
+}
+
+/// A LoRA ComfyUI has: the file as LoraLoader names it, and the index of
+/// the models folder it is in, which its preview picture needs (None: an
+/// older ComfyUI that only lists names).
+#[derive(Clone, PartialEq)]
+struct Lora {
+    name: String,
+    folder: Option<usize>,
+}
+
+/// Preview pictures already read, by address and file (None: it has
+/// none), so the picker fills at once the next time it opens.
+static PREVIEWS: LazyLock<Mutex<HashMap<String, Option<String>>>> = LazyLock::new(Default::default);
+
+fn loras_at(address: &str) -> Result<Vec<Lora>, String> {
+    if let Ok(Value::Array(list)) = crate::generate::get_json(address, "/experiment/models/loras") {
+        return Ok(list.iter().filter_map(|m| Some(Lora {
+            name: m["name"].as_str()?.to_owned(),
+            folder: m["pathIndex"].as_u64().map(|i| i as usize),
+        })).collect());
+    }
+    let choices = choices_at(address, BTreeSet::from(["LoraLoader".to_owned()]))?;
+    Ok(choices.get(&("LoraLoader".into(), "lora_name".into())).cloned().unwrap_or_default()
+        .into_iter().map(|name| Lora { name, folder: None }).collect())
+}
+
+fn preview(address: &str, folder: usize, name: &str) -> Option<String> {
+    use base64::Engine;
+    let mut r = crate::generate::picture_agent().get(&comfy::lora_preview_url(address, folder, name)).call().ok()?;
+    if r.status() != 200 {
+        return None;
+    }
+    let mime = r.headers().get("content-type")?.to_str().ok()?.split(';').next()?.trim().to_owned();
+    if !mime.starts_with("image/") {
+        return None;
+    }
+    let bytes = r.body_mut().with_config().limit(16 * 1024 * 1024).read_to_vec().ok()?;
+    Some(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+}
+
+/// Every LoRA ComfyUI has, with its preview picture, grouped by its top
+/// folder; a click adds it. The list is read when the picker opens.
+#[component]
+fn LoraPicker(
+    address: String,
+    chosen: Vec<String>,
+    /// The workflow's model files, lower case: a folder named for one of
+    /// them ("MOSS Image" for moss_image_…) is listed first.
+    models: Vec<String>,
+    on_pick: EventHandler<String>,
+) -> Element {
+    let mut list = use_signal(|| None::<Result<Vec<Lora>, String>>);
+    let mut pictures = use_signal(HashMap::<String, String>::new);
+    let mut search = use_signal(String::new);
+    use_hook(move || {
+        spawn(async move {
+            let at = address.clone();
+            let found = tokio::task::spawn_blocking(move || loras_at(&at)).await
+                .unwrap_or_else(|e| Err(e.to_string()));
+            let todo = found.clone().unwrap_or_default();
+            list.set(Some(found));
+            for lora in todo {
+                let Some(folder) = lora.folder else { continue };
+                let key = format!("{address}|{}", lora.name);
+                let known = PREVIEWS.lock().ok().and_then(|seen| seen.get(&key).cloned());
+                let picture = match known {
+                    Some(picture) => picture,
+                    None => {
+                        let (at, name) = (address.clone(), lora.name.clone());
+                        let picture = tokio::task::spawn_blocking(move || preview(&at, folder, &name)).await.ok().flatten();
+                        if let Ok(mut seen) = PREVIEWS.lock() {
+                            seen.insert(key, picture.clone());
+                        }
+                        picture
+                    }
+                };
+                if let Some(picture) = picture {
+                    pictures.write().insert(lora.name, picture);
+                }
+            }
+        });
+    });
+    let query = search.read().trim().to_lowercase();
+    let groups: BTreeMap<String, Vec<(String, String)>> = match &*list.read() {
+        Some(Ok(all)) => {
+            let mut groups = BTreeMap::<String, Vec<(String, String)>>::new();
+            for lora in all.iter().filter(|l| query.is_empty() || l.name.to_lowercase().contains(&query)) {
+                let parts: Vec<&str> = lora.name.split(['\\', '/']).collect();
+                let group = if parts.len() > 1 { parts[0].to_owned() } else { "Not in a folder".to_owned() };
+                let file = parts.last().copied().unwrap_or_default();
+                let shown = file.rsplit_once('.').map_or(file, |(stem, _)| stem).to_owned();
+                groups.entry(group).or_default().push((lora.name.clone(), shown));
+            }
+            groups
+        }
+        _ => BTreeMap::new(),
+    };
+    let fits = |group: &str| {
+        group.split_whitespace().next().map(str::to_lowercase)
+            .is_some_and(|word| word.len() >= 3 && models.iter().any(|model| model.contains(&word)))
+    };
+    let mut groups: Vec<_> = groups.into_iter().collect();
+    groups.sort_by_key(|(group, _)| !fits(group));
+    rsx! {
+        div { class: "lora-picker",
+            match &*list.read() {
+                None => rsx! { p { class: "comic-hint", role: "status", "Reading the LoRAs ComfyUI has…" } },
+                Some(Err(error)) => rsx! { p { class: "comic-hint", role: "status", "Could not read the LoRAs: {error}" } },
+                Some(Ok(all)) if all.is_empty() => rsx! { p { class: "comic-hint", "ComfyUI has no LoRAs in its loras folder." } },
+                Some(Ok(_)) => rsx! {
+                    input { id: "styleLoraSearch", class: "comic-input wide", r#type: "search", placeholder: "Find a LoRA",
+                        aria_label: "Find a LoRA", value: "{search}", oninput: move |e| search.set(e.value()) }
+                    div { class: "lora-picker-list",
+                        if groups.is_empty() {
+                            p { class: "comic-hint", "No LoRA matches." }
+                        }
+                        for (group, items) in groups {
+                            h4 { class: "lora-picker-group",
+                                "{group}"
+                                if fits(&group) { span { class: "lora-picker-fits", " · fits this model" } }
+                            }
+                            div { class: "lora-picker-grid",
+                                for (name, shown) in items {
+                                    {
+                                        let added = chosen.contains(&name);
+                                        let picture = pictures.read().get(&name).cloned();
+                                        let pick = name.clone();
+                                        rsx! {
+                                            button { key: "{name}", class: "lora-card", r#type: "button", title: "{name}",
+                                                aria_pressed: "{added}",
+                                                onclick: move |_| on_pick.call(pick.clone()),
+                                                if let Some(src) = picture {
+                                                    img { src, alt: "", loading: "lazy" }
+                                                } else {
+                                                    span { class: "lora-card-blank", aria_hidden: "true", "LoRA" }
+                                                }
+                                                span { class: "lora-card-name", "{shown}" }
+                                                if added { span { class: "lora-card-added", "Added" } }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+            }
+        }
+    }
 }
