@@ -126,10 +126,15 @@ impl Assistant {
     }
 }
 
-/// Local models answer slowly, more so while ComfyUI holds the card.
+/// How long a model may be silent: before it starts to answer, and between
+/// one piece of its answer and the next. Local models answer slowly, more
+/// so while ComfyUI holds the card; a long answer has no limit in total.
+const SILENCE: Duration = Duration::from_secs(600);
+
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(600)))
+        .timeout_connect(Some(Duration::from_secs(30)))
+        .timeout_recv_response(Some(SILENCE))
         .http_status_as_error(false)
         .build()
         .into()
@@ -223,6 +228,16 @@ fn model_list(address: &str) -> Result<Vec<assistant::ModelInfo>, String> {
     Ok(assistant::model_details(&listed, &details))
 }
 
+/// Tells the thread reading an answer, when dropped, to stop and close the
+/// connection after the piece it is waiting for.
+struct HangUp(Arc<AtomicBool>);
+
+impl Drop for HangUp {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
 /// What a running request reports as it goes.
 enum Heard {
     /// More of the answer.
@@ -232,22 +247,47 @@ enum Heard {
 }
 
 /// Ask for an answer and hand each piece to `heard` as it arrives. Ends
-/// early, closing the connection, once `cancel` is set. A server that
-/// answers in one piece all the same is read as such.
+/// early once `cancel` is set, at once, without waiting for the next
+/// piece; the connection is closed when that piece comes, which is what
+/// makes the server stop writing. A server that answers in one piece all
+/// the same is read as such.
 fn chat(address: &str, model: &str, think: bool, temperature: Option<f64>, messages: &[Message], cancel: &AtomicBool, heard: impl Fn(Heard)) -> Result<String, String> {
     let at = pw_core::comfy::base(address);
     let mut ask = agent().post(&assistant::url(address, "/chat/completions")).header("Content-Type", "application/json");
     if let Some(key) = key_for(address) {
         ask = ask.header("Authorization", format!("Bearer {key}"));
     }
-    let mut response = ask
+    let response = ask
         .send(assistant::request(model, messages, think, temperature).to_string())
         .map_err(|e| crate::ui::plain_error(format!("Could not reach a model server at {at}: {e}")))?;
+    // The answer is read on a thread of its own, so a Stop, or a model gone
+    // silent, is seen while a read is still waiting.
+    let (lines, read) = std::sync::mpsc::channel();
+    let gone = Arc::new(AtomicBool::new(false));
+    let _hang_up = HangUp(gone.clone());
+    let reader = response.into_body().into_reader();
+    std::thread::spawn(move || {
+        for line in std::io::BufReader::new(reader).lines() {
+            if gone.load(Ordering::Relaxed) || lines.send(line).is_err() {
+                return;
+            }
+        }
+    });
     let (mut text, mut plain, mut streamed, mut thought) = (String::new(), String::new(), false, 0);
-    for line in std::io::BufReader::new(response.body_mut().as_reader()).lines() {
+    let mut heard_last = std::time::Instant::now();
+    loop {
         if cancel.load(Ordering::Relaxed) {
             return Err("Stopped.".into());
         }
+        let line = match read.recv_timeout(Duration::from_millis(200)) {
+            Ok(line) => line,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) if heard_last.elapsed() < SILENCE => continue,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                return Err(format!("The model server at {at} stopped answering: nothing came for {} minutes.", SILENCE.as_secs() / 60));
+            }
+        };
+        heard_last = std::time::Instant::now();
         let line = line.map_err(|e| format!("The answer from {at} broke off: {e}"))?;
         match assistant::piece(&line) {
             Some(assistant::Piece::Text(more)) => {
