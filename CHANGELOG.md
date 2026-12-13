@@ -77,6 +77,27 @@ All notable changes to PromptWaffle will be documented in this file.
   - Wiki: the ComfyUI page is up to date with a "What your workflow needs" table, and there is a new Assistant page.
   - Comic: Cancel run shows while a page is still being sent to ComfyUI, not only once ComfyUI has started it. ComicWorkspace, one 2,400-line function, is split into ten parts (nothing changes on screen).
   - Edit's "Add my ComfyUI workflow" refuses a workflow with paid partner nodes too, and the Assistant's and Generate's Copy buttons (and the Comic view's) no longer say "copied" when copying failed.
+- Fixes from a second look at those fixes, the same day:
+  - Comic Edit: leaving the Edit tab during a run no longer leaves Edit stuck until a restart; Fix each puts your own words back, and Redo shows its layer again, also on a take you have left.
+  - Comic Edit: Cancel stops only Edit's own run in ComfyUI, never a Generate run or anything else; it is greyed out during Make take.
+  - Comic Edit: a damaged layers, answers or kept-selections list is named when the take opens, and a list cut off mid-letter is no longer written over; an empty list file no longer blocks saving.
+  - Comic Edit: Again and Redo refuse a workflow taken out of the Model list; merging into a hidden layer is refused; Delete says when the layer was locked meanwhile.
+  - Workflow view: a ComfyUI address with :80 or :443 no longer shows a blank editor; ComfyUI's Export downloads work.
+  - Paid online nodes are checked before every run, also for Style Lab and Comic Edit workflows; the panel says when ComfyUI could not be asked.
+  - Model lists from newer ComfyUI nodes are read, so bundled workflows no longer report their models missing there.
+  - SDXL: a style line of its own in the second text box is kept.
+  - Generate all pages passes over a page that got a render meanwhile.
+  - Character swap: a second press during the model check is ignored, Cancel stops it, and closing the Comic view no longer leaves it on "Checking…".
+  - Unload now waits up to a minute.
+  - An Assistant address like https://localhost@other.host gets no API key.
+  - The "already open" message says to end PromptWaffle in Task Manager if its window can't be seen.
+  - While a backup is being restored, a dialog stays in front, and nothing is saved until you press Reload.
+  - Cards whose snippet was deleted are removed from their board at start, with a one-time notice, instead of an error on every start.
+  - If the build fails, launch.bat offers to start the earlier build. PromptWaffle needs Rust 1.89 or newer; both bat files now suggest rustup update.
+  - Saving a board no longer rewrites board files that did not change. A save never leaves a .tmp file behind, and a damaged board file is copied aside once, not on every save.
+  - If old safety copies can't be deleted after a restore, a warning now says so.
+  - The app's own "Images" picture folder stays hidden from the library whatever its capital letters.
+  - Comic: a second Import images waits for the first, and pages added or moved meanwhile keep their place; Style Lab fields such as width and seed no longer take decimals; Export to a folder can no longer leave the old export half deleted, and desktop.ini or Thumbs.db no longer block it; old set-aside page copies are no longer listed as unreadable; Generate all pages names the Style Lab setup when one is in use; file errors say a program has the file open instead of os error 32.
 - Edit's Model list takes **your own ComfyUI workflows**: run one in ComfyUI and pick **Add my ComfyUI workflow (last run)…**. Edit finds the picture, mask (Load Image Mask, or the picture's transparency), prompt, seed and denoise itself, so any edit or inpaint setup works, custom nodes included. Rename or take one out beside the list.
 - Edit's Model list has **FIBO 2 Edit (fast)** beside Ideogram 4.6 under Instruction edit, when ComfyUI has it: the same kind of written change and Remove, in about 5-10 seconds an answer instead of about 40. Remove uses the instruction model picked last.
 - Edit's **Model** list shows every redraw model ComfyUI has, by family (Krea 2, MOSS, Qwen Image 2.1, Flux 3 Klein, Anima, H3 Image, FIBO 2), not only Krea 2; Fix, Detail, Live and Extend use the one picked, each with its family's encoder, VAE and settings. The choice is kept.

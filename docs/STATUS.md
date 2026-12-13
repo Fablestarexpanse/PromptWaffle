@@ -31,7 +31,7 @@ Each of these passes its unit tests, or was read, but nobody has done it by hand
 
 ## Known problems
 
-`docs/AUDIT_2026-12-12.md` (newest, 18 majors in its section 2) and `docs/AUDIT_2026-12-11.md` list them with file, line, fix and size. From the older one:
+`docs/AUDIT_2026-12-12.md` (newest; its findings and a second round are fixed on redesign, not yet on main) and `docs/AUDIT_2026-12-11.md` list them with file, line, fix and size. From the older one:
 
 1. (Updater: removed 2026-12-11, so B2, B3 and B4 no longer apply. The installer itself is still unsigned: Windows SmartScreen will warn on it.)
 2. (Damaged files, B5 and B6: fixed 2026-12-11. A damaged state file is set aside at start with a notice; unreadable comic files are named in the Comic view and cannot be written over. Seen in the running app on a throwaway library. Not covered: a damaged board file under `snippets/`, a damaged render record.)
