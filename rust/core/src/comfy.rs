@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 pub const DEFAULT_ADDRESS: &str = "http://127.0.0.1:8188";
 
 /// Input names that hold prompt text on the usual text nodes.
-const TEXT_INPUTS: [&str; 8] = [
+const TEXT_INPUTS: [&str; 11] = [
     "text",
     "value",
     "string",
@@ -19,8 +19,16 @@ const TEXT_INPUTS: [&str; 8] = [
     "wildcard_text",
     "text_g",
     "text_l",
+    "clip_l",
+    "clip_g",
+    "t5xxl",
     "positive",
 ];
+
+/// The text boxes of one encoder node, one per text encoder it feeds
+/// (CLIPTextEncodeSDXL, CLIPTextEncodeFlux, CLIPTextEncodeSD3): the prompt
+/// goes into each of them, or the others keep the workflow's old text.
+const ENCODER_INPUTS: [&str; 5] = ["text_g", "text_l", "clip_l", "clip_g", "t5xxl"];
 
 /// Seeds sent stay below this: some nodes take no more than 32 bits, and
 /// ComfyUI drops every output that depends on a node it finds out of range.
@@ -694,9 +702,37 @@ pub fn targets(workflow: &Map<String, Value>) -> Vec<Target> {
         .collect()
 }
 
+/// The nodes `nodes` are fed from, themselves included, leaving out the
+/// model, CLIP and VAE loaders.
+fn branch<'a>(workflow: &'a Map<String, Value>, mut nodes: Vec<&'a str>) -> std::collections::HashSet<&'a str> {
+    let mut seen = std::collections::HashSet::new();
+    while let Some(id) = nodes.pop() {
+        if !seen.insert(id) {
+            continue;
+        }
+        if let Some(inputs) = workflow.get(id).and_then(|node| node["inputs"].as_object()) {
+            nodes.extend(inputs.iter().filter_map(|(name, input)| {
+                if matches!(name.as_str(), "model" | "clip" | "vae") {
+                    return None;
+                }
+                input.get(0).and_then(Value::as_str)
+            }));
+        }
+    }
+    seen
+}
+
+/// Every node that feeds a `negative` input.
+fn negative_nodes(workflow: &Map<String, Value>) -> std::collections::HashSet<&str> {
+    branch(workflow, workflow.values()
+        .filter_map(|node| node["inputs"].get("negative")?.get(0)?.as_str())
+        .collect())
+}
+
 /// The target to use when none is chosen: the first text input found
 /// walking back from a sampler's `positive` input (the positive prompt,
-/// however many nodes it passes through), else the first target.
+/// however many nodes it passes through), else the first target that does
+/// not feed a negative prompt. None rather than a guess at the negative.
 pub fn default_target(workflow: &Map<String, Value>) -> Option<Target> {
     let all = targets(workflow);
     // PromptWaffle's own node is there to take the prompt.
@@ -722,32 +758,14 @@ pub fn default_target(workflow: &Map<String, Value>) -> Option<Target> {
         }
         seen.push(id);
     }
-    all.into_iter().next()
+    let negative = negative_nodes(workflow);
+    all.into_iter().find(|t| !negative.contains(t.node.as_str()))
 }
 
 /// A single writable prompt feeding a negative conditioning input. Ignore
-/// loader branches and any text shared with positive conditioning.
+/// loader branches and any text shared with positive conditioning. One
+/// encoder node with several text boxes counts once.
 pub fn negative_target(workflow: &Map<String, Value>, positive: &Target) -> Option<Target> {
-    use std::collections::HashSet;
-
-    fn branch<'a>(workflow: &'a Map<String, Value>, mut nodes: Vec<&'a str>) -> HashSet<&'a str> {
-        let mut seen = HashSet::new();
-        while let Some(id) = nodes.pop() {
-            if !seen.insert(id) {
-                continue;
-            }
-            if let Some(inputs) = workflow.get(id).and_then(|node| node["inputs"].as_object()) {
-                nodes.extend(inputs.iter().filter_map(|(name, input)| {
-                    if matches!(name.as_str(), "model" | "clip" | "vae") {
-                        return None;
-                    }
-                    input.get(0).and_then(Value::as_str)
-                }));
-            }
-        }
-        seen
-    }
-
     let conditioning = workflow.values().filter_map(|node| node["inputs"].as_object())
         .filter(|inputs| inputs.contains_key("positive"));
     let positive_nodes = branch(workflow, conditioning.clone()
@@ -760,7 +778,7 @@ pub fn negative_target(workflow: &Map<String, Value>, positive: &Target) -> Opti
             && !positive_nodes.contains(target.node.as_str())
     });
     let target = candidates.next()?;
-    candidates.next().is_none().then_some(target)
+    candidates.all(|other| other.node == target.node).then_some(target)
 }
 
 /// A link to another node's output: `[node id, output index]`.
@@ -809,6 +827,14 @@ pub fn put_prompt(workflow: &mut Map<String, Value>, target: &Target, prompt: &s
     let inputs = workflow.get_mut(&target.node)?.get_mut("inputs")?;
     let slot = inputs.get_mut(&target.input).filter(|value| value.is_string())?;
     *slot = json!(prompt);
+    // An encoder with a text box per text encoder gets the prompt in each.
+    if ENCODER_INPUTS.contains(&target.input.as_str()) {
+        for name in ENCODER_INPUTS {
+            if let Some(other) = inputs.get_mut(name).filter(|v| v.is_string()) {
+                *other = json!(prompt);
+            }
+        }
+    }
     // Impact's wildcard node consumes the populated value.
     if target.input == "wildcard_text" {
         if let Some(populated) = inputs.get_mut("populated_text").filter(|v| v.is_string()) {

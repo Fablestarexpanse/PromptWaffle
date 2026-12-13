@@ -111,6 +111,53 @@ fn negative_prompt_requires_its_own_writable_branch() {
 }
 
 #[test]
+fn flux_and_sd3_encoders_get_the_prompt_in_every_text_box() {
+    use pw_core::comfy::{negative_target, put_prompt};
+    // Flux: no sampler `positive`; the guider takes the conditioning.
+    let flux = json!({
+        "6": {"class_type": "CLIPTextEncodeFlux", "inputs": {"clip_l": "old", "t5xxl": "old", "guidance": 3.5, "clip": ["11", 0]}},
+        "11": {"class_type": "DualCLIPLoader", "inputs": {"clip_name1": "clip_l.safetensors"}},
+        "22": {"class_type": "BasicGuider", "inputs": {"conditioning": ["6", 0]}}
+    }).as_object().unwrap().clone();
+    let t = default_target(&flux).unwrap();
+    assert_eq!(t.node, "6");
+    let out = prepare(&flux, &t, "a castle", None).unwrap();
+    assert_eq!(out["6"]["inputs"]["clip_l"], "a castle");
+    assert_eq!(out["6"]["inputs"]["t5xxl"], "a castle");
+
+    let sd3 = json!({
+        "3": {"class_type": "KSampler", "inputs": {"seed": 1, "positive": ["6", 0], "negative": ["7", 0]}},
+        "6": {"class_type": "CLIPTextEncodeSD3", "inputs": {"clip_l": "old", "clip_g": "old", "t5xxl": "old", "empty_padding": "none"}},
+        "7": {"class_type": "CLIPTextEncodeSD3", "inputs": {"clip_l": "bad", "clip_g": "bad", "t5xxl": "bad", "empty_padding": "none"}}
+    }).as_object().unwrap().clone();
+    let t = default_target(&sd3).unwrap();
+    assert_eq!(t.node, "6");
+    let mut out = prepare(&sd3, &t, "a castle", None).unwrap();
+    for input in ["clip_l", "clip_g", "t5xxl"] {
+        assert_eq!(out["6"]["inputs"][input], "a castle");
+        assert_eq!(out["7"]["inputs"][input], "bad");
+    }
+    // The negative encoder is one node, though it has three text boxes.
+    let negative = negative_target(&sd3, &t).unwrap();
+    assert_eq!(negative.node, "7");
+    put_prompt(&mut out, &negative, "blurry").unwrap();
+    for input in ["clip_l", "clip_g", "t5xxl"] {
+        assert_eq!(out["7"]["inputs"][input], "blurry");
+    }
+}
+
+#[test]
+fn the_default_target_is_never_a_text_box_that_feeds_the_negative() {
+    // The positive text is linked from a node the app does not know.
+    let w = json!({
+        "3": {"class_type": "KSampler", "inputs": {"positive": ["9", 0], "negative": ["7", 0]}},
+        "7": {"class_type": "CLIPTextEncode", "inputs": {"text": "blurry"}},
+        "9": {"class_type": "SomeoneElsesEncoder", "inputs": {"words": "a cat"}}
+    }).as_object().unwrap().clone();
+    assert_eq!(default_target(&w), None);
+}
+
+#[test]
 fn prepare_refuses_a_target_the_workflow_does_not_have() {
     let w = workflow();
     let mut t = default_target(&w).unwrap();
