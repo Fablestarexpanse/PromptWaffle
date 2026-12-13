@@ -158,6 +158,24 @@ fn the_default_target_is_never_a_text_box_that_feeds_the_negative() {
 }
 
 #[test]
+fn paid_partner_nodes_are_found_by_object_info() {
+    use pw_core::comfy::paid_nodes;
+    let w = json!({
+        "1": {"class_type": "FluxProUltraImageNode", "inputs": {"prompt": "x"}},
+        "2": {"class_type": "OpenAIGPTImage1", "_meta": {"title": "GPT picture"}, "inputs": {"prompt": "x"}},
+        "3": {"class_type": "KSampler", "inputs": {"seed": 1}},
+        "4": {"class_type": "NotInstalled", "inputs": {}}
+    }).as_object().unwrap().clone();
+    let info = json!({
+        "FluxProUltraImageNode": {"category": "api node/image/BFL"},
+        "OpenAIGPTImage1": {"api_node": true, "category": "image"},
+        "KSampler": {"api_node": false, "category": "sampling"}
+    });
+    assert_eq!(paid_nodes(&info, &w), ["FluxProUltraImageNode", "GPT picture (OpenAIGPTImage1)"]);
+    assert!(paid_nodes(&info, &workflow()).is_empty());
+}
+
+#[test]
 fn prepare_refuses_a_target_the_workflow_does_not_have() {
     let w = workflow();
     let mut t = default_target(&w).unwrap();

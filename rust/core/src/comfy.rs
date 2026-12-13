@@ -648,6 +648,26 @@ pub fn is_workflow(workflow: &Map<String, Value>) -> bool {
             .all(|n| n["class_type"].is_string() && n["inputs"].is_object())
 }
 
+/// The nodes of `workflow` that ComfyUI's `/object_info` answer marks as
+/// paid partner nodes (they run on someone else's server and cost money):
+/// `api_node` true, or filed under ComfyUI's "api node" category. Each as
+/// "title (class)", or the class when the title is the class.
+pub fn paid_nodes(object_info: &Value, workflow: &Map<String, Value>) -> Vec<String> {
+    let mut found = Vec::new();
+    for id in ordered(workflow) {
+        let node = &workflow[id];
+        let Some(class) = node["class_type"].as_str() else { continue };
+        let info = &object_info[class];
+        let paid = info["api_node"] == true
+            || info["category"].as_str().is_some_and(|c| c.to_lowercase().starts_with("api node"));
+        let name = if title(node) == class { class.to_string() } else { format!("{} ({class})", title(node)) };
+        if paid && !found.contains(&name) {
+            found.push(name);
+        }
+    }
+    found
+}
+
 /// The workflow of the newest run in ComfyUI's `/history?max_items=1`
 /// answer: what the user last queued from the editor.
 pub fn workflow_from_history(history: &Value) -> Option<Map<String, Value>> {

@@ -334,12 +334,34 @@ pub(crate) fn reuse_seed(mut ui: Ui, seed: u64) {
     save_settings(ui);
 }
 
+/// Refuse a workflow with paid partner nodes: they send the work to a
+/// company's server and charge for it. Their names come from ComfyUI at
+/// `address`; when it cannot be asked, nothing is refused. For every place
+/// a workflow is taken on (Generate, Lettering, Comic Edit's own workflows).
+pub(crate) async fn refuse_paid_nodes(address: String, workflow: Map<String, Value>) -> Result<(), String> {
+    let paid = tokio::task::spawn_blocking(move || {
+        get_json(&address, "/object_info").map(|info| comfy::paid_nodes(&info, &workflow)).unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default();
+    if paid.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "This workflow was not taken: it uses {}, which {} run on a paid online service and can cost money. PromptWaffle only runs workflows that work on your own computer. Replace {} in ComfyUI, then try again.",
+        paid.join(", "),
+        if paid.len() == 1 { "is a partner node that would" } else { "are partner nodes that would" },
+        if paid.len() == 1 { "it" } else { "them" }
+    ))
+}
+
 /// Take the workflow ComfyUI last ran as the one to generate with.
 fn use_last_run(ui: Ui) {
     let address = ui.gen.peek().settings.address.clone();
     say(ui, "Asking ComfyUI for its last run…", false);
     spawn(async move {
-        let got = tokio::task::spawn_blocking(move || get_json(&address, "/history?max_items=1"))
+        let asked = address.clone();
+        let got = tokio::task::spawn_blocking(move || get_json(&asked, "/history?max_items=1"))
             .await
             .unwrap_or_else(|e| Err(e.to_string()));
         let workflow = match got.map(|h| comfy::workflow_from_history(&h)) {
@@ -347,6 +369,9 @@ fn use_last_run(ui: Ui) {
             Ok(None) => return say(ui, "ComfyUI has no finished run yet. Run your workflow once in ComfyUI, then try again.", true),
             Err(e) => return say(ui, e, true),
         };
+        if let Err(why) = refuse_paid_nodes(address, workflow.clone()).await {
+            return say(ui, why, true);
+        }
         adopt(ui, workflow, None);
     });
 }
@@ -646,6 +671,10 @@ fn use_open_workflow(mut ui: Ui, purpose: WorkflowUse) {
             if let Ok(graph) = serde_json::from_str::<Value>(&text) {
                 if let Some(nodes) = graph["nodes"].as_object().filter(|nodes| comfy::is_workflow(nodes)) {
                     let name = graph["name"].as_str().map(str::to_owned);
+                    let address = ui.gen.peek().settings.address.clone();
+                    if let Err(why) = refuse_paid_nodes(address, nodes.clone()).await {
+                        return say(ui, why, true);
+                    }
                     return match purpose {
                         WorkflowUse::Generate => adopt(ui, nodes.clone(), name),
                         WorkflowUse::Lettering => adopt_lettering(ui, nodes.clone(), name),
