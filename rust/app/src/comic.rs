@@ -680,6 +680,136 @@ fn ComicMenu(
     }
 }
 
+/// The pages list: page buttons (new, copy, move, delete), the approval
+/// count, files that could not be read, a running batch, and the pages.
+#[component]
+fn ComicPageRail(
+    store: PageStore,
+    page_rail: Memo<Vec<(String, Option<String>, bool, String)>>,
+    unreadable: Memo<Vec<String>>,
+    current: String,
+    unsaved_page: bool,
+    page_at: Option<usize>,
+    total_pages: usize,
+    shown_pages: usize,
+    approved_pages: usize,
+    batch: Option<(usize, usize)>,
+) -> Element {
+    let PageStore { ui, names, .. } = store;
+    let new_page = move || store.new_page();
+    let duplicate_page = move || store.duplicate_page();
+    let move_page = move |earlier: bool| store.move_page(earlier);
+    let confirm_delete = move || store.confirm_delete();
+    let choose_page = move |chosen: &str| store.choose_page(chosen);
+    rsx! {
+        div { class: "comic-pages-head",
+            h2 { "Pages" }
+            div { class: "comic-page-actions",
+                button {
+                    id: "comicNewPageBtn",
+                    class: "control-btn comic-icon-btn",
+                    title: "New page",
+                    aria_label: "New page",
+                    onclick: move |_| new_page(),
+                    Icon { name: "plus" }
+                }
+                button {
+                    id: "comicDuplicatePageBtn", class: "control-btn comic-icon-btn",
+                    title: "Duplicate page: its layout, shots, lettering and cast, without its renders",
+                    aria_label: "Duplicate page",
+                    disabled: unsaved_page,
+                    onclick: move |_| duplicate_page(),
+                    Icon { name: "copy" }
+                }
+                button {
+                    id: "comicPageEarlier", class: "control-btn comic-icon-btn",
+                    title: "Move page earlier", aria_label: "Move page earlier",
+                    disabled: unsaved_page || page_at == Some(0),
+                    onclick: move |_| move_page(true),
+                    Icon { name: "arrow-up" }
+                }
+                button {
+                    id: "comicPageLater", class: "control-btn comic-icon-btn",
+                    title: "Move page later", aria_label: "Move page later",
+                    disabled: unsaved_page || page_at.is_none_or(|at| at + 1 >= total_pages),
+                    onclick: move |_| move_page(false),
+                    Icon { name: "arrow-down" }
+                }
+                button {
+                    id: "comicDeletePageBtn", class: "control-btn comic-icon-btn",
+                    title: "Delete selected page", aria_label: "Delete selected page",
+                    disabled: unsaved_page,
+                    onclick: move |_| confirm_delete(),
+                    Icon { name: "trash-2" }
+                }
+            }
+        }
+        span { id: "comicApprovalCount", "{approved_pages}/{shown_pages} approved" }
+        if !unreadable.read().is_empty() {
+            div { id: "comicUnreadable", class: "comic-unreadable", role: "status",
+                if unreadable.read().len() == 1 {
+                    strong { "1 file could not be read" }
+                    " and is not shown here: "
+                } else {
+                    strong { "{unreadable.read().len()} files could not be read" }
+                    " and are not shown here: "
+                }
+                {unreadable.read().join(", ")}
+                ". Nothing was deleted: look in this comic's folder."
+            }
+        }
+        if let Some((at, of)) = batch {
+            div { id: "comicBatch", class: "comic-batch", role: "status",
+                span { "Generating page {at} of {of}" }
+                button { class: "control-btn", title: "Stop after dropping the page being made", onclick: move |_| crate::generate::cancel(ui), "Stop" }
+            }
+        }
+        select {
+            id: "comicPageSelect",
+            class: "comic-select comic-page-picker",
+            aria_label: "Page",
+            onchange: move |e: FormEvent| choose_page(&e.value()),
+            if unsaved_page {
+                option { value: "{current}", selected: true, "{current}" }
+            }
+            for (name, _) in names.read().iter() {
+                option { key: "{name}", value: "{name}", selected: *name == current, "{name}" }
+            }
+        }
+        div { class: "comic-page-list",
+            if unsaved_page {
+                div { class: "comic-page-entry selected", aria_current: "page",
+                    span { class: "comic-page-thumb", Icon { name: "file-text" } }
+                    span { "{current}" }
+                }
+            }
+            for (name, thumb, approved, chapter) in page_rail.read().iter() {
+                if !chapter.is_empty() {
+                    div { class: "comic-chapter-head", title: "Chapter: {chapter}", "{chapter}" }
+                }
+                button {
+                    class: if *name == current { "comic-page-entry selected" } else { "comic-page-entry" },
+                    aria_current: if *name == current { "page" } else { "false" },
+                    title: if *approved { format!("{name} · Approved") } else if thumb.is_some() { format!("{name} · Needs review") } else { format!("{name} · No render") },
+                    onclick: {
+                        let name = name.clone();
+                        move |_| choose_page(&name)
+                    },
+                    if let Some(src) = thumb {
+                        img { class: "comic-page-thumb", src: "{src}", alt: "", loading: "lazy" }
+                    } else {
+                        span { class: "comic-page-thumb", Icon { name: "file-text" } }
+                    }
+                    span { class: "comic-page-label", "{name}" }
+                    if *approved {
+                        span { class: "comic-page-approved", aria_label: "Approved", Icon { name: "check" } }
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[component]
 fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let mut ui = use_context::<Ui>();
@@ -864,11 +994,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let change = move |f: &dyn Fn(&mut Page) -> bool| store.change(f);
     let add_to_cast = move |id: &str| store.add_to_cast(id);
     let save_shared = move || store.save_shared();
-    let move_page = move |earlier: bool| store.move_page(earlier);
     let choose_page = move |chosen: &str| store.choose_page(chosen);
-    let confirm_delete = move || store.confirm_delete();
-    let new_page = move || store.new_page();
-    let duplicate_page = move || store.duplicate_page();
     // A revision the Assistant wrote for this page: its words go on the page
     // through the same save as a hand edit, so Undo takes it back.
     use_effect(move || {
@@ -1140,110 +1266,9 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                     menu, creating, renaming, new_title, importing, trash_open, exporting,
                     generating, output, people, all_approved, approved_pages, total_pages,
                 }
-                div { class: "comic-pages-head",
-                    h2 { "Pages" }
-                    div { class: "comic-page-actions",
-                        button {
-                            id: "comicNewPageBtn",
-                            class: "control-btn comic-icon-btn",
-                            title: "New page",
-                            aria_label: "New page",
-                            onclick: move |_| new_page(),
-                            Icon { name: "plus" }
-                        }
-                        button {
-                            id: "comicDuplicatePageBtn", class: "control-btn comic-icon-btn",
-                            title: "Duplicate page: its layout, shots, lettering and cast, without its renders",
-                            aria_label: "Duplicate page",
-                            disabled: unsaved_page,
-                            onclick: move |_| duplicate_page(),
-                            Icon { name: "copy" }
-                        }
-                        button {
-                            id: "comicPageEarlier", class: "control-btn comic-icon-btn",
-                            title: "Move page earlier", aria_label: "Move page earlier",
-                            disabled: unsaved_page || page_at == Some(0),
-                            onclick: move |_| move_page(true),
-                            Icon { name: "arrow-up" }
-                        }
-                        button {
-                            id: "comicPageLater", class: "control-btn comic-icon-btn",
-                            title: "Move page later", aria_label: "Move page later",
-                            disabled: unsaved_page || page_at.is_none_or(|at| at + 1 >= total_pages),
-                            onclick: move |_| move_page(false),
-                            Icon { name: "arrow-down" }
-                        }
-                        button {
-                            id: "comicDeletePageBtn", class: "control-btn comic-icon-btn",
-                            title: "Delete selected page", aria_label: "Delete selected page",
-                            disabled: unsaved_page,
-                            onclick: move |_| confirm_delete(),
-                            Icon { name: "trash-2" }
-                        }
-                    }
-                }
-                span { id: "comicApprovalCount", "{approved_pages}/{shown_pages} approved" }
-                if !unreadable.read().is_empty() {
-                    div { id: "comicUnreadable", class: "comic-unreadable", role: "status",
-                        if unreadable.read().len() == 1 {
-                            strong { "1 file could not be read" }
-                            " and is not shown here: "
-                        } else {
-                            strong { "{unreadable.read().len()} files could not be read" }
-                            " and are not shown here: "
-                        }
-                        {unreadable.read().join(", ")}
-                        ". Nothing was deleted: look in this comic's folder."
-                    }
-                }
-                if let Some((at, of)) = batch {
-                    div { id: "comicBatch", class: "comic-batch", role: "status",
-                        span { "Generating page {at} of {of}" }
-                        button { class: "control-btn", title: "Stop after dropping the page being made", onclick: move |_| crate::generate::cancel(ui), "Stop" }
-                    }
-                }
-                select {
-                    id: "comicPageSelect",
-                    class: "comic-select comic-page-picker",
-                    aria_label: "Page",
-                    onchange: move |e: FormEvent| choose_page(&e.value()),
-                    if unsaved_page {
-                        option { value: "{current}", selected: true, "{current}" }
-                    }
-                    for (name, _) in names.read().iter() {
-                        option { key: "{name}", value: "{name}", selected: *name == current, "{name}" }
-                    }
-                }
-                div { class: "comic-page-list",
-                    if unsaved_page {
-                        div { class: "comic-page-entry selected", aria_current: "page",
-                            span { class: "comic-page-thumb", Icon { name: "file-text" } }
-                            span { "{current}" }
-                        }
-                    }
-                    for (name, thumb, approved, chapter) in page_rail.read().iter() {
-                        if !chapter.is_empty() {
-                            div { class: "comic-chapter-head", title: "Chapter: {chapter}", "{chapter}" }
-                        }
-                        button {
-                            class: if *name == current { "comic-page-entry selected" } else { "comic-page-entry" },
-                            aria_current: if *name == current { "page" } else { "false" },
-                            title: if *approved { format!("{name} · Approved") } else if thumb.is_some() { format!("{name} · Needs review") } else { format!("{name} · No render") },
-                            onclick: {
-                                let name = name.clone();
-                                move |_| choose_page(&name)
-                            },
-                            if let Some(src) = thumb {
-                                img { class: "comic-page-thumb", src: "{src}", alt: "", loading: "lazy" }
-                            } else {
-                                span { class: "comic-page-thumb", Icon { name: "file-text" } }
-                            }
-                            span { class: "comic-page-label", "{name}" }
-                            if *approved {
-                                span { class: "comic-page-approved", aria_label: "Approved", Icon { name: "check" } }
-                            }
-                        }
-                    }
+                ComicPageRail {
+                    store, page_rail, unreadable, current: current.clone(), unsaved_page, page_at,
+                    total_pages, shown_pages, approved_pages, batch,
                 }
             }
             section { class: if style_lab() { "comic-workspace in-style-lab" } else { "comic-workspace" }, aria_label: "Comic canvas",
