@@ -57,7 +57,7 @@ fn removing_a_card_clears_links_to_it() {
         {"id": "b", "x": 300, "y": 100, "width": 200, "height": 140, "linkedTo": "a"},
         {"id": "c", "x": 500, "y": 100, "width": 200, "height": 140, "linkedTo": "b"}
     ]));
-    assert!(boards.remove_card("b1", "a"));
+    assert!(boards.take_card("b1", "a").is_some());
     let left = cards(&boards.boards[0]);
     assert_eq!(left[0].linked_to, None, "b's link to the removed a goes");
     assert_eq!(left[1].linked_to.as_deref(), Some("b"), "c stays on b");

@@ -470,8 +470,8 @@ impl Boards {
             .as_object_mut()
     }
 
-    /// removeCardFromBoard's filter; false if no such card.
-    /// Remove a card and hand it back with its position, for undo.
+    /// removeCardFromBoard: take a card off the board and hand it back with
+    /// its position; None if there is no such card.
     pub fn take_card(&mut self, board_id: &str, card_id: &str) -> Option<(usize, Value)> {
         let cards = self
             .boards
@@ -483,35 +483,6 @@ impl Boards {
         let taken = cards.remove(i);
         self.prune_links();
         Some((i, taken))
-    }
-
-    /// Put a card taken by `take_card` back where it was.
-    pub fn restore_card(&mut self, board_id: &str, index: usize, card: Value) -> bool {
-        let Some(board) = self.boards.iter_mut().find(|b| b["id"] == board_id) else {
-            return false;
-        };
-        let cards = board.entry("cards").or_insert_with(|| json!([]));
-        let Some(cards) = cards.as_array_mut() else {
-            return false;
-        };
-        cards.insert(index.min(cards.len()), card);
-        true
-    }
-
-    pub fn remove_card(&mut self, board_id: &str, card_id: &str) -> bool {
-        let Some(Value::Array(cards)) = self
-            .boards
-            .iter_mut()
-            .find(|b| b["id"] == board_id)
-            .and_then(|b| b.get_mut("cards"))
-        else {
-            return false;
-        };
-        let before = cards.len();
-        cards.retain(|c| c["id"] != card_id);
-        let removed = cards.len() != before;
-        self.prune_links();
-        removed
     }
 
     /// saveApplicationState: boards/boards.json (the board list),
@@ -695,8 +666,6 @@ fn js_len(s: &str) -> usize {
     s.encode_utf16().count()
 }
 
-/// calculateOptimalCardSize: a size from the text's longest line and line
-/// count, 220x140 to 800x600.
 /// Where a card of `w` x `h` goes when it is added without a drop point
 /// (click or Enter on a snippet): the first spot, row by row from the top
 /// left, that keeps a gap from every card already on a board `board_w`
@@ -730,6 +699,8 @@ pub fn free_spot(cards: &[Card], w: f64, h: f64, board_w: f64) -> (f64, f64) {
     (LEFT, bottom + GAP)
 }
 
+/// calculateOptimalCardSize: a size from the text's longest line and line
+/// count, 220x140 to 800x600.
 pub fn optimal_card_size(text: &str) -> (i64, i64) {
     let (min_w, min_h, max_w, max_h) = (220.0_f64, 140.0_f64, 800.0_f64, 600.0_f64);
     if text.trim().is_empty() {

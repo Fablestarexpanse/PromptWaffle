@@ -939,7 +939,6 @@ fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
-/// removeCardFromBoard: a locked card stays.
 /// Give a card its own text in place of its snippet's (the snippet file is
 /// not touched). One undo step. False if the card is locked or gone.
 pub(crate) fn set_card_text(mut ui: Ui, id: &str, text: &str) -> bool {
@@ -956,6 +955,7 @@ pub(crate) fn set_card_text(mut ui: Ui, id: &str, text: &str) -> bool {
     save(ui)
 }
 
+/// removeCardFromBoard: a locked card stays.
 fn remove_card(mut ui: Ui, id: &str) {
     if card(ui, id).is_some_and(|c| c.locked) {
         ui.toast("warning", "Cannot remove locked card. Unlock it first.");

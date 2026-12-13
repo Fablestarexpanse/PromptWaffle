@@ -202,8 +202,8 @@ fn save_writes_what_electron_writes() {
     assert_eq!(file["groups"], json!([]));
     assert_eq!(file["cards"][0]["locked"], true);
 
-    assert!(b.remove_card("b1", "c1"));
-    assert!(!b.remove_card("b1", "c1"));
+    assert!(b.take_card("b1", "c1").is_some());
+    assert!(b.take_card("b1", "c1").is_none());
 }
 
 /// The starter library a new user gets (the repo's bundled folders): the
