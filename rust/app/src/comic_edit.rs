@@ -1521,7 +1521,13 @@ fn take_back(address: &str, id: &str) {
 /// run on it: its redraw file, its instruction model or the user's own
 /// workflow. Detail always redraws with the file; Remove uses the
 /// instruction model, so the model picked for Fix stays as it is.
-fn pick_model(mut edit: EditState, kind: Kind, model: Model, file: Option<String>, workflow: Option<String>) {
+/// A workflow taken out of the list since is refused, list unchanged.
+fn pick_model(mut edit: EditState, kind: Kind, model: Model, file: Option<String>, workflow: Option<String>) -> Result<(), String> {
+    if let Some(id) = &workflow {
+        if !edit.workflows.peek().iter().any(|w| w.id == *id) {
+            return Err("The workflow this was made with is no longer in the Model list. Add it again, or pick another model and press Fix.".into());
+        }
+    }
     if let Some(file) = file { edit.file.set(file) }
     if let Some(id) = workflow { edit.mine.set(id) }
     match kind {
@@ -1532,6 +1538,7 @@ fn pick_model(mut edit: EditState, kind: Kind, model: Model, file: Option<String
             if matches!(model, Model::Ideogram | Model::Fibo) { edit.instruct.set(model) }
         }
     }
+    Ok(())
 }
 
 /// The Fix panel's settings, so Redo can run a recipe and leave them as
@@ -1598,8 +1605,10 @@ fn redo_layer(ui: Ui, mut edit: EditState, index: usize) {
     // The recipe goes into the panel only long enough to plan the run.
     let users = Panel::read(edit);
     let kind = Kind::of(recipe.detail, recipe.remove, recipe.live, recipe.extend);
+    if let Err(why) = pick_model(edit, kind, recipe.model, recipe.file.clone(), recipe.workflow.clone()) {
+        return edit.status.set(Some((why, true)));
+    }
     edit.prompt.set(recipe.prompt);
-    pick_model(edit, kind, recipe.model, recipe.file.clone(), recipe.workflow.clone());
     edit.strength.set(recipe.strength);
     edit.live_strength.set(recipe.strength);
     edit.guide.set(recipe.guide);
@@ -2485,14 +2494,17 @@ fn EditTry(edit: EditState) -> Element {
                     onclick: move |_| if let Some(r) = chosen.and_then(|n| edit.results.peek().iter().find(|r| r.number == n).cloned()) { keep(edit, r); },
                     if let Some(i) = at { "Keep {i + 1}" } else { "Keep" } }
                 button { id: "editTryAgain", r#type: "button", class: "control-btn", disabled: busy || (edit.selection)().pixels == 0,
-                    title: "More answers to the same prompt, on the selection as it is now",
+                    title: "More answers to the same prompt, on the selection as it is now. The Model list switches to the model this Try was made with.",
                     onclick: {
                         let (prompt, file, workflow) = (first.prompt.clone(), first.file.clone(), first.workflow.clone());
                         let made_by = first.model;
                         move |_| {
                             let mut edit = edit;
+                            // Again switches the Model list to the Try's model, and leaves it there.
+                            if let Err(why) = pick_model(edit, kind, made_by, file.clone(), workflow.clone()) {
+                                return edit.status.set(Some((why, true)));
+                            }
                             edit.prompt.set(prompt.clone());
-                            pick_model(edit, kind, made_by, file.clone(), workflow.clone());
                             match kind {
                                 Kind::Live(place) => run_live(ui, edit, place),
                                 Kind::Extend(x) => { edit.extend.set(x); start_fix(ui, edit, kind) }
