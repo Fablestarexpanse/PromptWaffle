@@ -289,3 +289,26 @@ fn deleting_a_folder_drops_its_boards_so_a_save_does_not_bring_it_back() {
     assert!(!d.join("snippets/Work").exists(), "the save wrote the deleted folder back");
     assert!(d.join("snippets/Workshop/Beside.json").exists());
 }
+
+#[test]
+fn an_unreadable_board_file_is_kept_before_it_is_written_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let board = json!({"id": "b1", "name": "Mine", "cards": [], "groups": [], "images": [], "tags": []});
+    write(d, "snippets/Work/Mine.json", &board);
+    let boards = load(d);
+    boards.save(d, "b1", false).unwrap();
+    // Cut off mid-write: the next start skips it, the next save writes it.
+    fs::write(d.join("snippets/Work/Mine.json"), "{\"id\": \"b1\", \"name\": \"Mine\", \"cards\": [{\"id\": \"lost").unwrap();
+    let boards = load(d);
+    boards.save(d, "b1", false).unwrap();
+    let kept: Vec<_> = fs::read_dir(d.join("boards/damaged")).unwrap().map(|e| e.unwrap().path()).collect();
+    assert_eq!(kept.len(), 1);
+    assert!(fs::read_to_string(&kept[0]).unwrap().contains("lost"));
+    assert!(kept[0].file_name().unwrap().to_str().unwrap().starts_with("Mine (damaged "));
+    // The board file is sound again, and nothing was put under snippets/.
+    assert!(serde_json::from_str::<Value>(&fs::read_to_string(d.join("snippets/Work/Mine.json")).unwrap()).is_ok());
+    assert_eq!(fs::read_dir(d.join("snippets/Work")).unwrap().count(), 1);
+    boards.save(d, "b1", false).unwrap();
+    assert_eq!(fs::read_dir(d.join("boards/damaged")).unwrap().count(), 1, "a sound file is not set aside");
+}

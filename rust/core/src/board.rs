@@ -590,7 +590,19 @@ impl Boards {
                     file.insert(k.into(), v.clone());
                 }
             }
-            Store::write_json(&store.resolve(rel)?, &Value::Object(file))?;
+            let path = store.resolve(rel)?;
+            // A board file that could not be read was left out of the
+            // tree; this board's copy is written in its place, so the
+            // unreadable one is kept first (in boards/damaged/, not under
+            // snippets/, where a .txt would be read as a snippet).
+            let unreadable = match std::fs::read_to_string(&path) {
+                Ok(text) => serde_json::from_str::<Value>(&text).is_err(),
+                Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+            };
+            if unreadable {
+                Store::set_aside(&path, &data.join("boards").join("damaged"))?;
+            }
+            Store::write_json(&path, &Value::Object(file))?;
         }
         Ok(())
     }
