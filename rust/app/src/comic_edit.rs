@@ -731,6 +731,10 @@ fn merge_down(mut edit: EditState, index: usize) {
         edit.status.set(Some((format!("{} is locked.", lower.name), true)));
         return;
     }
+    if !upper.visible {
+        edit.status.set(Some((format!("{} is hidden: show it first to merge it down.", upper.name), true)));
+        return;
+    }
     spawn(async move {
         let mut merge = document::eval(r#"const [u, l] = await dioxus.recv(); dioxus.send(document.getElementById("comicEditLayer")?.editMerge(u, l) ?? false);"#);
         let _ = merge.send((&upper.id, &lower.id));
@@ -740,10 +744,12 @@ fn merge_down(mut edit: EditState, index: usize) {
             let _ = std::fs::remove_file(folder.join(file));
         }
         if edit.active.peek().as_ref().is_some_and(|(a, _)| *a == upper.id) { set_active(edit, Some((lower.id.clone(), false))); }
+        // By id: a layer may have been moved or deleted during the wait.
         change_layers(edit, |l| {
-            l.remove(index);
-            let low = &mut l[index - 1];
-            (low.mask, low.opacity, low.recipe) = (false, 1.0, None);
+            l.retain(|x| x.id != upper.id);
+            if let Some(low) = l.iter_mut().find(|x| x.id == lower.id) {
+                (low.mask, low.opacity, low.recipe) = (false, 1.0, None);
+            }
         });
     });
 }
