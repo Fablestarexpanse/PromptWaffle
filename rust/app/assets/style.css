@@ -8056,11 +8056,20 @@ mark.search-hit {
 }
 .comic-pane {
   --comic-preview-width: clamp(294px, calc((100dvh - 294px) * 2 / 3 + 24px), 474px);
+  /* The usual widths; a width dragged by hand (--pw-pages, --pw-inspector,
+     kept in app-state.json) wins, but never past the caps below, so a wide
+     inspector saved at 1920 cannot crush the page at 1280 with the
+     Assistant open. The inspector gives way first: it narrows to 250 px to
+     keep 440 px for the canvas. Percentages are of this grid's width. */
+  --pw-pages-usual: clamp(122px, 12%, 164px);
+  --pw-inspector-usual: clamp(340px, 30%, 460px);
+  --pw-pages-col: min(var(--pw-pages, var(--pw-pages-usual)), 22%);
+  --pw-inspector-col: min(var(--pw-inspector, var(--pw-inspector-usual)), max(250px, 100% - var(--pw-pages-col) - 440px));
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template: minmax(0, 1fr) / var(--pw-pages, clamp(122px, 12%, 164px)) minmax(0, 1fr) var(--pw-inspector, clamp(340px, 30%, 460px));
+  grid-template: minmax(0, 1fr) / var(--pw-pages-col) minmax(0, 1fr) var(--pw-inspector-col);
   background: var(--bg-app);
 }
 .comic-run-toolbar {
@@ -9151,7 +9160,8 @@ button.comic-page-entry:hover,
 }
 @media (max-width: 1100px) {
   .comic-pane {
-    grid-template-columns: var(--pw-pages, 130px) minmax(0, 1fr) var(--pw-inspector, clamp(300px, 36%, 380px));
+    --pw-pages-usual: 130px;
+    --pw-inspector-usual: clamp(300px, 36%, 380px);
   }
   .comic-page-thumb { flex-basis: 23px; width: 23px; height: 35px; }
 }
@@ -10252,7 +10262,8 @@ button.comic-page-entry:hover,
 .board-layout.comic-view > .assistant-panel > * { direction: ltr; }
 .board-layout.comic-view > .generate-panel:not(.assistant-panel) { z-index: 5; }
 .comic-view:has(> .assistant-panel) .comic-pane {
-  grid-template-columns: var(--pw-pages, clamp(122px, 11%, 164px)) minmax(0, 1fr) var(--pw-inspector, clamp(260px, 26%, 400px));
+  --pw-pages-usual: clamp(122px, 11%, 164px);
+  --pw-inspector-usual: clamp(260px, 26%, 400px);
 }
 .comic-pane:has(.in-style-lab) .comic-inspector { display: none; }
 .comic-workspace.in-style-lab {
@@ -10358,9 +10369,10 @@ button.comic-page-entry:hover,
   clip-path: inset(50%);
   white-space: nowrap;
 }
-/* One row while it fits; a narrow canvas (1280 wide with the Assistant open)
-   wraps the tabs rather than cutting off Render, Edit and Final proof. */
-.comic-workspace-head .comic-view-toggle { flex-wrap: wrap; min-width: 0; }
+/* Always one row: a narrow canvas (1280 wide with the Assistant open)
+   scrolls the tabs sideways rather than wrapping them over the page. */
+.comic-workspace-head .comic-view-toggle { flex-wrap: nowrap; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.comic-workspace-head .comic-view-toggle .control-btn { flex: none; white-space: nowrap; }
 .comic-head-tools { display: flex; gap: 4px; }
 .comic-head-tools .comic-head-hidden,
 .in-style-lab .comic-head-tools,
@@ -10369,12 +10381,13 @@ button.comic-page-entry:hover,
 @container workspace (max-width: 720px) {
   .comic-workspace-head .comic-view-toggle .control-btn { padding-inline: 8px; }
   #comicRenderZoom { min-width: 0; }
-  #comicRenderZoom svg { display: none; }
+  /* Fit and Inspector keep their icon and lose their word (it stays in the tooltip). */
+  .comic-head-tools .control-btn > span { display: none; }
 }
-/* Too narrow for tabs and tools side by side: the tools go under the tabs. */
+/* Narrower still: smaller tabs; the tools stay on the same row. */
 @container workspace (max-width: 560px) {
-  .comic-workspace-head { grid-template-columns: minmax(0, 1fr); row-gap: 6px; }
-  .comic-workspace-head .comic-head-tools { grid-column: 1; }
+  .comic-workspace-head { column-gap: 6px; }
+  .comic-workspace-head .comic-view-toggle .control-btn { padding-inline: 6px; font-size: 0.78rem; }
   .in-style-lab .comic-head-tools,
   .comic-workspace-head:has(~ .comic-proof) .comic-head-tools { display: none; }
 }
@@ -10831,9 +10844,19 @@ button.comic-page-entry:hover,
 
 /* Renders strip: heading and buttons in their own box, takes scroll beside it (audit F). */
 .comic-renders { overflow: hidden; }
-.comic-renders-tools { flex: none; display: flex; align-items: center; gap: 8px; }
+.comic-renders-tools { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .comic-renders-tools > * { flex: none; }
-.comic-render-takes { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; overflow-x: auto; scrollbar-width: thin; padding: 2px 0; }
+/* The takes always keep room to show at least one. */
+.comic-render-takes { flex: 1 1 auto; min-width: min(170px, 45%); display: flex; align-items: center; gap: 8px; overflow-x: auto; scrollbar-width: thin; padding: 2px 0; }
+/* A narrow canvas: Prefer and Compare show their icon only (the word stays in the tooltip). */
+@container workspace (max-width: 720px) {
+  .comic-renders-tools { gap: 4px; }
+  .comic-renders-tools .control-btn > span { display: none; }
+  .comic-renders-tools .control-btn { padding-inline: 8px; }
+}
+@container workspace (max-width: 480px) {
+  .comic-renders-tools h3 { display: none; }
+}
 
 /* Pages list (audit G): names on one line, page buttons one row of small
    squares, and dragged narrow it shows thumbnails only. */
@@ -10873,3 +10896,12 @@ button.comic-page-entry:hover,
 .comic-edit-region > .control-btn:first-child { padding: 4px 9px; }
 .comic-edit-region input { flex: 1; min-width: 0; }
 .comic-edit-panel-words { align-self: flex-start; margin: -2px 0 6px; padding: 4px 10px; font-size: 12px; }
+
+/* Layout audit 2026-12-12: Comic view */
+/* K2: Layout's panel tools as icons on a narrow canvas (the words stay in the tooltips). */
+@container workspace (max-width: 620px) {
+  .comic-layout-tools .comic-row .control-btn > span { display: none; }
+  .comic-layout-tools .comic-row .control-btn { padding-inline: 9px; }
+}
+.comic-renders-tools .control-btn { min-width: 0; }
+

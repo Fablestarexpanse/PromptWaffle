@@ -2030,12 +2030,7 @@ pub fn EditOptions(edit: EditState) -> Element {
                 "Smooth edges"
             }
             span { class: "comic-edit-spacer" }
-            button { r#type: "button", class: "control-btn comic-icon-btn", "data-edit-cmd": "undo",
-                title: "Undo the last selection, paint or mask change", aria_label: "Undo in Edit", disabled: s.undo == 0,
-                Icon { name: "rotate-ccw" } }
-            button { r#type: "button", class: "control-btn comic-icon-btn", "data-edit-cmd": "redo",
-                title: "Redo", aria_label: "Redo in Edit", disabled: s.redo == 0,
-                Icon { name: "rotate-cw" } }
+            // Undo and redo are on the tab row, where every tab has them.
             details { class: "comic-edit-menu",
                 summary { class: "control-btn", "Select" }
                 div { class: "comic-edit-menu-list", role: "menu",
