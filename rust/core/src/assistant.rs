@@ -120,7 +120,11 @@ pub fn key_allowed(address: &str) -> bool {
         return true;
     }
     let rest = at.trim_start_matches("http://");
-    let host = rest.split('/').next().unwrap_or_default();
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    // "localhost:x@other.host" is other.host, with a user name in front.
+    if host.contains(['@', '\\']) {
+        return false;
+    }
     let host = match host.strip_prefix('[') {
         Some(v6) => v6.split(']').next().unwrap_or_default(),
         None => host.split(':').next().unwrap_or_default(),
@@ -780,7 +784,7 @@ mod tests {
         for ok in ["https://api.example.com/v1", "127.0.0.1:11434", "http://localhost:1234/v1", "http://[::1]:8080"] {
             assert!(key_allowed(ok), "{ok}");
         }
-        for no in ["http://192.168.1.20:1234", "http://api.example.com", "example.com", "http://localhost.evil.com"] {
+        for no in ["http://192.168.1.20:1234", "http://api.example.com", "example.com", "http://localhost.evil.com", "http://localhost:x@other.host", "http://127.0.0.1@other.host/v1", "http://localhost\\@other.host"] {
             assert!(!key_allowed(no), "{no}");
         }
     }

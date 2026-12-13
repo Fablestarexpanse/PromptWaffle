@@ -11,7 +11,8 @@ PromptWaffle is a Windows desktop app for building AI image prompts out of reusa
 - [Wildcard Studio](Wildcard-Studio)
 - [Images](Images): reference images, watching a folder
 - [Comic Pages](Comic-Pages): pages of panels, scripts, art, lettering, the Assistant, final proof and export
-- [ComfyUI](ComfyUI): the PromptWaffle Prompt node, the Generate panel, the Workflow view
+- [ComfyUI](ComfyUI): the PromptWaffle Prompt node, the Generate panel, the Workflow view, what your workflow needs
+- [Assistant](Assistant): a language model that writes scripts and improves prompts; servers, keys, tasks
 - [Keyboard Shortcuts](Keyboard-Shortcuts)
 - [Data and Backup](Data-and-Backup): where your files are, backup, updates
 

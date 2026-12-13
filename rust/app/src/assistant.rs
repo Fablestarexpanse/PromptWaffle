@@ -126,10 +126,15 @@ impl Assistant {
     }
 }
 
-/// Local models answer slowly, more so while ComfyUI holds the card.
+/// How long a model may be silent: before it starts to answer, and between
+/// one piece of its answer and the next. Local models answer slowly, more
+/// so while ComfyUI holds the card; a long answer has no limit in total.
+const SILENCE: Duration = Duration::from_secs(600);
+
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(600)))
+        .timeout_connect(Some(Duration::from_secs(30)))
+        .timeout_recv_response(Some(SILENCE))
         .http_status_as_error(false)
         .build()
         .into()
@@ -145,9 +150,22 @@ fn read(address: &str, sent: Result<ureq::http::Response<ureq::Body>, ureq::Erro
 
 /// The system's credential store entry for a server's API key (Windows
 /// Credential Manager, macOS Keychain). The key is never written to the
-/// data folder.
+/// data folder. Kept under the address the requests go to (with "/v1"),
+/// so a server written with or without it has one key.
 fn key_entry(address: &str) -> Result<keyring::Entry, String> {
-    keyring::Entry::new("PromptWaffle assistant", &pw_core::comfy::base(address)).map_err(|e| e.to_string())
+    keyring::Entry::new("PromptWaffle assistant", &assistant::url(address, "")).map_err(|e| e.to_string())
+}
+
+/// Where earlier versions kept the key of an address written without "/v1".
+fn old_key_entry(address: &str) -> Option<keyring::Entry> {
+    let old = pw_core::comfy::base(address);
+    (old != assistant::url(address, "")).then(|| keyring::Entry::new("PromptWaffle assistant", &old).ok()).flatten()
+}
+
+/// The key saved for `address`, wherever it was saved.
+fn saved_key(address: &str) -> Option<String> {
+    let read = |entry: keyring::Entry| entry.get_password().ok().filter(|key| !key.is_empty());
+    key_entry(address).ok().and_then(read).or_else(|| old_key_entry(address).and_then(read))
 }
 
 /// The key to send to `address`: the one saved for it, and only where
@@ -156,16 +174,18 @@ fn key_for(address: &str) -> Option<String> {
     if !assistant::key_allowed(address) {
         return None;
     }
-    key_entry(address).ok()?.get_password().ok().filter(|key| !key.is_empty())
+    saved_key(address)
 }
 
 /// One round of the Assistant's status light (see
 /// `generate::use_status_lights`). Off, no server is asked; a server on
-/// another machine is asked only while the panel is open.
+/// another machine is asked only while the panel is open (in the Prompt or
+/// the Comic view); while it is closed its light is grey, not a stale answer.
 pub async fn check_online(mut ui: Ui) {
+    let comic = *ui.comic_view.peek();
     let (enabled, open, address) = {
         let a = ui.assistant.peek();
-        (a.settings.enabled, a.open, a.settings.address.clone())
+        (a.settings.enabled, a.panel_open(comic), a.settings.address.clone())
     };
     let here = assistant::key_allowed(&address) && !assistant::url(&address, "").starts_with("https://");
     let online = if !enabled {
@@ -188,7 +208,7 @@ pub async fn check_online(mut ui: Ui) {
         .unwrap_or(false);
         Some(answered)
     } else {
-        return;
+        None
     };
     if ui.assistant.peek().settings.address == address && ui.assistant.peek().online != online {
         ui.assistant.write().online = online;
@@ -221,6 +241,16 @@ fn model_list(address: &str) -> Result<Vec<assistant::ModelInfo>, String> {
     Ok(assistant::model_details(&listed, &details))
 }
 
+/// Tells the thread reading an answer, when dropped, to stop and close the
+/// connection after the piece it is waiting for.
+struct HangUp(Arc<AtomicBool>);
+
+impl Drop for HangUp {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
 /// What a running request reports as it goes.
 enum Heard {
     /// More of the answer.
@@ -230,22 +260,47 @@ enum Heard {
 }
 
 /// Ask for an answer and hand each piece to `heard` as it arrives. Ends
-/// early, closing the connection, once `cancel` is set. A server that
-/// answers in one piece all the same is read as such.
+/// early once `cancel` is set, at once, without waiting for the next
+/// piece; the connection is closed when that piece comes, which is what
+/// makes the server stop writing. A server that answers in one piece all
+/// the same is read as such.
 fn chat(address: &str, model: &str, think: bool, temperature: Option<f64>, messages: &[Message], cancel: &AtomicBool, heard: impl Fn(Heard)) -> Result<String, String> {
     let at = pw_core::comfy::base(address);
     let mut ask = agent().post(&assistant::url(address, "/chat/completions")).header("Content-Type", "application/json");
     if let Some(key) = key_for(address) {
         ask = ask.header("Authorization", format!("Bearer {key}"));
     }
-    let mut response = ask
+    let response = ask
         .send(assistant::request(model, messages, think, temperature).to_string())
         .map_err(|e| crate::ui::plain_error(format!("Could not reach a model server at {at}: {e}")))?;
+    // The answer is read on a thread of its own, so a Stop, or a model gone
+    // silent, is seen while a read is still waiting.
+    let (lines, read) = std::sync::mpsc::channel();
+    let gone = Arc::new(AtomicBool::new(false));
+    let _hang_up = HangUp(gone.clone());
+    let reader = response.into_body().into_reader();
+    std::thread::spawn(move || {
+        for line in std::io::BufReader::new(reader).lines() {
+            if gone.load(Ordering::Relaxed) || lines.send(line).is_err() {
+                return;
+            }
+        }
+    });
     let (mut text, mut plain, mut streamed, mut thought) = (String::new(), String::new(), false, 0);
-    for line in std::io::BufReader::new(response.body_mut().as_reader()).lines() {
+    let mut heard_last = std::time::Instant::now();
+    loop {
         if cancel.load(Ordering::Relaxed) {
             return Err("Stopped.".into());
         }
+        let line = match read.recv_timeout(Duration::from_millis(200)) {
+            Ok(line) => line,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) if heard_last.elapsed() < SILENCE => continue,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                return Err(format!("The model server at {at} stopped answering: nothing came for {} minutes.", SILENCE.as_secs() / 60));
+            }
+        };
+        heard_last = std::time::Instant::now();
         let line = line.map_err(|e| format!("The answer from {at} broke off: {e}"))?;
         match assistant::piece(&line) {
             Some(assistant::Piece::Text(more)) => {
@@ -321,6 +376,9 @@ pub(crate) fn save_key(mut ui: Ui, key: &str) -> bool {
     let address = ui.assistant.peek().settings.address.clone();
     match key_entry(&address).and_then(|entry| entry.set_password(key.trim()).map_err(|e| e.to_string())) {
         Ok(()) => {
+            if let Some(old) = old_key_entry(&address) {
+                let _ = old.delete_credential();
+            }
             ui.assistant.write().has_key = true;
             say(ui, "Key saved in this computer's credential store, for this address only.", false);
             true
@@ -334,7 +392,12 @@ pub(crate) fn save_key(mut ui: Ui, key: &str) -> bool {
 
 pub(crate) fn remove_key(mut ui: Ui) {
     let address = ui.assistant.peek().settings.address.clone();
+    let old = old_key_entry(&address).is_some_and(|old| old.delete_credential().is_ok());
     match key_entry(&address).and_then(|entry| entry.delete_credential().map_err(|e| e.to_string())) {
+        Err(_) if old => {
+            ui.assistant.write().has_key = false;
+            say(ui, "Key removed.", false);
+        }
         Ok(()) => {
             ui.assistant.write().has_key = false;
             say(ui, "Key removed.", false);
@@ -345,7 +408,7 @@ pub(crate) fn remove_key(mut ui: Ui) {
 
 /// Whether a key is saved for `address`.
 fn has_key(address: &str) -> bool {
-    key_entry(address).is_ok_and(|entry| entry.get_password().is_ok())
+    saved_key(address).is_some()
 }
 
 /// Ask every server Settings lists for its models. Off, none is asked.
@@ -451,10 +514,18 @@ fn open_render(library: &std::path::Path) -> Option<(String, bool)> {
 }
 
 /// Ask the server to unload `model`, freeing its memory. LM Studio and
-/// Ollama each have their own way; other servers have none.
+/// Ollama each have their own way; other servers have none. Each request
+/// has a few seconds: Generate waits on this before it sends its run.
 pub(crate) fn unload(address: &str, model: &str) -> Result<&'static str, String> {
     let root = assistant::server_root(address);
     let key = key_for(address);
+    let agent = || -> ureq::Agent {
+        ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(5)))
+            .http_status_as_error(false)
+            .build()
+            .into()
+    };
     let json_of = |sent: Result<ureq::http::Response<ureq::Body>, ureq::Error>| sent.ok().and_then(|mut r| r.body_mut().read_to_string().ok()).and_then(|text| serde_json::from_str::<Value>(&text).ok());
     let get = |path: &str| {
         let ask = agent().get(&format!("{root}{path}"));
