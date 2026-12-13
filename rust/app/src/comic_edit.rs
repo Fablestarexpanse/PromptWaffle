@@ -966,6 +966,9 @@ async fn fix_now(ui: Ui, mut edit: EditState, kind: Kind, one: bool) -> Option<u
         }
         Err(why) => { edit.status.set(Some((why, true))); None }
     };
+    // A Cancel is for this run only: SAM 3 (Object, By words) looks at the
+    // same flag, and would cancel itself until the next Fix.
+    edit.cancel.set(false);
     edit.busy.set(false);
     done
 }
