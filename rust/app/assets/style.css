@@ -10923,3 +10923,115 @@ button.comic-page-entry:hover,
     white-space: nowrap;
   }
 }
+/* P7: Generate and the Assistant share one width beside the board, so the
+   board's edge stays put when you switch between them. */
+.board-layout:not(.comic-view) > .generate-panel,
+.board-layout:not(.comic-view) > .generate-panel.assistant-panel {
+  box-sizing: border-box;
+  flex: 0 0 clamp(300px, 25vw, 360px);
+}
+/* K1 (the Assistant's part): a saved drag width never takes more than a
+   third of the window. The Comic layout itself is the other fixer's. */
+.board-layout.comic-view > .assistant-panel {
+  width: min(var(--pw-assistant, 400px), 32vw);
+}
+/* P3: the workflow is one line, "Workflow  15 nodes loaded  Change"; the
+   four choices open under Change. Block, not flex: the choices are full
+   width with their own spacing whether or not <details> lays out as flex. */
+.generate-workflow {
+  display: block;
+}
+.generate-workflow > .generate-btn {
+  display: flex;
+  width: 100%;
+  margin-top: 6px;
+}
+.generate-workflow > .generate-note {
+  margin-top: 6px;
+}
+.generate-workflow > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  list-style: none;
+  cursor: pointer;
+}
+.generate-workflow > summary::-webkit-details-marker {
+  display: none;
+}
+.generate-workflow-label {
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+}
+.generate-workflow-now {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.generate-workflow-change {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+}
+.generate-workflow-change svg {
+  width: 13px;
+  height: 13px;
+  transition: transform 0.15s;
+}
+.generate-workflow[open] .generate-workflow-change svg {
+  transform: rotate(180deg);
+}
+.generate-workflow > summary:hover .generate-workflow-change {
+  color: var(--text-primary);
+}
+.generate-workflow > summary:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+/* P1: Generate (or Cancel) and its status stay at the panel's foot while
+   the settings above scroll. */
+.generate-run {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+  margin: 0 -16px;
+  padding: 10px 16px;
+  background: var(--bg-panel);
+  border-top: 1px solid var(--border-subtle);
+}
+/* P2, K13: the message box and Send stay at the Assistant's foot; only the
+   task, cast, look and conversation scroll. Before the first message the
+   box sits under the hint, not at the bottom of empty space. */
+.assistant-compose {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin: 0 -16px -14px;
+  padding: 10px 16px 14px;
+  background: var(--bg-panel);
+}
+.assistant-turns:has(> .generate-note:only-child) {
+  flex: 0 0 auto;
+  min-height: 0;
+}
+/* K13: the box starts at two lines and grows with what is typed. */
+.assistant-compose textarea {
+  field-sizing: content;
+  min-height: calc(2lh + 16px);
+  max-height: 30vh;
+}
+/* P17: the model and address on one line; the button's title has it all. */
+.assistant-connection {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

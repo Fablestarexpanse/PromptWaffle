@@ -1408,13 +1408,19 @@ pub fn GeneratePanel() -> Element {
                     }
                 }
             }
-            div { class: "generate-field",
-                span { "Workflow" }
-                p { class: "generate-note",
-                    if nodes == 0 {
-                        "None yet. Use one that comes with PromptWaffle, the one open in the Workflow view, or the one ComfyUI last ran."
-                    } else {
-                        "{nodes} nodes loaded."
+            // Choosing the workflow is setup, not a per-run step: one line,
+            // with the choices folded under Change (open while there is none).
+            details { id: "generateWorkflow", class: "generate-field generate-workflow", open: nodes == 0,
+                summary {
+                    span { class: "generate-workflow-label", "Workflow" }
+                    span { class: "generate-workflow-now",
+                        if nodes == 0 { "none yet" } else { "{nodes} nodes loaded" }
+                    }
+                    span { class: "generate-workflow-change", "Change" Icon { name: "chevron-down" } }
+                }
+                if nodes == 0 {
+                    p { class: "generate-note",
+                        "Use one that comes with PromptWaffle, the one open in the Workflow view, or the one ComfyUI last ran."
                     }
                 }
                 for (index, (name, what, _)) in ART_WORKFLOWS.into_iter().enumerate() {
@@ -1535,26 +1541,30 @@ pub fn GeneratePanel() -> Element {
             if comic || *ui.workflow_view.read() {
                 LetteringSettings {}
             }
-            if g.cancellable() {
-                button { id: "generateCancelBtn", class: "generate-btn", onclick: move |_| cancel(ui),
-                    Icon { name: "square" }
-                    " Cancel"
+            // The run button and what it says stay at the panel's foot while
+            // the settings above scroll (sticky, in style.css).
+            div { class: "generate-run",
+                if g.cancellable() {
+                    button { id: "generateCancelBtn", class: "generate-btn", onclick: move |_| cancel(ui),
+                        Icon { name: "square" }
+                        " Cancel"
+                    }
+                } else if !comic {
+                    button {
+                        id: "generateBtn",
+                        class: "generate-btn primary",
+                        disabled: nodes == 0 || busy,
+                        onclick: move |_| generate_board(ui),
+                        Icon { name: "play" }
+                        " Generate"
+                    }
                 }
-            } else if !comic {
-                button {
-                    id: "generateBtn",
-                    class: "generate-btn primary",
-                    disabled: nodes == 0 || busy,
-                    onclick: move |_| generate_board(ui),
-                    Icon { name: "play" }
-                    " Generate"
+                p {
+                    id: "generateStatus",
+                    class: if g.failed { "generate-status failed" } else { "generate-status" },
+                    role: "status",
+                    "{g.status}"
                 }
-            }
-            p {
-                id: "generateStatus",
-                class: if g.failed { "generate-status failed" } else { "generate-status" },
-                role: "status",
-                "{g.status}"
             }
             div { class: "generate-shots",
                 for (i, shot) in g.shots.into_iter().enumerate() {
