@@ -117,6 +117,10 @@ pub struct Recipe {
     /// A Remove rather than a Fix.
     #[serde(default)]
     pub remove: bool,
+    /// A Replace with character rather than a Fix; its prompt is the whole
+    /// instruction and its reference the character's picture.
+    #[serde(default)]
+    pub character: bool,
     /// An Extend rather than a Fix.
     #[serde(default)]
     pub extend: Option<Extend>,
@@ -155,6 +159,29 @@ fn remove_instruction(words: &str) -> String {
     format!("Remove {what} and show the background behind it. Keep everything else unchanged, same comic art style.")
 }
 
+/// How every Replace with character instruction starts; a prompt that
+/// starts so is a kept one (a Redo), used as it is.
+const SWAP_LEAD: &str = "Replace the person in image 1 with ";
+
+/// The character a Replace with character instruction names.
+fn swap_name(prompt: &str) -> Option<&str> {
+    prompt.strip_prefix(SWAP_LEAD)?.split_once(", the character shown in image 2")
+        .map(|(name, _)| name)
+}
+
+/// Replace with character: the selected person in image 1 becomes the
+/// character in image 2, in the same pose. Ideogram, FIBO and the user's
+/// workflows are told the same words.
+fn swap_instruction(name: &str, keep_clothes: bool, extra: &str) -> String {
+    let (gets, clothes) = if keep_clothes {
+        ("face, hair, skin and body type", " Keep the clothes they wear in image 1.")
+    } else {
+        ("face, hair, skin, body type, clothes and accessories", "")
+    };
+    let extra = if extra.is_empty() { String::new() } else { format!(" Also: {extra}.") };
+    format!("{SWAP_LEAD}{name}, the character shown in image 2. Keep image 1's pose exactly: the same body position, gestures, head angle, facial expression, size and place in the picture, and the same camera angle. Give them image 2's {gets}, and its colours.{clothes} Image 2 may show the character several times (a character sheet): draw them once. Draw them in image 1's comic art style, with its line work, colouring and lighting. Keep everything else in image 1 unchanged.{extra}")
+}
+
 /// Live's strength to start with, in percent: enough to turn a rough
 /// stroke into drawing, little enough to keep where it was put.
 const LIVE_STRENGTH: f64 = 60.0;
@@ -182,6 +209,18 @@ impl Default for Extend {
 const EXTEND_WORDS: &str = "one single continuous illustration, the same scene seen wider, the background continues to the edges, same art style and colours, no panels, no frame, no border, no text, no new people";
 
 fn full() -> f64 { 100.0 }
+
+/// Replace with character: the character picked, the picture of it the
+/// model is shown, and whether the person keeps the clothes drawn.
+#[derive(Clone, PartialEq, Default)]
+pub struct Swap {
+    pub id: String,
+    pub name: String,
+    /// The reference sheet rather than the display picture.
+    pub sheet: bool,
+    pub keep_clothes: bool,
+    pub reference: Option<Reference>,
+}
 
 /// A picture Ideogram is shown beside the page, so what it draws looks
 /// like it: a character's sheet, a file, or a part of the page.
@@ -225,6 +264,7 @@ pub struct FixResult {
     pub reference: Option<Reference>,
     pub detail: bool,
     pub remove: bool,
+    pub character: bool,
     /// Made by Live from a paint stroke; `place` is the area it redrew.
     pub live: bool,
     pub extend: Option<Extend>,
@@ -302,6 +342,8 @@ pub struct EditState {
     pub workflows: Signal<Vec<comfy::EditWorkflow>>,
     /// Each layout panel's shot text, from the page.
     pub shots: Signal<Vec<String>>,
+    /// Replace with character: who, and from which picture.
+    pub swap: Signal<Swap>,
 }
 
 pub fn use_edit_state() -> EditState {
@@ -338,6 +380,7 @@ pub fn use_edit_state() -> EditState {
         file: use_signal(|| crate::edit_models::DEFAULT_FILE.to_string()),
         installed: use_signal(Vec::new),
         shots: use_signal(Vec::new),
+        swap: use_signal(Swap::default),
     }
 }
 
@@ -498,6 +541,8 @@ struct SavedTry {
     #[serde(default)]
     remove: bool,
     #[serde(default)]
+    character: bool,
+    #[serde(default)]
     live: bool,
     #[serde(default)]
     extend: Option<Extend>,
@@ -520,7 +565,7 @@ fn read_tries(target: &Target) -> Result<Vec<FixResult>, String> {
             src: png(format!("{n}.png"))?, sel: png(format!("{n}-sel.png"))?, thumb: png(format!("{n}-thumb.png")).unwrap_or_default(),
             reference: t.reference.and_then(|name| Some(Reference { name, png: std::fs::read(folder.join(format!("{n}-ref.png"))).ok()? })),
             number: n, run: t.run, place: t.place, prompt: t.prompt, seed: t.seed, model: t.model, strength: t.strength,
-            guide: t.guide, guide_strength: t.guide_strength, detail: t.detail, remove: t.remove, live: t.live, extend: t.extend, file: t.file, workflow: t.workflow,
+            guide: t.guide, guide_strength: t.guide_strength, detail: t.detail, remove: t.remove, character: t.character, live: t.live, extend: t.extend, file: t.file, workflow: t.workflow,
         })
     }).collect())
 }
@@ -561,7 +606,7 @@ fn write_tries(target: &Target, results: &[FixResult], asked: u64) -> Result<(),
     }
     let list: Vec<SavedTry> = results.iter().map(|r| SavedTry {
         number: r.number, run: r.run, place: r.place, prompt: r.prompt.clone(), seed: r.seed, model: r.model, strength: r.strength,
-        guide: r.guide, guide_strength: r.guide_strength, reference: r.reference.as_ref().map(|x| x.name.clone()), detail: r.detail, remove: r.remove, live: r.live, extend: r.extend, file: r.file.clone(), workflow: r.workflow.clone(),
+        guide: r.guide, guide_strength: r.guide_strength, reference: r.reference.as_ref().map(|x| x.name.clone()), detail: r.detail, remove: r.remove, character: r.character, live: r.live, extend: r.extend, file: r.file.clone(), workflow: r.workflow.clone(),
     }).collect();
     write_list(&folder.join("tries.json"), &list, "answers").map_err(|e| format!("Could not keep the answers: {e}"))?;
     for entry in std::fs::read_dir(&folder).map_err(|e| e.to_string())?.flatten() {
@@ -733,8 +778,8 @@ fn duplicate_layer(mut edit: EditState, index: usize) {
     let Some(target) = edit.target.peek().clone() else { return };
     let mut layers = edit.layers.peek().clone();
     let Some(layer) = layers.get(index).cloned() else { return };
-    let id = next_layer_id(&layers);
     let folder = target.folder();
+    let id = next_layer_id(&layers, Some(&folder));
     let copied = std::fs::copy(folder.join(format!("{}.png", layer.id)), folder.join(format!("{id}.png")))
         .and_then(|_| if layer.mask { std::fs::copy(folder.join(format!("{}-mask.png", layer.id)), folder.join(format!("{id}-mask.png"))).map(|_| ()) } else { Ok(()) })
         .and_then(|_| ["sel", "ref"].into_iter().try_for_each(|kind| match std::fs::copy(folder.join(format!("{}-{kind}.png", layer.id)), folder.join(format!("{id}-{kind}.png"))) {
@@ -843,8 +888,8 @@ fn delete_layer(mut edit: EditState, id: &str) {
 /// A new empty layer on top, to paint on.
 fn new_paint_layer(edit: EditState) {
     let layers = edit.layers.peek().clone();
-    let next = layers.iter().filter_map(|l| l.id.strip_prefix("layer-")?.parse::<u32>().ok()).max().unwrap_or(0) + 1;
-    let id = format!("layer-{next:04}");
+    let folder = edit.target.peek().as_ref().map(|t| t.folder());
+    let id = next_layer_id(&layers, folder.as_deref());
     let paints = layers.iter().filter(|l| l.name.starts_with("Paint ")).count() + 1;
     change_layers(edit, |l| l.push(EditLayer { id: id.clone(), name: format!("Paint {paints}"), visible: true, opacity: 1.0, mask: false, locked: false, blend: String::new(), recipe: None }));
     set_active(edit, Some((id, false)));
@@ -863,8 +908,13 @@ fn change_layers(mut edit: EditState, change: impl FnOnce(&mut Vec<EditLayer>)) 
     edit.layers.set(layers);
 }
 
-fn next_layer_id(layers: &[EditLayer]) -> String {
-    let next = layers.iter().filter_map(|l| l.id.strip_prefix("layer-")?.parse::<u32>().ok()).max().unwrap_or(0) + 1;
+/// The id for a new layer: one past every layer listed and every layer
+/// picture in the take's folder, so a picture already on disk is never
+/// written over (one was, when the list showed empty after a restart).
+fn next_layer_id(layers: &[EditLayer], folder: Option<&std::path::Path>) -> String {
+    let on_disk = folder.and_then(|f| std::fs::read_dir(f).ok()).into_iter().flatten().flatten()
+        .filter_map(|e| e.file_name().to_str()?.strip_prefix("layer-")?.get(..4)?.parse::<u32>().ok());
+    let next = layers.iter().filter_map(|l| l.id.strip_prefix("layer-")?.parse::<u32>().ok()).chain(on_disk).max().unwrap_or(0) + 1;
     format!("layer-{next:04}")
 }
 
@@ -874,8 +924,8 @@ fn keep(mut edit: EditState, result: FixResult) -> Option<document::Eval> {
     let target = edit.target.peek().clone()?;
     let bytes = from_data_url(&result.src)?;
     let layers = edit.layers.peek().clone();
-    let id = next_layer_id(&layers);
     let folder = target.folder();
+    let id = next_layer_id(&layers, Some(&folder));
     let saved = std::fs::create_dir_all(&folder)
         .and_then(|_| std::fs::write(folder.join(format!("{id}.png")), bytes))
         .and_then(|_| match from_data_url(&result.sel) {
@@ -890,12 +940,15 @@ fn keep(mut edit: EditState, result: FixResult) -> Option<document::Eval> {
         edit.status.set(Some((format!("Could not save the layer: {e}"), true)));
         return None;
     }
-    let words: String = result.prompt.split_whitespace().take(5).collect::<Vec<_>>().join(" ");
+    let words: String = match swap_name(&result.prompt) {
+        Some(name) => format!("as {name}"),
+        None => result.prompt.split_whitespace().take(5).collect::<Vec<_>>().join(" "),
+    };
     let mut layers = layers;
     layers.push(EditLayer {
         id: id.clone(), name: format!("{} {}{}", result.kind().label(), result.number, if words.is_empty() { String::new() } else { format!(": {words}") }), visible: true, opacity: 1.0, mask: false,
         locked: false, blend: String::new(),
-        recipe: Some(Recipe { prompt: result.prompt.clone(), model: result.model, strength: result.strength, guide: result.guide, guide_strength: result.guide_strength, reference: result.reference.is_some(), detail: result.detail, remove: result.remove, extend: result.extend, live: result.live.then_some(result.place), file: result.file.clone(), workflow: result.workflow.clone() }),
+        recipe: Some(Recipe { prompt: result.prompt.clone(), model: result.model, strength: result.strength, guide: result.guide, guide_strength: result.guide_strength, reference: result.reference.is_some(), detail: result.detail, remove: result.remove, character: result.character, extend: result.extend, live: result.live.then_some(result.place), file: result.file.clone(), workflow: result.workflow.clone() }),
     });
     if let Err(e) = write_layers(&target, &layers) {
         edit.status.set(Some((e, true)));
@@ -914,14 +967,17 @@ enum Kind {
     Fix,
     Detail,
     Remove,
+    /// The selected person drawn again as a character from the library.
+    Character,
     /// The area a paint stroke asked to have drawn again, as shares of the page.
     Live([f64; 4]),
     Extend(Extend),
 }
 
 impl Kind {
-    fn of(detail: bool, remove: bool, live: Option<[f64; 4]>, extend: Option<Extend>) -> Kind {
+    fn of(detail: bool, remove: bool, character: bool, live: Option<[f64; 4]>, extend: Option<Extend>) -> Kind {
         match (detail, remove, live, extend) {
+            _ if character => Kind::Character,
             (_, _, _, Some(x)) => Kind::Extend(x),
             (_, true, _, _) => Kind::Remove,
             (true, _, _, _) => Kind::Detail,
@@ -932,7 +988,7 @@ impl Kind {
 
     /// Its name on a Try, a kept layer and a layer's colour chip.
     fn label(self) -> &'static str {
-        match self { Kind::Fix => "Fix", Kind::Detail => "Detail", Kind::Remove => "Remove", Kind::Live(_) => "Live", Kind::Extend(_) => "Extend" }
+        match self { Kind::Fix => "Fix", Kind::Detail => "Detail", Kind::Remove => "Remove", Kind::Character => "Character", Kind::Live(_) => "Live", Kind::Extend(_) => "Extend" }
     }
 
     fn live(self) -> Option<[f64; 4]> {
@@ -946,7 +1002,7 @@ impl Kind {
 
 impl FixResult {
     fn kind(&self) -> Kind {
-        Kind::of(self.detail, self.remove, self.live.then_some(self.place), self.extend)
+        Kind::of(self.detail, self.remove, self.character, self.live.then_some(self.place), self.extend)
     }
 }
 
@@ -989,6 +1045,13 @@ fn run_live(ui: Ui, mut edit: EditState, place: [f64; 4]) {
 /// take out.
 pub fn run_remove(ui: Ui, edit: EditState) {
     start_fix(ui, edit, Kind::Remove)
+}
+
+/// Draw the selected person again as the character picked under Replace
+/// with character, from its picture, in the same pose. With the
+/// instruction model, which is shown the picture beside the page.
+pub fn run_character(ui: Ui, edit: EditState) {
+    start_fix(ui, edit, Kind::Character)
 }
 
 /// Draw the selected part again at four times the size and put it back:
@@ -1065,6 +1128,18 @@ fn plan(edit: EditState, kind: Kind, one: bool) -> Result<Run, String> {
     if prompt.is_empty() && kind == Kind::Fix {
         return Err("Say what the selected part should become.".into());
     }
+    // Replace with character: the whole instruction from the panel, unless
+    // a Redo put a kept one in the box.
+    let swap = (kind == Kind::Character && !prompt.starts_with(SWAP_LEAD)).then(|| edit.swap.peek().clone());
+    if let Some(swap) = &swap {
+        if swap.reference.is_none() {
+            return Err("Pick a character under Replace with character.".into());
+        }
+    }
+    let prompt = match &swap {
+        Some(swap) => swap_instruction(&swap.name, swap.keep_clothes, &prompt),
+        None => prompt,
+    };
     let file = edit.file.peek().clone();
     let mine = edit.workflows.peek().iter().find(|w| w.id == *edit.mine.peek()).cloned();
     // A workflow of the user's that masks can stand in for the redraw
@@ -1078,6 +1153,13 @@ fn plan(edit: EditState, kind: Kind, one: bool) -> Result<Run, String> {
             let instruct = match *edit.instruct.peek() { Model::Mine if masks != Some(false) => Model::Ideogram, m => m };
             (1.0, instruct, dots)
         }
+        // The picture must reach the model: a workflow of the user's only
+        // when it has a reference input and does not mask.
+        Kind::Character => {
+            let takes = mine.as_ref().is_some_and(|w| w.mask().is_none() && w.reference().is_some());
+            let instruct = match *edit.instruct.peek() { Model::Mine if !takes => Model::Ideogram, m => m };
+            (1.0, instruct, dots)
+        }
         Kind::Live(_) => ((*edit.live_strength.peek()).clamp(10.0, 100.0) / 100.0, redraw, 1),
         Kind::Extend(_) => (1.0, redraw, dots),
         Kind::Fix if *edit.model.peek() == Model::Mine && mine.is_none() => {
@@ -1088,7 +1170,11 @@ fn plan(edit: EditState, kind: Kind, one: bool) -> Result<Run, String> {
     let guides = crate::edit_models::family_of(&file).is_some_and(|f| f.guide);
     let guide = if model == Model::Krea && guides && kind == Kind::Fix { *edit.guide.peek() } else { Guide::Off };
     let mine = mine.filter(|_| model == Model::Mine);
-    let reference = if model != Model::Krea && kind != Kind::Remove && mine.as_ref().is_none_or(|w| w.reference().is_some()) { edit.reference.peek().clone() } else { None };
+    let reference = match &swap {
+        Some(swap) => swap.reference.clone(),
+        None if model != Model::Krea && kind != Kind::Remove && mine.as_ref().is_none_or(|w| w.reference().is_some()) => edit.reference.peek().clone(),
+        None => None,
+    };
     Ok(Run {
         target, kind, prompt, strength, model, file, mine, guide, guide_strength: *edit.guide_strength.peek(), reference,
         answers: if one { 1 } else { answers },
@@ -1159,11 +1245,14 @@ struct Prepared {
 
 async fn prepare(kind: Kind) -> Result<Prepared, String> {
     let mut ask = document::eval(r#"
-        const [detail, region, extend] = await dioxus.recv();
+        const [detail, region, extend, grow] = await dioxus.recv();
         const layer = document.getElementById("comicEditLayer");
-        try { dioxus.send(layer.editPrepare(detail, region, extend)); } catch (e) { dioxus.send({error: e.message || String(e)}); }
+        try { dioxus.send(layer.editPrepare(detail, region, extend, grow)); } catch (e) { dioxus.send({error: e.message || String(e)}); }
     "#);
-    let _ = ask.send((kind == Kind::Detail, kind.live(), kind.extend()));
+    // A new person seldom fits the old one's outline: Replace with
+    // character gets room round it (a share of the page's longer side).
+    let grow = if kind == Kind::Character { 0.025 } else { 0.0 };
+    let _ = ask.send((kind == Kind::Detail, kind.live(), kind.extend(), grow));
     let prepared: Value = ask.recv().await.map_err(|e| e.to_string())?;
     if let Some(why) = prepared["error"].as_str() {
         return Err(why.to_string());
@@ -1257,6 +1346,8 @@ async fn build_graph(address: &str, run: &Run, image: Vec<u8>, mask: Vec<u8>, mu
     } else {
         workflow["5"]["inputs"]["value"] = json!(match &run.reference {
             _ if kind == Kind::Remove => remove_instruction(prompt),
+            // Its prompt already says how to follow image 2.
+            _ if kind == Kind::Character => prompt.to_string(),
             // Ideogram follows a reference when the prompt names it as image 2.
             Some(_) => format!("{prompt}\n\nImage 2 is a reference: draw it with the same look as in image 2 (face, hair, clothes, colours and details), in image 1's style. Keep everything else in image 1 unchanged."),
             None => prompt.to_string(),
@@ -1329,7 +1420,7 @@ async fn answers(address: &str, run: &Run, ready: &Prepared, try_run: usize, wor
         edit.results.write().push(FixResult {
             number, run: try_run, place: ready.place, prompt: run.prompt.clone(), seed, src: src.to_string(), thumb: thumb.to_string(),
             sel: ready.sel.clone(), model, strength: run.strength * 100.0, guide: run.guide, guide_strength: run.guide_strength, reference: run.reference.clone(),
-            detail: kind == Kind::Detail, remove: kind == Kind::Remove, live: kind.live().is_some(), extend: kind.extend(),
+            detail: kind == Kind::Detail, remove: kind == Kind::Remove, character: kind == Kind::Character, live: kind.live().is_some(), extend: kind.extend(),
             file: (model == Model::Krea).then(|| run.file.clone()), workflow: run.mine.as_ref().map(|w| w.id.clone()),
         });
         if n == 0 { choose(edit, Some(number)); }
@@ -1345,6 +1436,7 @@ const CANCELLED: &str = "Cancelled.";
 fn mine_words(prompt: &str, kind: Kind) -> String {
     match (prompt.is_empty(), kind) {
         (_, Kind::Remove) => remove_instruction(prompt),
+        (_, Kind::Character) => prompt.to_string(),
         (true, Kind::Live(_)) => LIVE_WORDS.to_string(),
         (true, Kind::Extend(_)) => EXTEND_WORDS.to_string(),
         (false, Kind::Extend(_)) => format!("{prompt}, {EXTEND_WORDS}"),
@@ -1441,6 +1533,56 @@ fn reference_from_selection(mut edit: EditState) {
                 None => if let Some(bytes) = from_data_url(&src) { set_reference(edit, "Part of the page".into(), bytes) },
             },
             Err(e) => edit.status.set(Some((e.to_string(), true))),
+        }
+    });
+}
+
+/// The characters with a picture to replace someone with: id, name, and
+/// whether they have a reference sheet and a display picture.
+fn characters_with_pictures(library: &std::path::Path) -> Vec<(String, String, bool, bool)> {
+    pw_core::characters::load(library).iter()
+        .map(|c| {
+            let display = !c.display_image_path().is_empty() && pw_core::characters::image_file(library, c.display_image_path()).is_some_and(|f| f.is_file());
+            (c.id().to_string(), c.get("name").to_string(), c.reference_sheet_file(library).is_some(), display)
+        })
+        .filter(|(_, _, sheet, display)| *sheet || *display)
+        .collect()
+}
+
+/// Pick the character (and picture) for Replace with character: the
+/// reference sheet when asked for or when it is the only one, else the
+/// display picture. An empty id picks no one.
+fn swap_pick(mut edit: EditState, library: std::path::PathBuf, id: String, sheet: Option<bool>) {
+    if id.is_empty() {
+        let keep_clothes = edit.swap.peek().keep_clothes;
+        return edit.swap.set(Swap { keep_clothes, ..Swap::default() });
+    }
+    let people = pw_core::characters::load(&library);
+    let Some(person) = people.iter().find(|c| c.id() == id) else { return };
+    let sheet_file = person.reference_sheet_file(&library);
+    let display_file = pw_core::characters::image_file(&library, person.display_image_path()).filter(|f| !person.display_image_path().is_empty() && f.is_file());
+    let use_sheet = match (sheet, &sheet_file, &display_file) {
+        (_, Some(_), None) => true,
+        (_, None, Some(_)) => false,
+        (Some(want), _, _) => want,
+        _ => true,
+    };
+    let Some(file) = (if use_sheet { sheet_file } else { display_file }) else {
+        return edit.status.set(Some((format!("{} has no picture to use.", person.get("name")), true)));
+    };
+    let name = person.get("name").to_string();
+    let keep_clothes = edit.swap.peek().keep_clothes;
+    edit.swap.set(Swap { id: id.clone(), name: name.clone(), sheet: use_sheet, keep_clothes, reference: None });
+    spawn(async move {
+        let made = blocking(move || {
+            let bytes = std::fs::read(&file).map_err(|e| format!("Could not read {name}'s picture: {e}"))?;
+            pw_core::images::reference_png(&bytes, 1024).map(|png| Reference { name: format!("{name}'s picture"), png })
+        }).await;
+        // Only if this is still the pick.
+        if edit.swap.peek().id != id { return }
+        match made {
+            Ok(reference) => { edit.swap.write().reference = Some(reference); edit.status.set(None); }
+            Err(why) => edit.status.set(Some((why, true))),
         }
     });
 }
@@ -1546,7 +1688,7 @@ fn pick_model(mut edit: EditState, kind: Kind, model: Model, file: Option<String
     if let Some(id) = workflow { edit.mine.set(id) }
     match kind {
         Kind::Detail => {}
-        Kind::Remove => edit.instruct.set(model),
+        Kind::Remove | Kind::Character => edit.instruct.set(model),
         _ => {
             edit.model.set(model);
             if matches!(model, Model::Ideogram | Model::Fibo) { edit.instruct.set(model) }
@@ -1618,7 +1760,7 @@ fn redo_layer(ui: Ui, mut edit: EditState, index: usize) {
     };
     // The recipe goes into the panel only long enough to plan the run.
     let users = Panel::read(edit);
-    let kind = Kind::of(recipe.detail, recipe.remove, recipe.live, recipe.extend);
+    let kind = Kind::of(recipe.detail, recipe.remove, recipe.character, recipe.live, recipe.extend);
     if let Err(why) = pick_model(edit, kind, recipe.model, recipe.file.clone(), recipe.workflow.clone()) {
         return edit.status.set(Some((why, true)));
     }
@@ -1887,7 +2029,7 @@ pub fn EditCanvas(plan: ReadSignal<EditPlan>, edit: EditState, target: Target) -
         }
         // Numbered on from the take's kept and unkept answers, so names do not repeat.
         let kept = layers.iter().filter_map(|l| {
-            let rest = ["Fix ", "Detail ", "Remove ", "Live ", "Extend "].iter().find_map(|p| l.name.strip_prefix(p))?;
+            let rest = ["Fix ", "Detail ", "Remove ", "Character ", "Live ", "Extend "].iter().find_map(|p| l.name.strip_prefix(p))?;
             rest.split(':').next()?.parse::<usize>().ok()
         });
         edit.runs.set(kept.chain(tries.iter().map(|t| t.number)).max().unwrap_or(0));
@@ -2003,8 +2145,13 @@ pub fn EditOptions(edit: EditState) -> Element {
                     }
                 }
             }
-            label { class: "comic-edit-opt-select", title: "Soft edge given to each new shape, in pixels", "Feather"
+            label { class: "comic-edit-opt-select", title: "Feather: a soft edge for each new shape you draw, in pixels. 0 cuts hard; 10-30 lets a Fix blend into what is round it instead of ending in a seam.", "Feather"
                 input { id: "editFeather", class: "comic-input", r#type: "number", min: "0", max: "200", value: "0" }
+            }
+            label { class: "comic-edit-edge", title: "Edge: moves the selection's edge out (right) or in (left), in pixels, so a change covers a little more or less. Drag right after Find to take in hair, outlines and shadows it missed.",
+                "Edge"
+                input { id: "editEdge", r#type: "range", min: "-60", max: "60", step: "2", value: "0", disabled: s.pixels == 0 }
+                span { id: "editEdgeValue", class: "comic-edit-edge-value", "0 px" }
             }
             label { class: "comic-edit-opt-colour-tools", title: "What the colour tools read: the page as seen, or only the chosen layer", "Sample"
                 select { id: "editSample", class: "comic-input",
@@ -2142,6 +2289,10 @@ pub fn EditFix(edit: EditState) -> Element {
     let mut reference = edit.reference;
     let library = ui.data;
     let people = use_memo(move || characters_with_sheets(&library()));
+    let cast = use_memo(move || characters_with_pictures(&library()));
+    let swap = (edit.swap)();
+    let swap_src = use_memo(move || edit.swap.read().reference.as_ref().map(|r| data_url(&r.png)));
+    let chosen_person = cast().into_iter().find(|(id, ..)| *id == swap.id);
     let reference_src = use_memo(move || reference.read().as_ref().map(|r| data_url(&r.png)));
     let busy = (edit.busy)();
     let status = (edit.status)();
@@ -2318,6 +2469,10 @@ pub fn EditFix(edit: EditState) -> Element {
                         oninput: move |e| if let Ok(v) = e.value().parse::<f64>() { strength.set(v.clamp(5.0, 100.0)) } }
                     span { class: "comic-edit-strength-value", "{strength}%" }
                 }
+                p { class: "comic-edit-answers-what",
+                    if strength() >= 100.0 { "Strength 100%: the selected part is drawn anew from your words. Lower it to keep more of what is there: around 40-70% changes colours and details but keeps the shapes." }
+                    else { "Strength {strength}%: keeps the shapes and some of what is there; higher draws more anew, lower changes less." }
+                }
             }
             div { class: "comic-edit-answers",
                 span { class: "comic-edit-answers-label", "Answers" }
@@ -2437,6 +2592,58 @@ pub fn EditFix(edit: EditState) -> Element {
                     }
                 }
             }
+            details { id: "editSwap", class: "comic-edit-regions comic-edit-swap", open: !swap.id.is_empty(),
+                summary { title: "Draw the selected person again as a character from your library, in the same pose", "Replace with character" }
+                if cast().is_empty() {
+                    p { class: "comic-edit-swap-what", "No character has a picture yet. Give one a display picture or a reference sheet in Characters." }
+                } else {
+                    p { class: "comic-edit-swap-what",
+                        "Select the person first (Object or By words finds them). They are drawn again as the character, keeping their pose, size, angle and expression. The selection is widened a little for it; if hair or an outline still shows, drag Edge (row above the page) to the right." }
+                    div { class: "comic-edit-swap-pick",
+                        if let Some(src) = swap_src() {
+                            img { class: "comic-edit-swap-thumb", src: "{src}", alt: "{swap.name}" }
+                        } else {
+                            div { class: "comic-edit-swap-thumb empty", if swap.id.is_empty() { Icon { name: "user" } } else { div { class: "comic-edit-spinner now" } } }
+                        }
+                        select { id: "editSwapCharacter", class: "comic-input", aria_label: "Character to replace the person with",
+                            onchange: move |e| swap_pick(edit, library.peek().clone(), e.value(), None),
+                            option { value: "", selected: swap.id.is_empty(), "Choose a character…" }
+                            for (id, name, ..) in cast() { option { key: "{id}", value: "{id}", selected: id == swap.id, "{name}" } }
+                        }
+                    }
+                    if let Some((id, _, has_sheet, has_display)) = chosen_person.clone() {
+                        if has_sheet && has_display {
+                            div { class: "comic-edit-swap-row", role: "radiogroup", aria_label: "Picture to use",
+                                span { "Picture" }
+                                button { r#type: "button", role: "radio", class: "control-btn", aria_checked: "{swap.sheet}", "data-swap-picture": "sheet",
+                                    title: "The reference sheet: several views, best for face and clothes",
+                                    onclick: { let id = id.clone(); move |_| swap_pick(edit, library.peek().clone(), id.clone(), Some(true)) }, "Reference sheet" }
+                                button { r#type: "button", role: "radio", class: "control-btn", aria_checked: "{!swap.sheet}", "data-swap-picture": "display",
+                                    title: "The display picture: one view",
+                                    onclick: move |_| swap_pick(edit, library.peek().clone(), id.clone(), Some(false)), "Display picture" }
+                            }
+                        }
+                    }
+                    div { class: "comic-edit-swap-row", role: "radiogroup", aria_label: "Clothes",
+                        span { "Clothes" }
+                        button { r#type: "button", role: "radio", class: "control-btn", aria_checked: "{!swap.keep_clothes}", "data-swap-clothes": "theirs",
+                            title: "Dress them as in the character's picture",
+                            onclick: move |_| edit.swap.write().keep_clothes = false, "The character's" }
+                        button { r#type: "button", role: "radio", class: "control-btn", aria_checked: "{swap.keep_clothes}", "data-swap-clothes": "keep",
+                            title: "Keep the clothes the person wears on the page; change only who they are",
+                            onclick: move |_| edit.swap.write().keep_clothes = true, "Keep what is drawn" }
+                    }
+                    p { class: "comic-edit-swap-what",
+                        "Model: {instruct().name()}. Words in the box above are added (e.g. smiling, holding a sword). Answers above says how many to make." }
+                    div { class: "comic-edit-fix-run",
+                        button { id: "editSwapBtn", r#type: "button", class: "control-btn primary",
+                            disabled: busy || !selected || swap.reference.is_none(),
+                            title: if !selected { "Select the person to replace first" } else if swap.reference.is_none() { "Choose a character" } else { "Draw the selected person again as this character" },
+                            onclick: move |_| run_character(ui, edit),
+                            Icon { name: "user-check" } span { if swap.name.is_empty() { "Replace" } else { "Replace with {swap.name}" } } }
+                    }
+                }
+            }
             details { class: "comic-edit-regions", open: !regions.is_empty(),
                 summary { title: "Several areas, each with its own words, fixed one after the other", "Regions"
                     if !regions.is_empty() { span { class: "comic-edit-regions-count", " ({regions.len()})" } } }
@@ -2491,10 +2698,14 @@ fn EditTry(edit: EditState) -> Element {
     }
     let busy = (edit.busy)();
     let kind = first.kind();
-    let label = if first.prompt.is_empty() { kind.label().to_string() } else { first.prompt.clone() };
+    let label = match swap_name(&first.prompt) {
+        Some(name) => format!("as {name}"),
+        None if first.prompt.is_empty() => kind.label().to_string(),
+        None => first.prompt.clone(),
+    };
     let head = if kind == Kind::Fix { "Try" } else { kind.label() };
     rsx! {
-        div { class: match kind { Kind::Detail => "comic-edit-try detail", Kind::Remove => "comic-edit-try remove", Kind::Extend(_) => "comic-edit-try extend", _ => "comic-edit-try" }, role: "group", aria_label: "Try: {label}",
+        div { class: match kind { Kind::Detail => "comic-edit-try detail", Kind::Remove => "comic-edit-try remove", Kind::Character => "comic-edit-try character", Kind::Extend(_) => "comic-edit-try extend", _ => "comic-edit-try" }, role: "group", aria_label: "Try: {label}",
             div { class: "comic-edit-try-head",
                 span { class: "comic-edit-try-chip" }
                 b { "{head}" }
@@ -2663,14 +2874,15 @@ fn layer_kind(layer: &EditLayer) -> (&'static str, &'static str) {
     let made = |kind: Kind| match kind {
         Kind::Detail => ("detail", "Detail"),
         Kind::Remove => ("remove", "Remove"),
+        Kind::Character => ("character", "Character"),
         Kind::Extend(_) => ("extend", "Extend"),
         // Live is drawn like a Fix: its chip has the Fix colour.
         kind => ("fix", kind.label()),
     };
-    let named = [Kind::Detail, Kind::Remove, Kind::Extend(Extend::default()), Kind::Live([0.0; 4]), Kind::Fix].into_iter()
+    let named = [Kind::Detail, Kind::Remove, Kind::Character, Kind::Extend(Extend::default()), Kind::Live([0.0; 4]), Kind::Fix].into_iter()
         .find(|k| layer.name.starts_with(k.label()));
     match (&layer.recipe, named) {
-        (Some(r), _) => made(Kind::of(r.detail, r.remove, r.live, r.extend)),
+        (Some(r), _) => made(Kind::of(r.detail, r.remove, r.character, r.live, r.extend)),
         (None, Some(kind)) => made(kind),
         _ if layer.name.starts_with("Paint") => ("paint", "Paint"),
         _ if layer.name.to_lowercase().contains("mark") => ("marks", "Marks"),
@@ -2879,7 +3091,7 @@ mod tests {
         let answer = |number: usize| super::FixResult {
             number, run: 1, place: [0.0; 4], prompt: "a duck".into(), seed: 1, src: super::data_url(b"x"), sel: super::data_url(b"s"),
             model: super::Model::Krea, strength: 100.0, guide: super::Guide::Off, guide_strength: 100.0, reference: None,
-            detail: false, remove: false, live: false, extend: None, file: None, workflow: None, thumb: super::data_url(b"t"),
+            detail: false, remove: false, character: false, live: false, extend: None, file: None, workflow: None, thumb: super::data_url(b"t"),
         };
         super::write_tries(&target, &[answer(1), answer(2)], 20).unwrap();
         // Asked for earlier, finished later: it must not drop answer 2.

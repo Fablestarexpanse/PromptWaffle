@@ -11400,3 +11400,20 @@ button.comic-page-entry:hover,
 .comic-edit-ask input { width: 230px; padding: 5px 8px; border: 1px solid #3a3f4d; border-radius: 6px; background: #0e0f14; color: var(--text-primary); font: inherit; font-size: .85rem; }
 .comic-edit-ask .control-btn { padding: 5px 10px; }
 .comic-edit-ask .comic-icon-btn { width: 24px; height: 24px; border: 0; background: transparent; color: var(--text-secondary); cursor: pointer; font-size: 16px; }
+/* Replace with character. */
+.comic-edit-swap-what { margin: 4px 0; font-size: .72rem; line-height: 1.35; color: var(--text-secondary); }
+.comic-edit-swap-pick { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.comic-edit-swap-pick select { flex: 1; min-width: 0; }
+.comic-edit-swap-thumb { flex: none; width: 52px; height: 52px; border-radius: 6px; object-fit: cover; border: 1px solid #3a3f4d; background: #1c1e26; }
+.comic-edit-swap-thumb.empty { display: grid; place-items: center; color: var(--text-secondary); }
+.comic-edit-swap-row { display: flex; align-items: center; gap: 4px; margin: 4px 0; flex-wrap: wrap; }
+.comic-edit-swap-row > span { width: 52px; font-size: .75rem; color: var(--text-secondary); }
+.comic-edit-swap-row .control-btn { padding: 3px 8px; font-size: .75rem; }
+.comic-edit-swap-row .control-btn[aria-checked="true"] { background: #a78bfa; border-color: #a78bfa; color: #14151c; }
+#editSwapBtn { display: inline-flex; align-items: center; gap: 6px; }
+#editSwapBtn svg { width: 14px; height: 14px; }
+.comic-edit-try.character { --try: #e879f9; }
+.comic-edit-layer.character { --kind: #e879f9; }
+.comic-edit-edge { display: inline-flex; align-items: center; gap: 6px; font-size: .8rem; color: var(--text-secondary); }
+.comic-edit-edge input { width: 110px; accent-color: #a78bfa; }
+.comic-edit-edge-value { min-width: 46px; font-variant-numeric: tabular-nums; color: var(--text-primary); }

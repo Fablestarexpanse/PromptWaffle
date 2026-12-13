@@ -113,6 +113,9 @@ function startComicEdit(layer, plan) {
   if (!layer.editObserver) {
     layer.editObserver = new ResizeObserver(sync);
     layer.editObserver.observe(image);
+    // The picture can move without changing size (the Assistant panel
+    // opening narrows the space round it): follow its box's size too.
+    layer.editObserver.observe(layer.parentElement);
   }
   sync();
   image.decode().then(() => {
@@ -169,12 +172,23 @@ function startComicEdit(layer, plan) {
       const px = state.history.filter(e => e.px);
       if (px.length > 12) state.history.splice(state.history.indexOf(px[0]), 1);
     };
-    const set = (next, remember = true) => {
+    const set = (next, remember = true, edge = false) => {
       if (remember) remember_({ sel: state.sel });
+      // Any change but the Edge slider's own starts it again from 0.
+      if (!edge) { state.edgeBase = null; const e = opt("editEdge"); if (e) { e.value = "0"; opt("editEdgeValue").textContent = "0 px"; } }
       state.sel = next; state.panel = state.panelNext ?? null; state.panelNext = null; redraw(); report();
     };
-    // Marching ants without the march: the edge in black and white dashes,
-    // or the whole selection as a red mask.
+    // Edge: the selection as it was before the slider moved, grown or
+    // shrunk by the slider; one undo step for the whole drag.
+    layer.editEdge = px => {
+      if (!state.edgeBase) { if (!state.sel.some(v => v)) return; state.edgeBase = state.sel; remember_({ sel: state.sel }); }
+      opt("editEdgeValue").textContent = `${px > 0 ? "+" : ""}${px} px`;
+      set(px ? editGrow(state.edgeBase, w, h, px) : state.edgeBase, false, true);
+    };
+    // Marching ants without the march: the edge in black and white dashes
+    // over a light violet wash, so what Find picked shows as a shape and
+    // not just a line (left off while an answer is looked at), or the whole
+    // selection as a red mask.
     const redraw = state.redraw = () => {
       const out = ctx.createImageData(w, h), d = out.data, s = state.sel;
       if (state.overlay) {
@@ -186,6 +200,7 @@ function startComicEdit(layer, plan) {
           const i = y * w + x, inside = s[i] >= 128;
           const edge = inside && (x === 0 || y === 0 || x === w - 1 || y === h - 1 || s[i - 1] < 128 || s[i + 1] < 128 || s[i - w] < 128 || s[i + w] < 128);
           if (edge) { const on = ((x + y) >> 2) & 1; d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = on ? 255 : 0; d[i * 4 + 3] = 255; }
+          else if (inside && !state.previewing) { d[i * 4] = 167; d[i * 4 + 1] = 139; d[i * 4 + 2] = 250; d[i * 4 + 3] = 75; }
           else if (!inside && any) d[i * 4 + 3] = 70;
         }
       }
@@ -653,6 +668,9 @@ function startComicEdit(layer, plan) {
         else layer.editCommand(t.dataset.editCmd);
         t.closest("details")?.removeAttribute("open");
       });
+      document.addEventListener("input", e => {
+        if (e.target.id === "editEdge" && layer.isConnected) layer.editEdge(parseInt(e.target.value, 10) || 0);
+      });
       document.addEventListener("keydown", e => {
         if (!layer.isConnected || e.target.closest?.("input,textarea,select,[contenteditable]")) return;
         if (e.key === "Escape" && (poly || curve || magnet)) { poly = curve = magnet = null; state.draft = null; redraw(); e.preventDefault(); return; }
@@ -812,6 +830,7 @@ function startComicEdit(layer, plan) {
     });
     layer.editPreview = async (src, place) => {
       preview = src ? await load(src) : null;
+      if (state.previewing !== !!preview) { state.previewing = !!preview; redraw(); }
       wipe = preview && place ? { place, at: wipe && wipe.place.join() === place.join() ? wipe.at : 0 } : null;
       placeWipe(); drawComp();
     };
@@ -837,7 +856,10 @@ function startComicEdit(layer, plan) {
     };
     const cropMask = (mask, bx, by, side) => {
       const out = new Uint8Array(side * side);
-      for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) out[y * side + x] = mask[(by + y) * w + bx + x];
+      for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+        const px = bx + x, py = by + y;
+        out[y * side + x] = px >= 0 && py >= 0 && px < w && py < h ? mask[py * w + px] : 0;
+      }
       return out;
     };
     const jobs = layer.editJobs ??= new Map();
@@ -893,9 +915,10 @@ function startComicEdit(layer, plan) {
       return { job: id, image: crop.toDataURL("image/png"), mask: m.toDataURL("image/png"), sel: layer.editMaskPng(sel), place: [x0 / w, y0 / h, bw / w, bh / h] };
     };
     // `region` (shares of the page) stands in for the selection: Live.
-    layer.editPrepare = (detail, region, extend) => {
+    layer.editPrepare = (detail, region, extend, grow) => {
       if (extend) return extendPrepare(extend);
       let sel = state.sel;
+      if (grow > 0 && !region) sel = editGrow(sel, w, h, Math.round(Math.max(w, h) * grow));
       if (region) {
         sel = new Uint8Array(w * h);
         const [rx, ry, rw, rh] = [region[0] * w, region[1] * h, region[2] * w, region[3] * h].map(Math.round);
@@ -905,16 +928,23 @@ function startComicEdit(layer, plan) {
       if (!b) throw new Error("Select the part to change first.");
       const [x0, y0, x1, y1] = b, bw = x1 - x0, bh = y1 - y0;
       const pad = detail ? Math.max(8, Math.max(bw, bh) * 0.15) : Math.max(Math.max(w, h) / 16, (bw + bh) / 4);
-      let side = Math.floor(Math.min(Math.min(w, h), Math.max(detail ? 64 : 512, Math.max(bw, bh) + 2 * pad)));
+      // Up to the page's longer side: capped at the shorter one, a tall
+      // selection (a whole standing person) lost its top and bottom, and
+      // the model never saw them (a hair cap and an old shoe stayed).
+      // Where the square is past the page's edge it is grey and unmasked.
+      let side = Math.floor(Math.min(Math.max(w, h), Math.max(detail ? 64 : 512, Math.max(bw, bh) + 2 * pad)));
       side -= side % 16;
       const cx = (x0 + x1) >> 1, cy = (y0 + y1) >> 1;
-      const bx = Math.min(Math.max(0, cx - (side >> 1)), w - side), by = Math.min(Math.max(0, cy - (side >> 1)), h - side);
+      const place = (c, n) => side <= n ? Math.min(Math.max(0, c - (side >> 1)), n - side) : Math.max(n - side, Math.min(0, c - (side >> 1)));
+      const bx = place(cx, w), by = place(cy, h);
       const full = document.createElement("canvas"); full.width = w; full.height = h;
       const fg = full.getContext("2d");
       fg.drawImage(image, 0, 0, w, h); fg.drawImage(clean, 0, 0);
       const size = 1024, crop = document.createElement("canvas"); crop.width = crop.height = detail ? side : size;
       const cg = crop.getContext("2d"); cg.imageSmoothingQuality = "high";
-      cg.drawImage(full, bx, by, side, side, 0, 0, crop.width, crop.height);
+      cg.fillStyle = "#808080"; cg.fillRect(0, 0, crop.width, crop.height);
+      const k = crop.width / side;
+      cg.drawImage(full, 0, 0, w, h, -bx * k, -by * k, w * k, h * k);
       // A soft edge that grows with the selection, so a change fades into
       // what is round it instead of ending in a seam (most seen at Refine).
       // The model gets it (Differential Diffusion: less change towards the
