@@ -453,7 +453,7 @@ pub(crate) async fn bundled_art(address: String, index: usize) -> (Map<String, V
 /// ComfyUI answered at all.
 pub(crate) async fn resolve_models(address: String, mut workflow: Map<String, Value>) -> (Map<String, Value>, Vec<String>, bool) {
     {
-        const LOADERS: [(&str, &str); 4] = [("UNETLoader", "unet_name"), ("CLIPLoader", "clip_name"), ("VAELoader", "vae_name"), ("CheckpointLoaderSimple", "ckpt_name")];
+        const LOADERS: [(&str, &str); 5] = [("UNETLoader", "unet_name"), ("CLIPLoader", "clip_name"), ("VAELoader", "vae_name"), ("CheckpointLoaderSimple", "ckpt_name"), ("LoraLoader", "lora_name")];
         let listed = tokio::task::spawn_blocking(move || {
             LOADERS.map(|(class, _)| get_json(&address, &format!("/object_info/{class}")))
         }).await;
@@ -465,7 +465,7 @@ pub(crate) async fn resolve_models(address: String, mut workflow: Map<String, Va
                 reached = true;
                 let known: Vec<&str> = info[class]["input"]["required"][input][0]
                     .as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-                for node in workflow.values_mut().filter(|node| node["class_type"] == class) {
+                for node in workflow.values_mut().filter(|node| node["class_type"] == class && node["inputs"][input].is_string()) {
                     let wanted = node["inputs"][input].as_str().unwrap_or_default().to_string();
                     let file = |path: &str| path.rsplit(['/', '\\']).next().unwrap_or(path).to_lowercase();
                     match known.iter().find(|path| file(path) == file(&wanted)) {
@@ -481,29 +481,48 @@ pub(crate) async fn resolve_models(address: String, mut workflow: Map<String, Va
 
 pub(crate) const IDEOGRAM_LETTERING: &str = "Ideogram 4.6 edit";
 
+/// The bundled Ideogram 4.6 image-edit graph, with each model file pointed
+/// at where ComfyUI at `address` keeps it, as `resolve_models` gives it.
+async fn ideogram_edit(address: String) -> (Map<String, Value>, Vec<String>, bool) {
+    let nodes: Map<String, Value> = serde_json::from_str(include_str!("../assets/ideogram46_lettering.json"))
+        .expect("bundled lettering workflow");
+    resolve_models(address, nodes).await
+}
+
 /// The bundled Ideogram 4.6 image-edit graph as the lettering workflow, with
 /// its page and prompt inputs already chosen. It needs the Ideogram 4.6 Dev
 /// models that ComfyUI's own "Ideogram 4.6 Dev: Image Edit" template uses;
-/// ComfyUI names any that are missing when a run is sent.
+/// ComfyUI is asked for them first, as for the bundled art workflows, and a
+/// missing one is named now rather than after a run.
 pub(crate) fn use_ideogram_lettering(ui: Ui) {
-    let nodes: Map<String, Value> = serde_json::from_str(include_str!("../assets/ideogram46_lettering.json"))
-        .expect("bundled lettering workflow");
-    let workflow = LetteringWorkflow {
-        nodes,
-        name: Some(IDEOGRAM_LETTERING.into()),
-        target: Some(("5".into(), "value".into())),
-        image_node: Some("55".into()),
-    };
-    if set_lettering_workflow(ui, workflow) {
-        say(ui, "Ideogram 4.6 edit is the lettering workflow.", false);
-    }
+    let address = ui.gen.peek().settings.address.clone();
+    say(ui, "Checking ComfyUI for the models…", false);
+    spawn(async move {
+        let (nodes, missing, reached) = ideogram_edit(address).await;
+        let workflow = LetteringWorkflow {
+            nodes,
+            name: Some(IDEOGRAM_LETTERING.into()),
+            target: Some(("5".into(), "value".into())),
+            image_node: Some("55".into()),
+        };
+        if !set_lettering_workflow(ui, workflow) {
+            return;
+        }
+        if !missing.is_empty() {
+            say(ui, format!("Ideogram 4.6 edit is the lettering workflow, but ComfyUI does not have: {}. Add them to ComfyUI's models folder before lettering.", missing.join(", ")), true);
+        } else if reached {
+            say(ui, "Ideogram 4.6 edit is the lettering workflow. Its models are in ComfyUI.", false);
+        } else {
+            say(ui, "Ideogram 4.6 edit is the lettering workflow. ComfyUI did not answer, so its models were not checked.", true);
+        }
+    });
 }
 
-/// Reuse the local Ideogram recipe while editing each identity separately
-/// inside each selected panel. The original page is the composite base.
+/// Reuse the local Ideogram recipe (with its models found in ComfyUI) while
+/// editing each identity separately inside each selected panel. The
+/// original page is the composite base.
 fn character_swap_workflow(swap: &SwapRun) -> LetteringWorkflow {
-    let recipe: Map<String, Value> =
-        serde_json::from_str(include_str!("../assets/ideogram46_lettering.json")).expect("bundled Ideogram workflow");
+    let recipe = &swap.recipe;
     let mut nodes = Map::new();
     for id in ["1", "2", "3", "5", "10", "11", "18", "55"] {
         nodes.insert(id.into(), recipe[id].clone());
@@ -803,16 +822,31 @@ pub(crate) fn swap_comic_characters(
                 "Image 1 is a single cropped comic panel. Trace the person's existing outline and keep the exact head angle, body angle, limb positions and gaze. Ignore the reference's pose and use it only to transfer the new identity and costume. If the specified person is absent, return image 1 unchanged.\n\n{prompt}"
             ))
         }).collect::<Result<Vec<_>, String>>()?;
-        Ok::<_, String>((art_pass, prompt, SwapRun { references, regions, prompts }))
+        Ok::<_, String>((art_pass, prompt, references, regions, prompts))
     })();
-    let (art_pass, prompt, swap) = match result {
+    let (art_pass, prompt, references, regions, prompts) = match result {
         Ok(run) => run,
         Err(error) => return ui.toast("error", error),
     };
-    queue_prompt(ui, || prompt, "Choose which characters to replace.", Some(ComicRun {
-        data, page: page.id().into(), output: Output::CharacterSwap, art_pass: Some(art_pass),
-        input_render: Some(render.id.clone()), negative_prompt: None, swap: Some(swap), style_test: None,
-    }));
+    if ui.gen.peek().busy() {
+        return;
+    }
+    // The swap runs on the bundled Ideogram 4.6 edit graph: its models are
+    // looked for in ComfyUI first, and a missing one is named before the run.
+    let (page, render) = (page.id().to_string(), render.id.clone());
+    let address = ui.gen.peek().settings.address.clone();
+    say(ui, "Checking ComfyUI for the Ideogram 4.6 edit models…", false);
+    spawn(async move {
+        let (recipe, missing, _) = ideogram_edit(address).await;
+        if !missing.is_empty() {
+            return say(ui, format!("Character swap uses Ideogram 4.6 edit, and ComfyUI does not have: {}. Add them to ComfyUI's models folder, then try again.", missing.join(", ")), true);
+        }
+        let swap = SwapRun { recipe, references, regions, prompts };
+        queue_prompt(ui, || prompt, "Choose which characters to replace.", Some(ComicRun {
+            data, page, output: Output::CharacterSwap, art_pass: Some(art_pass),
+            input_render: Some(render), negative_prompt: None, swap: Some(swap), style_test: None,
+        }));
+    });
 }
 
 struct ComicRun {
@@ -827,6 +861,8 @@ struct ComicRun {
 }
 
 struct SwapRun {
+    /// The bundled Ideogram edit graph, its models found in ComfyUI.
+    recipe: Map<String, Value>,
     references: Vec<std::path::PathBuf>,
     regions: Vec<pw_core::comic::EditRegion>,
     prompts: Vec<String>,
