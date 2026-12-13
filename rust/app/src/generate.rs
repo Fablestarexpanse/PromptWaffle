@@ -192,7 +192,21 @@ pub(crate) fn get_json(address: &str, path: &str) -> Result<Value, String> {
 }
 
 /// POST JSON; the status and the answer (Null when it is not JSON).
+///
+/// Every run goes to ComfyUI through here (`/prompt`), so this is where a
+/// run is checked for paid partner nodes, whichever workflow it is: one
+/// taken earlier, a Style Lab setup, Comic Edit's saved workflows. A run
+/// with one is not sent, and neither is a run ComfyUI could not be asked
+/// about.
 pub(crate) fn post_json(address: &str, path: &str, body: &Value) -> Result<(u16, Value), String> {
+    if path == "/prompt" {
+        if let Some(workflow) = body["prompt"].as_object() {
+            let paid = paid_nodes_in(address, workflow)?;
+            if !paid.is_empty() {
+                return Err(paid_refusal(&paid, false));
+            }
+        }
+    }
     let mut r = agent()
         .post(&format!("{}{path}", comfy::base(address)))
         .header("Content-Type", "application/json")
@@ -351,25 +365,81 @@ pub(crate) fn reuse_seed(mut ui: Ui, seed: u64) {
     save_settings(ui);
 }
 
-/// Refuse a workflow with paid partner nodes: they send the work to a
-/// company's server and charge for it. Their names come from ComfyUI at
-/// `address`; when it cannot be asked, nothing is refused. For every place
-/// a workflow is taken on (Generate, Lettering, Comic Edit's own workflows).
-pub(crate) async fn refuse_paid_nodes(address: String, workflow: Map<String, Value>) -> Result<(), String> {
-    let paid = tokio::task::spawn_blocking(move || {
-        get_json(&address, "/object_info").map(|info| comfy::paid_nodes(&info, &workflow)).unwrap_or_default()
-    })
-    .await
-    .unwrap_or_default();
-    if paid.is_empty() {
-        return Ok(());
+/// What ComfyUI said about each node class this session, by its address
+/// and the class: true for a paid partner node.
+static PAID_CLASSES: std::sync::Mutex<std::collections::BTreeMap<(String, String), bool>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// A node class as one piece of a URL path.
+fn path_piece(text: &str) -> String {
+    text.bytes().map(|b| match b {
+        b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => (b as char).to_string(),
+        _ => format!("%{b:02X}"),
+    }).collect()
+}
+
+/// The paid partner nodes of `workflow` (they send the work to a company's
+/// server and charge for it), as ComfyUI at `address` marks them. Each
+/// node class is asked about once (`/object_info/{class}`, a small answer
+/// even on a slow ComfyUI) and remembered for the session. An error when
+/// ComfyUI did not answer. Blocking.
+pub(crate) fn paid_nodes_in(address: &str, workflow: &Map<String, Value>) -> Result<Vec<String>, String> {
+    let site = comfy::base(address);
+    let classes: std::collections::BTreeSet<&str> = workflow.values().filter_map(|node| node["class_type"].as_str()).collect();
+    let mut info = Map::new();
+    for class in classes {
+        let key = (site.clone(), class.to_string());
+        let known = PAID_CLASSES.lock().ok().and_then(|seen| seen.get(&key).copied());
+        let paid = match known {
+            Some(paid) => paid,
+            None => {
+                let answer = get_json(address, &format!("/object_info/{}", path_piece(class)))?;
+                let alone = json!({"1": {"class_type": class, "inputs": {}}});
+                let paid = alone.as_object().is_some_and(|alone| !comfy::paid_nodes(&answer, alone).is_empty());
+                if let Ok(mut seen) = PAID_CLASSES.lock() {
+                    seen.insert(key, paid);
+                }
+                paid
+            }
+        };
+        info.insert(class.to_string(), json!({"api_node": paid}));
     }
-    Err(format!(
-        "This workflow was not taken: it uses {}, which {} run on a paid online service and can cost money. PromptWaffle only runs workflows that work on your own computer. Replace {} in ComfyUI, then try again.",
+    Ok(comfy::paid_nodes(&Value::Object(info), workflow))
+}
+
+/// Why a workflow with paid nodes was not taken (`taken`) or not sent.
+fn paid_refusal(paid: &[String], taken: bool) -> String {
+    format!(
+        "{}: it uses {}, which {} run on a paid online service and can cost money. PromptWaffle only runs workflows that work on your own computer. Replace {} in ComfyUI, then try again.",
+        if taken { "This workflow was not taken" } else { "Nothing was sent" },
         paid.join(", "),
         if paid.len() == 1 { "is a partner node that would" } else { "are partner nodes that would" },
         if paid.len() == 1 { "it" } else { "them" }
-    ))
+    )
+}
+
+/// Refuse a workflow with paid partner nodes, for every place a workflow
+/// is taken on (Generate, Lettering, Comic Edit's own workflows). Ok(false)
+/// when ComfyUI did not answer, so it could not be checked: it is checked
+/// again before every run (see `post_json`).
+pub(crate) async fn refuse_paid_nodes(address: String, workflow: Map<String, Value>) -> Result<bool, String> {
+    let paid = tokio::task::spawn_blocking(move || paid_nodes_in(&address, &workflow))
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()));
+    match paid {
+        Ok(paid) if paid.is_empty() => Ok(true),
+        Ok(paid) => Err(paid_refusal(&paid, true)),
+        Err(_) => Ok(false),
+    }
+}
+
+/// Add to the status line that the workflow just taken could not be
+/// checked for paid nodes, unless taking it failed.
+fn say_unchecked(ui: Ui, checked: bool) {
+    let (status, failed) = { let g = ui.gen.peek(); (g.status.clone(), g.failed) };
+    if !checked && !failed {
+        say(ui, format!("{status} ComfyUI did not answer, so it could not be checked for paid online nodes; that is checked again before each run."), false);
+    }
 }
 
 /// Take the workflow ComfyUI last ran as the one to generate with.
@@ -386,10 +456,12 @@ fn use_last_run(ui: Ui) {
             Ok(None) => return say(ui, "ComfyUI has no finished run yet. Run your workflow once in ComfyUI, then try again.", true),
             Err(e) => return say(ui, e, true),
         };
-        if let Err(why) = refuse_paid_nodes(address, workflow.clone()).await {
-            return say(ui, why, true);
-        }
+        let checked = match refuse_paid_nodes(address, workflow.clone()).await {
+            Ok(checked) => checked,
+            Err(why) => return say(ui, why, true),
+        };
         adopt(ui, workflow, None);
+        say_unchecked(ui, checked);
     });
 }
 
@@ -710,13 +782,15 @@ fn use_open_workflow(mut ui: Ui, purpose: WorkflowUse) {
                 if let Some(nodes) = graph["nodes"].as_object().filter(|nodes| comfy::is_workflow(nodes)) {
                     let name = graph["name"].as_str().map(str::to_owned);
                     let address = ui.gen.peek().settings.address.clone();
-                    if let Err(why) = refuse_paid_nodes(address, nodes.clone()).await {
-                        return say(ui, why, true);
-                    }
-                    return match purpose {
+                    let checked = match refuse_paid_nodes(address, nodes.clone()).await {
+                        Ok(checked) => checked,
+                        Err(why) => return say(ui, why, true),
+                    };
+                    match purpose {
                         WorkflowUse::Generate => adopt(ui, nodes.clone(), name),
                         WorkflowUse::Lettering => adopt_lettering(ui, nodes.clone(), name),
-                    };
+                    }
+                    return say_unchecked(ui, checked);
                 }
             }
             // Empty while the page is still putting its graph back.
@@ -2098,7 +2172,14 @@ pub fn WorkflowFrame() -> Element {
 
 #[cfg(test)]
 mod tests {
-    use super::on_site;
+    use super::{on_site, path_piece};
+
+    #[test]
+    fn a_node_class_is_one_piece_of_the_url() {
+        assert_eq!(path_piece("KSampler"), "KSampler");
+        assert_eq!(path_piece("Image Save/x?#"), "Image%20Save%2Fx%3F%23");
+        assert_eq!(path_piece("Ü"), "%C3%9C");
+    }
 
     #[test]
     fn the_editor_stays_on_comfyuis_own_server() {
