@@ -1633,6 +1633,64 @@ fn ComicPageTab(
     }
 }
 
+/// The inspector's Output tab: the page prompt as it will be sent, with
+/// Copy, and the lettering and full prompt for reference.
+#[component]
+fn ComicOutputTab(
+    store: PageStore,
+    people: Memo<Vec<pw_core::characters::Character>>,
+    mode: Output,
+    prompt: Result<String, String>,
+    prompt_meta: String,
+    can_output: bool,
+    edit: Option<(String, u64, String, Option<comic::LetteringPlan>)>,
+) -> Element {
+    let PageStore { mut ui, page, shared, .. } = store;
+    rsx! {
+        section { class: "comic-card",
+            div { class: "comic-prompt-head",
+                h3 { "Page prompt" }
+                span { class: "comic-note quiet", "{prompt_meta}" }
+                button {
+                    id: "comicCopyBtn",
+                    class: "control-btn comic-copy",
+                    title: "Copy the selected output",
+                    disabled: !can_output,
+                    onclick: {
+                        let prompt = prompt.clone();
+                        move |_| {
+                            if let Ok(text) = &prompt {
+                                crate::board::write_clipboard(text);
+                                ui.toast("success", "Page prompt copied to clipboard");
+                            }
+                        }
+                    },
+                    Icon { name: "copy" }
+                    " "
+                    span { "Copy" }
+                }
+            }
+            if mode == Output::Moss {
+                p { class: "comic-hint", "Match the ComfyUI workflow to this page size." }
+            }
+            if let Some((_, _, lettering, _)) = &edit {
+                ComicPromptDetails { title: "Lettering prompt for selected render", text: lettering.clone() }
+            }
+            ComicPromptDetails { title: "Full prompt reference", text: page.read().full_prompt(&shared.read().style, &people.read()) }
+            match &prompt {
+                Ok(text) => rsx! {
+                    pre {
+                        id: "comicPrompt",
+                        class: if mode == Output::Moss { "comic-prompt moss" } else { "comic-prompt" },
+                        "{text}"
+                    }
+                },
+                Err(error) => rsx! { p { class: "comic-note", role: "alert", "{error}" } },
+            }
+        }
+    }
+}
+
 #[component]
 fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let mut ui = use_context::<Ui>();
@@ -2406,46 +2464,8 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                             no_people, relation: relation.clone(),
                         }
                     } else {
-                        section { class: "comic-card",
-                            div { class: "comic-prompt-head",
-                                h3 { "Page prompt" }
-                                span { class: "comic-note quiet", "{prompt_meta}" }
-                                button {
-                                    id: "comicCopyBtn",
-                                    class: "control-btn comic-copy",
-                                    title: "Copy the selected output",
-                                    disabled: !can_output,
-                                    onclick: {
-                                        let prompt = prompt.clone();
-                                        move |_| {
-                                            if let Ok(text) = &prompt {
-                                                crate::board::write_clipboard(text);
-                                                ui.toast("success", "Page prompt copied to clipboard");
-                                            }
-                                        }
-                                    },
-                                    Icon { name: "copy" }
-                                    " "
-                                    span { "Copy" }
-                                }
-                            }
-                            if mode == Output::Moss {
-                                p { class: "comic-hint", "Match the ComfyUI workflow to this page size." }
-                            }
-                            if let Some((_, _, lettering, _)) = &edit {
-                                ComicPromptDetails { title: "Lettering prompt for selected render", text: lettering.clone() }
-                            }
-                            ComicPromptDetails { title: "Full prompt reference", text: page.read().full_prompt(&shared.read().style, &people.read()) }
-                            match &prompt {
-                                Ok(text) => rsx! {
-                                    pre {
-                                        id: "comicPrompt",
-                                        class: if mode == Output::Moss { "comic-prompt moss" } else { "comic-prompt" },
-                                        "{text}"
-                                    }
-                                },
-                                Err(error) => rsx! { p { class: "comic-note", role: "alert", "{error}" } },
-                            }
+                        ComicOutputTab {
+                            store, people, mode, prompt: prompt.clone(), prompt_meta: prompt_meta.clone(), can_output, edit: edit.clone(),
                         }
                     }
                 }
