@@ -7,5 +7,6 @@
 - [Images](Images)
 - [Comic Pages](Comic-Pages)
 - [ComfyUI](ComfyUI)
+- [Assistant](Assistant)
 - [Keyboard Shortcuts](Keyboard-Shortcuts)
 - [Data and Backup](Data-and-Backup)
