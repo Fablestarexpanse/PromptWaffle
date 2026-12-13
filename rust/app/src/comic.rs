@@ -170,6 +170,13 @@ pub fn ComicView() -> Element {
             ui.open_comic.set(None);
         }
     });
+    // The Assistant's chat follows the open comic, and is saved with it.
+    use_effect(move || {
+        let comic = (*ui.comic_view.read()).then(|| project());
+        crate::assistant::follow_comic(ui, comic);
+    });
+    let chat = use_memo(move || crate::assistant::turns(&ui.assistant.read()));
+    use_effect(move || crate::assistant::save_chat(ui, &chat()));
     if !*ui.comic_view.read() { return rsx! {} }
     rsx! {
         for id in [project()] {

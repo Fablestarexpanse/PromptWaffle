@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /// One entry of the conversation as shown.
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Turn {
     User(String),
     Reply(Reply),
@@ -22,7 +22,8 @@ pub enum Turn {
     Problem(String),
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Reply {
     /// Everything the model wrote, as sent back to it on the next turn.
     text: String,
@@ -88,6 +89,65 @@ pub struct Assistant {
     /// Set to end the running request: its connection is closed, which is
     /// what makes the server stop writing.
     cancel: Option<Arc<AtomicBool>>,
+    /// The comic whose chat `turns` is, saved in that comic's folder; None
+    /// outside the Comic view.
+    chat_comic: Option<String>,
+    /// The chat of the Prompts board, kept while a comic's chat is shown.
+    board_turns: Vec<Turn>,
+}
+
+impl Default for Reply {
+    fn default() -> Reply {
+        Reply { text: String::new(), script: String::new(), check: Ok(String::new()), retries: 0, layouts_dropped: 0,
+            imported: false, page: None, card: false, target: None, note: false }
+    }
+}
+
+/// The chat as shown, for saving.
+pub(crate) fn turns(a: &Assistant) -> Vec<Turn> {
+    a.turns.clone()
+}
+
+/// Where a comic keeps its Assistant chat.
+fn chat_file(library: &std::path::Path, comic: &str) -> Option<std::path::PathBuf> {
+    comic_projects::data_for(library, comic).map(|data| data.join("comics/assistant-chat.json"))
+}
+
+/// Show the chat of `comic` (None: the Prompts board's). Each comic keeps
+/// its own, so closing the app, or the model server stopping, does not
+/// lose what was said; it is sent again with the next question. A request
+/// still running for the chat being left is stopped.
+pub(crate) fn follow_comic(mut ui: Ui, comic: Option<String>) {
+    let library = ui.data.peek().clone();
+    let mut a = ui.assistant.write();
+    if a.chat_comic == comic { return }
+    if a.busy { a.halt(); a.status = String::new(); }
+    a.reviewing = None;
+    let leaving = std::mem::take(&mut a.turns);
+    if a.chat_comic.is_none() { a.board_turns = leaving; }
+    a.turns = match &comic {
+        Some(id) => chat_file(&library, id)
+            .and_then(|file| std::fs::read_to_string(file).ok())
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default(),
+        None => std::mem::take(&mut a.board_turns),
+    };
+    a.chat_comic = comic;
+}
+
+/// Save the shown chat in its comic's folder (nothing outside a comic).
+pub(crate) fn save_chat(ui: Ui, turns: &[Turn]) {
+    let library = ui.data.peek().clone();
+    let Some(file) = ui.assistant.peek().chat_comic.clone().and_then(|id| chat_file(&library, &id)) else { return };
+    let saved = if turns.is_empty() {
+        match std::fs::remove_file(&file) { Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e), _ => Ok(()) }
+    } else {
+        serde_json::to_vec_pretty(turns).map_err(std::io::Error::other)
+            .and_then(|bytes| pw_core::store::Store::write_file(&file, &bytes))
+    };
+    if let Err(e) = saved {
+        say(ui, format!("The chat could not be saved with the comic: {e}"), true);
+    }
 }
 
 impl Assistant {
