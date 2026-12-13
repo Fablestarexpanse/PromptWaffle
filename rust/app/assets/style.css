@@ -9973,7 +9973,7 @@ button.comic-page-entry:hover,
 .comic-proof-book h3:first-child { margin-top: 0; }
 .comic-proof-book > label, .comic-proof-chosen > label { font-size: 0.76rem; color: var(--text-secondary); }
 .comic-proof-count { margin: 0 0 10px; font-size: 0.8rem; color: var(--text-secondary); }
-.comic-proof-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 260px)); gap: 12px; user-select: none; }
+.comic-proof-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; user-select: none; }
 .comic-proof-card {
   display: flex;
   flex-direction: column;
@@ -9997,12 +9997,19 @@ button.comic-page-entry:hover,
 .comic-proof-card-foot svg { width: 14px; height: 14px; }
 .comic-proof-ok { color: var(--accent-success); }
 .comic-proof-noted { color: var(--text-secondary); }
-.comic-proof-chosen { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
+/* The chosen page's note stays in sight at the foot of the pages column. */
+.comic-proof-chosen { position: sticky; bottom: 0; z-index: 1; display: flex; flex-direction: column; gap: 6px; margin: 14px -14px -14px; padding: 12px 14px 14px; border-top: 1px solid var(--border-subtle); background: var(--bg-app); }
 .comic-proof-check { display: flex; align-items: baseline; gap: 8px; font-size: 0.84rem; color: var(--text-primary); }
 .comic-proof-check small { color: var(--text-secondary); font-size: 0.74rem; }
 .comic-proof-formats { display: flex; flex-direction: column; gap: 4px; }
+/* A narrow column puts the hint under the format's name, not beside it in pieces. */
+.comic-proof-formats .comic-proof-check { flex-wrap: wrap; column-gap: 8px; row-gap: 0; }
+.comic-proof-formats .comic-proof-check > span { white-space: nowrap; }
+.comic-proof-formats .comic-proof-check > small { flex: 1 1 120px; }
 .comic-proof-warning { margin: 6px 0 0; font-size: 0.78rem; }
-.comic-proof-book > .control-btn.primary { margin-top: 8px; justify-content: center; }
+/* Export book and its warning stay at the foot of the column while the details scroll. */
+.comic-proof-export { position: sticky; bottom: 0; display: flex; flex-direction: column; margin: auto -14px -14px; padding: 6px 14px 14px; border-top: 1px solid var(--border-subtle); background: var(--bg-panel); }
+.comic-proof-export > .control-btn.primary { margin-top: 8px; justify-content: center; }
 
 /* Five page buttons in the narrow pages rail: share its width evenly. */
 .comic-pages-head .comic-page-actions {
