@@ -684,6 +684,11 @@ pub fn open_releases(mut ui: Ui) {
 }
 
 pub fn plain_error(message: String) -> String {
+    // The web client's own words for a request that ran out of time
+    // ("timeout: global", "timeout: connect", …).
+    if let Some(at) = message.find(": timeout: ") {
+        return format!("{}: it did not answer in time. Check that it is running and the address is right.", &message[..at]);
+    }
     let Some(at) = message.find("(os error ") else {
         return message;
     };
@@ -701,9 +706,11 @@ pub fn plain_error(message: String) -> String {
         // Refused: almost always a program on this computer (ComfyUI, a
         // model server) that is not running, not the internet.
         10061 => "nothing is answering at that address. Check that the program is running and the address is right.",
-        10051 | 10060 | 10065 | 11001 => {
-            "could not connect. Check your internet connection and try again."
-        }
+        // No answer: most often ComfyUI or a model server on another
+        // computer that is off or asleep.
+        10060 | 10065 => "nothing answered at that address. Check that the computer and the program are on and the address is right.",
+        10051 => "this computer has no way to that address. Check the network connection and the address.",
+        11001 => "that address could not be found. Check that it is spelled right.",
         _ => return message,
     };
     match message.find(": ") {
@@ -727,12 +734,16 @@ mod tests {
             "Could not save boards: Windows denied access. The file may be open in another program or read-only."
         );
         assert_eq!(
-            plain_error("Update check failed: io: No connection could be made because the target machine actively refused it. (os error 10061)".into()),
-            "Update check failed: nothing is answering at that address. Check that the program is running and the address is right."
+            plain_error("Could not reach ComfyUI at http://127.0.0.1:8188: io: No connection could be made because the target machine actively refused it. (os error 10061)".into()),
+            "Could not reach ComfyUI at http://127.0.0.1:8188: nothing is answering at that address. Check that the program is running and the address is right."
         );
         assert_eq!(
-            plain_error("Update check failed: io: A connection attempt failed because the connected party did not properly respond (os error 10060)".into()),
-            "Update check failed: could not connect. Check your internet connection and try again."
+            plain_error("Could not reach a model server at http://192.168.1.20:1234: io: A connection attempt failed because the connected party did not properly respond (os error 10060)".into()),
+            "Could not reach a model server at http://192.168.1.20:1234: nothing answered at that address. Check that the computer and the program are on and the address is right."
+        );
+        assert_eq!(
+            plain_error("Could not reach ComfyUI at http://192.168.1.20:8188: timeout: global".into()),
+            "Could not reach ComfyUI at http://192.168.1.20:8188: it did not answer in time. Check that it is running and the address is right."
         );
         assert_eq!(plain_error("Snippet saved".into()), "Snippet saved");
         assert_eq!(plain_error("odd (os error 999)".into()), "odd (os error 999)");
