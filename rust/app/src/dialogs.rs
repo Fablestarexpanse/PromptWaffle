@@ -543,6 +543,10 @@ fn ConfirmModal(title: String, message: String, confirm: String, action: Pending
     let mut ui = use_context::<Ui>();
     let label = confirm;
     let notice = action == Pending::Nothing;
+    // After a restore the boards in memory are the old ones: closing this
+    // without reloading let the next save write them over the restored
+    // files. Reload is the only way out.
+    let must = action == Pending::Reload;
     let danger = matches!(action, Pending::DeleteSnippet(_) | Pending::DeleteFolder(_) | Pending::DeleteComicPage(_) | Pending::ClearBoard(_) | Pending::DeleteCharacter(_) | Pending::RemoveCharacterImage(_) | Pending::ClearCharacter);
     let danger = danger || matches!(action, Pending::DeleteBoard { .. });
     let confirm = move |_| {
@@ -576,13 +580,17 @@ fn ConfirmModal(title: String, message: String, confirm: String, action: Pending
             style: "display: flex;",
             tabindex: "-1",
             // Backdrop click and Escape cancel, as in confirmationModal.js.
-            onclick: move |_| ui.modal.set(Modal::None),
-            onkeydown: move |e| if e.key() == Key::Escape { ui.modal.set(Modal::None) },
+            onclick: move |_| if !must { ui.modal.set(Modal::None) },
+            onkeydown: move |e| if e.key() == Key::Escape && !must { ui.modal.set(Modal::None) },
             div { class: "modal-content", onclick: move |e| e.stop_propagation(),
-                DialogHeader { title: "{title}", title_id: "confirmationTitle" }
+                if must {
+                    div { class: "dialog-header", h3 { id: "confirmationTitle", "{title}" } }
+                } else {
+                    DialogHeader { title: "{title}", title_id: "confirmationTitle" }
+                }
                 p { id: "confirmationMessage", style: "white-space: pre-line;", "{message}" }
                 div { class: "modal-buttons",
-                    if !notice { button {
+                    if !notice && !must { button {
                         id: "confirmationCancel",
                         class: "character-builder-btn character-builder-btn-secondary",
                         // A destructive confirm starts on Cancel, so Enter

@@ -354,6 +354,8 @@ fn close_top(mut ui: Ui, from: &str) {
         ui.picker.set(None);
     } else if ui.viewer.peek().is_some() {
         ui.viewer.set(None);
+    } else if matches!(*ui.modal.peek(), crate::ui::Modal::Confirm { action: crate::ui::Pending::Reload, .. }) {
+        // After a restore only Reload closes it (see ConfirmModal).
     } else if !matches!(*ui.modal.peek(), crate::ui::Modal::None) {
         ui.modal.set(crate::ui::Modal::None);
     } else if ui.builder.peek().open {
