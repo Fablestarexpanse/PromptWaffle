@@ -70,6 +70,18 @@ fn image_file_keeps_relative_paths_inside_data() {
 }
 
 #[test]
+fn an_absolute_image_on_a_missing_drive_is_kept() {
+    let elsewhere = if cfg!(windows) { "Q:\\unplugged\\ref.png" } else { "/unplugged/ref.png" };
+    let (dir, mut b) = setup(json!([
+        {"id": "far", "filename": "ref.png", "path": elsewhere},
+        {"id": "gone", "filename": "b.png", "path": "snippets/boards/images/b1/gone.png"}
+    ]));
+    assert_eq!(drop_missing(&mut b, dir.path(), "b1"), 1);
+    let ids: Vec<_> = images(&b, "b1").into_iter().map(|i| i["id"].clone()).collect();
+    assert_eq!(ids, [json!("far")]);
+}
+
+#[test]
 fn missing_and_pathless_images_are_dropped() {
     let (dir, mut b) = setup(json!([
         {"id": "ok", "filename": "a.png", "path": "snippets/boards/images/b1/ok.png"},
