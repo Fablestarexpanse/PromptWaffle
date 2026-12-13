@@ -764,6 +764,10 @@ fn merge_down(mut edit: EditState, index: usize) {
         edit.status.set(Some((format!("{} is hidden: show it first to merge it down.", upper.name), true)));
         return;
     }
+    if !lower.visible {
+        edit.status.set(Some((format!("{} is hidden: show it first to merge into it.", lower.name), true)));
+        return;
+    }
     spawn(async move {
         let mut merge = document::eval(r#"const [u, l] = await dioxus.recv(); dioxus.send(document.getElementById("comicEditLayer")?.editMerge(u, l) ?? false);"#);
         let _ = merge.send((&upper.id, &lower.id));
@@ -812,10 +816,14 @@ fn save_layer_picture(mut edit: EditState, id: String, mask: bool) {
 
 /// Delete a layer and its files, once the user has said yes. Found by id:
 /// the list may have changed while the question was open.
-fn delete_layer(edit: EditState, id: &str) {
+fn delete_layer(mut edit: EditState, id: &str) {
     let Some(target) = edit.target.peek().clone() else { return };
-    if !valid_layer_id(id) || !edit.layers.peek().iter().any(|l| l.id == id && !l.locked) {
-        return;
+    if !valid_layer_id(id) { return }
+    let locked = edit.layers.peek().iter().find(|l| l.id == id).map(|l| (l.locked, l.name.clone()));
+    match locked {
+        None => return,
+        Some((true, name)) => return edit.status.set(Some((format!("{name} was locked, so it was not deleted. Unlock it first."), true))),
+        Some((false, _)) => {}
     }
     change_layers(edit, |l| l.retain(|layer| layer.id != id));
     // The list is saved first: if that failed, the layer and its files stay.
