@@ -11431,3 +11431,13 @@ button.comic-page-entry:hover,
 .assistant-earlier-chat span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .assistant-earlier-chat small { flex: none; color: var(--text-muted); }
 .assistant-earlier-chat:hover { border-color: var(--accent-primary); }
+.comic-compare-waiting { align-self: stretch; justify-self: stretch; display: grid; place-content: center; justify-items: center; gap: 10px; padding: 24px; border: 2px dashed #a78bfa88; border-radius: 10px; background: #a78bfa0f; color: var(--text-secondary); text-align: center; animation: comic-compare-glow 1.6s ease-in-out infinite; }
+.comic-compare-waiting p { margin: 0; max-width: 34ch; }
+.comic-compare-waiting .comic-edit-spinner { width: 34px; height: 34px; }
+.comic-compare-status { font-size: .78rem; color: var(--text-muted); }
+@keyframes comic-compare-glow { 50% { border-color: #a78bfa; background: #a78bfa1f; } }
+.comic-stage { position: relative; }
+.comic-stage-making { position: absolute; inset: 12px; z-index: 5; pointer-events: none; display: grid; place-items: center; border: 2px dashed #a78bfa88; border-radius: 10px; animation: comic-compare-glow 1.6s ease-in-out infinite; }
+.comic-stage-making-card { display: grid; justify-items: center; gap: 10px; max-width: 320px; padding: 18px 22px; border-radius: 10px; background: #15171ce8; box-shadow: 0 6px 24px #0008; text-align: center; color: var(--text-secondary); }
+.comic-stage-making-card p { margin: 0; }
+.comic-stage-making-card .comic-edit-spinner { width: 34px; height: 34px; }
