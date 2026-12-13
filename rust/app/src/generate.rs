@@ -1892,9 +1892,27 @@ type Editor = (dioxus::desktop::wry::WebView, dioxus::desktop::wry::WebContext);
 static EDITOR_SITE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
 fn on_comfyui(url: &str) -> bool {
-    let site = EDITOR_SITE.lock().map(|s| s.to_lowercase()).unwrap_or_default();
-    url == "about:blank"
-        || url.to_lowercase().strip_prefix(site.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '?', '#']))
+    let site = EDITOR_SITE.lock().map(|s| s.clone()).unwrap_or_default();
+    on_site(&site, url)
+}
+
+/// Whether the editor may go to `url` when ComfyUI is at `site`: a page of
+/// the same server (scheme, host and port, a port left out being the
+/// scheme's own: WebView2 drops :80 and :443), a blob: of that server, or a
+/// data: URL (ComfyUI's Export downloads come as these).
+fn on_site(site: &str, url: &str) -> bool {
+    fn origin(url: &str) -> Option<(String, String, u16)> {
+        let uri: ureq::http::Uri = url.split('#').next()?.parse().ok()?;
+        let scheme = uri.scheme_str()?.to_lowercase();
+        let port = uri.port_u16().or(match scheme.as_str() { "http" => Some(80), "https" => Some(443), _ => None })?;
+        Some((scheme, uri.host()?.to_lowercase(), port))
+    }
+    let lower = url.trim().to_lowercase();
+    if lower == "about:blank" || lower.starts_with("data:") {
+        return true;
+    }
+    let url = if lower.starts_with("blob:") { &url.trim()[5..] } else { url };
+    origin(site).is_some_and(|site| origin(url) == Some(site))
 }
 
 fn open_editor(address: &str) -> Result<Editor, String> {
@@ -2039,5 +2057,32 @@ pub fn WorkflowFrame() -> Element {
             }
             div { id: "workflowHost", class: "workflow-host" }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::on_site;
+
+    #[test]
+    fn the_editor_stays_on_comfyuis_own_server() {
+        // A port that is the scheme's own: WebView2 reports the URL without it.
+        assert!(on_site("http://pc:80", "http://pc/"));
+        assert!(on_site("https://host:443", "https://HOST/api/view?x=1"));
+        assert!(on_site("http://pc", "http://pc:80/#graph"));
+        assert!(on_site("http://127.0.0.1:8188", "http://127.0.0.1:8188"));
+        assert!(on_site("http://127.0.0.1:8188", "http://127.0.0.1:8188/?workflow=a"));
+        // Export downloads.
+        assert!(on_site("http://127.0.0.1:8188", "blob:http://127.0.0.1:8188/0b6e-41"));
+        assert!(on_site("http://127.0.0.1:8188", "data:application/json;base64,e30="));
+        assert!(on_site("http://127.0.0.1:8188", "about:blank"));
+
+        assert!(!on_site("http://127.0.0.1:8188", "http://127.0.0.1:8189/"));
+        assert!(!on_site("http://pc:80", "https://pc/"));
+        assert!(!on_site("http://127.0.0.1:8188", "http://127.0.0.1:8188@evil.example/"));
+        assert!(!on_site("http://127.0.0.1:8188", "http://127.0.0.1.evil.example:8188/"));
+        assert!(!on_site("http://127.0.0.1:8188", "blob:https://evil.example/0b6e"));
+        assert!(!on_site("http://127.0.0.1:8188", "file:///C:/Windows"));
+        assert!(!on_site("", "http://127.0.0.1:8188/"));
     }
 }
