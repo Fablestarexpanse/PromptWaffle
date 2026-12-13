@@ -11163,3 +11163,8 @@ button.comic-page-entry:hover,
 .comic-edit-mine { display: flex; align-items: center; gap: 6px; margin: -2px 0 6px; }
 .comic-edit-mine-kind { flex: 1; font-size: 12px; color: var(--text-muted, #9aa0aa); }
 .comic-edit-mine input { flex: 1; }
+.comic-edit-regions { margin-top: 8px; }
+.comic-edit-regions > summary { cursor: pointer; font-size: 12px; color: var(--text-muted, #9aa0aa); margin-bottom: 4px; }
+.comic-edit-region { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.comic-edit-region > .control-btn:first-child { padding: 4px 9px; }
+.comic-edit-region input { flex: 1; min-width: 0; }
