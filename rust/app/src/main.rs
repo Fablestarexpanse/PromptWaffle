@@ -430,7 +430,8 @@ fn Main(generation: u32) -> Element {
                                     ui.menu.set(Some(ui::Menu { kind: ui::MenuKind::App, x: r.min_x(), y: r.max_y() + 4.0, path: String::new(), promptkit: false }));
                                 });
                             },
-                            Icon { name: "more-horizontal" }
+                            // The app's menu, unlike the library's "…" below.
+                            Icon { name: "menu" }
                         }
                     }
                     // Search first; one button to make a snippet, one menu

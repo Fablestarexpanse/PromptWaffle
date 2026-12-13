@@ -1006,6 +1006,11 @@ pub fn AssistantPanel() -> Element {
             send(ui, text);
         }
     };
+    let connection_title = format!(
+        "{} at {}. Choose the server and model in Settings.",
+        if a.settings.model.is_empty() { "No model chosen" } else { a.settings.model.as_str() },
+        pw_core::comfy::base(&a.settings.address),
+    );
     rsx! {
         aside { id: "assistantPanel", class: "generate-panel assistant-panel", aria_label: "Assistant",
             if let Some((index, script)) = a.reviewing.and_then(|i| match a.turns.get(i) { Some(Turn::Reply(reply)) => Some((i, reply.script.clone())), _ => None }) {
@@ -1054,7 +1059,8 @@ pub fn AssistantPanel() -> Element {
             } else {
                 button {
                     id: "assistantConnection", class: "assistant-connection",
-                    title: "Choose the server and model in Settings",
+                    // One line, cut short in style.css; the whole of it here.
+                    title: "{connection_title}",
                     onclick: move |_| { ui.modal.set(crate::ui::Modal::Settings); look_at_servers(ui); },
                     {crate::generate::light(a.online)}
                     " "
@@ -1246,7 +1252,7 @@ pub fn AssistantPanel() -> Element {
                         id: "assistantDraft",
                         aria_label: "Message to the assistant",
                         placeholder: if checking { "Optional: look only at the lettering." } else if on_prompt { "Optional: keep it under 40 words." } else if revising { "Make the dialogue in panel 2 shorter." } else { "Two witches lose their cat in a flooded library. 2 pages." },
-                        rows: "3",
+                        rows: "2",
                         value: "{draft}",
                         oninput: move |e| draft.set(e.value()),
                         onkeydown: move |e| {
