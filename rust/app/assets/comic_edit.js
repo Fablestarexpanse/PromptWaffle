@@ -921,7 +921,7 @@ function startComicEdit(layer, plan) {
     layer.editDone = id => jobs.delete(id);
     layer.editPaste = async (id, src, mode) => {
       const job = jobs.get(id);
-      if (!job) throw new Error("This result's selection is gone.");
+      if (!job) throw new Error("The take this answer was made for is no longer open, so it could not be put on the page.");
       // Kept for the next answer to the same Fix; dropped by editDone.
       const img = await load(src);
       const alpha = mode === "changed" ? changedNear(job, img) : job.alpha;

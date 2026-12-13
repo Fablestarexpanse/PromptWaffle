@@ -1129,7 +1129,7 @@ async fn prepare(kind: Kind) -> Result<Prepared, String> {
     let job = prepared["job"].as_str().unwrap_or_default().to_string();
     let (Some(image), Some(mask)) = (prepared["image"].as_str().and_then(from_data_url), prepared["mask"].as_str().and_then(from_data_url)) else {
         job_done(&job);
-        return Err("The canvas gave no picture.".into());
+        return Err("The page could not be read from the screen. Try again.".into());
     };
     Ok(Prepared { job, place: [p(0), p(1), p(2), p(3)], sel: prepared["sel"].as_str().unwrap_or_default().to_string(), image, mask })
 }
@@ -1187,7 +1187,7 @@ async fn build_graph(address: &str, run: &Run, image: Vec<u8>, mask: Vec<u8>, mu
         Model::Fibo => serde_json::from_str(FIBO_EDIT).map_err(|e| e.to_string())?,
         _ => { let (a, f) = (address.to_string(), run.file.clone()); blocking(move || crate::edit_models::graph(&a, &f)).await? }
     };
-    let Value::Object(graph) = graph else { return Err("The graph was not an object.".into()) };
+    let Value::Object(graph) = graph else { return Err(format!("PromptWaffle's own workflow for {} could not be read.", run.name())) };
     let (graph, missing, reached) = crate::generate::resolve_models(address.to_string(), graph).await;
     if !reached {
         return Err("ComfyUI did not answer. Is it running?".into());
@@ -2092,7 +2092,7 @@ pub fn EditFix(edit: EditState) -> Element {
             div { class: "comic-edit-fix-head",
                 span { class: "comic-edit-group", "Fix" }
                 select { id: "editModel", class: "comic-input", aria_label: "Model",
-                    title: "Redraw models draw only inside the selection; Fix, Detail, Live and Extend use the one picked here. Ideogram 4.6 and FIBO 2 Edit follow an instruction instead: they redraw the square round the selection and keep what changed, and can follow a reference picture. FIBO 2 Edit is several times quicker. Remove uses the one picked last.",
+                    title: "Who makes the change. Redraw models draw only inside the selection; Fix, Detail, Live and Extend use the one picked. Instruction models (Ideogram 4.6, FIBO 2 Edit) follow what you write and can use a reference picture; Remove uses the one picked last.",
                     onchange: move |e| {
                         let v = e.value();
                         let data = ui.data.peek().clone();
@@ -2482,7 +2482,7 @@ fn make_take(ui: Ui, mut edit: EditState) {
         let mut flatten = document::eval(r#"dioxus.send(document.getElementById("comicEditLayer").editFlatten());"#);
         let saved = async {
             let picture: String = flatten.recv().await.map_err(|e| e.to_string())?;
-            let bytes = from_data_url(&picture).ok_or("The canvas gave no picture.")?;
+            let bytes = from_data_url(&picture).ok_or("The page could not be read from the screen. Try again.")?;
             let source = pw_core::comic::renders(&target.data, &target.page).into_iter().find(|r| r.id == target.render)
                 .ok_or("The take being edited is gone.")?;
             pw_core::comic::save_render_with_workflow(
