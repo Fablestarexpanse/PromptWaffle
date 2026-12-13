@@ -10670,9 +10670,13 @@ button.comic-page-entry:hover,
 .comic-pane.edit-wide .comic-inspector { display: none; }
 .comic-pane.edit-wide .comic-workspace { grid-column: 2 / -1; }
 /* Comic Edit: the right column, Fix over Layers. */
-.comic-stage-fit:has(.comic-edit-side) { padding-right: calc(var(--pw-edit-side, 258px) + 24px); }
+/* Its width grows a little with the canvas (22%, 240-340 px); a width dragged
+   by hand wins, up to 40% of the canvas. Both percentages are of the canvas
+   width (.comic-stage-fit's own width is the canvas's). */
+.comic-stage-fit { --pw-edit-side-col: min(var(--pw-edit-side, clamp(240px, 22%, 340px)), 40%); }
+.comic-stage-fit:has(.comic-edit-side) { padding-right: calc(var(--pw-edit-side-col) + 24px); }
 .comic-edit-side {
-  position: absolute; right: 12px; top: 12px; bottom: 12px; z-index: 3; width: var(--pw-edit-side, 258px);
+  position: absolute; right: 12px; top: 12px; bottom: 12px; z-index: 3; width: var(--pw-edit-side-col);
   display: flex; flex-direction: column; gap: 8px; min-height: 0;
 }
 .comic-edit-side .comic-edit-layers { position: static; width: auto; flex: 1 1 auto; min-height: 120px; max-height: none; overflow-y: auto; }
@@ -10904,4 +10908,16 @@ button.comic-page-entry:hover,
   .comic-layout-tools .comic-row .control-btn { padding-inline: 9px; }
 }
 .comic-renders-tools .control-btn { min-width: 0; }
+
+/* K4, K8: Paint layer and Make take are small buttons in the Layers heading,
+   which stays in sight when the list scrolls. */
+.comic-edit-layers-head {
+  position: sticky; top: 0; z-index: 1; flex: none; display: flex; align-items: center; gap: 4px;
+  padding: 1px 0 3px; background: var(--bg-panel);
+}
+.comic-edit-layers-head .comic-edit-group { margin: 0 auto 0 2px; }
+.comic-edit-layers-head .control-btn { flex: none; min-width: 0; height: 26px; padding: 0 7px; gap: 3px; font-size: 0.74rem; }
+.comic-edit-layers-head .control-btn svg { width: 12px; height: 12px; }
+/* K8: the selection modes get a word. */
+.comic-edit-mode-label { margin-right: -6px; font-size: 0.82rem; color: var(--text-secondary); white-space: nowrap; }
 
