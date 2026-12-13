@@ -241,6 +241,8 @@ pub fn FinalProof(
                         }
                     }
                 }
+                // Stays at the foot of the column while the details scroll.
+                div { class: "comic-proof-export",
                 if !empty.is_empty() {
                     p { class: "comic-proof-warning", role: "status",
                         "{names(&empty)} without a picture. Render or import one before exporting." }
@@ -265,6 +267,7 @@ pub fn FinalProof(
                         });
                     },
                     if exporting() { "Exporting…" } else { "Export book" }
+                }
                 }
             }
         }

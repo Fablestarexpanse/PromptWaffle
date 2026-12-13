@@ -835,8 +835,11 @@ fn ComicHeader(
     current: String,
     show_render: bool,
     image: Option<String>,
+    /// Edit's selection, for its own undo and redo (selection, paint, masks).
+    edit_selection: Signal<crate::comic_edit::Selection>,
 ) -> Element {
     let PageStore { mut render_view, mut render_choice, mut compare, mut full_size, mut lettering_preview, mut inspector, mut proof_row, undo, redo, .. } = store;
+    let (edit_undo, edit_redo) = { let s = edit_selection.read(); (s.undo, s.redo) };
     let step = move |back: bool| store.step(back);
     let zoom = full_size();
     let zoom_icon = if zoom { "minimize-2" } else { "maximize-2" };
@@ -892,11 +895,19 @@ fn ComicHeader(
                         "Final proof"
                     }
                 }
-                // Always the same place and width, so the tabs never move.
+                // Always the same place and width, so the tabs never move:
+                // undo, redo and Fit in every tab, then Edit's Inspector.
                 div { class: "comic-head-tools",
-                    // Edit has its own undo and redo (selection, paint,
-                    // masks) in its options row; one pair, not two.
-                    if !(edit_view() && !style_lab() && !final_proof()) {
+                    // Edit's undo and redo (selection, paint, masks) take the
+                    // same place; comic_edit.js picks up data-edit-cmd.
+                    if edit_view() && !style_lab() && !final_proof() {
+                        button { r#type: "button", class: "control-btn comic-icon-btn", "data-edit-cmd": "undo",
+                            title: "Undo the last selection, paint or mask change", aria_label: "Undo in Edit", disabled: edit_undo == 0,
+                            Icon { name: "rotate-ccw" } }
+                        button { r#type: "button", class: "control-btn comic-icon-btn", "data-edit-cmd": "redo",
+                            title: "Redo", aria_label: "Redo in Edit", disabled: edit_redo == 0,
+                            Icon { name: "rotate-cw" } }
+                    } else {
                     button {
                         id: "comicUndoBtn", class: "control-btn comic-icon-btn",
                         title: "Undo the last change to this page (Ctrl+Z)", aria_label: "Undo",
@@ -912,16 +923,6 @@ fn ComicHeader(
                         Icon { name: "rotate-cw" }
                     }
                     }
-                    if edit_view() && !style_lab() && !final_proof() {
-                        button {
-                            id: "comicEditInspectorBtn", class: "control-btn",
-                            title: if edit_inspector() { "Hide the inspector, to give the page more room" } else { "Show the inspector (Page, Panel, Output)" },
-                            aria_pressed: "{edit_inspector()}",
-                            onclick: move |_| edit_inspector.toggle(),
-                            Icon { name: "sidebar" }
-                            "Inspector"
-                        }
-                    }
                     // Kept, out of sight, where there is no picture to zoom.
                     button {
                         id: "comicRenderZoom",
@@ -932,7 +933,17 @@ fn ComicHeader(
                         aria_pressed: "{zoom}",
                         onclick: move |_| full_size.toggle(),
                         Icon { name: zoom_icon }
-                        if zoom { "100%" } else { "Fit" }
+                        span { if zoom { "100%" } else { "Fit" } }
+                    }
+                    if edit_view() && !style_lab() && !final_proof() {
+                        button {
+                            id: "comicEditInspectorBtn", class: "control-btn",
+                            title: if edit_inspector() { "Hide the inspector, to give the page more room" } else { "Show the inspector (Page, Panel, Output)" },
+                            aria_pressed: "{edit_inspector()}",
+                            onclick: move |_| edit_inspector.toggle(),
+                            Icon { name: "sidebar" }
+                            span { "Inspector" }
+                        }
                     }
                 }
             }
@@ -977,7 +988,8 @@ fn ComicRenderStrip(
                         save_page();
                         rail_version.with_mut(|version| *version = version.wrapping_add(1));
                     },
-                    if preferred { "Preferred" } else { "Prefer render" }
+                    Icon { name: "star" }
+                    span { if preferred { "Preferred" } else { "Prefer render" } }
                 }
                 button {
                     id: "comicCompareRender", class: "control-btn",
@@ -993,7 +1005,8 @@ fn ComicRenderStrip(
                             full_size.set(false);
                         }
                     },
-                    if comparing { "Comparing" } else { "Compare" }
+                    Icon { name: "columns" }
+                    span { if comparing { "Comparing" } else { "Compare" } }
                 }
                 button {
                     id: "comicDeleteRender", class: "control-btn comic-icon-btn",
@@ -1090,6 +1103,63 @@ fn ComicPanelTab(
     let save_page = move || store.save_page();
     rsx! {
         section { class: "comic-card comic-panel-editor",
+            if !order.is_empty() {
+                span { class: "comic-panel-picker-label", "Panels" }
+                div {
+                    id: "comicPanelPicker", class: "comic-panel-buttons",
+                    role: "group", aria_label: "Panel to edit",
+                    for (n, &i) in order.iter().enumerate() {
+                        button {
+                            key: "{i}", class: "control-btn",
+                            "data-panel-index": "{i}",
+                            aria_label: "Panel {n + 1}", aria_pressed: sel == Some(i),
+                            title: "Panel {n + 1} · {places[i]}",
+                            onclick: move |_| {
+                                selected.set(Some(i));
+                                proof_row.set(None);
+                            },
+                            "{n + 1}"
+                        }
+                    }
+                }
+            }
+            if let Some((i, number, _, text)) = active_panel {
+                div { key: "{i}", class: "comic-panel-content",
+                    div { class: "comic-edit-field",
+                        div { class: "comic-field-head",
+                            label { r#for: "comicShotDescription", "Shot description" }
+                            ComicTextActions {
+                                label: "shot description", text: text.clone(),
+                                clear: move |_| {
+                                    page.write().set_text(i, String::new());
+                                    save_page();
+                                }
+                            }
+                        }
+                        textarea {
+                            id: "comicShotDescription",
+                            class: "comic-text",
+                            rows: "5",
+                            placeholder: "What this panel shows: the shot, who is where, what happens.",
+                            value: "{text}",
+                            oninput: move |e: FormEvent| {
+                                page.write().set_text(i, e.value());
+                                save_page();
+                            },
+                        }
+                    }
+                    ComicLettering { page, panel: i, number,
+                        scope, custom_styles,
+                        active: proof_row().filter(|(panel, _)| *panel == i).map(|(_, row)| row),
+                        pin: lettering_preview() && proof_editable,
+                        save: move |_| save_page()
+                    }
+                }
+            } else {
+                p { class: "comic-hint", "Add a panel in the Layout view to write a shot." }
+            }
+            // The whole page's lettering, after the chosen panel's own:
+            // the Panel tab starts with the panel.
             if let Some(plan) = lettering_stage.as_ref().filter(|_| lettering_preview()) {
                 {
                     use pw_core::comic::LetteringKind as Kind;
@@ -1149,61 +1219,6 @@ fn ComicPanelTab(
                         }
                     }
                 }
-            }
-            if !order.is_empty() {
-                span { class: "comic-panel-picker-label", "Panels" }
-                div {
-                    id: "comicPanelPicker", class: "comic-panel-buttons",
-                    role: "group", aria_label: "Panel to edit",
-                    for (n, &i) in order.iter().enumerate() {
-                        button {
-                            key: "{i}", class: "control-btn",
-                            "data-panel-index": "{i}",
-                            aria_label: "Panel {n + 1}", aria_pressed: sel == Some(i),
-                            title: "Panel {n + 1} · {places[i]}",
-                            onclick: move |_| {
-                                selected.set(Some(i));
-                                proof_row.set(None);
-                            },
-                            "{n + 1}"
-                        }
-                    }
-                }
-            }
-            if let Some((i, number, _, text)) = active_panel {
-                div { key: "{i}", class: "comic-panel-content",
-                    div { class: "comic-edit-field",
-                        div { class: "comic-field-head",
-                            label { r#for: "comicShotDescription", "Shot description" }
-                            ComicTextActions {
-                                label: "shot description", text: text.clone(),
-                                clear: move |_| {
-                                    page.write().set_text(i, String::new());
-                                    save_page();
-                                }
-                            }
-                        }
-                        textarea {
-                            id: "comicShotDescription",
-                            class: "comic-text",
-                            rows: "5",
-                            placeholder: "What this panel shows: the shot, who is where, what happens.",
-                            value: "{text}",
-                            oninput: move |e: FormEvent| {
-                                page.write().set_text(i, e.value());
-                                save_page();
-                            },
-                        }
-                    }
-                    ComicLettering { page, panel: i, number,
-                        scope, custom_styles,
-                        active: proof_row().filter(|(panel, _)| *panel == i).map(|(_, row)| row),
-                        pin: lettering_preview() && proof_editable,
-                        save: move |_| save_page()
-                    }
-                }
-            } else {
-                p { class: "comic-hint", "Add a panel in the Layout view to write a shot." }
             }
         }
     }
@@ -2900,6 +2915,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                 ComicHeader {
                     store, style_lab, final_proof, edit_view, edit_inspector,
                     current: current.clone(), show_render, image: image.clone(),
+                    edit_selection: edit_tab.selection,
                 }
                 if style_lab() {
                     StyleLab {

@@ -510,7 +510,7 @@ pub async fn apply(
 #[component]
 pub fn LetteringQuick(mut page: Signal<Page>, chosen: Option<(usize, usize)>, save: EventHandler<()>, more: EventHandler<()>) -> Element {
     let Some((panel, index)) = chosen else {
-        return rsx! { p { class: "comic-hint comic-letter-quick-empty", "Click a piece of lettering to style it here." } };
+        return rsx! { p { class: "comic-hint comic-letter-quick-empty", "Click a piece of lettering on the page: its style shows in this row." } };
     };
     let Some(row) = page.read().lettering(panel).get(index).cloned() else { return rsx! {} };
     let mut edit = move |change: &dyn Fn(&mut LetteringStyle)| {

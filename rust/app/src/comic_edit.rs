@@ -1799,7 +1799,8 @@ struct Report {
 /// Every selection tool, grouped as in the tool box: (group, tool, icon, name, how).
 /// The tool box, by group: name, colour, tools (id, icon, name, how to use).
 /// The colour marks the group and the chosen tool: select blue, by colour and
-/// brush cyan, paint orange, comic green, find (AI) violet.
+/// brush (wand, similar colour, selection brush and eraser) cyan, paint
+/// orange, comic green, find (AI) violet.
 /// Each tool: name in the canvas, its key, icon, label, how to use it.
 /// L, R and P are taken (Layout, Render, Final proof; see tutorial.rs).
 const TOOLS: &[(&str, &str, &[(&str, &str, &str, &str, &str)])] = &[
@@ -1812,7 +1813,8 @@ const TOOLS: &[(&str, &str, &[(&str, &str, &str, &str, &str)])] = &[
         ("magnetic", "N", "link", "Magnetic lasso", "Click points round a shape: the line between them follows its edges. Close as with the polygon."),
         ("transform", "T", "move", "Move selection", "Drag inside the selection to move it; drag a corner of its box to scale it (Shift keeps its shape)."),
     ]),
-    ("Colour, brush", "#22d3ee", &[
+    // One short word, so the label fits the box on one line.
+    ("Brush", "#22d3ee", &[
         ("wand", "W", "zap", "Magic wand", "Click a colour: selects the touching area within the threshold."),
         ("similar", "S", "droplet", "Similar colour", "Click a colour: selects it everywhere on the page."),
         ("brush", "B", "edit-2", "Selection brush", "Paint the selection on."),
@@ -1983,6 +1985,7 @@ pub fn EditOptions(edit: EditState) -> Element {
     };
     rsx! {
         div { class: "comic-edit-options",
+            span { class: "comic-edit-mode-label comic-edit-opt-select", "Mode" }
             div { class: "comic-edit-modes comic-edit-opt-select", role: "group", aria_label: "Selection mode",
                 for (mode, name, how, fill) in modes {
                     button { key: "{mode}", r#type: "button", class: "control-btn", "data-edit-mode": mode,
@@ -2030,12 +2033,7 @@ pub fn EditOptions(edit: EditState) -> Element {
                 "Smooth edges"
             }
             span { class: "comic-edit-spacer" }
-            button { r#type: "button", class: "control-btn comic-icon-btn", "data-edit-cmd": "undo",
-                title: "Undo the last selection, paint or mask change", aria_label: "Undo in Edit", disabled: s.undo == 0,
-                Icon { name: "rotate-ccw" } }
-            button { r#type: "button", class: "control-btn comic-icon-btn", "data-edit-cmd": "redo",
-                title: "Redo", aria_label: "Redo in Edit", disabled: s.redo == 0,
-                Icon { name: "rotate-cw" } }
+            // Undo and redo are on the tab row, where every tab has them.
             details { class: "comic-edit-menu",
                 summary { class: "control-btn", "Select" }
                 div { class: "comic-edit-menu-list", role: "menu",
@@ -2665,7 +2663,16 @@ pub fn EditLayers(edit: EditState) -> Element {
     let renaming_now = renaming();
     rsx! {
         div { class: "comic-edit-layers", aria_label: "Layers",
-            span { class: "comic-edit-group", "Layers" }
+            // The two actions are buttons in the heading, always in sight
+            // and never squeezed by a long list.
+            div { class: "comic-edit-layers-head",
+                span { class: "comic-edit-group", "Layers" }
+                button { id: "editNewPaintBtn", r#type: "button", class: "control-btn", title: "A new empty layer on top, to paint on",
+                    onclick: move |_| new_paint_layer(edit), Icon { name: "plus" } span { "Paint layer" } }
+                button { id: "editMakeTakeBtn", r#type: "button", class: "control-btn", disabled: !can_take,
+                    title: "Save the page as you see it as a new take",
+                    onclick: move |_| make_take(ui, edit), "Make take" }
+            }
             EditTry { edit }
             if count == 0 {
                 p { class: "comic-hint", "Results you keep come here." }
@@ -2795,11 +2802,6 @@ pub fn EditLayers(edit: EditState) -> Element {
                     button { r#type: "button", class: "control-btn", "data-edit-cmd": "show_sel", title: "Show the selected part of this layer again", "Show selected" }
                 }
             }
-            button { id: "editNewPaintBtn", r#type: "button", class: "control-btn", title: "A new empty layer on top, to paint on",
-                onclick: move |_| new_paint_layer(edit), "New paint layer" }
-            button { id: "editMakeTakeBtn", r#type: "button", class: "control-btn", disabled: !can_take,
-                title: "Save the page as you see it as a new take",
-                onclick: move |_| make_take(ui, edit), "Make take" }
         }
     }
 }

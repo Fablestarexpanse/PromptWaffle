@@ -501,7 +501,7 @@ function startComicEdit(layer, plan) {
       }
       const painting = tool === "paint" || tool === "rub";
       if (painting && !targetCanvas()) {
-        return send({ kind: "say", text: "Choose a layer to paint on, or press New paint layer." });
+        return send({ kind: "say", text: "Choose a layer to paint on, or press Paint layer at the top of Layers." });
       }
       if (painting && isLocked()) return send({ kind: "say", text: "This layer is locked. Unlock it to paint on it." });
       if (tool === "transform") return transformDown(e, x, y);
