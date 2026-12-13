@@ -185,9 +185,31 @@ pub(crate) fn bundled_dir() -> PathBuf {
     }
 }
 
+/// The release build has no console: say why it cannot start, then quit.
+fn refuse_to_start(why: &str) -> ! {
+    eprintln!("[pw] {why}");
+    rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Error)
+        .set_title("PromptWaffle cannot start")
+        .set_description(why)
+        .set_buttons(rfd::MessageButtons::Ok)
+        .show();
+    std::process::exit(1);
+}
+
 fn main() {
-    let user_data = user_data_dir(user_data_arg().as_deref()).expect("no user data folder");
+    let user_data = user_data_dir(user_data_arg().as_deref()).unwrap_or_else(|e| {
+        refuse_to_start(&format!(
+            "PromptWaffle could not find a folder to keep your library in ({e})."
+        ))
+    });
     let data = data_dir(&user_data);
+    if let Err(e) = std::fs::create_dir_all(&data) {
+        refuse_to_start(&format!(
+            "PromptWaffle could not make its library folder:\n{}\n\n{e}\n\nCheck that the drive is there and that you may write to it.",
+            data.display()
+        ));
+    }
     match seed_data_dir(&data, &bundled_dir()) {
         Ok(seeded) if !seeded.is_empty() => {
             eprintln!("[pw] seeded {seeded:?} into {}", data.display())
