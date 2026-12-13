@@ -297,6 +297,31 @@ impl Boards {
         self.orphans = orphans;
     }
 
+    /// Take the cards whose snippet is missing off their boards (they are
+    /// never drawn, so they could not be removed by hand) and empty
+    /// `orphans`. Returns each board's name with how many it lost. Only for
+    /// a library read without errors: a snippet that could not be read is
+    /// not gone.
+    pub fn remove_orphans(&mut self) -> Vec<(String, usize)> {
+        let mut removed = Vec::new();
+        for b in &mut self.boards {
+            let name = b.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("Untitled Board").to_string();
+            let Some(Value::Array(cards)) = b.get_mut("cards") else {
+                continue;
+            };
+            let before = cards.len();
+            cards.retain(|c| c.get("snippetPath").and_then(Value::as_str).is_some_and(|p| self.snippets.contains_key(p)));
+            if cards.len() < before {
+                removed.push((name, before - cards.len()));
+            }
+        }
+        self.orphans.clear();
+        if !removed.is_empty() {
+            self.prune_links();
+        }
+        removed
+    }
+
     /// The board shown at startup: Electron takes the first one.
     pub fn first_id(&self) -> String {
         self.boards

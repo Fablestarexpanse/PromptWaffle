@@ -344,3 +344,21 @@ fn an_unchanged_board_file_is_not_written_and_a_stuck_damaged_one_is_kept_once()
     let tmp_left = fs::read_dir(d.join("snippets/Work")).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().ends_with(".tmp"));
     assert!(!tmp_left, "a failed rename leaves no .tmp");
 }
+
+#[test]
+fn cards_whose_snippet_is_gone_are_taken_off_their_board() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    write(d, "snippets/Here.json", &snippet("here", &[]));
+    let board = json!({"id": "b1", "name": "Mine", "cards": [card("c1", "Here.json", 0, 0), card("c2", "Gone.json", 0, 0)], "groups": [], "images": [], "tags": []});
+    write(d, "snippets/Mine.json", &board);
+    let mut boards = load(d);
+    // With no state file the default board comes too, with its three
+    // Start Here cards, whose snippets are not in this library.
+    assert_eq!(boards.orphans.len(), 4);
+    assert_eq!(boards.remove_orphans(), [("Default Board".to_string(), 3), ("Mine".to_string(), 1)]);
+    assert!(boards.orphans.is_empty());
+    let ids: Vec<_> = pw_core::board::cards(boards.get("b1").unwrap()).into_iter().map(|c| c.id).collect();
+    assert_eq!(ids, ["c1"]);
+    assert!(boards.remove_orphans().is_empty());
+}
