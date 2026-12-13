@@ -239,3 +239,21 @@ fn backup_holds_comfyui_and_assistant_folders() {
     let r = backup::import(fresh.path(), &out, 2).unwrap();
     assert_eq!(fs::read_to_string(r.backup.join("comfyui/edit-workflows.json")).unwrap(), "[1]");
 }
+
+#[test]
+fn only_the_newest_safety_copies_are_kept() {
+    let d = data();
+    let out = d.path().join("out.zip");
+    backup::export(d.path(), &out, 0, "x").unwrap();
+    for ms in [10, 40, 20, 30] {
+        backup::import(d.path(), &out, ms).unwrap();
+    }
+    fs::create_dir_all(d.path().join("backup_before_import_notanumber")).unwrap();
+    assert_eq!(backup::prune_safety_copies(d.path(), 3).unwrap(), 1);
+    assert!(!d.path().join("backup_before_import_10").exists());
+    for ms in [20, 30, 40] {
+        assert!(d.path().join(format!("backup_before_import_{ms}")).exists());
+    }
+    assert!(d.path().join("backup_before_import_notanumber").exists(), "only folders the app named are touched");
+    assert!(d.path().join("snippets/a.json").exists());
+}

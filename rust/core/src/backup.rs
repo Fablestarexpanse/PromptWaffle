@@ -201,6 +201,30 @@ pub fn import(data: &Path, zip_file: &Path, ms: i64) -> io::Result<Imported> {
     })
 }
 
+/// How many `backup_before_import_<ms>` safety copies an import keeps.
+pub const SAFETY_COPIES: usize = 3;
+
+/// Delete all but the newest `keep` `backup_before_import_<ms>` folders in
+/// `data` (each import makes one; they were never removed). Returns how
+/// many were deleted.
+pub fn prune_safety_copies(data: &Path, keep: usize) -> io::Result<usize> {
+    let mut copies: Vec<(i64, PathBuf)> = fs::read_dir(data)?
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|e| {
+            let ms = e.file_name().to_str()?.strip_prefix("backup_before_import_")?.parse().ok()?;
+            Some((ms, e.path()))
+        })
+        .collect();
+    copies.sort_by(|a, b| b.0.cmp(&a.0));
+    let mut removed = 0;
+    for (_, dir) in copies.into_iter().skip(keep) {
+        fs::remove_dir_all(dir)?;
+        removed += 1;
+    }
+    Ok(removed)
+}
+
 /// verify-backup's answer.
 #[derive(Debug, PartialEq)]
 pub struct Verified {

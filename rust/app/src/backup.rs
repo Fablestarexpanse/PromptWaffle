@@ -66,7 +66,7 @@ pub fn export(mut ui: Ui) {
 pub fn import(mut ui: Ui) {
     ui.modal.set(Modal::Confirm {
         title: "Import data".into(),
-        message: "Importing replaces your current snippets and boards. A backup of them is made first.".into(),
+        message: "The backup's files are copied into your library: a file with the same name is replaced by the backup's copy, and anything the backup does not have stays. A safety copy of your library is made first.".into(),
         confirm: "Choose backup file".into(),
         action: Pending::ImportData,
     });
@@ -84,19 +84,29 @@ pub fn import_now(mut ui: Ui) {
             return;
         };
         let data = ui.data.peek().clone();
-        match backup::import(&data, &zip, pw_core::store::now_ms()) {
+        ui.toast("info", "Restoring…");
+        // Off the window's thread: a big library took seconds to copy and
+        // the window froze meanwhile.
+        let done = tokio::task::spawn_blocking(move || {
+            let r = backup::import(&data, &zip, pw_core::store::now_ms())?;
+            // Each restore made a safety copy and none was ever removed.
+            if let Err(e) = backup::prune_safety_copies(&data, backup::SAFETY_COPIES) {
+                eprintln!("[pw] could not remove old safety copies: {e}");
+            }
+            Ok::<_, std::io::Error>(r)
+        })
+        .await
+        .unwrap_or_else(|e| Err(std::io::Error::other(e.to_string())));
+        match done {
             Ok(r) => {
-                eprintln!(
-                    "[pw] import: {} files; backup at {}",
-                    r.files,
-                    r.backup.display()
-                );
-                if !r.skipped.is_empty() {
-                    eprintln!("[pw] import: left out {:?}", r.skipped);
-                }
+                let safety = r.backup.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                let left_out = match r.skipped.len() {
+                    0 => String::new(),
+                    n => format!("\n\n{n} item{} in the backup were not restored, because they belong outside the library folders.", if n == 1 { "" } else { "s" }),
+                };
                 ui.modal.set(Modal::Confirm {
                     title: "Data imported".into(),
-                    message: "Reload now to use the imported snippets and boards.".into(),
+                    message: format!("Reload now to use the restored files. Your library as it was before is in the data folder, in {safety}.{left_out}"),
                     confirm: "Reload".into(),
                     action: Pending::Reload,
                 });
