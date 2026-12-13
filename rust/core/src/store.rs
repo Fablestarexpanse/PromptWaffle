@@ -119,6 +119,50 @@ const DEFAULT_SNIPPETS: [(&str, &str, &[&str], &str, &str); 3] = [
     ),
 ];
 
+/// Data folders whose writes are refused: a backup has been restored into
+/// them and the app still holds the library as it was before. Any save
+/// from that old copy (a card drag, a timer, a setting) would write it over
+/// the restored files.
+static HELD: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+fn held_list() -> std::sync::MutexGuard<'static, Vec<PathBuf>> {
+    HELD.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Refuse every `Store::write_file` (and so every JSON save) inside `data`
+/// until `release_writes`.
+pub fn hold_writes(data: &Path) {
+    let mut list = held_list();
+    if !list.iter().any(|d| d == data) {
+        list.push(data.to_path_buf());
+    }
+}
+
+pub fn release_writes(data: &Path) {
+    held_list().retain(|d| d != data);
+}
+
+/// Whether writes to `path` (a data folder or a file in one) are refused.
+/// Never on a thread inside `while_held`.
+pub fn held(path: &Path) -> bool {
+    !EXEMPT.with(|e| e.get().is_some()) && held_list().iter().any(|d| path.starts_with(d))
+}
+
+thread_local! {
+    /// Some(writes so far) while this thread runs `while_held`.
+    static EXEMPT: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+/// Run `f` (the restore) on this thread with its writes let through while
+/// every other thread's are refused. Returns `f`'s answer and how many
+/// files it wrote, so a failure that wrote nothing can release the hold.
+pub fn while_held<R>(f: impl FnOnce() -> R) -> (R, usize) {
+    EXEMPT.with(|e| e.set(Some(0)));
+    let r = f();
+    let wrote = EXEMPT.with(|e| e.take()).unwrap_or(0);
+    (r, wrote)
+}
+
 /// What `startup` changed, for the log and the user.
 #[derive(Debug, Default, PartialEq)]
 pub struct StartupReport {
@@ -181,8 +225,15 @@ impl Store {
     /// Write `<path>.tmp`, flush it to the disk, then rename it over `path`:
     /// a crash or a power cut leaves the old file or the new one, never a
     /// half-written or empty one (without the flush the rename can reach
-    /// the disk before the bytes do).
+    /// the disk before the bytes do). Refused inside a data folder that
+    /// `hold_writes` holds (a backup restored, the app not yet reloaded).
     pub fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
+        if held(path) {
+            return Err(io::Error::other(
+                "Not saved: a backup was just restored. Reload first.",
+            ));
+        }
+        EXEMPT.with(|e| e.set(e.get().map(|n| n + 1)));
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir)?;
         }
@@ -199,7 +250,23 @@ impl Store {
             let _ = fs::remove_file(&tmp);
             return Err(e);
         }
-        fs::rename(&tmp, path)
+        // An antivirus or indexer that has the old file open makes the
+        // rename fail for a moment on Windows: try again before giving up,
+        // and never leave the .tmp behind.
+        let mut tries = 0;
+        loop {
+            match fs::rename(&tmp, path) {
+                Ok(()) => return Ok(()),
+                Err(_) if tries < 3 => {
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(50 * tries));
+                }
+                Err(e) => {
+                    let _ = fs::remove_file(&tmp);
+                    return Err(e);
+                }
+            }
+        }
     }
 
     /// Copies `path` into the folder `into` as `<name> (damaged <time>).txt`,

@@ -137,9 +137,12 @@ pub fn BoardTags() -> Element {
 #[component]
 pub fn PromptBoard() -> Element {
     let mut ui = use_context::<Ui>();
-    // Each board shown starts a fresh baseline for Ctrl+Z.
+    // Each board shown starts a fresh baseline for Ctrl+Z. Arrow-key moves
+    // still waiting for their save are saved first, as a step of the board
+    // they were made on.
     use_effect(move || {
         let _ = ui.active_board_id.read();
+        flush_nudges(ui);
         reset_baseline(ui);
     });
     let boards = ui.boards.read();
@@ -598,13 +601,13 @@ fn cards_of(ui: Ui, id: &str) -> Option<serde_json::Value> {
         .map(|b| b.get("cards").cloned().unwrap_or_else(|| json!([])))
 }
 
-/// After a save: if the active board's cards changed since the last save,
-/// keep the old list for Ctrl+Z (the last 50 changes).
+/// After a save: if the cards of the board last shown changed since the
+/// last save, keep the old list for Ctrl+Z (the last 50 changes). That is
+/// the active board, or the one just left when a waiting save lands after
+/// a switch.
 fn record(mut ui: Ui) {
-    let active = ui.active_board_id.peek().clone();
-    let Some(now) = cards_of(ui, &active) else { return };
     if let Some((id, before)) = ui.baseline.peek().clone() {
-        if id == active && before != now {
+        if cards_of(ui, &id).is_some_and(|now| now != before) {
             let mut h = ui.history.write();
             h.push((id, before));
             if h.len() > 50 {
@@ -613,6 +616,8 @@ fn record(mut ui: Ui) {
             ui.future.write().clear();
         }
     }
+    let active = ui.active_board_id.peek().clone();
+    let Some(now) = cards_of(ui, &active) else { return };
     ui.baseline.set(Some((active, now)));
 }
 
@@ -706,11 +711,20 @@ static NUDGES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(
 static NUDGE_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Save now if arrow-key moves are waiting (before Ctrl+Z, so it undoes
-/// them and not the change before).
+/// them and not the change before; before another board is shown).
 fn flush_nudges(ui: Ui) {
     if NUDGE_PENDING.load(std::sync::atomic::Ordering::SeqCst) {
         save(ui);
     }
+}
+
+/// Forget arrow-key moves waiting for their save: the window is about to
+/// be rebuilt from the data folder (Reload after a restore), and the old
+/// boards must not be written over the restored files.
+pub fn cancel_nudges() {
+    use std::sync::atomic::Ordering::SeqCst;
+    NUDGES.fetch_add(1, SeqCst);
+    NUDGE_PENDING.store(false, SeqCst);
 }
 
 /// Arrow keys on a focused card: move it, as a drag would. A run of
@@ -734,9 +748,12 @@ fn nudge(mut ui: Ui, id: &str, dx: f64, dy: f64) {
     use std::sync::atomic::Ordering::SeqCst;
     let run = NUDGES.fetch_add(1, SeqCst) + 1;
     NUDGE_PENDING.store(true, SeqCst);
-    spawn(async move {
+    // spawn_forever: tied to the card, the save was lost when the card went
+    // away within the half second (a board switch, a removal), and the
+    // pending mark stayed set. `cancel_nudges` (Reload) stops it.
+    dioxus::core::spawn_forever(async move {
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-        if NUDGES.load(SeqCst) == run && NUDGE_PENDING.load(SeqCst) {
+        if NUDGES.load(SeqCst) == run && NUDGE_PENDING.load(SeqCst) && ui.data.try_peek().is_ok() {
             save(ui);
         }
     });
