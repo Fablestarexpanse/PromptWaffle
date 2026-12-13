@@ -749,8 +749,8 @@ pub fn generate_comic(mut ui: Ui, data: std::path::PathBuf, page: String, output
 /// Generate art for each page in turn, one run at a time. It stops at the
 /// first run that fails, and when the user stops it. Each page is read
 /// again from the library when its turn comes, so changes made to it while
-/// earlier pages were being made are used; a page deleted meanwhile is
-/// passed over.
+/// earlier pages were being made are used; a page deleted or given a
+/// render meanwhile is passed over.
 pub(crate) fn generate_comic_pages(mut ui: Ui, data: std::path::PathBuf, output: Output, pages: Vec<(pw_core::comic::Page, String)>) {
     if pages.is_empty() || ui.gen.peek().busy() || ui.gen.peek().batch.is_some() {
         return;
@@ -763,14 +763,22 @@ pub(crate) fn generate_comic_pages(mut ui: Ui, data: std::path::PathBuf, output:
                 tokio::time::sleep(Duration::from_millis(400)).await;
             }
         };
+        let mut passed = 0;
         for (at, (page, _)) in pages.into_iter().enumerate() {
             if ui.gen.peek().batch.is_none() {
                 return;
             }
             ui.gen.write().batch = Some((at + 1, total));
             let Some(page) = pw_core::comic::pages(&data).into_iter().find(|now| now.id() == page.id()) else {
+                passed += 1;
                 continue;
             };
+            // Given a render meanwhile (by hand, or from another run): it
+            // is no longer waiting for art.
+            if !pw_core::comic::renders(&data, page.id()).is_empty() {
+                passed += 1;
+                continue;
+            }
             let style = pw_core::comic::load_comic(&data).style;
             let people = pw_core::characters::load(&ui.data.peek());
             let prompt = match page.prompt(output, &style, &people) {
@@ -794,7 +802,12 @@ pub(crate) fn generate_comic_pages(mut ui: Ui, data: std::path::PathBuf, output:
             }
         }
         ui.gen.write().batch = None;
-        say(ui, format!("Art made for {total} {}.", if total == 1 { "page" } else { "pages" }), false);
+        let made = total - passed;
+        let pages = |n: usize| if n == 1 { "page" } else { "pages" };
+        say(ui, match passed {
+            0 => format!("Art made for {made} {}.", pages(made)),
+            _ => format!("Art made for {made} {}; {passed} passed over (given a render or deleted meanwhile).", pages(made)),
+        }, false);
     });
 }
 
