@@ -1244,11 +1244,7 @@ async fn answers(address: &str, run: &Run, ready: &Prepared, try_run: usize, wor
         let seed = crate::generate::random_seed() % (1 << 48);
         let mut graph = workflow.clone();
         if model == Model::Mine {
-            for node in graph.as_object_mut().into_iter().flat_map(|m| m.values_mut()) {
-                for key in ["seed", "noise_seed"] {
-                    if node["inputs"][key].is_number() { node["inputs"][key] = json!(seed % (1 << 32)) }
-                }
-            }
+            if let Some(nodes) = graph.as_object_mut() { comfy::EditWorkflow::reseed(nodes, seed % (1 << 32)) }
         } else if model == Model::Krea {
             graph["11"]["inputs"]["seed"] = json!(seed);
         } else {
