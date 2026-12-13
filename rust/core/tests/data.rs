@@ -265,3 +265,12 @@ fn examples_are_added_to_a_library_without_touching_what_is_there() {
     // Again: nothing left to add.
     assert_eq!(add_examples(&data, &repo_root(), &[], &[], 8).unwrap(), (0, 0));
 }
+
+#[test]
+fn the_app_s_picture_folders_stay_hidden_in_any_case() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("Characters").join("Images")).unwrap();
+    let tree = build_tree(dir.path(), &mut Vec::new());
+    let Entry::Folder { children, .. } = &tree[0] else { panic!() };
+    assert!(children.is_empty());
+}
