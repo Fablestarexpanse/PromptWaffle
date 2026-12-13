@@ -1196,6 +1196,443 @@ fn ComicPanelTab(
     }
 }
 
+/// The inspector's Page tab: the page's name and chapter, and its folded
+/// sections (layout and format, look, cast, relationships).
+#[component]
+fn ComicPageTab(
+    store: PageStore,
+    project: Signal<String>,
+    mut layouts: Signal<Vec<comic::Layout>>,
+    folds: Signal<[bool; 4]>,
+    layout: comic::Layout,
+    listed: Option<comic::Layout>,
+    edited: bool,
+    can_delete: bool,
+    cast: Vec<(String, String, Option<String>, Option<String>, String)>,
+    cast_choices: Vec<(usize, String, String)>,
+    other_choices: Vec<(String, String)>,
+    cast_folders: Vec<(String, String)>,
+    cast_summary: String,
+    look_summary: String,
+    no_people: bool,
+    relation: String,
+) -> Element {
+    let PageStore { mut ui, scope, mut page, mut shared, mut names, mut page_name, mut name, mut selected, mut rail_version, .. } = store;
+    let save_page = move || store.save_page();
+    let save_shared = move || store.save_shared();
+    let change = move |f: &dyn Fn(&mut Page) -> bool| store.change(f);
+    let add_to_cast = move |id: &str| store.add_to_cast(id);
+    let page_names = move || store.page_names();
+    rsx! {
+        section { class: "comic-card",
+            div { class: "comic-row",
+                input {
+                    id: "comicPageName",
+                    class: "comic-input",
+                    r#type: "text",
+                    aria_label: "Page name",
+                    placeholder: "Page 1: the kitchen",
+                    value: "{page_name}",
+                    oninput: move |e: FormEvent| page_name.set(e.value()),
+                    // Enter or leaving the field renames the page.
+                    onchange: move |_| {
+                        let wanted = page_name.peek().trim().to_string();
+                        if wanted == page.peek().name {
+                            return;
+                        }
+                        let result = comic::rename_page(&scope.peek(), &mut page.write(), &wanted);
+                        match result {
+                            Ok(()) => {
+                                shared.write().page = wanted;
+                                save_shared();
+                                names.set(page_names());
+                            }
+                            Err(e) => {
+                                ui.toast("error", format!("The page was not renamed: {e}"));
+                                page_name.set(page.peek().name.clone());
+                            }
+                        }
+                    },
+                }
+            }
+            p { class: "comic-hint", "{layout.panels.len()} panels · {layout.width} × {layout.height} px" }
+        }
+        {fold(folds, 0, "comicFoldLayout", "Layout and format", format!("{} · {}", layout.name, if layout.rtl { "right to left" } else { "left to right" }))}
+        if folds()[0] {
+            div { class: "comic-layout-controls",
+                section { class: "comic-card",
+            div { class: "comic-row",
+                select {
+                    id: "comicPageFormat",
+                    class: "comic-select",
+                    aria_label: "Page format",
+                    title: "The shape of this page. Its panels stretch to fit, and New page keeps the shape.",
+                    onchange: move |e: FormEvent| {
+                        if let Some((_, width, height)) = comic::FORMATS.into_iter().find(|format| format.0 == e.value()) {
+                            selected.set(None);
+                            change(&|p| {
+                                p.layout = p.layout.on_page(width, height);
+                                true
+                            });
+                            name.set(page.peek().layout.name.clone());
+                        }
+                    },
+                    if comic::FORMATS.iter().all(|format| (format.1, format.2) != (layout.width, layout.height)) {
+                        option { value: "", selected: true, "Own size · {layout.width} × {layout.height}" }
+                    }
+                    for (format, width, height) in comic::FORMATS {
+                        option {
+                            value: "{format}",
+                            selected: (width, height) == (layout.width, layout.height),
+                            "{format} · {width} × {height}"
+                        }
+                    }
+                }
+            }
+            label { class: "comic-proof-check", title: "Panels in a tier are numbered and read from the right, as in manga. The boxes and their text stay where they are, and New page keeps the choice.",
+                input { id: "comicPageRtl", r#type: "checkbox", checked: layout.rtl,
+                    onchange: move |e: FormEvent| {
+                        let rtl = e.checked();
+                        selected.set(None);
+                        change(&|p| {
+                            p.layout.rtl = rtl;
+                            true
+                        });
+                    } }
+                "Read right to left"
+            }
+            div { class: "comic-row",
+                select {
+                    id: "comicLayoutSelect",
+                    class: "comic-select",
+                    aria_label: "Layout",
+                    onchange: move |e: FormEvent| {
+                        let chosen = layouts.peek().iter().find(|l| l.name == e.value()).cloned();
+                        if let Some(l) = chosen {
+                            name.set(l.name.clone());
+                            selected.set(None);
+                            change(&|p| {
+                                p.set_layout(l.clone());
+                                true
+                            });
+                        }
+                    },
+                    if listed.is_none() {
+                        option { value: "", selected: true, "{layout.name} (not saved)" }
+                    }
+                    if edited {
+                        option { value: "", selected: true, "Custom ({layout.panels.len()} panels, from {layout.name})" }
+                    }
+                    for l in layouts.read().iter() {
+                        option {
+                            key: "{l.name}",
+                            value: "{l.name}",
+                            selected: !edited && l.name == layout.name,
+                            "{l.name}"
+                        }
+                    }
+                }
+            }
+            div { class: "comic-row",
+                input {
+                    id: "comicLayoutName",
+                    class: "comic-input",
+                    r#type: "text",
+                    aria_label: "Layout name",
+                    placeholder: "Six panels, wide middle",
+                    value: "{name}",
+                    oninput: move |e: FormEvent| name.set(e.value()),
+                }
+                button {
+                    id: "comicSaveLayoutBtn",
+                    class: "control-btn",
+                    title: "Save these panels as a layout under this name",
+                    onclick: move |_| {
+                        let mut l = page.peek().layout.clone();
+                        l.name = name.peek().trim().to_string();
+                        let result = comic::save_layout(&ui.data.peek(), &l);
+                        match result {
+                            Ok(()) => {
+                                ui.toast("success", format!("Layout saved as {}", l.name));
+                                layouts.set(comic::layouts_for(&ui.data.peek(), page.peek().layout.width, page.peek().layout.height));
+                                change(&|p| {
+                                    p.layout.name = l.name.clone();
+                                    true
+                                });
+                            }
+                            Err(e) => ui.toast("error", format!("The layout was not saved: {e}")),
+                        }
+                    },
+                    Icon { name: "save" }
+                    " "
+                    span { "Save layout" }
+                }
+                button {
+                    id: "comicDeleteLayoutBtn",
+                    class: "control-btn comic-icon-btn",
+                    title: "Delete the saved layout with this name",
+                    aria_label: "Delete saved layout",
+                    disabled: !can_delete,
+                    onclick: move |_| {
+                        let n = name.peek().trim().to_string();
+                        ui.modal.set(Modal::Confirm {
+                            title: "Delete saved layout".into(),
+                            message: format!("Delete the saved layout {n}? Pages that use it keep their panels. It goes to the trash (Comic ▸ Trash)."),
+                            confirm: "Delete layout".into(),
+                            action: Pending::DeleteComicPage(EventHandler::new(move |_| {
+                                let result = comic::delete_layout(&ui.data.peek(), &n);
+                                match result {
+                                    Ok(()) => {
+                                        ui.toast("success", format!("Layout {n} deleted"));
+                                        layouts.set(comic::layouts_for(&ui.data.peek(), page.peek().layout.width, page.peek().layout.height));
+                                    }
+                                    Err(e) => ui.toast("error", format!("The layout was not deleted: {e}")),
+                                }
+                            })),
+                        });
+                    },
+                    Icon { name: "trash-2" }
+                }
+            }
+                }
+            }
+        }
+        {fold(folds, 1, "comicFoldLook", "Look", look_summary.clone())}
+        if folds()[1] {
+            section { class: "comic-card",
+            div { class: "comic-field-head",
+                h3 { "Comic style" }
+                ComicTextActions {
+                    label: "comic style", text: shared.read().style.clone(),
+                    clear: move |_| { shared.write().style.clear(); save_shared(); }
+                }
+            }
+            textarea {
+                id: "comicStyle",
+                class: "comic-text",
+                rows: "6",
+                aria_label: "Comic style",
+                placeholder: "The look of every page, written once. For example: full-color comic page, clean soft lineart, bright even lighting.",
+                value: "{shared.read().style}",
+                oninput: move |e: FormEvent| {
+                    shared.write().style = e.value();
+                    save_shared();
+                },
+            }
+                p { class: "comic-hint", "The look shared by every page of the comic." }
+            }
+            section { class: "comic-card",
+            div { class: "comic-edit-field",
+                div { class: "comic-field-head",
+                    label { r#for: "comicPageScene", "Scene direction" }
+                    ComicTextActions {
+                        label: "scene direction", text: page.read().scene.clone(),
+                        clear: move |_| { page.write().scene.clear(); save_page(); }
+                    }
+                }
+                textarea {
+                    id: "comicPageScene", class: "comic-text", rows: "3",
+                    placeholder: "Setting, atmosphere, and composition for this page",
+                    value: "{page.read().scene}",
+                    oninput: move |event: FormEvent| {
+                        page.write().scene = event.value();
+                        save_page();
+                    }
+                }
+            }
+            details {
+                class: "comic-page-style", open: !page.read().style_override.trim().is_empty(),
+                summary { "Page style override" }
+                div { class: "comic-edit-field",
+                    div { class: "comic-field-head",
+                        label { r#for: "comicPageStyle", "Visual style for this page" }
+                        ComicTextActions {
+                            label: "page style", text: page.read().style_override.clone(),
+                            clear: move |_| { page.write().style_override.clear(); save_page(); }
+                        }
+                    }
+                    textarea {
+                        id: "comicPageStyle", class: "comic-text", rows: "3",
+                        placeholder: "Inherit the comic style",
+                        value: "{page.read().style_override}",
+                        oninput: move |event: FormEvent| {
+                            page.write().style_override = event.value();
+                            save_page();
+                        }
+                    }
+                    p { class: "comic-hint", "Clear this field to use the comic style again." }
+                }
+            }
+            }
+        }
+        {fold(folds, 2, "comicFoldCast", "Cast", cast_summary.clone())}
+        if folds()[2] {
+            section { class: "comic-card",
+            for (id, who, look, portrait, note) in cast {
+                div { key: "{id}", class: "comic-cast",
+                    if let Some(src) = portrait {
+                        img { class: "comic-cast-portrait", src: "{src}", alt: "" }
+                    } else {
+                        span { class: "comic-cast-portrait none", Icon { name: "user" } }
+                    }
+                    div { class: "comic-cast-body",
+                        div { class: "comic-cast-head",
+                            span { class: "comic-cast-name", "{who}" }
+                            button {
+                                class: "action-button",
+                                title: "Take {who} off this page",
+                                aria_label: "Take {who} off this page",
+                                onclick: {
+                                    let id = id.clone();
+                                    move |_| {
+                                        change(&|p| {
+                                            p.cast.retain(|c| c.id != id);
+                                            true
+                                        });
+                                    }
+                                },
+                                Icon { name: "x" }
+                            }
+                        }
+                        match look {
+                            Some(l) if l.is_empty() => rsx! { p { class: "comic-cast-look", "No details set in the Character Builder." } },
+                            Some(l) => rsx! { p { class: "comic-cast-look", "{l}" } },
+                            None => rsx! { p { class: "comic-cast-look", "Not in the library any more; left out of the prompt." } },
+                        }
+                        ComicTextActions {
+                            label: format!("{who} page note"), text: note.clone(),
+                            clear: {
+                                let id = id.clone();
+                                move |_| {
+                                    if let Some(character) = page.write().cast.iter_mut().find(|character| character.id == id) {
+                                        character.note.clear();
+                                    }
+                                    save_page();
+                                }
+                            }
+                        }
+                        input {
+                            class: "comic-input",
+                            r#type: "text",
+                            aria_label: "{who} on this page",
+                            placeholder: "On this page: short black skirt, ears forced upright",
+                            value: "{note}",
+                            oninput: {
+                                let id = id.clone();
+                                move |e: FormEvent| {
+                                    if let Some(c) = page.write().cast.iter_mut().find(|c| c.id == id) {
+                                        c.note = e.value();
+                                    }
+                                    save_page();
+                                }
+                            },
+                        }
+                    }
+                }
+            }
+            div { class: "comic-row comic-cast-picker",
+                if !cast_choices.is_empty() || !other_choices.is_empty() {
+                    select {
+                        id: "comicAddCharacter",
+                        class: "comic-select",
+                        aria_label: "Add a character",
+                        onchange: move |e: FormEvent| {
+                            let id = e.value();
+                            add_to_cast(&id);
+                        },
+                        option { value: "", selected: true, "Add a character…" }
+                        for (index, (key, folder)) in cast_folders.iter().enumerate() {
+                            if cast_choices.iter().any(|(group, _, _)| *group == index) {
+                                optgroup { key: "{key}", label: "{folder}",
+                                    for (_, id, who) in cast_choices.iter().filter(|(group, _, _)| *group == index) {
+                                        option { key: "{id}", value: "{id}", "{who}" }
+                                    }
+                                }
+                            }
+                        }
+                        if !other_choices.is_empty() {
+                            optgroup { label: "From a deleted comic",
+                                for (id, who) in other_choices {
+                                    option { key: "{id}", value: "{id}", "{who}" }
+                                }
+                            }
+                        }
+                    }
+                }
+                button {
+                    id: "comicNewCharacter", class: "control-btn",
+                    title: "Create a character for this page in Character Builder",
+                    onclick: move |_| {
+                        let target = page.peek().id().to_owned();
+                        crate::characters::open_for_comic(ui, project.peek().clone(), Callback::new(move |id: String| {
+                            if page.peek().id() != target {
+                                ui.toast("info", "The character is saved. Select it on the comic page where you want to use it.");
+                                return false;
+                            }
+                            add_to_cast(&id)
+                        }));
+                    },
+                    Icon { name: "plus" }
+                    " New character"
+                }
+            }
+            if no_people {
+                p { class: "comic-hint", "Your character library is empty." }
+            }
+            if !no_people && page.read().cast.is_empty() {
+                p { class: "comic-hint", "No cast selected." }
+            }
+            div { class: "comic-field-head",
+                label { r#for: "comicRelation", "Character relationship" }
+                ComicTextActions {
+                    label: "character relationship", text: relation.clone(),
+                    clear: move |_| { page.write().relation.clear(); save_page(); }
+                }
+            }
+            input {
+                id: "comicRelation",
+                class: "comic-input wide",
+                r#type: "text",
+                aria_label: "How the characters compare",
+                placeholder: "When they stand, the top of her head reaches his chest.",
+                value: "{relation}",
+                oninput: move |e: FormEvent| {
+                    page.write().relation = e.value();
+                    save_page();
+                },
+            }
+            p { class: "comic-hint", "The prompt uses the selected characters’ appearances and any notes you enter for this page." }
+            }
+        }
+        {fold(folds, 3, "comicFoldChapter", "Chapter", if page.read().chapter.is_empty() { "none".to_string() } else { page.read().chapter.clone() })}
+        if folds()[3] {
+            section { class: "comic-card",
+            div { class: "comic-row",
+                input {
+                    id: "comicPageChapter",
+                    class: "comic-input",
+                    r#type: "text",
+                    maxlength: 100,
+                    aria_label: "Chapter that starts on this page",
+                    title: "Name a chapter to start it on this page. It shows in the page list and in the exported book's contents.",
+                    placeholder: "Chapter starts here: its title",
+                    value: "{page.read().chapter}",
+                    onchange: move |e: FormEvent| {
+                        let title = e.value().trim().to_string();
+                        change(&|p| {
+                            let changed = p.chapter != title;
+                            p.chapter = title.clone();
+                            changed
+                        });
+                        rail_version.with_mut(|version| *version = version.wrapping_add(1));
+                    },
+                }
+            }
+            }
+        }
+    }
+}
+
 #[component]
 fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let mut ui = use_context::<Ui>();
@@ -1233,7 +1670,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
         comic::pages(&scope.peek()).into_iter().map(|p| (p.name.clone(), p.id().to_string())).collect()
     };
     let mut names = use_signal(page_names);
-    let mut page_name = use_signal(|| page.peek().name.clone());
+    let page_name = use_signal(|| page.peek().name.clone());
     let mut layouts = use_signal(|| comic::layouts(&ui.data.peek()));
     // The starting layouts follow the page's shape: rows for a strip, a
     // stack for a tall scroll.
@@ -1250,7 +1687,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     });
     let mut selected = use_signal(|| None::<usize>);
     let mut grab = use_signal(|| None::<Grab>);
-    let mut name = use_signal(|| page.peek().layout.name.clone());
+    let name = use_signal(|| page.peek().layout.name.clone());
     let mut sheet: Signal<Option<std::rc::Rc<MountedData>>> = use_signal(|| None);
     let mut inspector = use_signal(|| Inspector::Page);
     // The Page tab's folded sections that are open: layout, look, cast, chapter.
@@ -1377,7 +1814,6 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let store = PageStore { ui, scope, page, shared, names, page_name, name, selected, render_choice, render_view, compare, full_size, lettering_preview, inspector, proof_row, undo, redo, last_saved, last_push, rail_version };
     let save_page = move || store.save_page();
     let change = move |f: &dyn Fn(&mut Page) -> bool| store.change(f);
-    let add_to_cast = move |id: &str| store.add_to_cast(id);
     let save_shared = move || store.save_shared();
     let choose_page = move |chosen: &str| store.choose_page(chosen);
     // A revision the Assistant wrote for this page: its words go on the page
@@ -1963,411 +2399,11 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                             active_panel: active_panel.clone(), proof_editable: proof.is_some_and(|p| p.editable), custom_styles,
                         }
                     } else if inspector() == Inspector::Page {
-                        section { class: "comic-card",
-                            div { class: "comic-row",
-                                input {
-                                    id: "comicPageName",
-                                    class: "comic-input",
-                                    r#type: "text",
-                                    aria_label: "Page name",
-                                    placeholder: "Page 1: the kitchen",
-                                    value: "{page_name}",
-                                    oninput: move |e: FormEvent| page_name.set(e.value()),
-                                    // Enter or leaving the field renames the page.
-                                    onchange: move |_| {
-                                        let wanted = page_name.peek().trim().to_string();
-                                        if wanted == page.peek().name {
-                                            return;
-                                        }
-                                        let result = comic::rename_page(&scope.peek(), &mut page.write(), &wanted);
-                                        match result {
-                                            Ok(()) => {
-                                                shared.write().page = wanted;
-                                                save_shared();
-                                                names.set(page_names());
-                                            }
-                                            Err(e) => {
-                                                ui.toast("error", format!("The page was not renamed: {e}"));
-                                                page_name.set(page.peek().name.clone());
-                                            }
-                                        }
-                                    },
-                                }
-                            }
-                            p { class: "comic-hint", "{layout.panels.len()} panels · {layout.width} × {layout.height} px" }
-                        }
-                        {fold(folds, 0, "comicFoldLayout", "Layout and format", format!("{} · {}", layout.name, if layout.rtl { "right to left" } else { "left to right" }))}
-                        if folds()[0] {
-                            div { class: "comic-layout-controls",
-                                section { class: "comic-card",
-                            div { class: "comic-row",
-                                select {
-                                    id: "comicPageFormat",
-                                    class: "comic-select",
-                                    aria_label: "Page format",
-                                    title: "The shape of this page. Its panels stretch to fit, and New page keeps the shape.",
-                                    onchange: move |e: FormEvent| {
-                                        if let Some((_, width, height)) = comic::FORMATS.into_iter().find(|format| format.0 == e.value()) {
-                                            selected.set(None);
-                                            change(&|p| {
-                                                p.layout = p.layout.on_page(width, height);
-                                                true
-                                            });
-                                            name.set(page.peek().layout.name.clone());
-                                        }
-                                    },
-                                    if comic::FORMATS.iter().all(|format| (format.1, format.2) != (layout.width, layout.height)) {
-                                        option { value: "", selected: true, "Own size · {layout.width} × {layout.height}" }
-                                    }
-                                    for (format, width, height) in comic::FORMATS {
-                                        option {
-                                            value: "{format}",
-                                            selected: (width, height) == (layout.width, layout.height),
-                                            "{format} · {width} × {height}"
-                                        }
-                                    }
-                                }
-                            }
-                            label { class: "comic-proof-check", title: "Panels in a tier are numbered and read from the right, as in manga. The boxes and their text stay where they are, and New page keeps the choice.",
-                                input { id: "comicPageRtl", r#type: "checkbox", checked: layout.rtl,
-                                    onchange: move |e: FormEvent| {
-                                        let rtl = e.checked();
-                                        selected.set(None);
-                                        change(&|p| {
-                                            p.layout.rtl = rtl;
-                                            true
-                                        });
-                                    } }
-                                "Read right to left"
-                            }
-                            div { class: "comic-row",
-                                select {
-                                    id: "comicLayoutSelect",
-                                    class: "comic-select",
-                                    aria_label: "Layout",
-                                    onchange: move |e: FormEvent| {
-                                        let chosen = layouts.peek().iter().find(|l| l.name == e.value()).cloned();
-                                        if let Some(l) = chosen {
-                                            name.set(l.name.clone());
-                                            selected.set(None);
-                                            change(&|p| {
-                                                p.set_layout(l.clone());
-                                                true
-                                            });
-                                        }
-                                    },
-                                    if listed.is_none() {
-                                        option { value: "", selected: true, "{layout.name} (not saved)" }
-                                    }
-                                    if edited {
-                                        option { value: "", selected: true, "Custom ({layout.panels.len()} panels, from {layout.name})" }
-                                    }
-                                    for l in layouts.read().iter() {
-                                        option {
-                                            key: "{l.name}",
-                                            value: "{l.name}",
-                                            selected: !edited && l.name == layout.name,
-                                            "{l.name}"
-                                        }
-                                    }
-                                }
-                            }
-                            div { class: "comic-row",
-                                input {
-                                    id: "comicLayoutName",
-                                    class: "comic-input",
-                                    r#type: "text",
-                                    aria_label: "Layout name",
-                                    placeholder: "Six panels, wide middle",
-                                    value: "{name}",
-                                    oninput: move |e: FormEvent| name.set(e.value()),
-                                }
-                                button {
-                                    id: "comicSaveLayoutBtn",
-                                    class: "control-btn",
-                                    title: "Save these panels as a layout under this name",
-                                    onclick: move |_| {
-                                        let mut l = page.peek().layout.clone();
-                                        l.name = name.peek().trim().to_string();
-                                        let result = comic::save_layout(&ui.data.peek(), &l);
-                                        match result {
-                                            Ok(()) => {
-                                                ui.toast("success", format!("Layout saved as {}", l.name));
-                                                layouts.set(comic::layouts_for(&ui.data.peek(), page.peek().layout.width, page.peek().layout.height));
-                                                change(&|p| {
-                                                    p.layout.name = l.name.clone();
-                                                    true
-                                                });
-                                            }
-                                            Err(e) => ui.toast("error", format!("The layout was not saved: {e}")),
-                                        }
-                                    },
-                                    Icon { name: "save" }
-                                    " "
-                                    span { "Save layout" }
-                                }
-                                button {
-                                    id: "comicDeleteLayoutBtn",
-                                    class: "control-btn comic-icon-btn",
-                                    title: "Delete the saved layout with this name",
-                                    aria_label: "Delete saved layout",
-                                    disabled: !can_delete,
-                                    onclick: move |_| {
-                                        let n = name.peek().trim().to_string();
-                                        ui.modal.set(Modal::Confirm {
-                                            title: "Delete saved layout".into(),
-                                            message: format!("Delete the saved layout {n}? Pages that use it keep their panels. It goes to the trash (Comic ▸ Trash)."),
-                                            confirm: "Delete layout".into(),
-                                            action: Pending::DeleteComicPage(EventHandler::new(move |_| {
-                                                let result = comic::delete_layout(&ui.data.peek(), &n);
-                                                match result {
-                                                    Ok(()) => {
-                                                        ui.toast("success", format!("Layout {n} deleted"));
-                                                        layouts.set(comic::layouts_for(&ui.data.peek(), page.peek().layout.width, page.peek().layout.height));
-                                                    }
-                                                    Err(e) => ui.toast("error", format!("The layout was not deleted: {e}")),
-                                                }
-                                            })),
-                                        });
-                                    },
-                                    Icon { name: "trash-2" }
-                                }
-                            }
-                                }
-                            }
-                        }
-                        {fold(folds, 1, "comicFoldLook", "Look", look_summary.clone())}
-                        if folds()[1] {
-                            section { class: "comic-card",
-                            div { class: "comic-field-head",
-                                h3 { "Comic style" }
-                                ComicTextActions {
-                                    label: "comic style", text: shared.read().style.clone(),
-                                    clear: move |_| { shared.write().style.clear(); save_shared(); }
-                                }
-                            }
-                            textarea {
-                                id: "comicStyle",
-                                class: "comic-text",
-                                rows: "6",
-                                aria_label: "Comic style",
-                                placeholder: "The look of every page, written once. For example: full-color comic page, clean soft lineart, bright even lighting.",
-                                value: "{shared.read().style}",
-                                oninput: move |e: FormEvent| {
-                                    shared.write().style = e.value();
-                                    save_shared();
-                                },
-                            }
-                                p { class: "comic-hint", "The look shared by every page of the comic." }
-                            }
-                            section { class: "comic-card",
-                            div { class: "comic-edit-field",
-                                div { class: "comic-field-head",
-                                    label { r#for: "comicPageScene", "Scene direction" }
-                                    ComicTextActions {
-                                        label: "scene direction", text: page.read().scene.clone(),
-                                        clear: move |_| { page.write().scene.clear(); save_page(); }
-                                    }
-                                }
-                                textarea {
-                                    id: "comicPageScene", class: "comic-text", rows: "3",
-                                    placeholder: "Setting, atmosphere, and composition for this page",
-                                    value: "{page.read().scene}",
-                                    oninput: move |event: FormEvent| {
-                                        page.write().scene = event.value();
-                                        save_page();
-                                    }
-                                }
-                            }
-                            details {
-                                class: "comic-page-style", open: !page.read().style_override.trim().is_empty(),
-                                summary { "Page style override" }
-                                div { class: "comic-edit-field",
-                                    div { class: "comic-field-head",
-                                        label { r#for: "comicPageStyle", "Visual style for this page" }
-                                        ComicTextActions {
-                                            label: "page style", text: page.read().style_override.clone(),
-                                            clear: move |_| { page.write().style_override.clear(); save_page(); }
-                                        }
-                                    }
-                                    textarea {
-                                        id: "comicPageStyle", class: "comic-text", rows: "3",
-                                        placeholder: "Inherit the comic style",
-                                        value: "{page.read().style_override}",
-                                        oninput: move |event: FormEvent| {
-                                            page.write().style_override = event.value();
-                                            save_page();
-                                        }
-                                    }
-                                    p { class: "comic-hint", "Clear this field to use the comic style again." }
-                                }
-                            }
-                            }
-                        }
-                        {fold(folds, 2, "comicFoldCast", "Cast", cast_summary.clone())}
-                        if folds()[2] {
-                            section { class: "comic-card",
-                            for (id, who, look, portrait, note) in cast {
-                                div { key: "{id}", class: "comic-cast",
-                                    if let Some(src) = portrait {
-                                        img { class: "comic-cast-portrait", src: "{src}", alt: "" }
-                                    } else {
-                                        span { class: "comic-cast-portrait none", Icon { name: "user" } }
-                                    }
-                                    div { class: "comic-cast-body",
-                                        div { class: "comic-cast-head",
-                                            span { class: "comic-cast-name", "{who}" }
-                                            button {
-                                                class: "action-button",
-                                                title: "Take {who} off this page",
-                                                aria_label: "Take {who} off this page",
-                                                onclick: {
-                                                    let id = id.clone();
-                                                    move |_| {
-                                                        change(&|p| {
-                                                            p.cast.retain(|c| c.id != id);
-                                                            true
-                                                        });
-                                                    }
-                                                },
-                                                Icon { name: "x" }
-                                            }
-                                        }
-                                        match look {
-                                            Some(l) if l.is_empty() => rsx! { p { class: "comic-cast-look", "No details set in the Character Builder." } },
-                                            Some(l) => rsx! { p { class: "comic-cast-look", "{l}" } },
-                                            None => rsx! { p { class: "comic-cast-look", "Not in the library any more; left out of the prompt." } },
-                                        }
-                                        ComicTextActions {
-                                            label: format!("{who} page note"), text: note.clone(),
-                                            clear: {
-                                                let id = id.clone();
-                                                move |_| {
-                                                    if let Some(character) = page.write().cast.iter_mut().find(|character| character.id == id) {
-                                                        character.note.clear();
-                                                    }
-                                                    save_page();
-                                                }
-                                            }
-                                        }
-                                        input {
-                                            class: "comic-input",
-                                            r#type: "text",
-                                            aria_label: "{who} on this page",
-                                            placeholder: "On this page: short black skirt, ears forced upright",
-                                            value: "{note}",
-                                            oninput: {
-                                                let id = id.clone();
-                                                move |e: FormEvent| {
-                                                    if let Some(c) = page.write().cast.iter_mut().find(|c| c.id == id) {
-                                                        c.note = e.value();
-                                                    }
-                                                    save_page();
-                                                }
-                                            },
-                                        }
-                                    }
-                                }
-                            }
-                            div { class: "comic-row comic-cast-picker",
-                                if !cast_choices.is_empty() || !other_choices.is_empty() {
-                                    select {
-                                        id: "comicAddCharacter",
-                                        class: "comic-select",
-                                        aria_label: "Add a character",
-                                        onchange: move |e: FormEvent| {
-                                            let id = e.value();
-                                            add_to_cast(&id);
-                                        },
-                                        option { value: "", selected: true, "Add a character…" }
-                                        for (index, (key, folder)) in cast_folders.iter().enumerate() {
-                                            if cast_choices.iter().any(|(group, _, _)| *group == index) {
-                                                optgroup { key: "{key}", label: "{folder}",
-                                                    for (_, id, who) in cast_choices.iter().filter(|(group, _, _)| *group == index) {
-                                                        option { key: "{id}", value: "{id}", "{who}" }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        if !other_choices.is_empty() {
-                                            optgroup { label: "From a deleted comic",
-                                                for (id, who) in other_choices {
-                                                    option { key: "{id}", value: "{id}", "{who}" }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                button {
-                                    id: "comicNewCharacter", class: "control-btn",
-                                    title: "Create a character for this page in Character Builder",
-                                    onclick: move |_| {
-                                        let target = page.peek().id().to_owned();
-                                        crate::characters::open_for_comic(ui, project.peek().clone(), Callback::new(move |id: String| {
-                                            if page.peek().id() != target {
-                                                ui.toast("info", "The character is saved. Select it on the comic page where you want to use it.");
-                                                return false;
-                                            }
-                                            add_to_cast(&id)
-                                        }));
-                                    },
-                                    Icon { name: "plus" }
-                                    " New character"
-                                }
-                            }
-                            if no_people {
-                                p { class: "comic-hint", "Your character library is empty." }
-                            }
-                            if !no_people && page.read().cast.is_empty() {
-                                p { class: "comic-hint", "No cast selected." }
-                            }
-                            div { class: "comic-field-head",
-                                label { r#for: "comicRelation", "Character relationship" }
-                                ComicTextActions {
-                                    label: "character relationship", text: relation.clone(),
-                                    clear: move |_| { page.write().relation.clear(); save_page(); }
-                                }
-                            }
-                            input {
-                                id: "comicRelation",
-                                class: "comic-input wide",
-                                r#type: "text",
-                                aria_label: "How the characters compare",
-                                placeholder: "When they stand, the top of her head reaches his chest.",
-                                value: "{relation}",
-                                oninput: move |e: FormEvent| {
-                                    page.write().relation = e.value();
-                                    save_page();
-                                },
-                            }
-                            p { class: "comic-hint", "The prompt uses the selected characters’ appearances and any notes you enter for this page." }
-                            }
-                        }
-                        {fold(folds, 3, "comicFoldChapter", "Chapter", if page.read().chapter.is_empty() { "none".to_string() } else { page.read().chapter.clone() })}
-                        if folds()[3] {
-                            section { class: "comic-card",
-                            div { class: "comic-row",
-                                input {
-                                    id: "comicPageChapter",
-                                    class: "comic-input",
-                                    r#type: "text",
-                                    maxlength: 100,
-                                    aria_label: "Chapter that starts on this page",
-                                    title: "Name a chapter to start it on this page. It shows in the page list and in the exported book's contents.",
-                                    placeholder: "Chapter starts here: its title",
-                                    value: "{page.read().chapter}",
-                                    onchange: move |e: FormEvent| {
-                                        let title = e.value().trim().to_string();
-                                        change(&|p| {
-                                            let changed = p.chapter != title;
-                                            p.chapter = title.clone();
-                                            changed
-                                        });
-                                        rail_version.with_mut(|version| *version = version.wrapping_add(1));
-                                    },
-                                }
-                            }
-                            }
+                        ComicPageTab {
+                            store, project, layouts, folds, layout: layout.clone(), listed: listed.clone(), edited, can_delete,
+                            cast: cast.clone(), cast_choices: cast_choices.clone(), other_choices: other_choices.clone(),
+                            cast_folders: cast_folders.clone(), cast_summary: cast_summary.clone(), look_summary: look_summary.clone(),
+                            no_people, relation: relation.clone(),
                         }
                     } else {
                         section { class: "comic-card",
