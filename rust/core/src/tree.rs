@@ -200,7 +200,7 @@ fn compare(a: &Entry, b: &Entry, ascending: bool) -> std::cmp::Ordering {
     }
     a.rank().cmp(&b.rank()).then_with(|| {
         // Case ignored, so "boards" sits with "Macro", not after every
-        // capital (critique 8 F10); exact case only breaks ties.
+        // capital; exact case only breaks ties.
         let by_name = a
             .label()
             .to_lowercase()

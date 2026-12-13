@@ -12,8 +12,8 @@ use dioxus::prelude::*;
 /// (Duplicate, Delete) could not be reached.
 const CLAMP: &str = r#"
 // Focus follows the pointer inside a menu, so arrow keys carry on from
-// the item under the mouse, not from where the keyboard left off
-// (critique 8 F38). Installed once.
+// the item under the mouse, not from where the keyboard left off.
+// Installed once.
 if (!window.__pwMenuHover) {
   window.__pwMenuHover = true;
   document.addEventListener('pointerover', e => {
@@ -271,7 +271,7 @@ fn ViewMenu(menu: Menu) -> Element {
 }
 
 /// The dock's More menu: saving the prompt as a snippet and exporting it
-/// are occasional, so they sit here, not beside Copy (critique 8 F37).
+/// are occasional, so they sit here, not beside Copy.
 #[component]
 fn DockMenu(menu: Menu) -> Element {
     let mut ui = use_context::<Ui>();

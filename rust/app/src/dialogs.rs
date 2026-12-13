@@ -208,7 +208,7 @@ fn SnippetModal(folder: String, text: String, tags: String, compiled: bool) -> E
                     }
                 }
                 div { class: "modal-buttons",
-                    // Why Create is off, in words, not only a tooltip (F23).
+                    // Why Create is off, in words, not only a tooltip.
                     if text().trim().is_empty() {
                         span { class: "modal-hint", "Write the snippet text first" }
                     }
@@ -693,10 +693,10 @@ pub fn delete_confirmation(item_name: &str, item_type: &str, action: Pending) ->
 /// Toasts at the bottom centre, above the dock, so they never cover a
 /// dialog's Close: Graphite with a border and icon in the kind's colour.
 /// While Wildcard Studio or Character Builder fills the window they sit
-/// top right instead, off the work (critique 7 F8). The container is
+/// top right instead, off the work. The container is
 /// always in the page as a polite live region, so a toast added to it is
 /// read out; errors are alerts. #srAnnounce carries words for screen
-/// readers only, such as a card's new place in the prompt (F17).
+/// readers only, such as a card's new place in the prompt.
 #[component]
 pub fn Toasts() -> Element {
     let mut ui = use_context::<Ui>();

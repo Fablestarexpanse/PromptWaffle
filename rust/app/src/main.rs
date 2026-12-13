@@ -320,8 +320,7 @@ fn Main(generation: u32) -> Element {
     // Electron changes the title but its icon never flips (feather has
     // already replaced the <i> it looks for); the Rust app flips both.
     let (toggle_title, toggle_icon) = match *ui.all_expanded.read() {
-        // "Open all" / "Close all": the dock's Expand is another thing
-        // (critique 8 F36).
+        // "Open all" / "Close all": the dock's Expand is another thing.
         true => ("Close all folders", "chevrons-up"),
         false => ("Open all folders", "chevrons-down"),
     };
@@ -376,7 +375,7 @@ fn Main(generation: u32) -> Element {
                             aria_pressed: "{wide()}",
                             onclick: move |_| wide.toggle(),
                             // A panel icon: a bare chevron read as "go" or
-                            // "collapse", not "widen" (critique 8 F40).
+                            // "collapse", not "widen".
                             Icon { name: "sidebar" }
                         }
                         button {

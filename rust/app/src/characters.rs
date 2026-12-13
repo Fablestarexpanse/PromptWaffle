@@ -868,7 +868,7 @@ pub fn CharacterBuilder() -> Element {
                                         id: "saveCharacterBtn",
                                         class: "character-builder-btn character-builder-btn-primary",
                                         title: if add_to_comic.is_some() { "Add this character to the comic page" } else if none_selected { "Save as a new character in the library" } else if unchanged { "No changes to save" } else { "Save changes to this character" },
-                                        // A saved character with no edits has nothing to save (F24).
+                                        // A saved character with no edits has nothing to save.
                                         disabled: refused.is_some() || (unchanged && add_to_comic.is_none()),
                                         aria_describedby: if refused.is_some() && !blank { "characterSaveHint" } else { "" },
                                         onclick: move |_| {

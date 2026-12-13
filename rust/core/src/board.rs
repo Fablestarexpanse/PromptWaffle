@@ -741,7 +741,7 @@ pub fn optimal_card_size(text: &str) -> (i64, i64) {
     let target = 40.0 * char_w + pad + 20.0;
     // Sized to the text: short snippets get small cards, long ones wrap at
     // about 40 characters (~344 px), so three new cards fit side by side on
-    // a 1366 px window's board (critique 8 F32; was 70, ~570 px). Electron
+    // a 1366 px window's board (was 70, ~570 px). Electron
     // used 70 characters as the minimum width.
     let width = max_w.min(min_w.max(target.min(longest * char_w + pad + 30.0)));
     let per_line = ((width - pad - 20.0) / char_w).floor();

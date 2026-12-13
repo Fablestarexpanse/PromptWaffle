@@ -457,7 +457,7 @@ fn BoardCard(props: BoardCardProps) -> Element {
             }
             div {
                 // No tags: the header is just the badge, with no divider
-                // under an empty row (critique 8 F33).
+                // under an empty row.
                 class: if props.tags.is_empty() { "card-header no-tags" } else { "card-header" },
                 title: "Drag to move card",
                 draggable: "true",
@@ -637,8 +637,7 @@ pub fn undo(mut ui: Ui) {
     restore(ui, id, cards);
 }
 
-/// Ctrl+Y (or Ctrl+Shift+Z): put back the change Ctrl+Z took away
-/// (critique 8 F31).
+/// Ctrl+Y (or Ctrl+Shift+Z): put back the change Ctrl+Z took away.
 pub fn redo(mut ui: Ui) {
     flush_nudges(ui);
     let Some((id, cards)) = ui.future.write().pop() else {
@@ -741,7 +740,7 @@ fn nudge(mut ui: Ui, id: &str, dx: f64, dy: f64) {
             save(ui);
         }
     });
-    // A move that changes the prompt order is read out (critique 7 F17).
+    // A move that changes the prompt order is read out.
     let after = prompt_place(ui, id);
     if after != before {
         if let Some((i, n)) = after {
@@ -1199,7 +1198,7 @@ fn ask_clear_board(mut ui: Ui) {
             cards.iter().filter(|c| c.locked).count(),
         )
     };
-    // Locked cards stay: that is what the lock is for (critique 8 F30).
+    // Locked cards stay: that is what the lock is for.
     if locked == n {
         ui.toast("warning", "Every card on this board is locked; nothing to clear.");
         return;
@@ -1483,7 +1482,7 @@ pub fn GestureLayer() -> Element {
                     // The card follows the pointer from where it started.
                     // No clamp at the right or bottom: the board scrolls, and
                     // a clamp to the visible width made a card that already
-                    // ran past the edge jump on grab (critique 8 F7).
+                    // ran past the edge jump on grab.
                     let floor = group_floor((g.start.0, g.start.1), &g.chain);
                     let (dx, dy) = ((p.x - g.mouse.0).max(floor.0), (p.y - g.mouse.1).max(floor.1));
                     let (x, y) = (g.start.0 + dx, g.start.1 + dy);
@@ -1751,7 +1750,7 @@ pub fn ColorPicker() -> Element {
         PRESETS.iter().map(|(h, n, s)| (*h, *n, s.to_string())).collect()
     };
     let unreadable = card && is_hex6(&p.color) && card_text_contrast(&p.color) < 4.5;
-    // What is typed must be a whole colour before Apply takes it (F34).
+    // What is typed must be a whole colour before Apply takes it.
     let typed = p.input.trim();
     let hex_ok = is_hex6(&if typed.starts_with('#') { typed.to_string() } else { format!("#{typed}") });
     let pointer = p
@@ -1798,7 +1797,7 @@ pub fn ColorPicker() -> Element {
                     div { class: "preset-colors-grid",
                         for (hex, name, swatch) in presets {
                             // The colour in use is marked, picked here or
-                            // not (F33).
+                            // not.
                             div {
                                 class: if p.color.eq_ignore_ascii_case(hex) { "preset-color selected" } else { "preset-color" },
                                 "data-color": hex,
@@ -1838,7 +1837,7 @@ pub fn ColorPicker() -> Element {
                     }
                     " "
                     // The wheel gives 50% lightness only; this reaches the
-                    // deeper and paler shades (critique 8 F35).
+                    // deeper and paler shades.
                     label { class: "color-lightness",
                         span { "Lightness" }
                         input {
@@ -1871,7 +1870,7 @@ pub fn ColorPicker() -> Element {
                             class: "color-hex-input",
                             id: "colorHexInput",
                             // Opening focus stays on the hex box, ahead of
-                            // the lightness slider (critique 8 F35).
+                            // the lightness slider.
                             autofocus: true,
                             placeholder: "#FF0000",
                             maxlength: "7",
@@ -2005,7 +2004,7 @@ pub fn CompiledPrompt() -> Element {
                         Icon { name: "droplet" }
                         span { "Card colors" }
                     }
-                    // Save as snippet and Export .md live in More (F37).
+                    // Save as snippet and Export .md live in More.
                     button { id: "dockMoreBtn", class: "dock-btn",
                         title: "Save the prompt as a snippet, or export it",
                         aria_haspopup: "menu",

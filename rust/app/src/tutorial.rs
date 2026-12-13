@@ -251,7 +251,7 @@ pub fn Tutorial(shown: bool) -> Element {
     rsx! {
         div { id: "tutorialOverlay", class: "tutorial-overlay", style: "display: flex;",
             role: "dialog", aria_modal: "true", aria_labelledby: "tutorialTitle",
-            // A stray click outside the card does not end the tour (critique 7 F15).
+            // A stray click outside the card does not end the tour.
             div { class: "tutorial-backdrop" }
             div { id: "tutorialSpot", class: "tutorial-spot", aria_hidden: "true" }
             div { class: "tutorial-container",
@@ -316,7 +316,7 @@ fn next(ui: Ui, mut step: Signal<Option<usize>>) {
     }
 }
 
-/// Skip or Escape: close without a "completed" toast (critique 7 F15).
+/// Skip or Escape: close without a "completed" toast.
 fn skip(mut step: Signal<Option<usize>>) {
     step.set(None);
 }
@@ -423,7 +423,7 @@ pub fn start(mut ui: Ui) {
 /// What each tour step points at, in order.
 const TARGETS: [&str; 13] = [
     // Step 2 is the first card, not the board: the step card sits beside
-    // it, so it never hides the number badge it explains (critique 8 F21).
+    // it, so it never hides the number badge it explains.
     "#foldersContainer",
     "#promptBoard .board-card",
     "#promptBoard .board-card .card-actions",

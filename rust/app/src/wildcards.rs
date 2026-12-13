@@ -172,7 +172,7 @@ fn roll(mut ui: Ui, ci: usize, wi: usize) {
         select(&mut s, k.clone(), item);
     }
     // No toast: the pick shows on the row and in the prompt, and a toast
-    // here covered the next rows (critique 8 F4).
+    // here covered the next rows.
     pulse(ui, format!("dice:{k}"));
 }
 
@@ -194,11 +194,11 @@ fn shuffle(mut ui: Ui, ci: usize) {
         }
         s.shuffled.insert(c.id.clone());
     }
-    // The rows show their new picks; no toast (F4).
+    // The rows show their new picks; no toast.
     pulse(ui, format!("category:{}", c.id));
 }
 
-/// The lock button shows its state (icon, aria-pressed); no toast (F4).
+/// The lock button shows its state (icon, aria-pressed); no toast.
 fn toggle_lock(mut ui: Ui, k: String) {
     let mut s = ui.studio.write();
     if !s.locks.remove(&k) {
@@ -623,7 +623,7 @@ fn CategoryView(ci: usize, category: Category, same_name: bool) -> Element {
     };
     let id = c.id.clone();
     // Two categories with one name are told apart by folder in what the
-    // randomize button says too (critique 7 F6).
+    // randomize button says too.
     let label = if same_name { format!("{} ({})", c.name, c.id) } else { c.name.clone() };
     rsx! {
         div {
@@ -639,7 +639,7 @@ fn CategoryView(ci: usize, category: Category, same_name: bool) -> Element {
                     }
                 },
                 // Two categories with one name are titled by their folder
-                // too (critique 8 F24).
+                // too.
                 div { class: "header-content", title: "{c.description()}",
                     "{label}"
                 }
@@ -684,7 +684,7 @@ fn WildcardView(ci: usize, wi: usize, category: Category, wildcard: wc::Wildcard
         None
     };
     let n = wildcard.items.len();
-    // What this wildcard put in the prompt, shown on its row (F7).
+    // What this wildcard put in the prompt, shown on its row.
     let current = s.selections.iter().find(|(x, _)| *x == k).map(|(_, v)| v.clone());
     let (k_lock, k_section) = (k.clone(), k.clone());
     let picked = current.is_some();
@@ -699,7 +699,7 @@ fn WildcardView(ci: usize, wi: usize, category: Category, wildcard: wc::Wildcard
             }
             div { class: "wildcard-controls-row",
                 // Named, with its state, and only once there is a pick to
-                // keep (critique 8 F25, F26).
+                // keep.
                 button {
                     class: if locked { "wildcard-lock-btn locked" } else { "wildcard-lock-btn" },
                     title: if !picked { "Roll first, then lock the pick to keep it" } else if locked { "Unlock: rolls may change it" } else { "Lock: keep this pick when rolling" },
