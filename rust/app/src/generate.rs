@@ -442,7 +442,8 @@ pub(crate) fn use_bundled_art(mut ui: Ui, index: usize) {
     let name = ART_WORKFLOWS[index].0;
     let address = ui.gen.peek().settings.address.clone();
     say(ui, "Checking ComfyUI for the models…", false);
-    spawn(async move {
+    // As use_ideogram_lettering: tied to the app state, not the view.
+    dioxus::core::Runtime::current().spawn(ui.gen.origin_scope(), async move {
         let (workflow, missing, reached) = bundled_art(address, index).await;
         adopt(ui, workflow, Some(name.to_string()));
         ui.gen.write().settings.target = Some(("5".into(), "value".into()));
@@ -513,7 +514,9 @@ async fn ideogram_edit(address: String) -> (Map<String, Value>, Vec<String>, boo
 pub(crate) fn use_ideogram_lettering(ui: Ui) {
     let address = ui.gen.peek().settings.address.clone();
     say(ui, "Checking ComfyUI for the models…", false);
-    spawn(async move {
+    // Tied to the app state, not the view that asked, so the status line
+    // is not left on "Checking…" when that view closes meanwhile.
+    dioxus::core::Runtime::current().spawn(ui.gen.origin_scope(), async move {
         let (nodes, missing, reached) = ideogram_edit(address).await;
         let workflow = LetteringWorkflow {
             nodes,
@@ -862,11 +865,31 @@ pub(crate) fn swap_comic_characters(
     }
     // The swap runs on the bundled Ideogram 4.6 edit graph: its models are
     // looked for in ComfyUI first, and a missing one is named before the run.
+    // The run counts as being sent from now, so a second press is not
+    // taken and Cancel stops it.
     let (page, render) = (page.id().to_string(), render.id.clone());
     let address = ui.gen.peek().settings.address.clone();
+    let send = {
+        let mut g = ui.gen.write();
+        g.submitting = true;
+        g.sending = true;
+        g.sends += 1;
+        g.sends
+    };
     say(ui, "Checking ComfyUI for the Ideogram 4.6 edit models…", false);
-    spawn(async move {
+    // Tied to the app state, not the Comic view, so it ends even if the
+    // view closes meanwhile.
+    dioxus::core::Runtime::current().spawn(ui.gen.origin_scope(), async move {
         let (recipe, missing, _) = ideogram_edit(address).await;
+        // Cancelled meanwhile: Cancel has said so already.
+        if ui.gen.peek().sends != send {
+            return;
+        }
+        {
+            let mut g = ui.gen.write();
+            g.submitting = false;
+            g.sending = false;
+        }
         if !missing.is_empty() {
             return say(ui, format!("Character swap uses Ideogram 4.6 edit, and ComfyUI does not have: {}. Add them to ComfyUI's models folder, then try again.", missing.join(", ")), true);
         }
