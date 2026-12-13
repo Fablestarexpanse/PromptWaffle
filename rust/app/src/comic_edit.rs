@@ -663,6 +663,7 @@ pub fn run_regions(ui: Ui, mut edit: EditState) {
         edit.prompt.set(typed);
         edit.cancel.set(false);
         edit.busy.set(false);
+        live_waiting(ui, edit);
         let failed = edit.status.peek().as_ref().is_some_and(|(_, f)| *f);
         match stopped {
             Some(message) => edit.status.set(Some(message)),
@@ -925,15 +926,22 @@ pub fn run_detail(ui: Ui, edit: EditState) {
     start_fix(ui, edit, Kind::Detail)
 }
 
-fn start_fix(ui: Ui, mut edit: EditState, kind: Kind) {
+fn start_fix(ui: Ui, edit: EditState, kind: Kind) {
     if *edit.busy.peek() || edit.target.peek().is_none() {
         return;
     }
     spawn(async move {
         fix_now(ui, edit, kind, false).await;
-        let waiting = edit.live_next.take();
-        if let Some(place) = waiting { run_live(ui, edit, place) }
+        live_waiting(ui, edit);
     });
+}
+
+/// Run the Live stroke that waited for the panel to be free, if one did.
+/// Every run that holds the panel busy ends with this, so a stroke never
+/// waits for some later, unrelated run.
+fn live_waiting(ui: Ui, mut edit: EditState) {
+    let waiting = edit.live_next.take();
+    if let Some(place) = waiting { run_live(ui, edit, place) }
 }
 
 /// One run's settings, read from the Fix panel as it starts.
@@ -1417,6 +1425,8 @@ fn add_guide(workflow: &mut Value, guide: Guide, strength: f64, (file, depth_mod
 /// Stop the running Fix: ComfyUI is told to stop what it is doing.
 fn cancel_fix(ui: Ui, mut edit: EditState) {
     edit.cancel.set(true);
+    // A stroke waiting for Live is cancelled with the run.
+    edit.live_next.set(None);
     edit.status.set(Some(("Cancelling…".into(), false)));
     let address = ui.gen.peek().settings.address.clone();
     spawn(async move {
@@ -2383,6 +2393,9 @@ fn make_take(ui: Ui, mut edit: EditState) {
             ).map_err(|e| format!("Could not save the new take: {e}"))
         }.await;
         edit.busy.set(false);
+        // A Live stroke made while the take was saved is dropped: the new
+        // take opens now, and a failure's message should stay readable.
+        edit.live_next.set(None);
         match saved {
             Ok(render) => {
                 edit.status.set(Some(("Saved as a new take, now open. Its layers stay with the take they were made on.".into(), false)));
