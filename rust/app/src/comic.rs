@@ -1660,8 +1660,9 @@ fn ComicOutputTab(
                         let prompt = prompt.clone();
                         move |_| {
                             if let Ok(text) = &prompt {
-                                crate::board::write_clipboard(text);
-                                ui.toast("success", "Page prompt copied to clipboard");
+                                if crate::board::write_clipboard(text) {
+                                    ui.toast("success", "Page prompt copied to clipboard");
+                                }
                             }
                         }
                     },
@@ -3184,8 +3185,9 @@ pub(crate) fn ComicTextActions(label: String, text: String, clear: EventHandler<
                 class: "control-btn", r#type: "button", disabled: empty,
                 title: "Copy {label}", aria_label: "Copy {label}",
                 onclick: move |_| {
-                    crate::board::write_clipboard(&text);
-                    ui.toast("success", "Copied to clipboard");
+                    if crate::board::write_clipboard(&text) {
+                        ui.toast("success", "Copied to clipboard");
+                    }
                 },
                 Icon { name: "copy" } "Copy"
             }
@@ -3334,8 +3336,9 @@ fn ComicPromptDetails(title: &'static str, text: String) -> Element {
                 onclick: {
                     let text = text.clone();
                     move |_| {
-                        crate::board::write_clipboard(&text);
-                        ui.toast("success", "Prompt copied");
+                        if crate::board::write_clipboard(&text) {
+                            ui.toast("success", "Prompt copied");
+                        }
                     }
                 },
                 Icon { name: "copy" }

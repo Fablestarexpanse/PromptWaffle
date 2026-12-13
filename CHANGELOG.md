@@ -75,7 +75,8 @@ All notable changes to PromptWaffle will be documented in this file.
   - Watching a folder no longer makes the window stutter.
   - The PromptWaffle Prompt node still loads on an older ComfyUI where the Krea 2 guide nodes cannot.
   - Wiki: the ComfyUI page is up to date with a "What your workflow needs" table, and there is a new Assistant page.
-  - Edit's "Add my ComfyUI workflow" refuses a workflow with paid partner nodes too, and the Assistant's and Generate's Copy buttons no longer say "copied" when copying failed.
+  - Comic: Cancel run shows while a page is still being sent to ComfyUI, not only once ComfyUI has started it. ComicWorkspace, one 2,400-line function, is split into ten parts (nothing changes on screen).
+  - Edit's "Add my ComfyUI workflow" refuses a workflow with paid partner nodes too, and the Assistant's and Generate's Copy buttons (and the Comic view's) no longer say "copied" when copying failed.
 - Edit's Model list takes **your own ComfyUI workflows**: run one in ComfyUI and pick **Add my ComfyUI workflow (last run)…**. Edit finds the picture, mask (Load Image Mask, or the picture's transparency), prompt, seed and denoise itself, so any edit or inpaint setup works, custom nodes included. Rename or take one out beside the list.
 - Edit's Model list has **FIBO 2 Edit (fast)** beside Ideogram 4.6 under Instruction edit, when ComfyUI has it: the same kind of written change and Remove, in about 5-10 seconds an answer instead of about 40. Remove uses the instruction model picked last.
 - Edit's **Model** list shows every redraw model ComfyUI has, by family (Krea 2, MOSS, Qwen Image 2.1, Flux 3 Klein, Anima, H3 Image, FIBO 2), not only Krea 2; Fix, Detail, Live and Extend use the one picked, each with its family's encoder, VAE and settings. The choice is kept.
