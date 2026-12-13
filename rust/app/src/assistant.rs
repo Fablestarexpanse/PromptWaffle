@@ -161,11 +161,13 @@ fn key_for(address: &str) -> Option<String> {
 
 /// One round of the Assistant's status light (see
 /// `generate::use_status_lights`). Off, no server is asked; a server on
-/// another machine is asked only while the panel is open.
+/// another machine is asked only while the panel is open (in the Prompt or
+/// the Comic view); while it is closed its light is grey, not a stale answer.
 pub async fn check_online(mut ui: Ui) {
+    let comic = *ui.comic_view.peek();
     let (enabled, open, address) = {
         let a = ui.assistant.peek();
-        (a.settings.enabled, a.open, a.settings.address.clone())
+        (a.settings.enabled, a.panel_open(comic), a.settings.address.clone())
     };
     let here = assistant::key_allowed(&address) && !assistant::url(&address, "").starts_with("https://");
     let online = if !enabled {
@@ -188,7 +190,7 @@ pub async fn check_online(mut ui: Ui) {
         .unwrap_or(false);
         Some(answered)
     } else {
-        return;
+        None
     };
     if ui.assistant.peek().settings.address == address && ui.assistant.peek().online != online {
         ui.assistant.write().online = online;
