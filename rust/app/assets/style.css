@@ -11353,7 +11353,8 @@ button.comic-page-entry:hover,
 .comic-import-target { display: grid; gap: 6px; margin: 8px 0 12px; }
 .comic-import-target > label { font-size: 0.82rem; font-weight: 600; }
 .comic-import-place { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); align-items: center; gap: 8px; font-size: 0.82rem; }
-.comic-import-place > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.comic-import-place > span { overflow: hidden; text-overflow: ellipsis; }
+.comic-import-becomes { display: block; }
 .comic-import-pages { gap: 8px; align-items: center; }
 .comic-import-pages > .comic-select { flex: 1; min-width: 0; }
 
@@ -11441,3 +11442,4 @@ button.comic-page-entry:hover,
 .comic-stage-making-card { display: grid; justify-items: center; gap: 10px; max-width: 320px; padding: 18px 22px; border-radius: 10px; background: #15171ce8; box-shadow: 0 6px 24px #0008; text-align: center; color: var(--text-secondary); }
 .comic-stage-making-card p { margin: 0; }
 .comic-stage-making-card .comic-edit-spinner { width: 34px; height: 34px; }
+.comic-import-becomes { color: var(--accent, #a78bfa); font-size: .8em; white-space: nowrap; }

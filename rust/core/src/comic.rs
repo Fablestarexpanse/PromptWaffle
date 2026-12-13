@@ -1453,7 +1453,9 @@ pub fn placed_order(data: &Path, name: &str, to: usize) -> std::io::Result<Optio
 /// "Page N…" with N set to `n`, the rest of the name kept ("Page 3 — The
 /// kitchen" at place 1 is "Page 1 — The kitchen"). `None` for a name that
 /// does not start with "Page" and a number.
-fn renumbered(name: &str, n: usize) -> Option<String> {
+/// "Page 3 — Kitchen" numbered `n`: "Page n — Kitchen". None for a name
+/// that is not "Page N…".
+pub fn renumbered(name: &str, n: usize) -> Option<String> {
     let word = name.get(..5).filter(|w| w.eq_ignore_ascii_case("page "))?;
     let after = &name[5..];
     let digits = after.len() - after.trim_start_matches(|c: char| c.is_ascii_digit()).len();
