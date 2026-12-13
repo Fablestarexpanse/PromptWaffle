@@ -149,7 +149,6 @@ fn Thumb(image: Map<String, Value>) -> Element {
         div {
             class: "reference-image-thumb",
             title: "{name}",
-            style: "width: 120px; height: 120px; min-width: 120px; min-height: 120px; max-width: 120px; max-height: 120px; overflow: hidden; border-radius: 8px;",
             if let Some(src) = src {
                 img {
                     style: "width: 100%; height: 100%; object-fit: cover; display: block;",

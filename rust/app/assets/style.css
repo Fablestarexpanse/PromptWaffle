@@ -11225,3 +11225,64 @@ button.comic-page-entry:hover,
 .comic-field-head { flex-wrap: wrap; gap: 4px 8px; }
 .comic-field-head > label { white-space: nowrap; }
 .comic-field-head > :last-child { margin-left: auto; display: flex; gap: 4px; flex-wrap: nowrap; }
+
+/* Reference pictures sit in the toolbar row as small thumbnails, so a
+   board that has some keeps the toolbar one row high (they were 120 px
+   squares under a label and doubled the toolbar's height). Hover shows
+   Expand and Remove side by side. */
+.reference-image-thumb {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  overflow: hidden;
+  border-radius: 8px;
+}
+.reference-image-thumb img { display: block; }
+.board-header .reference-images-section {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 0;
+  align-self: center;
+}
+.board-header .reference-images-section > .section-label { display: none; }
+.board-header .reference-images-container {
+  min-height: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+.board-header .reference-images-container::before { content: none; display: none; }
+.board-header .reference-images-grid { flex-wrap: nowrap; gap: 4px; overflow: hidden; }
+.reference-image-thumb .controls-overlay {
+  inset: auto 2px 2px auto;
+  flex-direction: row;
+  gap: 2px;
+  opacity: 0;
+}
+.reference-image-thumb:hover .controls-overlay,
+.reference-image-thumb:focus-within .controls-overlay { opacity: 1; }
+.reference-image-thumb .controls-overlay button { width: 20px; height: 20px; padding: 3px; }
+.reference-image-thumb .controls-overlay button svg { width: 11px; height: 11px; }
+/* With reference pictures in the row, a narrow toolbar shows them smaller
+   and closes up the gaps, so the View button stays on the first row. */
+@container toolbar (max-width: 1200px) {
+  .board-header .reference-image-thumb { width: 36px; height: 36px; }
+  .board-header .header-container { column-gap: 6px; }
+  .board-header .board-section { padding-right: 2px; }
+}
+/* The toolbar never wraps: when the row is short of room the reference
+   pictures give way first (they are cut off at the right, the rest of
+   them stays reachable from each card), then the board name. */
+.board-header .header-container { flex-wrap: nowrap; }
+.board-header .reference-images-section { flex: 0 1 auto; min-width: 44px; overflow: hidden; }
+@container toolbar (max-width: 1200px) { .board-header .reference-images-section { min-width: 36px; } }
+.board-header .board-select { min-width: 96px; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; }
+/* A disabled button looks it, wherever it is (Export book with a page
+   still to draw looked ready to press). */
+.control-btn:disabled,
+.control-btn:disabled:hover {
+  opacity: 0.45;
+  cursor: default;
+  filter: none;
+  transform: none;
+}

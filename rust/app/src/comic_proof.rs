@@ -250,7 +250,10 @@ pub fn FinalProof(
                     p { class: "comic-proof-warning", role: "status",
                         "{names(&unapproved)} not approved. The export includes them all the same." }
                 }
-                button { id: "comicExportBook", class: "control-btn primary", disabled: exporting() || list.is_empty(),
+                // A page without a picture cannot go in the book: the button
+                // waits, rather than asking where to save and then refusing.
+                button { id: "comicExportBook", class: "control-btn primary",
+                    disabled: exporting() || list.is_empty() || !empty.is_empty(),
                     onclick: move |_| {
                         let (format, data, title) = (format(), scope.peek().clone(), book_title.clone());
                         exporting.set(true);
