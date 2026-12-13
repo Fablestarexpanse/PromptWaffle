@@ -1452,7 +1452,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
         let comic_run = g.comic_page.as_deref().is_some_and(|id| id == page.read().id());
         let lettering = g.lettering.as_ref().map(|edit| edit.name.clone().unwrap_or_else(|| "Unnamed edit workflow".into()));
         (g.busy() || g.batch.is_some(), g.workflow_label(), lettering, g.settings.seed, g.settings.seed_mode,
-            comic_run, comic_run && g.running.is_some(), g.status.clone(), g.failed)
+            comic_run, comic_run && g.cancellable(), g.status.clone(), g.failed)
     };
     let generating = generating || applying();
     let batch = ui.gen.read().batch;
