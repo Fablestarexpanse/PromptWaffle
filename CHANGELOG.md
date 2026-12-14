@@ -4,6 +4,10 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ## [Unreleased]
 
+- Comic scripts: a bracketed note after a name (`Kenna [laughter]:`) no longer stops the import; the note is passed over. The Assistant's scripts were refused for it.
+- Comic Edit: Stamp (Alt+click where to copy from, then paint), Clean up brush (brush over specks; the instruction model redraws the spot), Size and Softness sliders, [ and ] resize the brush.
+- Comic Lettering: a Lettering style for the whole comic (starting points: Classic comic, Manga, Webcomic, Noir, Children's book, Retro 1960s), put into every page's lettering prompt; Approve page works in Lettering.
+- Comic: Import script button at the top of the Pages list, in every tab.
 - Runs show the sampler's steps (“step 12 of 30 (40%)”) instead of seconds, read from ComfyUI's websocket; the Edit tab's answer being made shows them too (12/30).
 - Comic Edit: green **Use this one** makes the page as you see it the preferred take (saving the layers as a new take first), so Lettering opens on the edited picture instead of the original.
 - A character moved into a folder inside `characters` is still found: Character Builder, Cast, Give to a character and the Edit tab read the folders under it (not `images`).

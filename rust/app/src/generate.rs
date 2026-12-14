@@ -798,10 +798,23 @@ fn align_edit_image(input: &str) -> Value {
 /// drawn by the app: redraw it as comic lettering, same words, same places.
 /// `placed` is the prompt the app's own lettering take was made from; its
 /// rows tell the model the exact words.
-pub(crate) fn polish_prompt(placed: &str) -> String {
+pub(crate) fn polish_prompt(placed: &str, style: &str) -> String {
     let rows = placed.split_once("\n\n").map_or(placed, |(_, rows)| rows).trim();
-    format!("This comic page has placeholder lettering: plain white speech balloons, thought bubbles and caption boxes with plain typed text, and plain sound-effect words. Redraw every one of them as professional hand-lettered comic book lettering that matches the artwork: bold upper-case comic lettering inside inked balloons, each tail pointing at its speaker, captions in neat boxes, sound effects as drawn display lettering. Keep each one in the place and panel it is in now, sized to fit that panel without covering faces. Keep every word exactly as written, with the same spelling and punctuation, and add no other text. Change nothing else in the image.\n\nThe lettering on the page, for the exact words:\n{rows}")
+    let style = match style.trim().trim_end_matches('.') { "" => LETTERING_STYLES[0].1, own => own };
+    format!("This comic page has placeholder lettering: plain white speech balloons, thought bubbles and caption boxes with plain typed text, and plain sound-effect words. Redraw every one of them as professional comic book lettering that matches the artwork. Lettering style, the same on every page of this comic: {style}. Each balloon tail points at its speaker, captions sit in neat boxes, sound effects are drawn display lettering. Keep each one in the place and panel it is in now, sized to fit that panel without covering faces. Keep every word exactly as written, with the same spelling and punctuation, and add no other text. Change nothing else in the image.\n\nThe lettering on the page, for the exact words:\n{rows}")
 }
+
+/// Starting points for a comic's lettering style. Lettering models cannot
+/// take a font by name: they read the weight, shape and mood of the letters
+/// and genre cues, so each is written that way. The first is the default.
+pub(crate) const LETTERING_STYLES: [(&str, &str); 6] = [
+    ("Classic comic", "bold upper-case hand-lettered comic book lettering in black ink, even strokes, inside clean white oval balloons with thin black outlines"),
+    ("Manga", "clean upper- and lower-case sans-serif lettering, light and even, inside smooth white round balloons with thin outlines, spiky balloons for shouts"),
+    ("Webcomic", "friendly rounded upper-case hand lettering, slightly loose, inside soft white balloons with medium outlines"),
+    ("Noir", "condensed upper-case hand lettering with rough dry-brush ink, in square-cornered caption boxes on pale yellow and tight white balloons"),
+    ("Children's book", "big bouncy rounded lettering in upper and lower case, playful and easy to read, inside puffy white balloons with thick soft outlines"),
+    ("Retro 1960s", "1960s silver-age comic lettering: bold upper-case, slightly uneven hand-inked letters, balloons with heavy black outlines, yellow caption boxes"),
+];
 
 pub(crate) fn adopt_lettering(ui: Ui, nodes: Map<String, Value>, name: Option<String>) {
     if comfy::image_targets(&nodes).is_empty() {

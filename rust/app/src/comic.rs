@@ -971,6 +971,7 @@ fn ComicPageRail(
     shown_pages: usize,
     approved_pages: usize,
     batch: Option<(usize, usize)>,
+    mut importing: Signal<bool>,
 ) -> Element {
     let PageStore { ui, names, .. } = store;
     let new_page = move || store.new_page();
@@ -989,6 +990,13 @@ fn ComicPageRail(
                     aria_label: "New page",
                     onclick: move |_| new_page(),
                     Icon { name: "plus" }
+                }
+                button {
+                    id: "comicImportScriptBtn", class: "control-btn comic-icon-btn",
+                    title: "Import a script or prompt: paste it in, then choose which pages it goes on (this comic or a new one)",
+                    aria_label: "Import script",
+                    onclick: move |_| importing.set(true),
+                    Icon { name: "file-plus" }
                 }
                 button {
                     id: "comicDuplicatePageBtn", class: "control-btn comic-icon-btn",
@@ -1929,7 +1937,7 @@ fn ComicOutputTab(
     let PageStore { mut ui, mut page, shared, .. } = store;
     // In Lettering: the prompt Letter with model sends, to read or rewrite.
     if let Some((_, _, lettering, _)) = &edit {
-        let made = crate::generate::polish_prompt(lettering);
+        let made = crate::generate::polish_prompt(lettering, &shared.read().lettering_style);
         let own = page.read().lettering_prompt.clone();
         let written = !own.trim().is_empty();
         let text = if written { own } else { made.clone() };
@@ -1947,7 +1955,7 @@ fn ComicOutputTab(
                         Icon { name: "copy" } " " span { "Copy" }
                     }
                 }
-                p { class: "comic-hint", "What Letter with model sends. Change it here; it is kept with this page." }
+                p { class: "comic-hint", if written { "What Letter with model sends. These are your own words for this page, so the lettering style above is not in them: Use the made prompt puts it back." } else { "What Letter with model sends, with the lettering style above. Change it here; it is kept with this page." } }
                 textarea {
                     id: "comicLetteringPrompt", class: "comic-text comic-lettering-prompt-text", spellcheck: true,
                     value: "{text}",
@@ -2042,9 +2050,45 @@ fn ComicOutputTab(
 
 /// What Letter with model sends: the page's own lettering prompt when the
 /// user wrote one, else the one made from `placed` (the lettering as drawn).
-fn lettering_prompt_for(page: &Page, placed: &str) -> String {
+fn lettering_prompt_for(page: &Page, placed: &str, style: &str) -> String {
     let own = page.lettering_prompt.trim();
-    if own.is_empty() { crate::generate::polish_prompt(placed) } else { own.to_string() }
+    if own.is_empty() { crate::generate::polish_prompt(placed, style) } else { own.to_string() }
+}
+
+/// The comic's lettering style, picked from the starting points or written,
+/// kept for every page of the comic.
+#[component]
+fn LetteringStyle(store: PageStore) -> Element {
+    let mut shared = store.shared;
+    let style = shared.read().lettering_style.clone();
+    let picked = crate::generate::LETTERING_STYLES.iter().position(|(_, words)| *words == style)
+        .or_else(|| style.trim().is_empty().then_some(0));
+    let shown = if style.trim().is_empty() { crate::generate::LETTERING_STYLES[0].1.to_string() } else { style.clone() };
+    let mut set = move |value: String| {
+        let value = if value.trim() == crate::generate::LETTERING_STYLES[0].1 { String::new() } else { value };
+        shared.write().lettering_style = value;
+        store.save_shared();
+    };
+    rsx! {
+        div { class: "comic-lettering-style",
+            label { r#for: "comicLetteringStylePick", "Lettering style" }
+            span { class: "comic-note quiet", "Every page of this comic" }
+            select { id: "comicLetteringStylePick", class: "comic-select",
+                title: "A starting point for how the letters look; change the words under it to make it your own",
+                onchange: move |e: FormEvent| if let Ok(i) = e.value().parse::<usize>() { set(crate::generate::LETTERING_STYLES[i].1.to_string()) },
+                for (i, (name, _)) in crate::generate::LETTERING_STYLES.iter().enumerate() {
+                    option { value: "{i}", selected: picked == Some(i), "{name}" }
+                }
+                if picked.is_none() { option { value: "", selected: true, "Your own" } }
+            }
+            textarea { id: "comicLetteringStyle", class: "comic-text", rows: 3, spellcheck: true,
+                aria_label: "Lettering style for every page",
+                title: "Describe the letters by weight, shape and mood (bold, condensed, rounded, rough ink, upper-case), the balloons, and an era or genre if you like. A font's name does not work.",
+                value: "{shown}",
+                onchange: move |e: FormEvent| set(e.value()),
+            }
+        }
+    }
 }
 
 /// The steps under the inspector: art (generate, cancel, output and
@@ -2111,7 +2155,9 @@ fn ComicGenerateFooter(
                     .map(|render| (render.id.clone(), render.text_removal_pass()));
                 let edit_workflows: Vec<_> = pw_core::comfy::load_edit_workflows(&ui.data.peek()).into_iter().filter(|w| w.mask().is_none()).collect();
                 let remove_model = lettering_workflow.clone().unwrap_or_else(|| "Ideogram 4.6 edit".into());
-                let approve = chosen.filter(|_| show_render && !lettering_preview()).map(|render| render.id.clone());
+                // Lettering approves too: the render being lettered (or the lettered
+                // one, when that is open) is the page's art.
+                let approve = chosen.filter(|_| show_render).map(|render| render.id.clone());
                 let approved = approve.as_deref().is_some_and(|id| page.read().approved_render() == Some(id));
                 let busy = generating || applying();
                 let no_render = "Open a render of this page first";
@@ -2508,7 +2554,7 @@ fn ComicGenerateFooter(
                                     if let Some((id, prompt)) = placed.clone() {
                                         compare.set(Some(id.clone()));
                                         letter_wait.set(Some(id.clone()));
-                                        return crate::generate::letter_comic(ui, data, page_id, id, lettering_prompt_for(&page.peek(), &prompt));
+                                        return crate::generate::letter_comic(ui, data, page_id, id, lettering_prompt_for(&page.peek(), &prompt, &shared.peek().lettering_style));
                                     }
                                     // Otherwise draw it as placed first, then send that.
                                     let Some((id, seed, prompt, plan)) = apply.clone() else { return };
@@ -2522,7 +2568,7 @@ fn ComicGenerateFooter(
                                             Ok(id) => {
                                                 compare.set(Some(id.clone()));
                                                 letter_wait.set(Some(id.clone()));
-                                                crate::generate::letter_comic(ui, data, page_id, id, lettering_prompt_for(&page.peek(), &prompt));
+                                                crate::generate::letter_comic(ui, data, page_id, id, lettering_prompt_for(&page.peek(), &prompt, &shared.peek().lettering_style));
                                             }
                                             Err(error) => ui.toast("error", error),
                                         }
@@ -3408,7 +3454,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                 }
                 ComicPageRail {
                     store, page_rail, unreadable, current: current.clone(), unsaved_page, page_at,
-                    total_pages, shown_pages, approved_pages, batch,
+                    total_pages, shown_pages, approved_pages, batch, importing,
                 }
             }
             section { class: if style_lab() { "comic-workspace in-style-lab" } else { "comic-workspace" }, aria_label: "Comic canvas",
@@ -3479,6 +3525,9 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                     ComicPanelTab {
                         store, lettering_stage: lettering_stage.clone(), order: order.clone(), sel, places: places.clone(),
                         active_panel: active_panel.clone(), proof_editable: proof.is_some_and(|p| p.editable), custom_styles,
+                    }
+                    if lettering_preview() {
+                        section { class: "comic-card comic-lettering-prompt", LetteringStyle { store } }
                     }
                     details { class: "comic-card comic-prompt-sent",
                         summary { if lettering_preview() { "Lettering prompt sent" } else { "Prompt sent" } }

@@ -249,9 +249,12 @@ function startComicEdit(layer, plan) {
       drawComp(); changed(state.target.id, state.target.mask); report();
       return true;
     };
+    // Softness: how far the brush's edge fades, as a share of its radius.
+    const soften = (g, size) => { const soft = num("editSoft", 0); if (soft > 0) g.filter = `blur(${size * soft / 400}px)`; };
     const paintStroke = (paint, path, size) => {
       const c = document.createElement("canvas"); c.width = w; c.height = h;
       const g = c.getContext("2d");
+      soften(g, size);
       g.lineWidth = size; g.lineCap = g.lineJoin = "round";
       g.strokeStyle = state.target.mask || !paint ? "#fff" : (opt("editColour")?.value || "#000");
       g.beginPath(); path.forEach(([px, py], i) => i ? g.lineTo(px, py) : g.moveTo(px, py));
@@ -270,6 +273,28 @@ function startComicEdit(layer, plan) {
         x0 = Math.max(0, x0 - room); y0 = Math.max(0, y0 - room); x1 = Math.min(w, x1 + room); y1 = Math.min(h, y1 + room);
         send({ kind: "live", place: [x0 / w, y0 / h, (x1 - x0) / w, (y1 - y0) / h] });
       }
+    };
+    // Stamp: a stroke copies the picture from the spot Alt+click chose,
+    // kept at the same distance for every stroke after (so a line of grass
+    // goes on being grass), onto the chosen layer.
+    const stampSource = () => {
+      if (opt("editSample")?.value === "layer") return layerCanvas();
+      const c = document.createElement("canvas"); c.width = w; c.height = h;
+      const g = c.getContext("2d"); g.drawImage(image, 0, 0, w, h); g.drawImage(clean, 0, 0);
+      return c;
+    };
+    const stampStroke = (path, size, source, [dx, dy]) => {
+      const c = document.createElement("canvas"); c.width = w; c.height = h;
+      const g = c.getContext("2d");
+      soften(g, size);
+      g.lineWidth = size; g.lineCap = g.lineJoin = "round"; g.strokeStyle = "#fff";
+      g.beginPath(); path.forEach(([px, py], i) => i ? g.lineTo(px, py) : g.moveTo(px, py));
+      if (path.length === 1) g.lineTo(path[0][0] + .1, path[0][1]);
+      g.stroke(); g.filter = "none";
+      g.globalCompositeOperation = "source-in"; g.drawImage(source, -dx, -dy);
+      if (hasSel()) { g.globalCompositeOperation = "destination-in"; g.drawImage(selCanvas(), 0, 0); }
+      putOnTarget(c, true);
+      redraw();
     };
     const fillMask = hide => {
       if (!state.target?.mask) return send({ kind: "say", text: "Choose a layer's mask first: its Mask button." });
@@ -548,15 +573,29 @@ function startComicEdit(layer, plan) {
       // looked for in that panel when you press Enter.
       if (tool === "words") return askWords(x, y, mode);
       if (tool === "object") return find(tool, x, y, mode, "");
-      const painting = tool === "paint" || tool === "rub";
+      if (tool === "stamp" && e.altKey) {
+        state.stampFrom = [x, y]; state.stampOffset = null;
+        redraw(); ctx.save(); ctx.lineWidth = Math.max(2, w / 400); ctx.strokeStyle = "#fff";
+        const r = num("editBrush", 40) / 2;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.moveTo(x - r, y); ctx.lineTo(x + r, y); ctx.moveTo(x, y - r); ctx.lineTo(x, y + r);
+        ctx.stroke(); ctx.restore();
+        return send({ kind: "say", text: "Stamp copies from here. Now paint where it should go.", ok: true });
+      }
+      const painting = tool === "paint" || tool === "rub" || tool === "stamp";
       if (painting && !targetCanvas()) {
         return send({ kind: "say", text: "Choose a layer to paint on, or press Paint layer at the top of Layers." });
       }
       if (painting && isLocked()) return send({ kind: "say", text: "This layer is locked. Unlock it to paint on it." });
+      if (tool === "stamp" && state.target.mask) return send({ kind: "say", text: "Stamp copies the picture onto a layer: choose the layer, not its mask." });
+      if (tool === "stamp" && !state.stampFrom) return send({ kind: "say", text: "Alt+click the spot to copy from first, then paint where it should go." });
+      if (tool === "stamp" && opt("editSample")?.value === "layer" && !layerCanvas()) return send({ kind: "say", text: "Choose a layer to copy from." });
       if (tool === "transform") return transformDown(e, x, y);
       view.setPointerCapture(e.pointerId);
       const start = [x, y], path = [[x, y]];
       const size = num("editBrush", 40);
+      // The first stroke after Alt+click fixes how far the copy is taken from.
+      if (tool === "stamp") state.stampOffset ??= [state.stampFrom[0] - x, state.stampFrom[1] - y];
+      const source = tool === "stamp" ? stampSource() : null, offset = state.stampOffset;
       const brushMask = () => shapeMask(g => {
         g.lineWidth = size; g.lineCap = "round"; g.lineJoin = "round"; g.beginPath();
         path.forEach(([px, py], i) => i ? g.lineTo(px, py) : g.moveTo(px, py));
@@ -580,15 +619,24 @@ function startComicEdit(layer, plan) {
       };
       const move = ev => {
         last = toPage(ev); dragged = true;
-        if (tool === "lasso" || tool === "brush" || tool === "erase" || painting) path.push(last);
-        if (tool === "brush" || tool === "erase" || painting) {
+        if (tool === "lasso" || tool === "brush" || tool === "erase" || tool === "heal" || painting) path.push(last);
+        if (tool === "brush" || tool === "erase" || tool === "heal" || painting) {
           state.draft = g => { g.beginPath(); g.arc(last[0], last[1], size / 2, 0, Math.PI * 2); };
         } else state.draft = g => outline(g, ev);
         redraw();
-        if (tool === "brush" || tool === "erase" || painting) {
+        if (tool === "stamp") {
+          // The copy as it will land, and a ring where it is taken from.
+          const pg = scratch.getContext("2d");
+          pg.clearRect(0, 0, w, h); pg.lineWidth = size; pg.lineCap = pg.lineJoin = "round"; pg.strokeStyle = "#fff";
+          pg.beginPath(); path.forEach(([px, py], i) => i ? pg.lineTo(px, py) : pg.moveTo(px, py)); pg.stroke();
+          pg.globalCompositeOperation = "source-in"; pg.drawImage(source, -offset[0], -offset[1]); pg.globalCompositeOperation = "source-over";
+          ctx.save(); ctx.drawImage(scratch, 0, 0);
+          ctx.lineWidth = Math.max(2, w / 400); ctx.strokeStyle = "#fff";
+          ctx.beginPath(); ctx.arc(last[0] + offset[0], last[1] + offset[1], size / 2, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+        } else if (tool === "brush" || tool === "erase" || tool === "heal" || painting) {
           const onMask = state.target?.mask;
           ctx.save(); ctx.globalAlpha = painting ? .8 : .45; ctx.lineWidth = size; ctx.lineCap = ctx.lineJoin = "round";
-          ctx.strokeStyle = !painting ? (tool === "erase" ? "#222" : "#e33")
+          ctx.strokeStyle = !painting ? (tool === "erase" ? "#222" : tool === "heal" ? "#2dd4bf" : "#e33")
             : onMask ? (tool === "paint" ? "#111" : "#fff") : (tool === "paint" ? (opt("editColour")?.value || "#000") : "#888");
           ctx.beginPath(); path.forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)); ctx.stroke(); ctx.restore();
         }
@@ -596,7 +644,11 @@ function startComicEdit(layer, plan) {
       const up = ev => {
         view.removeEventListener("pointermove", move); view.removeEventListener("pointerup", up); view.removeEventListener("pointercancel", up);
         state.draft = null;
+        if (tool === "stamp") return stampStroke(path, size, source, offset);
         if (painting) return paintStroke(tool === "paint", path, size);
+        // Clean up: what was brushed over becomes the selection, and the
+        // model draws it again without the specks.
+        if (tool === "heal") { apply(brushMask(), "replace"); return send({ kind: "cleanup" }); }
         if (tool === "brush") return apply(brushMask(), state.mode === "replace" && !ev.shiftKey && !ev.altKey && state.sel.some(v => v) ? "add" : mode);
         if (tool === "erase") return apply(brushMask(), "subtract");
         if (!dragged) {                                                  // a click without a drag clears, as in Krita
@@ -724,6 +776,12 @@ function startComicEdit(layer, plan) {
         if (e.key === "Escape" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey
             && state.sel.some(v => v) && !document.querySelector('[role="dialog"], [aria-modal="true"], dialog[open]')) {
           e.preventDefault(); e.stopPropagation(); layer.editCommand("none"); return;
+        }
+        // [ and ] make the brush smaller and bigger.
+        if (!e.ctrlKey && !e.metaKey && (e.key === "[" || e.key === "]") && opt("editBrush")) {
+          const b = opt("editBrush"), v = Math.round(num("editBrush", 40) * (e.key === "]" ? 1.25 : 0.8));
+          b.value = Math.max(2, Math.min(400, v)); b.dispatchEvent(new Event("input", { bubbles: true }));
+          e.preventDefault(); e.stopPropagation(); return;
         }
         // A letter picks a tool (each tool's tip names its key).
         if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && /^[a-z]$/i.test(e.key)) {

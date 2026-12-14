@@ -10456,7 +10456,6 @@ button.comic-page-entry:hover,
 .comic-pane[data-comic-view="lettering"] .comic-art-step,
 .comic-pane[data-comic-view="lettering"] .comic-run-settings,
 .comic-pane[data-comic-view="lettering"] .comic-step-options,
-.comic-pane[data-comic-view="lettering"] .comic-review-step,
 .comic-pane[data-comic-view="lettering"] #comicPlaceLettering,
 .comic-pane[data-comic-view="render"] #comicApplyLetteringBtn,
 .comic-pane[data-comic-view="render"] .comic-model-lettering {
@@ -10796,13 +10795,16 @@ button.comic-page-entry:hover,
 
 /* Comic Edit: the options row shows only what the chosen tool uses (the
    canvas carries the tool in data-tool). */
-.comic-edit-options :is(.comic-edit-opt-colour-tools, .comic-edit-opt-brush, .comic-edit-opt-words, .comic-edit-opt-paint, .comic-edit-opt-shape) { display: none; }
-.comic-pane:has(.comic-edit-view:is([data-tool="wand"], [data-tool="similar"])) .comic-edit-opt-colour-tools,
-.comic-pane:has(.comic-edit-view:is([data-tool="brush"], [data-tool="erase"], [data-tool="paint"], [data-tool="rub"])) .comic-edit-opt-brush,
+.comic-edit-options :is(.comic-edit-opt-colour-tools, .comic-edit-opt-brush, .comic-edit-opt-soft, .comic-edit-opt-words, .comic-edit-opt-paint, .comic-edit-opt-shape) { display: none; }
+.comic-pane:has(.comic-edit-view:is([data-tool="wand"], [data-tool="similar"], [data-tool="stamp"])) .comic-edit-opt-colour-tools,
+.comic-pane:has(.comic-edit-view:is([data-tool="paint"], [data-tool="rub"], [data-tool="stamp"])) .comic-edit-opt-soft,
+.comic-pane:has(.comic-edit-view:is([data-tool="brush"], [data-tool="erase"], [data-tool="paint"], [data-tool="rub"], [data-tool="stamp"], [data-tool="heal"])) .comic-edit-opt-brush,
 .comic-pane:has(.comic-edit-view[data-tool="words"]) .comic-edit-opt-words,
 .comic-pane:has(.comic-edit-view[data-tool="paint"]) .comic-edit-opt-paint,
 .comic-pane:has(.comic-edit-view:is([data-tool="rect"], [data-tool="ellipse"], [data-tool="polygon"], [data-tool="lasso"], [data-tool="curve"], [data-tool="magnetic"])) .comic-edit-opt-shape { display: flex; }
-.comic-pane:has(.comic-edit-view:is([data-tool="paint"], [data-tool="rub"])) .comic-edit-opt-select { display: none; }
+.comic-pane:has(.comic-edit-view:is([data-tool="paint"], [data-tool="rub"], [data-tool="stamp"], [data-tool="heal"])) .comic-edit-opt-select { display: none; }
+/* Threshold is for the colour tools only, not Stamp. */
+.comic-pane:has(.comic-edit-view[data-tool="stamp"]) .comic-edit-opt-colour-tools:has(#editThreshold) { display: none; }
 .comic-edit-modes .control-btn { display: grid; place-items: center; width: 38px; height: 32px; padding: 0; }
 .comic-edit-options label { white-space: nowrap; }
 .comic-edit-modes .control-btn[aria-pressed="true"] { color: var(--text-primary); }
@@ -11619,3 +11621,8 @@ details.comic-tool-box:not([open]) { display: none; }
 
 /* Edit: the sampler step of the answer being made (12/30). */
 .comic-edit-reel-wait span.comic-edit-reel-steps { left: auto; right: 4px; top: auto; bottom: 2px; color: var(--text-primary); }
+
+/* Lettering: the comic's lettering style. */
+.comic-lettering-style { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 6px 10px; }
+.comic-lettering-style > label { font-weight: 600; }
+.comic-lettering-style > :is(select, textarea) { grid-column: 1 / -1; }

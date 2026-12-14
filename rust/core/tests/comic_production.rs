@@ -40,11 +40,20 @@ fn script_preview_keeps_weighted_layout_order_and_exact_words() {
         3
     );
     assert_eq!(
-        script::parse("Issue: Fail\nPage 1\nPanel 1: Shot\nLan [loud]: Hi")
+        script::parse("Issue: Fail\nPage 1\nPanel 1: Shot\nLan [loud: Hi")
             .unwrap_err()
             .line,
         4
     );
+}
+
+#[test]
+fn a_delivery_note_in_brackets_is_passed_over() {
+    // The Assistant wrote "Kenna [laughter]: ..." and the whole script was refused.
+    let issue = script::parse("Issue: Notes\nPage 1\nPanel 1: Shot\nKenna [laughter]: Ha!\nKael [right] [whispering]: Shh").unwrap();
+    let rows = issue.pages[0].lettering(0);
+    assert_eq!((rows[0].speaker.as_str(), rows[0].text.as_str()), ("Kenna", "Ha!"));
+    assert_eq!((rows[1].speaker.as_str(), rows[1].tail), ("Kael", TailSide::Right));
 }
 
 #[test]
