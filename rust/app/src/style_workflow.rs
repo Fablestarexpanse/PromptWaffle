@@ -32,7 +32,10 @@ fn choices_at(address: &str, classes: BTreeSet<String>) -> Result<Choices, Strin
 }
 
 #[component]
-pub(crate) fn WorkflowEditor(value: StyleSetup, busy: bool, on_change: EventHandler<StyleSetup>) -> Element {
+pub(crate) fn WorkflowEditor(value: StyleSetup, busy: bool, on_change: EventHandler<StyleSetup>,
+    /// The prompt input, seed and size are set elsewhere (the Generate panel
+    /// has its own), so they are not shown here.
+    #[props(default)] basics_elsewhere: bool) -> Element {
     let ui = use_context::<Ui>();
     let mut source = use_signal(String::new);
     let mut catalog = use_signal(Choices::new);
@@ -79,7 +82,7 @@ pub(crate) fn WorkflowEditor(value: StyleSetup, busy: bool, on_change: EventHand
         details { class: "style-workflow", open: true,
             summary { "Workflow settings" }
             p { class: "comic-hint", {value.name.as_deref().unwrap_or("Copied workflow")} }
-            fieldset { disabled: busy, class: "style-workflow-fields",
+            if !basics_elsewhere { fieldset { disabled: busy, class: "style-workflow-fields",
                 label { class: "generate-field", span { "Prompt input" }
                     select {
                         id: "stylePromptTarget",
@@ -120,6 +123,7 @@ pub(crate) fn WorkflowEditor(value: StyleSetup, busy: bool, on_change: EventHand
                         }
                     }
                 }
+            }
             }
             button { class: "control-btn", disabled: loading(), onclick: refresh, "Load options from ComfyUI" }
             if !status.read().is_empty() {

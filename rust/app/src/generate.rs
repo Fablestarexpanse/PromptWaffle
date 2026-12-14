@@ -506,6 +506,43 @@ pub(crate) const ART_WORKFLOWS: [(&str, &str, &str); 2] = [
     ("Moss", "Comic art from the Moss layout or the Prose prompt", include_str!("../assets/moss_art.json")),
 ];
 
+fn short_name(file: &str) -> &str {
+    let name = file.rsplit(['/', '\\']).next().unwrap_or(file);
+    name.strip_suffix(".safetensors").unwrap_or(name)
+}
+
+/// Take a whole setup (a saved style's) as the workflow to generate with:
+/// its graph, prompt input and seed rule.
+fn use_setup(mut ui: Ui, setup: comfy::StyleSetup, name: Option<String>) {
+    adopt(ui, setup.nodes, name);
+    {
+        let mut g = ui.gen.write();
+        g.settings.target = setup.target;
+        g.settings.seed_mode = setup.seed_mode;
+    }
+    save_settings(ui);
+}
+
+/// Make a plain text-to-image workflow for `file` and generate with it.
+fn use_model(ui: Ui, family: &'static str, file: String) {
+    let address = ui.gen.peek().settings.address.clone();
+    say(ui, "Checking ComfyUI for the models…", false);
+    dioxus::core::Runtime::current().spawn(ui.gen.origin_scope(), async move {
+        let name = format!("{family} · {}", short_name(&file));
+        match tokio::task::spawn_blocking(move || crate::edit_models::art_graph(&address, &file)).await {
+            Ok(Ok(nodes)) => {
+                adopt(ui, nodes, Some(name.clone()));
+                let mut ui = ui;
+                ui.gen.write().settings.target = Some(("5".into(), "value".into()));
+                save_settings(ui);
+                say(ui, format!("{name} is the workflow."), false);
+            }
+            Ok(Err(error)) => say(ui, error, true),
+            Err(_) => say(ui, "Could not build the workflow.", true),
+        }
+    });
+}
+
 /// Take a bundled art workflow as the one to generate with. ComfyUI is
 /// asked for its models first: each of the graph's files is found by name
 /// in whatever folder ComfyUI keeps it, and a missing one is named now
@@ -1364,10 +1401,27 @@ pub fn GeneratePanel() -> Element {
         }
         was_in_style_lab.set(in_style_lab);
     });
+    // Every model ComfyUI has, by family, for the Workflow list (a hook, so
+    // before any early return).
+    let models = use_resource(move || {
+        let address = ui.gen.read().settings.address.clone();
+        async move {
+            tokio::task::spawn_blocking(move || {
+                let mut list = crate::edit_models::installed(&address).unwrap_or_default();
+                list.retain(|(family, _)| *family != crate::edit_models::INSTRUCT_FIBO);
+                list
+            }).await.unwrap_or_default()
+        }
+    });
     let g = ui.gen.read().clone();
-    if !g.open {
+    let on_board = !*ui.comic_view.read() && !*ui.workflow_view.read();
+    // On the Prompts board the panel stays, unless the Assistant has the
+    // right side (opening Generate closes it, as before).
+    if !g.open && !(on_board && !ui.assistant.read().open) {
         return rsx! {};
     }
+    let model_list = models.read().clone().unwrap_or_default();
+    let saved_styles = pw_core::style_library::styles(&ui.data.read());
     let targets = g.workflow.as_ref().map(comfy::targets).unwrap_or_default();
     let chosen = g.target();
     let busy = g.busy();
@@ -1381,12 +1435,14 @@ pub fn GeneratePanel() -> Element {
         aside { id: "generatePanel", class: "generate-panel", aria_label: "Generate with ComfyUI",
             div { class: "generate-head",
                 h3 { "Generate" }
-                button {
-                    class: "generate-close",
-                    title: "Hide the Generate panel",
-                    aria_label: "Hide the Generate panel",
-                    onclick: move |_| ui.gen.write().open = false,
-                    Icon { name: "x" }
+                if !on_board {
+                    button {
+                        class: "generate-close",
+                        title: "Hide the Generate panel",
+                        aria_label: "Hide the Generate panel",
+                        onclick: move |_| ui.gen.write().open = false,
+                        Icon { name: "x" }
+                    }
                 }
             }
             label { class: "generate-field",
@@ -1432,6 +1488,37 @@ pub fn GeneratePanel() -> Element {
                         onclick: move |_| use_bundled_art(ui, index),
                         Icon { name: "package" }
                         " Use {name}"
+                    }
+                }
+                if !model_list.is_empty() {
+                    select { id: "generateModelPick", class: "generate-select", disabled: busy,
+                        aria_label: "Use a model ComfyUI has",
+                        onchange: {
+                            let list = model_list.clone();
+                            move |e: FormEvent| if let Some((family, file)) = e.value().parse::<usize>().ok().and_then(|i| list.get(i).cloned()) {
+                                use_model(ui, family, file);
+                            }
+                        },
+                        option { value: "", selected: true, disabled: true, "Use a model ComfyUI has…" }
+                        for (index, (family, file)) in model_list.iter().enumerate() {
+                            option { value: "{index}", "{family} · {short_name(file)}" }
+                        }
+                    }
+                }
+                if !saved_styles.is_empty() {
+                    select { id: "generateStylePick", class: "generate-select", disabled: busy,
+                        aria_label: "Use a saved style's workflow",
+                        onchange: {
+                            let styles = saved_styles.clone();
+                            move |e: FormEvent| if let Some(style) = styles.iter().find(|s| s.id == e.value()) {
+                                use_setup(ui, style.setup.clone(), Some(style.name.clone()));
+                                say(ui, format!("Workflow and settings of the style “{}” loaded.", style.name), false);
+                            }
+                        },
+                        option { value: "", selected: true, disabled: true, "Use a saved style…" }
+                        for style in saved_styles.iter() {
+                            option { value: "{style.id}", "{style.name}" }
+                        }
                     }
                 }
                 button {
@@ -1540,6 +1627,23 @@ pub fn GeneratePanel() -> Element {
             }
             if comic || *ui.workflow_view.read() {
                 LetteringSettings {}
+            }
+            // As Style Lab: every setting the workflow has, and its LoRAs.
+            if on_board {
+                if let Some(nodes) = g.workflow.clone() {
+                    crate::style_workflow::WorkflowEditor {
+                        value: comfy::StyleSetup { nodes, target: g.settings.target.clone(), name: g.workflow_label(), seed: g.settings.seed, seed_mode: g.settings.seed_mode },
+                        busy,
+                        basics_elsewhere: true,
+                        on_change: move |setup: comfy::StyleSetup| {
+                            let data = ui.data.peek().clone();
+                            if let Err(e) = comfy::save_workflow(&data, &setup.nodes) {
+                                return say(ui, format!("Could not save the workflow: {e}"), true);
+                            }
+                            ui.gen.write().workflow = Some(setup.nodes);
+                        },
+                    }
+                }
             }
             // The run button and what it says stay at the panel's foot while
             // the settings above scroll (sticky, in style.css).
