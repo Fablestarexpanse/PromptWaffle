@@ -257,7 +257,9 @@ fn lettering(label: &str, text: &str, built_ins: &[comic_styles::Preset]) -> Opt
             "left" => tail = TailSide::Left,
             "right" => tail = TailSide::Right,
             "center" => tail = TailSide::Center,
-            _ => return None,
+            // A delivery note such as [laughter] or [whispering], which
+            // models write: the words still go in, as plain speech.
+            _ => {}
         }
         tags = rest.trim();
     }
@@ -493,7 +495,7 @@ pub fn parse(input: &str) -> Result<Script, ScriptError> {
                     .as_mut()
                     .and_then(|page| page.panels.last_mut())
                     .ok_or_else(|| error(line, "Start a Panel before adding lettering"))?;
-                panel.lettering.push(lettering(label, content, &built_ins).ok_or_else(|| error(line, "Use a speaker or Caption, Thought, Title, Subtitle, Credits, Radio, or SFX. Check bracketed tags."))?);
+                panel.lettering.push(lettering(label, content, &built_ins).ok_or_else(|| error(line, "Use a speaker or Caption, Thought, Title, Subtitle, Credits, Radio, or SFX, with any [tag] closed by ]."))?);
                 last_letter = true;
             }
         }

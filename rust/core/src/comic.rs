@@ -402,6 +402,11 @@ pub struct Comic {
     /// The look of the comic, written once: medium, line, colour, gutters.
     #[serde(default)]
     pub style: String,
+    /// How the lettering looks on every page, in words a lettering model
+    /// reads (weight, shape and mood of the letters, not a font name).
+    /// Empty: the app's own.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub lettering_style: String,
     /// The page that was open last.
     #[serde(default)]
     pub page: String,

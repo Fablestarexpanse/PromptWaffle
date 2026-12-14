@@ -85,6 +85,7 @@ pub fn create_with_pages(
                 style: style.into(),
                 page: first.name.clone(),
                 order: Vec::new(),
+                lettering_style: String::new(),
                 book: comic::Book::default(),
             },
         )?;

@@ -1060,6 +1060,27 @@ pub fn run_remove(ui: Ui, edit: EditState) {
     start_fix(ui, edit, Kind::Remove)
 }
 
+/// What Clean up asks the instruction model to take away.
+const CLEANUP_WORDS: &str = "the stray marks, specks, smudges and blemishes";
+
+/// Clean up: the brushed area (now the selection) is drawn again without
+/// specks and stray marks, by Remove with its own words. What the Fix prompt
+/// says is put back after; words typed there are used instead.
+fn run_cleanup(ui: Ui, mut edit: EditState) {
+    if *edit.busy.peek() || edit.target.peek().is_none() {
+        return;
+    }
+    let typed = edit.prompt.peek().clone();
+    if typed.trim().is_empty() {
+        edit.prompt.set(CLEANUP_WORDS.into());
+    }
+    spawn_run(edit, async move {
+        fix_now(ui, edit, Kind::Remove, false).await;
+        edit.prompt.set(typed);
+        live_waiting(ui, edit);
+    });
+}
+
 /// Draw the selected person again as the character picked under Replace
 /// with character, from its picture, in the same pose. With the
 /// instruction model, which is shown the picture beside the page.
@@ -1989,7 +2010,9 @@ const TOOLS: &[(&str, &str, &[(&str, &str, &str, &str, &str)])] = &[
     ]),
     ("Paint", "#fb923c", &[
         ("paint", "D", "pen-tool", "Paint", "Paint on the chosen layer in the Colour. On a mask it hides. A selection keeps strokes inside it."),
-        ("rub", "E", "minus-circle", "Eraser", "Rub out the chosen layer. On a mask it shows again."),
+        ("rub", "E", "minus-circle", "Eraser", "Rub out the chosen layer (Paint layer first, or a Try kept as a layer). On a mask it shows again. Size and Softness are above the page."),
+        ("stamp", "K", "copy", "Stamp", "Copy one part of the picture over another, onto the chosen layer. Alt+click the spot to copy from, then paint where it goes. Copy from: the page as seen, or only the chosen layer."),
+        ("heal", "J", "wind", "Clean up", "Brush over specks, stray lines or smudges: the instruction model draws that spot again without them (words typed in the Fix prompt are used instead)."),
     ]),
     ("Comic", "#4ade80", &[
         ("panel", "F", "columns", "Panel", "Click a panel: selects it inside its drawn frame."),
@@ -2098,7 +2121,8 @@ pub fn EditCanvas(plan: ReadSignal<EditPlan>, edit: EditState, target: Target) -
                                 run_live(ui, edit, [p(0), p(1), p(2), p(3)]);
                             }
                             Some("layer_changed") => save_layer_picture(edit, note["id"].as_str().unwrap_or_default().to_string(), note["mask"] == true),
-                            Some("say") => { let mut edit = edit; edit.status.set(Some((note["text"].as_str().unwrap_or_default().to_string(), true))); }
+                            Some("say") => { let mut edit = edit; edit.status.set(Some((note["text"].as_str().unwrap_or_default().to_string(), note["ok"] != true))); }
+                            Some("cleanup") => run_cleanup(ui, edit),
                             _ => {}
                         }
                         return;
@@ -2173,7 +2197,7 @@ pub fn EditOptions(edit: EditState) -> Element {
                 input { id: "editEdge", r#type: "range", min: "-60", max: "60", step: "2", value: "0", disabled: s.pixels == 0 }
                 span { id: "editEdgeValue", class: "comic-edit-edge-value", "0 px" }
             }
-            label { class: "comic-edit-opt-colour-tools", title: "What the colour tools read: the page as seen, or only the chosen layer", "Sample"
+            label { class: "comic-edit-opt-colour-tools", title: "What the colour tools read, and what Stamp copies: the page as seen, or only the chosen layer", "Sample"
                 select { id: "editSample", class: "comic-input",
                     option { value: "page", "Page" }
                     option { value: "layer", "Chosen layer" }
@@ -2182,8 +2206,15 @@ pub fn EditOptions(edit: EditState) -> Element {
             label { class: "comic-edit-opt-colour-tools", title: "How far a colour may be from the clicked one (0-255), for the colour tools", "Threshold"
                 input { id: "editThreshold", class: "comic-input", r#type: "number", min: "0", max: "255", value: "40" }
             }
-            label { class: "comic-edit-opt-brush", title: "Brush size, in pixels", "Brush"
-                input { id: "editBrush", class: "comic-input", r#type: "number", min: "2", max: "600", value: "40" }
+            label { class: "comic-edit-opt-brush comic-edit-edge", title: "Brush size, in pixels. [ and ] make it smaller and bigger.", "Size"
+                input { id: "editBrush", r#type: "range", min: "2", max: "400", step: "1", value: "40",
+                    oninput: |e: FormEvent| { let v = e.value(); document::eval(&format!("document.getElementById('editBrushValue').textContent = '{} px'", v.parse::<u32>().unwrap_or(40))); } }
+                span { id: "editBrushValue", class: "comic-edit-edge-value", "40 px" }
+            }
+            label { class: "comic-edit-opt-soft comic-edit-edge", title: "Softness: 0 is a hard edge; higher fades the brush's edge so a stroke or copy blends in.", "Softness"
+                input { id: "editSoft", r#type: "range", min: "0", max: "100", step: "5", value: "30",
+                    oninput: |e: FormEvent| { let v = e.value(); document::eval(&format!("document.getElementById('editSoftValue').textContent = '{}%'", v.parse::<u32>().unwrap_or(0))); } }
+                span { id: "editSoftValue", class: "comic-edit-edge-value", "30%" }
             }
             label { class: "comic-edit-opt-words", title: "What By words looks for, e.g. cat, red mug, the woman's sweater", "Find"
                 input { id: "editWords", class: "comic-input comic-edit-words", r#type: "text", placeholder: "e.g. cat" }
