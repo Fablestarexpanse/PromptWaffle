@@ -6,15 +6,15 @@ The tabs in order: start, import or set up a comic in **Start**, set its look in
 
 ## Start a comic
 
-Opening the Comic view lands on **Start**, the first tab. It lists your comics: click one to open it, or use **New comic**, **Import script** or **Import images**. Existing libraries appear under **Original comic**. The active project is remembered when the app closes, and the picker over the pages switches comics from any tab.
+Opening the Comic view lands on **Start**, the first tab. It lists your comics, each with how many pages it has: click one to open it, or use **New comic** or **Import script**. The bin beside **Open** on the open comic deletes it: a red warning asks first, saying how many pages go with it; the comic, with its pages and renders, goes to the trash, and **Start ▸ Trash** puts it back. The original comic has no bin and cannot be renamed or deleted. Existing libraries appear under **Original comic**. The active project is remembered when the app closes, and the picker over the pages switches comics from any tab.
 
 Start also holds, for the open comic:
 
-- **Rename**.
+- **Rename** and **Add pictures as pages** (finished pictures become pages of this comic, in file-name order).
 - **Page setup**: what size the pages are now, and **Apply to every page**, which gives every page one size (Comic page, Strip, Tall scroll, Square, Landscape page) and reading direction, after asking. Panels stretch to fit and keep their text; a page that changes needs approving again. A new page takes the shape of the page before it; Settings decides only a new comic's first page.
 - **Book details** (title, author, series, issue, language, summary, page turn), the same as in Final proof.
 - **Generate all pages**, **Export draft** and **Export approved**.
-- **Take the tour**, **Trash** and **Delete comic**. Delete asks first in a red warning, saying how many pages go with it; the comic, with its pages and renders, goes to the trash, and **Start ▸ Trash** puts it back. The original comic cannot be renamed or deleted.
+- **Take the tour** and **Trash**.
 
 The first time the Comic view is shown, a short tour points at each part of it. **Start ▸ Take the tour** shows it again; so does **Restart tour** (Ctrl+Shift+T) while the Comic view is open. The tour opens **Page** and changes nothing else.
 
@@ -54,7 +54,7 @@ The repository has a skill, [`skills/promptwaffle-comic-script/SKILL.md`](https:
 
 ### Import finished pages
 
-If you already have finished pictures, open the **Comic** menu and choose **Import images**. Pick one or more PNG, JPEG, WebP, GIF or BMP files. Each becomes a page of the open comic, named after its file and added after the pages already there, in file-name order (`2` before `10`). The page is one panel shaped like the picture, and the picture is its preferred render, so it appears in the page list and in exports straight away. Files that are not images, or are larger than 64 MiB, are left out and named in the message. The whole picture counts as one panel even when it shows several.
+If you already have finished pictures, choose **Add pictures as pages** under This comic in **Start**. Pick one or more PNG, JPEG, WebP, GIF or BMP files. Each becomes a page of the open comic, named after its file and added after the pages already there, in file-name order (`2` before `10`). The page is one panel shaped like the picture, and the picture is its preferred render, so it appears in the page list and in exports straight away. Files that are not images, or are larger than 64 MiB, are left out and named in the message. The whole picture counts as one panel even when it shows several.
 
 ## Style Lab
 
