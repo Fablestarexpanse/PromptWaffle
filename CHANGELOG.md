@@ -4,6 +4,7 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ## [Unreleased]
 
+- Toolbar: the **Generate** button is gone. On the Prompts board its panel is always on the right (the Assistant still takes its place while open), and ComfyUI's light is in the panel. Going to Comic no longer brings the Generate panel along; it opens there only when a Comic step needs it, and in Workflow from **Use for Generate**.
 - Board reference pictures in the toolbar: their expand and remove buttons fell outside the small thumbnail and were cut off, so a reference picture could not be removed. They now sit inside it, at its bottom right.
 - Generate panel: **Give to a character** (was **Assign image**, the last button) is now the first button under each picture, and its choices read **Profile picture** or **Reference sheet**. **Workflow settings** starts folded, so the pictures are not pushed far down.
 - Comic Edit: the default Krea 2 model is now the base Krea 2 Turbo file (`krea2_turbo_fp8_scaled.safetensors`, as ComfyUI's template names it) instead of a community fine-tune; without it, Edit takes the first Krea 2 model ComfyUI has, and a model you chose before is kept.

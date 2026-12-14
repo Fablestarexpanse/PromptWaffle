@@ -51,7 +51,7 @@
  ],
  [
   "Send it to ComfyUI",
-  "Generate sends this board's prompt into your own ComfyUI workflow and shows the picture here. The Workflow tab on the left of the toolbar opens ComfyUI's editor inside this window.",
+  "The Generate panel on the right sends this board's prompt into your own ComfyUI workflow and shows the picture under it; its light says whether ComfyUI answers. The Workflow tab on the left of the toolbar opens ComfyUI's editor inside this window.",
   ""
  ],
  [

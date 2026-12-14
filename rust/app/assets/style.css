@@ -10951,11 +10951,10 @@ button.comic-page-entry:hover,
   height: 100%;
 }
 /* P4: 1280 wide keeps one row. Under 1200 (the toolbar's own width)
-   Generate and Assistant are their icon and light, and the board picker is
+   the Assistant is its icon and light, and the board picker is
    narrower; under 1020 the views that are not open show their icon only.
    Every button keeps its title. */
 @container toolbar (max-width: 1200px) {
-  #generateToggleBtn > span:not(.status-light),
   #assistantToggleBtn > span:not(.status-light) {
     position: absolute;
     width: 1px;
@@ -10964,7 +10963,6 @@ button.comic-page-entry:hover,
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  #generateToggleBtn .status-light,
   #assistantToggleBtn .status-light {
     margin-left: 0;
   }
