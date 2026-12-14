@@ -11585,3 +11585,24 @@ textarea.comic-prompt { width: 100%; box-sizing: border-box; min-height: 180px; 
 
 /* Character Builder: a reference picture's name (Winter coat, Armour). */
 .character-image-name { width: 100%; margin: 4px 0; padding: 4px 8px; font-size: .8rem; }
+
+/* Page tab: the art tools as coloured tiles; the picked one opens its box
+   under them, outlined in the same colour. */
+.comic-art-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0 6px; }
+.comic-art-tile {
+  display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 8px; align-items: center;
+  text-align: left; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--tile-edge); background: var(--tile-bg); color: var(--tile-text); cursor: pointer;
+}
+.comic-art-tile svg { grid-row: 1 / span 2; width: 18px; height: 18px; }
+.comic-art-tile-name { font-size: .85rem; font-weight: 500; }
+.comic-art-tile-hint { font-size: .72rem; color: var(--tile-hint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.comic-art-tile:hover:not(:disabled) { filter: brightness(1.15); }
+.comic-art-tile[aria-expanded="true"], .comic-art-tile.tile-approve[aria-pressed="true"] { outline: 2px solid var(--tile-edge); outline-offset: 1px; }
+.comic-art-tile:disabled { opacity: .5; cursor: default; }
+.tile-run { --tile-bg: #0c447c; --tile-edge: #378add; --tile-text: #e6f1fb; --tile-hint: #b5d4f4; }
+.tile-swap { --tile-bg: #3c3489; --tile-edge: #7f77dd; --tile-text: #eeedfe; --tile-hint: #cecbf6; }
+.tile-remove { --tile-bg: #712b13; --tile-edge: #d85a30; --tile-text: #faece7; --tile-hint: #f5c4b3; }
+.tile-approve { --tile-bg: #27500a; --tile-edge: #639922; --tile-text: #eaf3de; --tile-hint: #c0dd97; }
+.comic-tool-box { border: 1px solid var(--tile-edge); border-radius: 8px; padding: 8px 10px; margin: 0 0 8px; }
+details.comic-tool-box > summary { display: none; }
+details.comic-tool-box:not([open]) { display: none; }

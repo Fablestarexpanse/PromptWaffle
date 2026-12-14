@@ -1117,11 +1117,24 @@ fn ComicHeader(
                     button { id: "comicStyleLabBtn", class: "control-btn", aria_pressed: "{style_lab() && !start_view()}",
                         onclick: move |_| { start_view.set(false); style_lab.set(true); lettering_preview.set(false); final_proof.set(false); edit_view.set(false); }, "Style Lab" }
                     // Page: lay out the panels, describe them and make the art,
-                    // seeing it there (Frames or Art), before Lettering.
+                    // seeing it there (Frames or Art), before Edit and Lettering.
                     button { id: "comicPageViewBtn", class: "control-btn",
                         aria_pressed: "{!start_view() && !style_lab() && !final_proof() && !lettering_preview() && !edit_view()}",
                         title: "Lay out the page, describe its panels and make its art",
                         onclick: move |_| { start_view.set(false); style_lab.set(false); render_view.set(None); lettering_preview.set(false); final_proof.set(false); edit_view.set(false); }, "Page" }
+                    // Edit before Lettering: fix the art, then letter it.
+                    button { id: "comicEditViewBtn", class: "control-btn", aria_pressed: "{!start_view() && !style_lab() && edit_view() && !final_proof()}",
+                        title: "Select part of the take and change it",
+                        onclick: move |_| {
+                            start_view.set(false);
+                            style_lab.set(false);
+                            render_view.set(Some(true));
+                            lettering_preview.set(false);
+                            final_proof.set(false);
+                            compare.set(None);
+                            full_size.set(false);
+                            edit_view.set(true);
+                        }, "Edit" }
                     button {
                         id: "comicLetteringPreviewBtn", class: "control-btn",
                         aria_pressed: "{!start_view() && !style_lab() && lettering_preview() && !final_proof()}",
@@ -1140,18 +1153,6 @@ fn ComicHeader(
                         },
                         "Lettering"
                     }
-                    button { id: "comicEditViewBtn", class: "control-btn", aria_pressed: "{!start_view() && !style_lab() && edit_view() && !final_proof()}",
-                        title: "Select part of the take and change it",
-                        onclick: move |_| {
-                            start_view.set(false);
-                            style_lab.set(false);
-                            render_view.set(Some(true));
-                            lettering_preview.set(false);
-                            final_proof.set(false);
-                            compare.set(None);
-                            full_size.set(false);
-                            edit_view.set(true);
-                        }, "Edit" }
                     button {
                         id: "comicFinalProofBtn", class: "control-btn",
                         aria_pressed: "{final_proof() && !start_view()}",
@@ -2092,6 +2093,11 @@ fn ComicGenerateFooter(
     let page_names = move || store.page_names();
     let history = renders.read();
     let chosen = chosen_id.as_ref().and_then(|id| history.iter().find(|render| &render.id == id));
+    // On the Page tab the art tools are coloured tiles; the one picked opens
+    // its box under them. Lettering keeps its own steps.
+    let mut art_tool = use_signal(|| None::<&'static str>);
+    let tiles = !lettering_preview();
+    let tool = if tiles { art_tool() } else { None };
     rsx! {
         footer { class: "comic-generate",
             {
@@ -2109,6 +2115,28 @@ fn ComicGenerateFooter(
                 let approved = approve.as_deref().is_some_and(|id| page.read().approved_render() == Some(id));
                 let busy = generating || applying();
                 let no_render = "Open a render of this page first";
+                let toggle_approve = Callback::new({
+                    let approve = approve.clone();
+                    move |_: ()| {
+                                let Some(approval_id) = approve.clone() else { return };
+                                let mut updated = page.peek().clone();
+                                let data = scope.peek();
+                                let result = if approved {
+                                    updated.clear_approval();
+                                    Ok(())
+                                } else {
+                                    updated.approve_render(&data, &approval_id)
+                                }.and_then(|()| comic::save_page(&data, &updated));
+                                match result {
+                                    Ok(()) => {
+                                        page.set(updated);
+                                        rail_version.with_mut(|version| *version = version.wrapping_add(1));
+                                    }
+                                    Err(problem) => ui.toast("error", format!("Could not update approval: {problem}")),
+                                }
+                            
+                    }
+                });
                 let apply_why = if !on_render { no_render } else if apply.is_none() { "This render has no lettering left to draw" } else { "Draw the held-back lettering on this render without rerendering the art" };
                 let pass_why = if !on_render { no_render } else if pass.is_none() { "This render has no lettering left to add" } else if lettering_workflow.is_none() { "Choose an image-edit workflow in Generate first" } else { "Send this render and its held-back lettering to the image-edit workflow" };
                 let remove_why = if !on_render { no_render } else if removable.is_none() { "This take has your lettering on it; open the art take to remove the model's text" } else { "Send this render to the edit model to take out every speech balloon, caption, sound effect and other text, and paint the art behind them. The result is a new render; this one stays." };
@@ -2182,7 +2210,32 @@ fn ComicGenerateFooter(
                             }
                         }
                     }
-                    details { class: "comic-run-settings",
+                    if tiles {
+                        div { class: "comic-art-tiles", role: "group", aria_label: "Art tools",
+                            for (key, icon, name, hint) in [
+                                ("run", "sliders", "Prompt and run", format!("{mode_label} · seed {seed}")),
+                                ("swap", "users", "Replace characters", "Ideogram".to_string()),
+                                ("remove", "x-square", "Remove text", remove_model.clone()),
+                            ] {
+                                button { key: "{key}", r#type: "button", class: "comic-art-tile tile-{key}", id: "comicTile-{key}",
+                                    aria_expanded: "{tool == Some(key)}",
+                                    onclick: move |_| art_tool.set(if *art_tool.peek() == Some(key) { None } else { Some(key) }),
+                                    Icon { name: icon }
+                                    span { class: "comic-art-tile-name", "{name}" }
+                                    span { class: "comic-art-tile-hint", "{hint}" }
+                                }
+                            }
+                            button { r#type: "button", class: "comic-art-tile tile-approve", id: "comicTile-approve",
+                                aria_pressed: "{approved}", title: approve_why, disabled: approve.is_none(),
+                                onclick: move |_| toggle_approve.call(()),
+                                Icon { name: "check" }
+                                span { class: "comic-art-tile-name", if approved { "Approved" } else { "Approve page" } }
+                                span { class: "comic-art-tile-hint", if approved { "Click to reopen" } else if approve.is_none() { "Needs a render" } else { "Needs review" } }
+                            }
+                        }
+                    }
+                    details { class: if tiles { "comic-run-settings comic-tool-box tile-run" } else { "comic-run-settings" },
+                        open: if tiles { Some(tool == Some("run")) } else { None },
                         summary { id: "comicRunSettings", "Prompt and run · {mode_label} · seed {seed}{held}" }
                         div { class: "comic-view-toggle", role: "group", aria_label: "Prompt output",
                             button { id: "comicOutputArt", class: "control-btn", aria_pressed: "{mode == Output::Art}",
@@ -2319,6 +2372,7 @@ fn ComicGenerateFooter(
                     if let Some(render) = chosen.filter(|_| show_render && !lettering_preview()) {
                         CharacterSwapTools {
                             key: "{current}-{render.id}",
+                            open: if tiles { Some(tool == Some("swap")) } else { None },
                             page: page.read().clone(),
                             render: render.clone(),
                             data: scope.peek().clone(),
@@ -2333,7 +2387,8 @@ fn ComicGenerateFooter(
                     }
                     // On the Page tab's art and in Lettering: take out what
                     // the art model lettered, with any edit model.
-                    div { class: "comic-step comic-remove-step",
+                    if !tiles || tool == Some("remove") {
+                    div { class: if tiles { "comic-step comic-remove-step comic-tool-box tile-remove" } else { "comic-step comic-remove-step" },
                         span { class: "comic-step-name", "Remove text" }
                         button {
                             id: "comicRemoveText", class: "control-btn",
@@ -2377,6 +2432,7 @@ fn ComicGenerateFooter(
                             }
                             option { value: "open", "The workflow open in the Workflow view" }
                         }
+                    }
                     }
                     div { class: "comic-step comic-letter-step",
                         span { class: "comic-step-number", "2" }
@@ -2501,33 +2557,18 @@ fn ComicGenerateFooter(
                         }
                     }
                     }
+                    if !tiles {
                     div { class: "comic-step comic-review-step",
                         span { class: "comic-step-number", "3" }
                         span { class: "comic-step-name", "Review" }
                         button {
                             id: "comicApproveRender", class: "control-btn comic-step-main",
                             aria_pressed: "{approved}", title: approve_why, disabled: approve.is_none(),
-                            onclick: move |_| {
-                                let Some(approval_id) = approve.clone() else { return };
-                                let mut updated = page.peek().clone();
-                                let data = scope.peek();
-                                let result = if approved {
-                                    updated.clear_approval();
-                                    Ok(())
-                                } else {
-                                    updated.approve_render(&data, &approval_id)
-                                }.and_then(|()| comic::save_page(&data, &updated));
-                                match result {
-                                    Ok(()) => {
-                                        page.set(updated);
-                                        rail_version.with_mut(|version| *version = version.wrapping_add(1));
-                                    }
-                                    Err(problem) => ui.toast("error", format!("Could not update approval: {problem}")),
-                                }
-                            },
+                            onclick: move |_| toggle_approve.call(()),
                             Icon { name: "check" }
                             if approved { " Approved · reopen" } else { " Approve page" }
                         }
+                    }
                     }
                 }
             }
@@ -3911,6 +3952,8 @@ fn CharacterSwapTools(
     busy: bool,
     compare: EventHandler<String>,
     accept: EventHandler<Vec<comic::Cast>>,
+    /// Some on the Page tab, where its tile opens it (no summary of its own).
+    open: Option<bool>,
 ) -> Element {
     let ui = use_context::<Ui>();
     let mut rows = use_signal(|| vec![comic::CharacterReplacement::default()]);
@@ -3919,7 +3962,11 @@ fn CharacterSwapTools(
     let draft = rows.read().clone();
     let source = render.cast_snapshot().unwrap_or(&page.cast);
     if source.is_empty() {
-        return rsx! {};
+        return rsx! {
+            if open == Some(true) {
+                p { class: "comic-note comic-tool-box tile-swap", "This render has no cast to replace. Add characters under Cast, then generate the page." }
+            }
+        };
     }
     let originals: Vec<_> = people.iter().filter(|person| source.iter().any(|member| member.id == person.id())).collect();
     let library = ui.data.peek();
@@ -3931,7 +3978,8 @@ fn CharacterSwapTools(
     let applied_cast = render.can_apply_replacement_cast()
         .then(|| comic::swapped_cast(&page.cast, render.character_replacements()).ok()).flatten();
     rsx! {
-        details { class: "comic-character-swap",
+        details { class: if open.is_some() { "comic-character-swap comic-tool-box tile-swap" } else { "comic-character-swap" },
+            open: open,
             summary { id: "comicCharacterSwap", "Replace characters with Ideogram" }
             if originals.is_empty() || replacements.is_empty() {
                 p { class: "comic-note", "Choose a page with a saved cast and add a reference sheet to a replacement character in Character Builder." }

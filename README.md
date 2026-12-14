@@ -36,8 +36,8 @@ The app opens with a short tour that points at each part of the window.
   - **Start**: your comics (new, import, rename, delete), page size for every page, book details and export.
   - **Style Lab**: try a ComfyUI workflow, its settings and LoRAs, and keep the look for the whole comic.
   - **Page**: lay out panels, add library characters, describe each shot, and generate the art with the page's prose prompt or Moss layout (the prompt can be rewritten before it is sent).
-  - **Lettering**: place balloons, captions and sound effects on the art, style them (font, outline, opacity, blend), then draw them as placed or have an image-edit model letter them.
   - **Edit**: redraw, remove, extend or sharpen part of a render, or several areas at once, with whichever model your ComfyUI has (Krea 2, MOSS, Qwen, Flux, Anima, H3, FIBO 2) or one of your own edit workflows; keep answers as layers.
+  - **Lettering**: place balloons, captions and sound effects on the art, style them (font, outline, opacity, blend), then draw them as placed or have an image-edit model letter them.
   - **Final proof**: order, note and approve pages, then export the book as EPUB, CBZ, PDF or a folder of pictures.
 
   Scripts can be imported, written by the **Assistant** with a local model (Ollama, LM Studio, llama.cpp; off until you turn it on), or by an outside LLM with the skill in [`skills/promptwaffle-comic-script`](skills/promptwaffle-comic-script/SKILL.md). The Assistant also rewrites the prompt or a single card on the Prompts board.

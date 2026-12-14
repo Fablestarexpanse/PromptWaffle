@@ -1,6 +1,6 @@
 # Comic Pages
 
-The **Comic** view, between Prompts and Workflow in the toolbar, puts the page in the centre and its controls on the right. The tabs over the page are the steps: **Start**, **Style Lab**, **Page**, **Lettering**, **Edit** and **Final proof**. In **Page**, **Frames** shows the panels to place and **Art** shows the latest image, so you can see the art before lettering. You can edit a panel while the finished image stays visible.
+The **Comic** view, between Prompts and Workflow in the toolbar, puts the page in the centre and its controls on the right. The tabs over the page are the steps: **Start**, **Style Lab**, **Page**, **Edit**, **Lettering** and **Final proof**. In **Page**, **Frames** shows the panels to place and **Art** shows the latest image, so you can see the art before lettering. You can edit a panel while the finished image stays visible.
 
 The tabs in order: start, import or set up a comic in **Start**, set its look in **Style Lab**, lay out and make the art in **Page**, put the words on in **Lettering**, touch up parts of the picture in **Edit** (its own page: [Comic Edit](Comic-Edit)), and check and export the book in **Final proof**.
 
@@ -72,7 +72,7 @@ Set the shared medium, linework, colors and gutters in **Style Lab**: write it a
 
 In the **Page** tab the right side shows the page's name, a **Look** line, and four closed sections, each with its current value beside its name: **Layout and format**, **Scene**, **Cast** and **Chapter**. **Look** shows the comic's style; pressing it opens **Style Lab**, the one place it is changed. Press one to open it; it stays open as you move between pages.
 
-**Page** is for arranging panels, writing shots, and making the art: it holds the page’s **Generate**, **Compare**, and **Approve page** controls. **Lettering** holds **Draw as placed**, **Letter with model**, and the tools beside the page. Selecting a take in the Lettering strip keeps you on that tab. A step that cannot run yet is greyed out; hold the mouse over it to read why.
+**Page** is for arranging panels, writing shots, and making the art. Under **Generate page** four coloured tiles hold the art tools: **Prompt and run** (blue), **Replace characters** (purple), **Remove text** (orange) and **Approve page** (green). Each tile shows what it is set to; click one to open its box under the tiles, outlined in the same colour, and again to close it. **Approve page** approves at once. Compare is under the renders. **Lettering** holds **Draw as placed**, **Letter with model**, and the tools beside the page. Selecting a take in the Lettering strip keeps you on that tab. A step that cannot run yet is greyed out; hold the mouse over it to read why.
 
 ### The page
 
@@ -137,7 +137,7 @@ A panel's text stays with it when you move, split or remove panels. If you pick 
 
 You can rewrite it there. Your words are kept with the page and are what **Generate page** (and **Generate all pages**) sends; the fold says **Your own words** while they are in use, and **Use the made prompt** goes back to the one made from the panels. **Full prompt reference**, in the same fold, has everything for copying.
 
-**Text** controls speech balloons, thoughts and captions. **SFX** controls lettered sound effects. Both are under **Prompt and run**, below **Generate page**, with the **Prose** / **Moss layout** choice, the seed and the workflow. Uncheck both under **Draw in the art** to generate the artwork without lettering. When the workflow has a separate negative prompt input, a **Negative prompt** box for this page appears there too. Both **Prose** and **Moss layout** use these switches. The art prompt asks for closed mouths and leaves room for deferred speech balloons.
+**Text** controls speech balloons, thoughts and captions. **SFX** controls lettered sound effects. Both are under the **Prompt and run** tile, below **Generate page**, with the **Prose** / **Moss layout** choice, the seed and the workflow. Uncheck both under **Draw in the art** to generate the artwork without lettering. When the workflow has a separate negative prompt input, a **Negative prompt** box for this page appears there too. Both **Prose** and **Moss layout** use these switches. The art prompt asks for closed mouths and leaves room for deferred speech balloons.
 
 ### Generate
 
@@ -159,11 +159,11 @@ The finished image appears in **Page** under **Art**. Use **Fit** to switch betw
 
 Each render in the **Renders** strip is named for what it is: Prose art, Moss art, Lettered, Image edit or Text removed. Choose **Compare**, then pick another take, to see the two side by side; unlettered art is always on the left and the lettered take on the right. The trash button deletes the selected take after asking. Choose **Prefer render** to use that take when you return to the page and when you export it. The render tooltip includes the workflow when it was recorded. **Export draft** in the **Comic** menu creates a CBZ in page order, using the preferred render or the latest render for each page. Export stops if any page lacks an image or a preferred image is missing. Choose a new destination filename when a CBZ with that name already exists.
 
-In **Page**, choose **Approve page** (under **Review** at the foot of the right side) for the exact image you reviewed. That image becomes preferred and the Pages list shows the approval. A newer alternate render preserves the approval. Editing the page’s content, changing its preferred render, or choosing **Reopen review** clears it. **Export approved** becomes available when every page has its approved image.
+In **Page**, choose the green **Approve page** tile under **Generate page** for the exact image you reviewed. That image becomes preferred and the Pages list shows the approval. A newer alternate render preserves the approval. Editing the page’s content, changing its preferred render, or choosing **Reopen review** clears it. **Export approved** becomes available when every page has its approved image.
 
 ### Replace characters
 
-Under the Art step, **Replace characters with Ideogram** redraws chosen panels of the shown render with one or two other characters. Pick the panels, who is replaced and by whom, then **Generate swap**. The replacement needs a reference picture in Character Builder; **With** lists each of its reference pictures by name, so you choose the outfit. **Use replacement cast** puts the new characters on the page's cast. This is early: results vary by page.
+The purple **Replace characters** tile, under **Generate page**, redraws chosen panels of the shown render with one or two other characters. Pick the panels, who is replaced and by whom, then **Generate swap**. The replacement needs a reference picture in Character Builder; **With** lists each of its reference pictures by name, so you choose the outfit. **Use replacement cast** puts the new characters on the page's cast. This is early: results vary by page.
 
 ## Lettering
 
@@ -210,7 +210,7 @@ The line under the buttons names the model. **Use Ideogram 4.6 edit** sets a bun
 
 Under **Other model jobs**, **Model places it too** sends the unlettered art and the lettering text and leaves placement to the model. A row's **Placement note for the model**, folded under it, goes into the edit prompt as written. An edit model needs the target named: say which figure by panel and look, which empty area the lettering goes in, and how much of it may be covered. For example: “in the white gap at the top centre, just behind the witch in the top-left panel with the wide hat; her hat brim covers only the first letters of each line, every word stays readable; no box or balloon”. A vague note such as “behind the top witch” gives a different result on every run.
 
-**Remove text** (on the Page tab's Art and in Lettering): if the image model drew speech balloons, captions, sound effects or other text, select that render and press **Remove text and balloons**. The edit model takes them all out and paints the art behind them; the answer is a new **Text removed** render, and the one you started from stays. Its words then all wait for the Lettering tab. The list beside it chooses the edit model: **Ideogram 4.6 edit** (comes with PromptWaffle, and is used when none is chosen), any of **Your edit workflows** from the Edit tab that has no mask, or **The workflow open in the Workflow view**. It is the same model Lettering's **With a model** uses. A take the app lettered cannot be sent; pick its art take.
+**Remove text** (the orange tile on the Page tab, and a step in Lettering): if the image model drew speech balloons, captions, sound effects or other text, select that render and press **Remove text and balloons**. The edit model takes them all out and paints the art behind them; the answer is a new **Text removed** render, and the one you started from stays. Its words then all wait for the Lettering tab. The list beside it chooses the edit model: **Ideogram 4.6 edit** (comes with PromptWaffle, and is used when none is chosen), any of **Your edit workflows** from the Edit tab that has no mask, or **The workflow open in the Workflow view**. It is the same model Lettering's **With a model** uses. A take the app lettered cannot be sent; pick its art take.
 
 **Lettering prompt sent**, folded on the right, is what **Letter with model** sends. Rewrite it there if you like: your words are kept with the page and sent instead, until **Use the made prompt**. If you restructure the layout after an art render, its edit uses the lettering saved with its original panel order.
 
