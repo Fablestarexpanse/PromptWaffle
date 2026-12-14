@@ -10324,6 +10324,7 @@ button.comic-page-entry:hover,
 .comic-style-controls > * { flex-shrink: 0; }
 .comic-style-controls > .comic-row { flex-wrap: wrap; }
 .comic-style-viewer {
+  position: relative;
   grid-area: preview;
   display: flex;
   flex-direction: column;
