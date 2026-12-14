@@ -4,6 +4,10 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ## [Unreleased]
 
+- Runs show the sampler's steps (“step 12 of 30 (40%)”) instead of seconds, read from ComfyUI's websocket; the Edit tab's answer being made shows them too (12/30).
+- Comic Edit: green **Use this one** makes the page as you see it the preferred take (saving the layers as a new take first), so Lettering opens on the edited picture instead of the original.
+- A character moved into a folder inside `characters` is still found: Character Builder, Cast, Give to a character and the Edit tab read the folders under it (not `images`).
+- Sidebar: a **New folder** button beside the **Snippets** heading makes a top-level snippet folder in one click.
 - Comic Page tab: the art tools are four coloured tiles under **Generate page** (Prompt and run, Replace characters, Remove text, Approve page); a tile opens its box below, outlined in its colour.
 - Comic tabs: **Edit** comes before **Lettering** (fix the art, then letter it).
 - Characters can have up to four named **reference pictures** (outfits, looks for other scenes) besides the display picture. Every place that takes a character picture lists them all by name: Replace with character and Reference in the Comic Edit tab, Replace characters on the Page tab, and Give to a character in the Generate panel. Older characters keep their reference sheet as the first one.

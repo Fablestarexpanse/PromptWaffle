@@ -19,7 +19,7 @@ The same install also brings **PromptWaffle Krea 2 Guide** and **PromptWaffle De
 
 ## The Generate panel
 
-On the Prompts board the panel stays open on the right; only the Assistant takes its place there, and closing the Assistant brings it back. The toolbar has no Generate button. In the Workflow view, **Use for Generate** opens it with the workflow open there; in Comic, steps that need it open it (such as **Choose another** for a workflow), and it closes when you go to Comic.
+While a run is going, the status line counts the sampler's steps as ComfyUI's own page does ("step 12 of 30 (40%)"); before the first step, while models load, it counts seconds. This is the same in the Comic view, Style Lab and Lettering. On the Prompts board the panel stays open on the right; only the Assistant takes its place there, and closing the Assistant brings it back. The toolbar has no Generate button. In the Workflow view, **Use for Generate** opens it with the workflow open there; in Comic, steps that need it open it (such as **Choose another** for a workflow), and it closes when you go to Comic.
 
 1. Pick a workflow in the **Workflow** list, as in Style Lab; its first line names the one in use:
    - **Ideogram 4.6** and **Moss** come with PromptWaffle. Their models must be in ComfyUI; a missing file is named.

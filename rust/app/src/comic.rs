@@ -3131,6 +3131,21 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     });
 
     let store = PageStore { ui, scope, page, shared, names, page_name, name, selected, render_choice, render_view, compare, letter_wait, full_size, lettering_preview, inspector, proof_row, undo, redo, last_saved, last_push, rail_version };
+    // Edit's Use this one: that take becomes the page's preferred one, so
+    // Lettering, the Pages list and the book open on it.
+    use_effect(move || {
+        let Some((page_for, render)) = ui.gen.read().prefer_comic_render.clone() else { return };
+        let mut ui = ui;
+        ui.gen.write().prefer_comic_render = None;
+        let mut page = page;
+        if page.peek().id() != page_for {
+            return;
+        }
+        page.write().preferred_render = Some(render.clone());
+        render_choice.clone().set(Some(render));
+        store.save_page();
+        rail_version.clone().with_mut(|v| *v = v.wrapping_add(1));
+    });
     let save_page = move || store.save_page();
     let save_shared = move || store.save_shared();
     let choose_page = move |chosen: &str| store.choose_page(chosen);

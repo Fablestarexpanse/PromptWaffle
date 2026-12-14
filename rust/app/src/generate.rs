@@ -11,7 +11,77 @@ use pw_core::comfy::{self, LetteringWorkflow, Run, SeedMode, Settings, Target};
 use pw_core::comic::{ArtPass, Output};
 use serde_json::{json, Map, Value};
 use std::hash::{BuildHasher, Hasher};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+/// A run's sampler steps, as ComfyUI's own page shows them (12/30). ComfyUI
+/// says them only over its websocket, to the client that queued the run:
+/// each run is sent with its own `client`, and a thread listens for it.
+/// Nothing is shown when the socket cannot be opened (an https address).
+pub(crate) struct StepWatch {
+    pub client: String,
+    steps: Arc<Mutex<Option<(u64, u64)>>>,
+    stop: Arc<AtomicBool>,
+}
+
+impl StepWatch {
+    pub fn start(address: &str) -> Self {
+        let client = format!("promptwaffle-{:016x}", std::collections::hash_map::RandomState::new().build_hasher().finish());
+        let (steps, stop) = (Arc::new(Mutex::new(None)), Arc::new(AtomicBool::new(false)));
+        let base = address.trim().trim_end_matches('/');
+        if let Some(rest) = base.strip_prefix("http://") {
+            let (host, url) = (rest.split('/').next().unwrap_or(rest).to_string(), format!("ws://{rest}/ws?clientId={client}"));
+            let (steps, stop) = (steps.clone(), stop.clone());
+            std::thread::spawn(move || watch_steps(&host, &url, &steps, &stop));
+        }
+        Self { client, steps, stop }
+    }
+
+    /// (step, of) of the sampler now running, once ComfyUI has said.
+    pub fn steps(&self) -> Option<(u64, u64)> {
+        *self.steps.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+impl Drop for StepWatch {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+fn watch_steps(host: &str, url: &str, steps: &Mutex<Option<(u64, u64)>>, stop: &AtomicBool) {
+    use std::net::ToSocketAddrs;
+    let Some(at) = host.to_socket_addrs().ok().and_then(|mut a| a.next()) else { return };
+    let Ok(stream) = std::net::TcpStream::connect_timeout(&at, Duration::from_secs(3)) else { return };
+    // Woken each half second to see whether the run is over.
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+    let Ok((mut socket, _)) = tungstenite::client(url, stream) else { return };
+    while !stop.load(Ordering::Relaxed) {
+        match socket.read() {
+            Ok(tungstenite::Message::Text(text)) => {
+                let Ok(note) = serde_json::from_str::<Value>(text.as_str()) else { continue };
+                if note["type"] == "progress" {
+                    if let (Some(value), Some(max)) = (note["data"]["value"].as_u64(), note["data"]["max"].as_u64()) {
+                        *steps.lock().unwrap_or_else(|e| e.into_inner()) = Some((value, max));
+                    }
+                }
+            }
+            Ok(_) => {}
+            Err(tungstenite::Error::Io(e)) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
+            Err(_) => return,
+        }
+    }
+    let _ = socket.close(None);
+}
+
+/// "step 12 of 30" once ComfyUI has said, else the seconds so far.
+pub(crate) fn progress_words(steps: Option<(u64, u64)>, started: std::time::Instant) -> String {
+    match steps {
+        Some((step, of)) if of > 0 => format!("step {step} of {of} ({}%)", step * 100 / of),
+        _ => format!("{} s", started.elapsed().as_secs()),
+    }
+}
 
 /// Results kept in the panel, newest first.
 const KEEP: usize = 12;
@@ -59,6 +129,9 @@ pub struct Gen {
     pub comic_page: Option<String>,
     /// Page and render identifiers for the most recent image saved to a page.
     pub last_comic_render: Option<(String, String)>,
+    /// (page id, render id) the Edit tab's Use this one asked to be the
+    /// page's preferred take; the Comic view sets it and clears this.
+    pub prefer_comic_render: Option<(String, String)>,
     /// The status line and whether it is an error.
     pub status: String,
     pub failed: bool,
@@ -1161,6 +1234,9 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
     // Run for the lifetime of the owning app state, even if the view closes.
     dioxus::core::Runtime::current().spawn(ui.gen.origin_scope(), async move {
         let a = address.clone();
+        // Listening before the run is queued, so its first steps are heard.
+        let watch = StepWatch::start(&address);
+        let client = watch.client.clone();
         let sent = tokio::task::spawn_blocking(move || {
             // The language model leaves the graphics card first; if that
             // fails the picture is still made.
@@ -1183,7 +1259,7 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
                     return Err("The character reference input is missing from the edit workflow.".into());
                 }
             }
-            post_json(&a, "/prompt", &json!({"prompt": prepared, "client_id": "promptwaffle"}))
+            post_json(&a, "/prompt", &json!({"prompt": prepared, "client_id": client}))
         })
             .await
             .unwrap_or_else(|e| Err(e.to_string()));
@@ -1236,7 +1312,7 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
         // When it was last seen that ComfyUI still has the run.
         let mut checked = std::time::Instant::now();
         let outcome = loop {
-            say(ui, format!("Generating… {} s", started.elapsed().as_secs()), false);
+            say(ui, format!("Generating… {}", progress_words(watch.steps(), started)), false);
             tokio::time::sleep(Duration::from_secs(1)).await;
             // Cancel clears `running`.
             if ui.gen.peek().running.as_deref() != Some(&id) {

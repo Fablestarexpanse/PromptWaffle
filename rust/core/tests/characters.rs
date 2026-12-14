@@ -315,3 +315,28 @@ fn ears_and_tail_follow_the_eyes_in_the_prompt() {
     f[5] = "hoodie".into();
     assert_eq!(characters::prompt(&f), "female, green eyes, cat ears, long striped tail, hoodie");
 }
+
+#[test]
+fn a_character_moved_into_a_folder_is_still_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = dir.path();
+    let mut c = characters::new_character();
+    characters::save(library, &mut c, &form(&["Ann"]), &[]).unwrap();
+    let chars = library.join("snippets/characters");
+    let from = library.join(c.get("filePath"));
+    fs::create_dir_all(chars.join("Ann")).unwrap();
+    fs::rename(&from, chars.join("Ann/ann.json")).unwrap();
+    // A plain snippet beside it, and a picture folder, are not characters.
+    fs::write(chars.join("Ann/note.json"), r#"{"text":"hello","tags":[]}"#).unwrap();
+    fs::create_dir_all(chars.join("images/x")).unwrap();
+    fs::write(chars.join("images/x/y.json"), r#"{"type":"character","characterData":{"name":"Img"}}"#).unwrap();
+    let all = characters::load(library);
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert_eq!(all[0].get("name"), "Ann");
+    assert_eq!(all[0].get("filePath"), "snippets/characters/Ann/ann.json");
+    // Saving it again keeps it in its folder.
+    let mut again = all[0].clone();
+    characters::save(library, &mut again, &form(&["Ann", "f"]), &[]).unwrap();
+    assert!(!from.exists());
+    assert_eq!(characters::load(library)[0].get("gender"), "f");
+}

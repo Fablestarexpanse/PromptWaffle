@@ -309,6 +309,8 @@ pub struct EditState {
     /// What the last run said, and whether it failed.
     pub status: Signal<Option<(String, bool)>>,
     pub busy: Signal<bool>,
+    /// The sampler step of the answer being made now (12 of 30), from ComfyUI.
+    pub steps: Signal<Option<(u64, u64)>>,
     pub target: Signal<Option<Target>>,
     /// The layer painting goes on, and whether on its mask.
     pub active: Signal<Option<(String, bool)>>,
@@ -363,6 +365,7 @@ pub fn use_edit_state() -> EditState {
         layers: use_signal(Vec::new),
         status: use_signal(|| None),
         busy: use_signal(|| false),
+        steps: use_signal(|| None),
         target: use_signal(|| None),
         active: use_signal(|| None),
         prompt: use_signal(String::new),
@@ -1824,14 +1827,17 @@ fn show_on_disk(target: &Target, id: &str) -> Result<(), String> {
 
 /// Queue a graph in ComfyUI, wait for it, and fetch the first picture it
 /// saved. A run ComfyUI loses (restart, cleared queue) is an error.
-async fn run_graph(address: &str, workflow: Value, edit: EditState) -> Result<Vec<u8>, String> {
+async fn run_graph(address: &str, workflow: Value, mut edit: EditState) -> Result<Vec<u8>, String> {
     // Cancelled while the page was being cut or sent: nothing is queued.
     if *edit.cancel.peek() {
         return Err(CANCELLED.into());
     }
     let a = address.to_string();
+    let watch = crate::generate::StepWatch::start(address);
+    let client = watch.client.clone();
+    edit.steps.set(None);
     let id = blocking(move || {
-        let (status, answer) = crate::generate::post_json(&a, "/prompt", &json!({"prompt": workflow, "client_id": "promptwaffle"}))?;
+        let (status, answer) = crate::generate::post_json(&a, "/prompt", &json!({"prompt": workflow, "client_id": client}))?;
         match answer["prompt_id"].as_str() {
             Some(id) if status == 200 && answer["node_errors"].as_object().is_none_or(|n| n.is_empty()) => Ok(id.to_string()),
             _ => Err(comfy::refusal(&answer)),
@@ -1839,6 +1845,9 @@ async fn run_graph(address: &str, workflow: Value, edit: EditState) -> Result<Ve
     }).await?;
     let images = loop {
         tokio::time::sleep(Duration::from_millis(1000)).await;
+        if watch.steps() != *edit.steps.peek() {
+            edit.steps.set(watch.steps());
+        }
         if *edit.cancel.peek() {
             let (a, i) = (address.to_string(), id.clone());
             let _ = blocking(move || { take_back(&a, &i); Ok(()) }).await;
@@ -2108,6 +2117,7 @@ pub fn EditCanvas(plan: ReadSignal<EditPlan>, edit: EditState, target: Target) -
 /// selection undo and the Select menu.
 #[component]
 pub fn EditOptions(edit: EditState) -> Element {
+    let ui = use_context::<Ui>();
     let selection = edit.selection;
     let live_strength = (edit.live_strength)();
     // Each mode drawn as the old selection (left square) and the new shape
@@ -2226,6 +2236,12 @@ pub fn EditOptions(edit: EditState) -> Element {
             button { id: "editDeselect", r#type: "button", class: "control-btn comic-edit-deselect", "data-edit-cmd": "none",
                 disabled: s.pixels == 0, title: "Drop the selection (Esc or Ctrl+Shift+A)",
                 Icon { name: "x-square" } span { "Deselect" } }
+            // The clear "I'm happy with this" step: Lettering opens on it.
+            button { id: "editUseThisBtn", r#type: "button", class: "control-btn comic-edit-use-this",
+                disabled: (edit.busy)() || (edit.target)().is_none(),
+                title: "Use the page as you see it now: saved as a new take if there are layers, and made the page's preferred take, which Lettering, the Pages list and the book use",
+                onclick: move |_| use_this_one(ui, edit),
+                Icon { name: "check-circle" } span { "Use this one" } }
         }
     }
 }
@@ -2837,6 +2853,9 @@ fn EditReel(edit: EditState) -> Element {
                     title: if i == answers.len() { "Answer {i + 1}: being made now" } else { "Answer {i + 1}: waiting its turn" },
                     aria_label: "Answer {i + 1} is being made",
                     span { "{i + 1}" }
+                    if let Some((step, of)) = (i == answers.len()).then(|| (edit.steps)()).flatten() {
+                        span { class: "comic-edit-reel-steps", "{step}/{of}" }
+                    }
                     div { class: if i == answers.len() { "comic-edit-spinner now" } else { "comic-edit-spinner" } }
                 }
             }
@@ -2856,9 +2875,29 @@ fn eye(visible: bool) -> &'static str {
     if visible { "eye" } else { "eye-off" }
 }
 
+/// Use this one: the page as seen becomes the page's preferred take, the
+/// one Lettering, the Pages list and the book use. With visible layers it
+/// is first saved as a new take (Make take); without, the open take is it.
+fn use_this_one(ui: Ui, mut edit: EditState) {
+    let Some(target) = edit.target.peek().clone() else { return };
+    if *edit.busy.peek() {
+        return;
+    }
+    if edit.layers.peek().iter().any(|l| l.visible && l.opacity > 0.0) {
+        return make_take_then(ui, edit, true);
+    }
+    let mut ui = ui;
+    ui.gen.write().prefer_comic_render = Some((target.page, target.render));
+    edit.status.set(Some(("This take is now the page's preferred one: Lettering opens on it.".into(), false)));
+}
+
 /// Save the page as it is seen, the take with its visible layers, as a
 /// new take of the page. Its layers stay with the old take.
-fn make_take(ui: Ui, mut edit: EditState) {
+fn make_take(ui: Ui, edit: EditState) {
+    make_take_then(ui, edit, false)
+}
+
+fn make_take_then(ui: Ui, mut edit: EditState, prefer: bool) {
     let Some(target) = edit.target.peek().clone() else { return };
     if *edit.busy.peek() {
         return;
@@ -2890,9 +2929,17 @@ fn make_take(ui: Ui, mut edit: EditState) {
         edit.live_next.set(None);
         match saved {
             Ok(render) => {
-                edit.status.set(Some(("Saved as a new take, now open. Its layers stay with the take they were made on.".into(), false)));
+                edit.status.set(Some((if prefer {
+                    "Saved as a new take and made the page's preferred one: Lettering opens on it. The layers stay with the take they were made on."
+                } else {
+                    "Saved as a new take, now open. Its layers stay with the take they were made on."
+                }.into(), false)));
                 let mut ui = ui;
-                ui.gen.write().last_comic_render = Some((target.page.clone(), render.id));
+                let mut g = ui.gen.write();
+                g.last_comic_render = Some((target.page.clone(), render.id.clone()));
+                if prefer {
+                    g.prefer_comic_render = Some((target.page.clone(), render.id));
+                }
             }
             Err(why) => edit.status.set(Some((why, true))),
         }

@@ -177,7 +177,16 @@ pub fn FoldersContainer() -> Element {
                         for (path, board) in boards {
                             BoardItem { key: "{path}", path, board }
                         }
-                        div { class: "tree-heading", role: "presentation", "Snippets" }
+                        // A top-level folder in one click, where the folders are.
+                        div { class: "tree-heading tree-heading-snippets",
+                            span { role: "presentation", "Snippets" }
+                            button { id: "newTopFolderBtn", class: "tree-heading-btn", r#type: "button",
+                                title: "New folder at the top level", aria_label: "New folder at the top level",
+                                onclick: move |e| { e.stop_propagation(); let mut ui = ui; ui.modal.set(crate::ui::Modal::NewFolder); },
+                                Icon { name: "folder-plus" }
+                                span { "New folder" }
+                            }
+                        }
                     }
                     Items { entries: folders, depth: 0, parent_path: String::new() }
                     if heading {
