@@ -3507,6 +3507,7 @@ name = "promptwaffle-core"
 version = "2.1.0"
 dependencies = [
  "base64 0.22.1",
+ "crc32fast",
  "dirs 7.0.0",
  "image",
  "regex",

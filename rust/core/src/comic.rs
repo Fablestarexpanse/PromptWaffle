@@ -1927,6 +1927,8 @@ pub enum TrashKind {
     Chat,
     /// A Style Lab test picture (kept under the comic's `style-lab`).
     StyleTest,
+    /// A saved style (in the style library's own trash).
+    Style,
 }
 
 /// Something deleted and kept in `comics/trash` until the trash is

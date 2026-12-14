@@ -4,6 +4,8 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ## [Unreleased]
 
+- Style Lab: **Saved styles**. Save the chosen test (workflow, settings, LoRAs, prompt, picture as cover) under a name; **Browse styles** shows them as cards with search, **Use** loads one, the pencil renames it, **Export…** writes a PNG that carries the style, **Import…** reads that or any picture ComfyUI saved (its workflow and prompt). Deleted styles can be put back. Shared by every comic.
+- Style Lab: the Workflow list now has every model ComfyUI has from a known family (Krea 2, MOSS, Qwen Image 2.1, Flux 3 Klein, Anima, H3 Image, FIBO 2), each made into a plain text-to-image workflow with its own encoder, VAE, steps, CFG and size, ready for LoRAs. Krea 2 Raw runs at 28 steps and CFG 3.5 with an empty negative (it was a pale sketch at turbo settings), in Edit too.
 - Style Lab: a test can be deleted (the bin under it; it goes to the comic's trash, and Start ▸ Trash puts it back) and compared with another, **Side by side** or with a **Slider** line dragged across the picture.
 - Style Lab: while a test picture is being made, a box over the picture area says so, with the run's time, as on Page and Lettering. Before, only a status line on the right said a run was going.
 - Comic Start: **Page setup** shows a tile for each page size, drawn to its shape, instead of a list, and a **Custom** tile for your own width and height (256 to 4096 pixels, rounded to 8). **Book details** gain artist, letterer, publisher, year, genre, age rating, tags, copyright and website, in two columns; they are written into EPUB, CBZ (ComicInfo.xml) and PDF exports.

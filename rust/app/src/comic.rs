@@ -89,6 +89,8 @@ fn use_render_assets(ui: Ui) {
         std::thread::spawn(move || {
             let parts: Vec<_> = path.split('/').collect();
             let asset = match parts.as_slice() {
+                // Before the page pattern, which has as many parts.
+                ["", "comic-render", "style-library", id] => pw_core::style_library::cover(&data, id).map(|file| (file, "image/png")),
                 ["", "comic-render", page, id] => comic::render_image(&data, page, id),
                 ["", "comic-render", "style-lab", project, page, id] => comic_projects::data_for(&data, project)
                     .and_then(|scope| comic::render_image(&scope.join("style-lab"), page, id)),
@@ -3452,12 +3454,45 @@ fn StyleLab(data: std::path::PathBuf, project: String, style: String, apply: Eve
         }
         setup.set(Some(value));
     });
+    // Saved styles: the library in the picture area, and the name to save under.
+    let mut browsing = use_signal(|| false);
+    let mut library_rev = use_signal(|| 0_u32);
+    let mut style_name = use_signal(String::new);
+    // A test with its own saved setup is saved as it was made, so the cover
+    // matches; with no such test, the setup and prompt on the right now.
+    let cover_file = choice.and_then(|render| comic::render_image(&data, &test_page_id, &render.id)).map(|(file, _)| file);
+    let save_from = snapshot.clone().zip(choice.map(|render| render.prompt.clone()));
+    let use_draft_file = draft_file.clone();
     // What the Workflow list did last: checking ComfyUI, or a missing model.
     let mut picked = use_signal(String::new);
     let seed = gen.settings.seed;
     let generate_label = gen.workflow_label();
     let current_name = setup.read().as_ref().and_then(|s| s.name.clone());
     let has_generate = generate_setup.is_some();
+    // Every diffusion model ComfyUI has that PromptWaffle knows how to run,
+    // by family, each made into a plain text-to-image workflow when picked.
+    let models = use_resource(move || {
+        let address = ui.gen.read().settings.address.clone();
+        async move {
+            tokio::task::spawn_blocking(move || {
+                let mut list = crate::edit_models::installed(&address).unwrap_or_default();
+                list.retain(|(family, _)| *family != crate::edit_models::INSTRUCT_FIBO);
+                list
+            })
+                .await.unwrap_or_default()
+        }
+    });
+    let model_list = models.read().clone().unwrap_or_default();
+    let pick_models = model_list.clone();
+    let short = |file: &str| file.rsplit(['/', '\\']).next().unwrap_or(file).trim_end_matches(".safetensors").to_string();
+    // Runs of one family, each with the index of its first model.
+    let mut model_groups: Vec<(&str, usize, Vec<String>)> = Vec::new();
+    for (index, (family, file)) in model_list.iter().enumerate() {
+        match model_groups.last_mut() {
+            Some((last, _, run)) if last == family => run.push(short(file)),
+            _ => model_groups.push((family, index, vec![short(file)])),
+        }
+    }
     let pick = move |e: FormEvent| {
         let value = e.value();
         if value == "generate" {
@@ -3468,6 +3503,22 @@ fn StyleLab(data: std::path::PathBuf, project: String, style: String, apply: Eve
         } else if value == "other" {
             ui.gen.write().open = true;
             picked.set("Choose or load a workflow in the Generate panel, then pick “Generate panel’s workflow” here.".into());
+        } else if let Some((family, file)) = value.strip_prefix("model-").and_then(|i| i.parse::<usize>().ok()).and_then(|i| pick_models.get(i).cloned()) {
+            let address = ui.gen.peek().settings.address.clone();
+            let shown = short(&file);
+            picked.set("Checking ComfyUI for the models…".into());
+            spawn(async move {
+                let built = tokio::task::spawn_blocking(move || crate::edit_models::art_graph(&address, &file)).await;
+                match built {
+                    Ok(Ok(nodes)) => {
+                        let seed_mode = setup.peek().as_ref().map_or(pw_core::comfy::SeedMode::Hold, |s| s.seed_mode);
+                        save_draft.call(StyleSetup { nodes, target: Some(("5".into(), "value".into())), name: Some(format!("{family} · {shown}")), seed, seed_mode });
+                        picked.set(String::new());
+                    }
+                    Ok(Err(error)) => picked.set(error),
+                    Err(_) => picked.set("Could not build the workflow.".into()),
+                }
+            });
         } else if let Some(index) = value.strip_prefix("bundled-").and_then(|i| i.parse::<usize>().ok()) {
             let address = ui.gen.peek().settings.address.clone();
             let name = crate::generate::ART_WORKFLOWS[index].0;
@@ -3544,6 +3595,13 @@ fn StyleLab(data: std::path::PathBuf, project: String, style: String, apply: Eve
                     for (index, (name, what, _)) in crate::generate::ART_WORKFLOWS.iter().enumerate() {
                         option { value: "bundled-{index}", "{name} · {what}" }
                     }
+                    for (family, start, run) in model_groups.iter() {
+                        optgroup { label: "{family}",
+                            for (offset, name) in run.iter().enumerate() {
+                                option { value: "model-{start + offset}", "{family} · {name}" }
+                            }
+                        }
+                    }
                     if let Some(label) = &generate_label {
                         option { value: "generate", "Generate panel’s workflow · {label}" }
                     } else if has_generate {
@@ -3575,6 +3633,40 @@ fn StyleLab(data: std::path::PathBuf, project: String, style: String, apply: Eve
                         "Use settings for comic"
                     }
                 }
+                fieldset { class: "style-save",
+                    legend { "Saved styles" }
+                    label { class: "generate-field", r#for: "styleSaveName", span { "Save the chosen test as" } }
+                    div { class: "comic-row",
+                        input { id: "styleSaveName", class: "comic-input", value: "{style_name}",
+                            oninput: move |e| style_name.set(e.value()) }
+                        button { id: "styleSave", class: "control-btn",
+                            disabled: (save_from.is_none() && (setup.read().is_none() || prompt.read().trim().is_empty())) || style_name.read().trim().is_empty(),
+                            title: "Keep the chosen test as a style: its workflow, settings, LoRAs and prompt, with its picture as the cover",
+                            onclick: move |_| {
+                                let (current, text, cover) = match save_from.clone() {
+                                    Some((test, text)) => (test, text, cover_file.as_ref().and_then(|file| std::fs::read(file).ok())),
+                                    None => match setup.peek().clone() {
+                                        Some(current) => (current, prompt.peek().trim().to_string(), None),
+                                        None => return,
+                                    },
+                                };
+                                let done = pw_core::style_library::save(&ui.data.peek(), &style_name.peek(), text.trim(), &current, cover.as_deref()); match done {
+                                    Ok(_) => {
+                                        ui.toast("success", "Style saved. Browse styles shows it.");
+                                        style_name.set(String::new());
+                                        library_rev += 1;
+                                    }
+                                    Err(error) => ui.toast("error", format!("Could not save the style: {error}")),
+                                }
+                            },
+                            "Save style"
+                        }
+                    }
+                    button { id: "styleBrowse", class: "control-btn", aria_pressed: "{browsing}",
+                        onclick: move |_| { let open = !*browsing.peek(); browsing.set(open); },
+                        Icon { name: "grid" } " Browse styles"
+                    }
+                }
                 if let Some(value) = setup.read().as_ref() {
                     crate::style_workflow::WorkflowEditor { value: value.clone(), busy, on_change: save_draft }
                 } else {
@@ -3593,6 +3685,22 @@ fn StyleLab(data: std::path::PathBuf, project: String, style: String, apply: Eve
                         }
                     }
                 }
+                if *browsing.read() {
+                    crate::style_library::StyleLibrary { rev: library_rev, busy,
+                        on_close: move |_| browsing.set(false),
+                        on_use: move |style: pw_core::style_library::Style| {
+                            let saved = use_draft_file.parent().map_or(Ok(()), std::fs::create_dir_all)
+                                .and_then(|()| std::fs::write(&use_draft_file, &style.prompt));
+                            if let Err(e) = saved {
+                                ui.toast("error", format!("Could not save the test prompt: {}", plain(&e)));
+                            }
+                            prompt.set(style.prompt.clone());
+                            save_draft.call(style.setup.clone());
+                            browsing.set(false);
+                            ui.toast("success", format!("“{}” is loaded. Generate test to try it here.", style.name));
+                        },
+                    }
+                } else {
                 if let (Some(left), Some(right)) = (choice, compared) {
                     div { id: "styleCompare", class: "style-compare",
                         div { class: "style-compare-tools",
@@ -3720,6 +3828,7 @@ fn StyleLab(data: std::path::PathBuf, project: String, style: String, apply: Eve
                             img { src: url(&render.id).unwrap_or_default(), alt: "Style test {render.id}", loading: "lazy" }
                         }
                     }
+                }
                 }
             }
         }
@@ -4167,6 +4276,7 @@ fn ComicTrash(library: std::path::PathBuf, scope: std::path::PathBuf, close: Eve
                             comic::TrashKind::Layout => "Layout",
                             comic::TrashKind::Chat => "Chat",
                             comic::TrashKind::StyleTest => "Style test",
+                            comic::TrashKind::Style => "Saved style",
                         }} }
                         span { class: "comic-trash-name", "{item.name}",
                             // In another comic, the library's own pages are the Original comic's.

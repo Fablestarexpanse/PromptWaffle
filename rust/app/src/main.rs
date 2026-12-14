@@ -9,6 +9,7 @@ mod backup;
 mod board;
 mod board_markup;
 mod characters;
+mod style_library;
 mod style_workflow;
 mod comic;
 mod comic_edit;
