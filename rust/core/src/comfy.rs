@@ -690,6 +690,35 @@ pub fn picture_with_mask(picture: &[u8], mask: &[u8]) -> Result<Vec<u8>, String>
     Ok(out.into_inner())
 }
 
+/// The id Edit gives the comic's own Style Lab workflow in its Model list.
+pub const COMIC_STYLE_ID: &str = "comic-style";
+
+/// A comic's Style Lab workflow (which makes a whole picture) as an Edit
+/// workflow that redraws only the selection, with the same model, LoRAs
+/// and sampler settings: the picture is encoded and masked in place of the
+/// empty latent the sampler started from, and its `denoise` is the
+/// strength. Fails when it has no sampler with a latent input, or no VAE.
+pub fn style_as_edit(setup: &StyleSetup) -> Result<EditWorkflow, String> {
+    let mut nodes = setup.nodes.clone();
+    let linked = |v: &Value| v.as_array().filter(|a| a.len() == 2).and_then(|a| a[0].as_str()).map(String::from);
+    let sampler = ordered(&nodes).into_iter()
+        .find(|id| linked(&nodes[*id]["inputs"]["latent_image"]).is_some())
+        .map(String::from)
+        .ok_or("The Style Lab workflow has no sampler that starts from a latent image, so it cannot redraw a part.")?;
+    let vae = nodes.values().find(|n| n["class_type"] == "VAEDecode").map(|n| n["inputs"]["vae"].clone())
+        .filter(|v| linked(v).is_some())
+        .ok_or("The Style Lab workflow has no VAE Decode, so it cannot redraw a part.")?;
+    // Ids past any the workflow has.
+    let next = nodes.keys().filter_map(|k| k.parse::<u64>().ok()).max().unwrap_or(0) + 1;
+    let [picture, mask, encode, latent] = [next, next + 1, next + 2, next + 3].map(|n| n.to_string());
+    nodes.insert(picture.clone(), json!({"class_type": "LoadImage", "inputs": {"image": ""}}));
+    nodes.insert(mask.clone(), json!({"class_type": "LoadImageMask", "inputs": {"image": "", "channel": "red"}}));
+    nodes.insert(encode.clone(), json!({"class_type": "VAEEncode", "inputs": {"pixels": [picture, 0], "vae": vae}}));
+    nodes.insert(latent.clone(), json!({"class_type": "SetLatentNoiseMask", "inputs": {"samples": [encode, 0], "mask": [mask, 0]}}));
+    nodes[&sampler]["inputs"]["latent_image"] = json!([latent, 0]);
+    Ok(EditWorkflow { id: COMIC_STYLE_ID.into(), name: "Comic style (Style Lab)".into(), nodes })
+}
+
 pub fn load_edit_workflows(data: &Path) -> Vec<EditWorkflow> {
     std::fs::read_to_string(dir(data).join("edit-workflows.json")).ok()
         .and_then(|text| serde_json::from_str::<Vec<EditWorkflow>>(&text).ok())

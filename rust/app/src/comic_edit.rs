@@ -350,6 +350,8 @@ pub struct EditState {
     pub instruct: Signal<Model>,
     /// The id of the user's own workflow picked in the list.
     pub mine: Signal<String>,
+    /// The character Comic style draws in the selection ("" for none).
+    pub style_cast: Signal<String>,
     /// The user's own workflows, as kept in comfyui/edit-workflows.json.
     pub workflows: Signal<Vec<comfy::EditWorkflow>>,
     /// Each layout panel's shot text, from the page.
@@ -373,6 +375,7 @@ pub fn use_edit_state() -> EditState {
         model: use_signal(|| Model::Krea),
         instruct: use_signal(|| Model::Ideogram),
         mine: use_signal(String::new),
+        style_cast: use_signal(String::new),
         workflows: use_signal(Vec::new),
         answers: use_signal(|| 1),
         guide: use_signal(Guide::default),
@@ -1153,12 +1156,70 @@ impl Run {
     }
 }
 
+/// The comic's Style Lab settings (Use settings for comic) as a redraw of
+/// the selection: same model, LoRAs, sampler and steps.
+fn comic_style(target: &Target) -> Result<comfy::EditWorkflow, String> {
+    let setup = comfy::StyleSetup::load(&target.data.join("style-lab/active-workflow.json"))
+        .ok_or("This comic has no Style Lab settings yet. In Style Lab, pick a test and press Use settings for comic.")?;
+    comfy::style_as_edit(&setup)
+}
+
+/// Whether this comic has Style Lab settings Edit can redraw with.
+fn has_comic_style(target: &Target) -> bool {
+    target.data.join("style-lab/active-workflow.json").is_file()
+}
+
+/// What Comic style is told: the words typed, else the shot of the panel
+/// the selection is in; then the character chosen and the comic's look.
+fn comic_style_words(edit: EditState, target: &Target, typed: &str) -> String {
+    let comics = target.data.clone();
+    let page = pw_core::comic::pages(&comics).into_iter().find(|p| p.id() == target.page);
+    let mut parts: Vec<String> = Vec::new();
+    if !typed.is_empty() {
+        parts.push(typed.to_string());
+    } else if let Some(page) = &page {
+        // The panel the Panel tool picked, else the one the selection's middle is in.
+        let at = edit.selection.peek().panel.or_else(|| {
+            let [x, y, w, h] = edit.selection.peek().box_?;
+            let (pw, ph) = pw_core::comic::render_size(&comics, &target.page, &target.render)?;
+            let (cx, cy) = ((x as f64 + w as f64 / 2.0) / pw as f64 * page.layout.width, (y as f64 + h as f64 / 2.0) / ph as f64 * page.layout.height);
+            page.layout.panels.iter().position(|r| cx >= r.x && cx <= r.right() && cy >= r.y && cy <= r.bottom())
+        });
+        if let Some(shot) = at.and_then(|i| page.texts.get(i)).map(|t| t.trim()).filter(|t| !t.is_empty()) {
+            parts.push(shot.to_string());
+        }
+    }
+    let who = edit.style_cast.peek().clone();
+    if !who.is_empty() {
+        // The library: a comic of its own lives in <library>/comics/projects/<id>.
+        let library = match target.data.parent().and_then(|p| p.file_name()) {
+            Some(name) if name == "projects" => target.data.ancestors().nth(3).unwrap_or(&target.data).to_path_buf(),
+            _ => target.data.clone(),
+        };
+        let people = pw_core::characters::load(&library);
+        if let Some(c) = people.iter().find(|c| c.id() == who) {
+            let name = c.get("name").trim().to_string();
+            let look = pw_core::comic::look(c);
+            parts.push(if look.is_empty() { name } else { format!("{name}: {look}") });
+        }
+    }
+    let style = page.as_ref().map(|p| p.style_override.trim().to_string()).filter(|s| !s.is_empty())
+        .unwrap_or_else(|| pw_core::comic::load_comic(&comics).style.trim().to_string());
+    if !style.is_empty() {
+        parts.push(style);
+    }
+    parts.join(". ")
+}
+
 /// What a press of Fix (or Detail, Remove, Live, Extend) will do, from the
 /// panel as it is now; or why it cannot. `one` asks for a single answer
 /// whatever the dots say.
 fn plan(edit: EditState, kind: Kind, one: bool) -> Result<Run, String> {
     let target = edit.target.peek().clone().ok_or("No take is open.")?;
     let prompt = edit.prompt.peek().trim().to_string();
+    let in_comic_style = *edit.model.peek() == Model::Mine && *edit.mine.peek() == comfy::COMIC_STYLE_ID;
+    // Comic style draws the panel's own shot when nothing is written.
+    let prompt = if in_comic_style && matches!(kind, Kind::Fix | Kind::Live(_)) { comic_style_words(edit, &target, &prompt) } else { prompt };
     if prompt.is_empty() && kind == Kind::Fix {
         return Err("Say what the selected part should become.".into());
     }
@@ -1176,7 +1237,11 @@ fn plan(edit: EditState, kind: Kind, one: bool) -> Result<Run, String> {
         None => prompt,
     };
     let file = edit.file.peek().clone();
-    let mine = edit.workflows.peek().iter().find(|w| w.id == *edit.mine.peek()).cloned();
+    let mine = if *edit.mine.peek() == comfy::COMIC_STYLE_ID {
+        Some(comic_style(&target)?)
+    } else {
+        edit.workflows.peek().iter().find(|w| w.id == *edit.mine.peek()).cloned()
+    };
     // A workflow of the user's that masks can stand in for the redraw
     // model; one that does not, for the instruction model.
     let masks = mine.as_ref().map(|w| w.mask().is_some());
@@ -2358,7 +2423,16 @@ pub fn EditFix(edit: EditState) -> Element {
     let mut instruct = edit.instruct;
     let (mut mine, mut workflows) = (edit.mine, edit.workflows);
     let picked = workflows().into_iter().find(|w| w.id == mine());
-    let mine_masks = picked.as_ref().is_some_and(|w| w.mask().is_some());
+    let style_on = model() == Model::Mine && mine() == comfy::COMIC_STYLE_ID;
+    let mine_masks = style_on || picked.as_ref().is_some_and(|w| w.mask().is_some());
+    let has_style = edit.target.read().as_ref().is_some_and(has_comic_style);
+    let mut style_cast = edit.style_cast;
+    let people: Vec<(String, String)> = if style_on {
+        let mut list: Vec<(String, String)> = pw_core::characters::load(&ui.data.peek()).iter()
+            .map(|c| (c.id().to_string(), c.get("name").trim().to_string())).filter(|(_, n)| !n.is_empty()).collect();
+        list.sort_by_key(|(_, n)| n.to_lowercase());
+        list
+    } else { Vec::new() };
     // Strength means something to models that redraw a masked part.
     let redraws = krea || (model() == Model::Mine && mine_masks);
     let mut naming = use_signal(|| false);
@@ -2367,7 +2441,7 @@ pub fn EditFix(edit: EditState) -> Element {
         workflows.set(comfy::load_edit_workflows(&data));
         let saved = pw_core::state::load_setting(&data, "editModelFile");
         if let Some(id) = pw_core::state::load_setting(&data, "editMine").strip_prefix("mine:").map(String::from) {
-            if workflows.peek().iter().any(|w| w.id == id) { mine.set(id) }
+            if id == comfy::COMIC_STYLE_ID || workflows.peek().iter().any(|w| w.id == id) { mine.set(id) }
         }
         match pw_core::state::load_setting(&data, "editInstructModel").as_str() {
             "fibo" => instruct.set(Model::Fibo),
@@ -2424,7 +2498,7 @@ pub fn EditFix(edit: EditState) -> Element {
                         if v == "add" {
                             add_workflow(ui, edit);
                         } else if let Some(id) = v.strip_prefix("mine:") {
-                            let masks = workflows.peek().iter().find(|w| w.id == id).is_some_and(|w| w.mask().is_some());
+                            let masks = id == comfy::COMIC_STYLE_ID || workflows.peek().iter().find(|w| w.id == id).is_some_and(|w| w.mask().is_some());
                             mine.set(id.to_string());
                             model.set(Model::Mine);
                             let _ = pw_core::state::save_setting(&data, "editMine", &v);
@@ -2451,6 +2525,11 @@ pub fn EditFix(edit: EditState) -> Element {
                             for f in files {
                                 option { value: "{f}", selected: krea && f == file(), {short_name(&f)} }
                             }
+                        }
+                    }
+                    if has_style || style_on {
+                        optgroup { label: "This comic",
+                            option { value: "mine:{comfy::COMIC_STYLE_ID}", selected: style_on, "Comic style (Style Lab)" }
                         }
                     }
                     optgroup { label: "Instruction edit",
@@ -2506,6 +2585,20 @@ pub fn EditFix(edit: EditState) -> Element {
                     }
                 }
             }
+            if style_on {
+                p { class: "comic-edit-answers-what",
+                    "Redraws the selection with this comic's Style Lab settings (its model, LoRAs and sampler). With the box empty it draws the shot of the panel the selection is in; the character and the comic's look are added." }
+                label { class: "comic-edit-style-cast", title: "A character to draw in the selection: their look from Character Builder goes into the prompt",
+                    "Character"
+                    select { id: "editStyleCharacter", class: "comic-input",
+                        onchange: move |e| style_cast.set(e.value()),
+                        option { value: "", selected: style_cast().is_empty(), "None" }
+                        for (id, name) in people {
+                            option { key: "{id}", value: "{id}", selected: style_cast() == id, "{name}" }
+                        }
+                    }
+                }
+            }
             textarea {
                 id: "editPrompt", class: "comic-input", rows: "2",
                 placeholder: "What the selected part should become, e.g. a rubber duck",
@@ -2554,7 +2647,7 @@ pub fn EditFix(edit: EditState) -> Element {
                 } else {
                     button {
                         id: "editFixBtn", r#type: "button", class: "control-btn primary",
-                        disabled: !selected || prompt.read().trim().is_empty(),
+                        disabled: !selected || (prompt.read().trim().is_empty() && !style_on),
                         title: if !selected { "Select a part of the page first" } else { "Change the selected part" },
                         onclick: move |_| run_fix(ui, edit),
                         if strength() < 100.0 && redraws { "Refine" } else { "Fix" }
