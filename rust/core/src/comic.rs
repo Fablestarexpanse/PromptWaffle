@@ -1392,6 +1392,16 @@ pub fn save_layout(data: &Path, layout: &Layout) -> std::io::Result<()> {
     Store::write_json(&folder.join(file_name(&layout.name)), &serde_json::to_value(layout)?)
 }
 
+/// Move one of a comic's earlier Assistant chats (`file`, a name in
+/// `comics/assistant-chats`) to the trash, under `name`.
+pub fn delete_assistant_chat(data: &Path, file: &str, name: &str) -> std::io::Result<()> {
+    let plain = file.strip_suffix(".json").is_some_and(|stem| !stem.is_empty() && stem.bytes().all(|b| b.is_ascii_digit()));
+    if !plain {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Not an earlier chat"));
+    }
+    bin(data, TrashKind::Chat, name, &[format!("comics/assistant-chats/{file}")])
+}
+
 pub fn delete_layout(data: &Path, name: &str) -> std::io::Result<()> {
     bin(data, TrashKind::Layout, name, &[format!("comics/layouts/{}", file_name(name))])
 }
@@ -1876,6 +1886,8 @@ pub enum TrashKind {
     Render,
     Comic,
     Layout,
+    /// An Assistant chat set aside by New chat.
+    Chat,
 }
 
 /// Something deleted and kept in `comics/trash` until the trash is

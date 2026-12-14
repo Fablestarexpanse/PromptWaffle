@@ -11516,3 +11516,7 @@ button.comic-page-entry:hover,
 .comic-lettering-prompt .comic-hint { margin: 4px 0 6px; }
 textarea.comic-prompt { width: 100%; box-sizing: border-box; min-height: 180px; resize: vertical; }
 .comic-prompt-own { margin: 4px 0; }
+.assistant-earlier-row { display: flex; gap: 4px; align-items: stretch; margin-top: 4px; }
+.assistant-earlier-row .assistant-earlier-chat { margin-top: 0; flex: 1; min-width: 0; }
+.assistant-earlier-delete { flex: none; width: 30px; display: grid; place-items: center; border: 1px solid var(--border-subtle); border-radius: 6px; background: transparent; color: var(--text-muted); cursor: pointer; }
+.assistant-earlier-delete:hover { color: var(--danger, #ef4444); border-color: currentColor; }
