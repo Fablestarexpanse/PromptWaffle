@@ -1422,6 +1422,14 @@ pub fn GeneratePanel() -> Element {
     }
     let model_list = models.read().clone().unwrap_or_default();
     let saved_styles = pw_core::style_library::styles(&ui.data.read());
+    // Runs of one family, each with the index of its first model.
+    let mut model_groups: Vec<(&str, usize, Vec<&str>)> = Vec::new();
+    for (index, (family, file)) in model_list.iter().enumerate() {
+        match model_groups.last_mut() {
+            Some((last, _, run)) if last == family => run.push(short_name(file)),
+            _ => model_groups.push((family, index, vec![short_name(file)])),
+        }
+    }
     let targets = g.workflow.as_ref().map(comfy::targets).unwrap_or_default();
     let chosen = g.target();
     let busy = g.busy();
@@ -1464,79 +1472,60 @@ pub fn GeneratePanel() -> Element {
                     }
                 }
             }
-            // Choosing the workflow is setup, not a per-run step: one line,
-            // with the choices folded under Change (open while there is none).
-            details { id: "generateWorkflow", class: "generate-field generate-workflow", open: nodes == 0,
-                summary {
-                    span { class: "generate-workflow-label", "Workflow" }
-                    span { class: "generate-workflow-now",
-                        if nodes == 0 { "none yet" } else { "{nodes} nodes loaded" }
+            // As Style Lab's: one list, its first line the workflow in use.
+            // It returns to that line after each pick, so picking the same
+            // entry again loads it again.
+            label { class: "generate-field", span { "Workflow" }
+            select {
+                id: "generateWorkflowPick", disabled: busy,
+                onchange: {
+                    let list = model_list.clone();
+                    let styles = saved_styles.clone();
+                    move |e: FormEvent| {
+                        let value = e.value();
+                        if value == "last" {
+                            use_last_run(ui);
+                        } else if value == "open" {
+                            use_open_workflow(ui, WorkflowUse::Generate);
+                        } else if let Some(index) = value.strip_prefix("bundled-").and_then(|i| i.parse::<usize>().ok()) {
+                            use_bundled_art(ui, index);
+                        } else if let Some((family, file)) = value.strip_prefix("model-").and_then(|i| i.parse::<usize>().ok()).and_then(|i| list.get(i).cloned()) {
+                            use_model(ui, family, file);
+                        } else if let Some(style) = value.strip_prefix("style-").and_then(|id| styles.iter().find(|s| s.id == id)) {
+                            use_setup(ui, style.setup.clone(), Some(style.name.clone()));
+                            say(ui, format!("Workflow and settings of the style “{}” loaded.", style.name), false);
+                        }
                     }
-                    span { class: "generate-workflow-change", "Change" Icon { name: "chevron-down" } }
-                }
-                if nodes == 0 {
-                    p { class: "generate-note",
-                        "Use one that comes with PromptWaffle, the one open in the Workflow view, or the one ComfyUI last ran."
-                    }
+                },
+                option { value: "", selected: true, disabled: true,
+                    if let Some(name) = g.workflow_label() { "{name} · {nodes} nodes" } else { "Choose a workflow…" }
                 }
                 for (index, (name, what, _)) in ART_WORKFLOWS.into_iter().enumerate() {
-                    button {
-                        id: "generateUseBundled{index}",
-                        class: "generate-btn",
-                        disabled: busy,
-                        title: "{what}. Comes with PromptWaffle; needs its models in ComfyUI.",
-                        onclick: move |_| use_bundled_art(ui, index),
-                        Icon { name: "package" }
-                        " Use {name}"
-                    }
+                    option { value: "bundled-{index}", "{name} · {what}" }
                 }
-                if !model_list.is_empty() {
-                    select { id: "generateModelPick", class: "generate-select", disabled: busy,
-                        aria_label: "Use a model ComfyUI has",
-                        onchange: {
-                            let list = model_list.clone();
-                            move |e: FormEvent| if let Some((family, file)) = e.value().parse::<usize>().ok().and_then(|i| list.get(i).cloned()) {
-                                use_model(ui, family, file);
-                            }
-                        },
-                        option { value: "", selected: true, disabled: true, "Use a model ComfyUI has…" }
-                        for (index, (family, file)) in model_list.iter().enumerate() {
-                            option { value: "{index}", "{family} · {short_name(file)}" }
+                for (family, start, run) in model_groups.iter() {
+                    optgroup { label: "{family}",
+                        for (offset, name) in run.iter().enumerate() {
+                            option { value: "model-{start + offset}", "{family} · {name}" }
                         }
                     }
                 }
                 if !saved_styles.is_empty() {
-                    select { id: "generateStylePick", class: "generate-select", disabled: busy,
-                        aria_label: "Use a saved style's workflow",
-                        onchange: {
-                            let styles = saved_styles.clone();
-                            move |e: FormEvent| if let Some(style) = styles.iter().find(|s| s.id == e.value()) {
-                                use_setup(ui, style.setup.clone(), Some(style.name.clone()));
-                                say(ui, format!("Workflow and settings of the style “{}” loaded.", style.name), false);
-                            }
-                        },
-                        option { value: "", selected: true, disabled: true, "Use a saved style…" }
+                    optgroup { label: "Saved styles",
                         for style in saved_styles.iter() {
-                            option { value: "{style.id}", "{style.name}" }
+                            option { value: "style-{style.id}", "{style.name}" }
                         }
                     }
                 }
-                button {
-                    id: "generateUseLastBtn",
-                    class: "generate-btn",
-                    disabled: busy,
-                    onclick: move |_| use_last_run(ui),
-                    Icon { name: "download" }
-                    " Use ComfyUI's last run"
+                optgroup { label: "From ComfyUI",
+                    option { value: "open", "The workflow open in the Workflow view" }
+                    option { value: "last", "The workflow ComfyUI last ran" }
                 }
-                button {
-                    id: "generateUseOpenBtn",
-                    class: "generate-btn",
-                    disabled: busy,
-                    title: "Take the workflow open in the Workflow view. It does not have to be run first.",
-                    onclick: move |_| use_open_workflow(ui, WorkflowUse::Generate),
-                    Icon { name: "share-2" }
-                    " Use the open workflow"
+            }
+            }
+            if nodes == 0 {
+                p { class: "generate-note",
+                    "Pick one that comes with PromptWaffle, a model ComfyUI has, a saved style, the one open in the Workflow view, or the one ComfyUI last ran."
                 }
             }
             if !targets.is_empty() {
