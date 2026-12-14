@@ -222,8 +222,9 @@ fn full() -> f64 { 100.0 }
 pub struct Swap {
     pub id: String,
     pub name: String,
-    /// The reference sheet rather than the display picture.
-    pub sheet: bool,
+    /// Which of the character's pictures: 1 the display picture, 2-5 its
+    /// reference pictures.
+    pub slot: u8,
     pub keep_clothes: bool,
     pub reference: Option<Reference>,
     /// The instruction as the user rewrote it under Prompt sent; None: the
@@ -1547,49 +1548,53 @@ fn reference_from_selection(mut edit: EditState) {
     });
 }
 
-/// The characters with a picture to replace someone with: id, name, and
-/// whether they have a reference sheet and a display picture.
-fn characters_with_pictures(library: &std::path::Path) -> Vec<(String, String, bool, bool)> {
+/// A character with pictures to use: id, name, and its pictures whose
+/// files are there as (slot, name): the reference pictures first, by their
+/// names, then the display picture.
+pub(crate) type Pictured = (String, String, Vec<(u8, String)>);
+
+/// The characters with a picture to replace someone with, or to show the
+/// instruction model.
+pub(crate) fn characters_with_pictures(library: &std::path::Path) -> Vec<Pictured> {
     pw_core::characters::load(library).iter()
         .map(|c| {
-            let display = !c.display_image_path().is_empty() && pw_core::characters::image_file(library, c.display_image_path()).is_some_and(|f| f.is_file());
-            (c.id().to_string(), c.get("name").to_string(), c.reference_sheet_file(library).is_some(), display)
+            let mut pictures: Vec<(u8, String)> = c.references().into_iter()
+                .filter(|r| c.reference_file(library, r.slot).is_some())
+                .map(|r| (r.slot, r.name)).collect();
+            if c.reference_file(library, 1).is_some() {
+                pictures.push((1, "Display picture".into()));
+            }
+            (c.id().to_string(), c.get("name").to_string(), pictures)
         })
-        .filter(|(_, _, sheet, display)| *sheet || *display)
+        .filter(|(_, _, pictures)| !pictures.is_empty())
         .collect()
 }
 
-/// Pick the character (and picture) for Replace with character: the
-/// reference sheet when asked for or when it is the only one, else the
-/// display picture. An empty id picks no one.
-fn swap_pick(mut edit: EditState, library: std::path::PathBuf, id: String, sheet: Option<bool>) {
+/// Pick the character (and picture) for Replace with character: the slot
+/// asked for, else its first reference picture, else its display picture.
+/// An empty id picks no one.
+fn swap_pick(mut edit: EditState, library: std::path::PathBuf, id: String, slot: Option<u8>) {
     if id.is_empty() {
         let keep_clothes = edit.swap.peek().keep_clothes;
         return edit.swap.set(Swap { keep_clothes, ..Swap::default() });
     }
     let people = pw_core::characters::load(&library);
     let Some(person) = people.iter().find(|c| c.id() == id) else { return };
-    let sheet_file = person.reference_sheet_file(&library);
-    let display_file = pw_core::characters::image_file(&library, person.display_image_path()).filter(|f| !person.display_image_path().is_empty() && f.is_file());
-    let use_sheet = match (sheet, &sheet_file, &display_file) {
-        (_, Some(_), None) => true,
-        (_, None, Some(_)) => false,
-        (Some(want), _, _) => want,
-        _ => true,
-    };
-    let Some(file) = (if use_sheet { sheet_file } else { display_file }) else {
+    let first = person.references().into_iter().map(|r| r.slot).chain([1])
+        .find(|&n| person.reference_file(&library, n).is_some());
+    let Some((slot, file)) = slot.or(first).and_then(|n| person.reference_file(&library, n).map(|f| (n, f))) else {
         return edit.status.set(Some((format!("{} has no picture to use.", person.get("name")), true)));
     };
     let name = person.get("name").to_string();
     let keep_clothes = edit.swap.peek().keep_clothes;
-    edit.swap.set(Swap { id: id.clone(), name: name.clone(), sheet: use_sheet, keep_clothes, reference: None, custom: None });
+    edit.swap.set(Swap { id: id.clone(), name: name.clone(), slot, keep_clothes, reference: None, custom: None });
     spawn(async move {
         let made = blocking(move || {
             let bytes = std::fs::read(&file).map_err(|e| format!("Could not read {name}'s picture: {e}"))?;
             pw_core::images::reference_png(&bytes, 1024).map(|png| Reference { name: format!("{name}'s picture"), png })
         }).await;
         // Only if this is still the pick.
-        if edit.swap.peek().id != id { return }
+        if edit.swap.peek().id != id || edit.swap.peek().slot != slot { return }
         match made {
             Ok(reference) => { edit.swap.write().reference = Some(reference); edit.status.set(None); }
             Err(why) => edit.status.set(Some((why, true))),
@@ -1597,20 +1602,15 @@ fn swap_pick(mut edit: EditState, library: std::path::PathBuf, id: String, sheet
     });
 }
 
-/// The characters that have a saved reference sheet: (id, name).
-fn characters_with_sheets(library: &std::path::Path) -> Vec<(String, String)> {
-    pw_core::characters::load(library).iter()
-        .filter(|c| c.reference_sheet_file(library).is_some())
-        .map(|c| (c.id().to_string(), c.get("name").to_string()))
-        .collect()
-}
-
-fn reference_from_character(mut edit: EditState, library: std::path::PathBuf, id: String) {
+/// `value` is "<character id>:<slot>": that picture as the reference.
+fn reference_from_character(mut edit: EditState, library: std::path::PathBuf, value: String) {
+    let Some((id, slot)) = value.rsplit_once(':').and_then(|(id, n)| Some((id.to_string(), n.parse::<u8>().ok()?))) else { return };
     let people = pw_core::characters::load(&library);
     let Some(person) = people.iter().find(|c| c.id() == id) else { return };
-    match person.reference_sheet_file(&library).map(std::fs::read) {
-        Some(Ok(bytes)) => set_reference(edit, person.get("name").to_string(), bytes),
-        _ => edit.status.set(Some((format!("{} has no reference sheet to read.", person.get("name")), true))),
+    let what = if slot == 1 { "display picture".to_string() } else { person.reference_name(slot) };
+    match person.reference_file(&library, slot).map(std::fs::read) {
+        Some(Ok(bytes)) => set_reference(edit, format!("{}: {what}", person.get("name")), bytes),
+        _ => edit.status.set(Some((format!("{} has no {what} to read.", person.get("name")), true))),
     }
 }
 
@@ -2298,7 +2298,6 @@ pub fn EditFix(edit: EditState) -> Element {
     let mut guide_strength = edit.guide_strength;
     let mut reference = edit.reference;
     let library = ui.data;
-    let people = use_memo(move || characters_with_sheets(&library()));
     let cast = use_memo(move || characters_with_pictures(&library()));
     let swap = (edit.swap)();
     let swap_src = use_memo(move || edit.swap.read().reference.as_ref().map(|r| data_url(&r.png)));
@@ -2586,11 +2585,16 @@ pub fn EditFix(edit: EditState) -> Element {
                                         aria_label: "Remove the reference picture", onclick: move |_| reference.set(None), Icon { name: "x" } }
                                 }
                             }
-                            if !people().is_empty() {
-                                select { id: "editReferenceCharacter", class: "comic-input", aria_label: "Use a character's reference sheet",
-                                    onchange: move |e| { let id = e.value(); if !id.is_empty() { reference_from_character(edit, library.peek().clone(), id) } },
+                            if !cast().is_empty() {
+                                // Every picture of every character, by the names given in the Character Builder.
+                                select { id: "editReferenceCharacter", class: "comic-input", aria_label: "Use one of a character's pictures",
+                                    onchange: move |e| { let v = e.value(); if !v.is_empty() { reference_from_character(edit, library.peek().clone(), v) } },
                                     option { value: "", selected: true, "Character…" }
-                                    for (id, name) in people() { option { key: "{id}", value: "{id}", "{name}" } }
+                                    for (id, name, pictures) in cast() {
+                                        optgroup { key: "{id}", label: "{name}",
+                                            for (slot, what) in pictures { option { key: "{slot}", value: "{id}:{slot}", "{name}: {what}" } }
+                                        }
+                                    }
                                 }
                             }
                             div { class: "comic-edit-fix-run",
@@ -2621,16 +2625,15 @@ pub fn EditFix(edit: EditState) -> Element {
                             for (id, name, ..) in cast() { option { key: "{id}", value: "{id}", selected: id == swap.id, "{name}" } }
                         }
                     }
-                    if let Some((id, _, has_sheet, has_display)) = chosen_person.clone() {
-                        if has_sheet && has_display {
-                            div { class: "comic-edit-swap-row", role: "radiogroup", aria_label: "Picture to use",
+                    if let Some((id, _, pictures)) = chosen_person.clone() {
+                        if pictures.len() > 1 {
+                            // Its reference pictures (outfits, looks) by name, and the display picture.
+                            label { class: "comic-edit-swap-row",
                                 span { "Picture" }
-                                button { r#type: "button", role: "radio", class: "control-btn", aria_checked: "{swap.sheet}", "data-swap-picture": "sheet",
-                                    title: "The reference sheet: several views, best for face and clothes",
-                                    onclick: { let id = id.clone(); move |_| swap_pick(edit, library.peek().clone(), id.clone(), Some(true)) }, "Reference sheet" }
-                                button { r#type: "button", role: "radio", class: "control-btn", aria_checked: "{!swap.sheet}", "data-swap-picture": "display",
-                                    title: "The display picture: one view",
-                                    onclick: move |_| swap_pick(edit, library.peek().clone(), id.clone(), Some(false)), "Display picture" }
+                                select { id: "editSwapPicture", class: "comic-input", aria_label: "Which of the character's pictures to use",
+                                    onchange: move |e| swap_pick(edit, library.peek().clone(), id.clone(), e.value().parse().ok()),
+                                    for (slot, what) in pictures { option { key: "{slot}", value: "{slot}", selected: slot == swap.slot, "{what}" } }
+                                }
                             }
                         }
                     }

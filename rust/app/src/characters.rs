@@ -21,13 +21,13 @@ pub struct Builder {
     form: Form,
     /// closeModal leaves `transform: translate(0px, 0px)` on the content.
     closed_once: bool,
-    /// Images picked for slots 1 and 2, written at the next save.
-    pending: [Option<Picked>; 2],
+    /// Images picked for slots 1 (display) to 5 (the four references),
+    /// written at the next save.
+    pending: [Option<Picked>; ch::SLOTS],
     /// Slots emptied by Remove (Electron leaves the preview blank).
-    cleared: [bool; 2],
+    cleared: [bool; ch::SLOTS],
     /// Each character image as a data: URL (None: no such file).
     urls: HashMap<String, Option<String>>,
-    sheet_url: Option<String>,
 }
 
 impl Builder {
@@ -38,7 +38,6 @@ impl Builder {
         self.current = current;
         self.pending = Default::default();
         self.cleared = Default::default();
-        self.sheet_url = None;
     }
 
     fn new_in_folder(&mut self) {
@@ -47,10 +46,12 @@ impl Builder {
         self.reset_editor(character);
     }
 
+    /// Read the open character's reference pictures, for its slots.
     fn refresh_sheet(&mut self, data: &std::path::Path) {
-        self.sheet_url = self.current.reference_sheet_file(data).and_then(|path| {
-            crate::images::file_data_url(&path, self.current.reference_sheet_path())
-        });
+        for r in self.current.references() {
+            let url = ch::image_file(data, &r.path).and_then(|f| crate::images::file_data_url(&f, &r.path));
+            self.urls.insert(r.path, url);
+        }
     }
 
     /// Re-read the image files the characters point at.
@@ -70,7 +71,7 @@ impl Builder {
         self.refresh_sheet(data);
     }
 
-    /// What slot `n` (1 or 2) shows: an image URL, or None.
+    /// What slot `n` (1 to 5) shows: an image URL, or None.
     fn slot_url(&self, n: usize) -> Option<String> {
         if let Some(p) = &self.pending[n - 1] {
             return Some(format!(
@@ -82,15 +83,12 @@ impl Builder {
         if self.cleared[n - 1] {
             return None;
         }
-        if n == 2 {
-            return self.sheet_url.clone();
-        }
-        self.urls.get(self.current.display_image_path()).cloned().flatten()
+        self.urls.get(self.current.get(&format!("imagePath{n}"))).cloned().flatten()
     }
 }
 
 /// Electron's form: label, id, placeholder, in page order (FIELDS index).
-const INPUTS: [(&str, &str, &str, usize); 10] = [
+const INPUTS: [(&str, &str, &str, usize); 12] = [
     (
         "Name",
         "characterName",
@@ -120,6 +118,18 @@ const INPUTS: [(&str, &str, &str, usize); 10] = [
         "characterEyes",
         "e.g., blue eyes, cybernetic eyes…",
         4,
+    ),
+    (
+        "Ears",
+        "characterEars",
+        "e.g., fox ears, pointed elf ears…",
+        10,
+    ),
+    (
+        "Tail",
+        "characterTail",
+        "e.g., fluffy orange cat tail, none…",
+        11,
     ),
     (
         "Clothing",
@@ -237,8 +247,12 @@ fn ask_clear(mut ui: Ui) {
 
 /// Edits not yet saved: fields, picked images, or cleared images.
 fn dirty(b: &Builder) -> bool {
+    // A reference picture's name is typed straight into the character.
+    let renamed = b.characters.iter().find(|c| c.id() == b.current.id()).is_some_and(|saved| {
+        ch::REFERENCE_SLOTS.into_iter().any(|n| saved.get(&format!("imageName{n}")) != b.current.get(&format!("imageName{n}")))
+    });
     b.form != b.current.form() || b.project_folder != b.current.project_id()
-        || b.pending.iter().any(Option::is_some) || b.cleared.iter().any(|c| *c)
+        || b.pending.iter().any(Option::is_some) || b.cleared.iter().any(|c| *c) || renamed
 }
 
 /// clearEditor: a new empty character.
@@ -281,7 +295,7 @@ fn save(mut ui: Ui) -> bool {
             b.library_folder = Some(project);
         }
         // The picked images are on disk now.
-        for n in 0..2 {
+        for n in 0..ch::SLOTS {
             if b.pending[n].take().is_some() {
                 b.cleared[n] = false;
             }
@@ -466,12 +480,12 @@ pub fn open_with_image(mut ui: Ui, name: String, bytes: Vec<u8>) -> bool {
     open(ui);
     let free = {
         let b = ui.builder.peek();
-        (0..2).find(|&i| {
+        (0..ch::SLOTS).find(|&i| {
             b.pending[i].is_none() && (b.cleared[i] || b.current.get(&format!("imagePath{}", i + 1)).is_empty())
         })
     };
     let Some(i) = free else {
-        ui.toast("warning", "This character already has two pictures. Remove one, or start a new character.");
+        ui.toast("warning", "This character already has a profile picture and four reference pictures. Remove one, or start a new character.");
         return false;
     };
     let mut b = ui.builder.write();
@@ -505,7 +519,11 @@ pub(crate) fn assign_generated_image(mut ui: Ui, id: &str, role: ImageRole, imag
         }
     }
     ui.reload();
-    ui.toast("success", format!("{} saved for {}", role.label(), character.get("name")));
+    let what = match role {
+        ImageRole::Display => "Profile picture".to_string(),
+        ImageRole::Reference(slot) => character.reference_name(slot),
+    };
+    ui.toast("success", format!("{what} saved for {}", character.get("name")));
     true
 }
 
@@ -582,6 +600,7 @@ pub fn remove_image(mut ui: Ui, n: u8) {
         let mut b = ui.builder.write();
         if !path.is_empty() && ch::delete_image(&data, &path) {
             b.current.data.insert(key, serde_json::Value::Null);
+            b.current.data.remove(&format!("imageName{n}"));
         }
         let i = usize::from(n) - 1;
         b.pending[i] = None;
@@ -811,7 +830,9 @@ pub fn CharacterBuilder() -> Element {
                                         label { "Character images" }
                                         div { class: "character-image-sections",
                                             ImageSlot { n: 1 }
-                                            ImageSlot { n: 2 }
+                                            for n in shown_reference_slots(&ui.builder.read()) {
+                                                ImageSlot { key: "{n}", n }
+                                            }
                                         }
                                     }
                                 }
@@ -979,21 +1000,33 @@ fn LibraryItem(i: usize, selected: bool, character: Character) -> Element {
     }
 }
 
-fn image_label(slot: u8) -> &'static str {
-    if slot == 1 { "Display image" } else { "Reference sheet" }
+fn image_label(slot: u8) -> String {
+    if slot == 1 { "Display image".into() } else { format!("Reference picture {}", slot - 1) }
 }
 
-/// The display image and model reference sheet keep their original slot numbers.
+/// Which reference slots to show: those with a picture, then one empty
+/// one to add the next, up to four.
+fn shown_reference_slots(b: &Builder) -> Vec<u8> {
+    let filled = |n: u8| b.slot_url(usize::from(n)).is_some();
+    let mut slots: Vec<u8> = ch::REFERENCE_SLOTS.into_iter().filter(|&n| filled(n)).collect();
+    if let Some(free) = ch::REFERENCE_SLOTS.into_iter().find(|&n| !filled(n)) {
+        slots.push(free);
+    }
+    slots
+}
+
+/// The display image (slot 1) and up to four named reference pictures
+/// (slots 2-5; slot 2 is what older characters call the reference sheet).
 #[component]
 fn ImageSlot(n: u8) -> Element {
-    let ui = use_context::<Ui>();
-    let (url, cleared) = {
+    let mut ui = use_context::<Ui>();
+    let (url, cleared, name) = {
         let b = ui.builder.read();
-        (b.slot_url(usize::from(n)), b.cleared[usize::from(n) - 1])
+        (b.slot_url(usize::from(n)), b.cleared[usize::from(n) - 1], b.current.get(&format!("imageName{n}")).to_string())
     };
     let shown = url.is_some();
     let label = image_label(n);
-    let purpose = if n == 1 { "Shown in the library and cast." } else { "Full character sheet for model edits." };
+    let purpose = if n == 1 { "Shown in the library and cast." } else { "A look for model edits: an outfit, a scene, a character sheet." };
     rsx! {
         // No image yet: only the Choose button, in a small row.
         div { class: if shown { "character-image-section" } else { "character-image-section empty" },
@@ -1001,12 +1034,18 @@ fn ImageSlot(n: u8) -> Element {
                 strong { "{label}" }
                 span { "{purpose}" }
             }
+            if n > 1 && shown {
+                // Its name shows wherever a picture is picked.
+                input { class: "character-image-name", id: "characterImageName{n}", r#type: "text",
+                    placeholder: "Name, e.g. Winter coat", value: "{name}", aria_label: "Name of {label}",
+                    oninput: move |e| { ui.builder.write().current.data.insert(format!("imageName{n}"), serde_json::json!(e.value())); } }
+            }
             div { class: "character-image-preview", id: "characterImagePreview{n}",
                 if let Some(src) = url {
                     img {
                         src: "{src}",
                         alt: "{label}",
-                        class: if n == 2 { "character-sheet-preview" } else { "character-display-preview" },
+                        class: if n > 1 { "character-sheet-preview" } else { "character-display-preview" },
                     }
                 } else if !cleared {
                     // feather.replace() swaps the <i> for the <svg>.

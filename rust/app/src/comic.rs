@@ -3975,10 +3975,23 @@ fn CharacterSwapTools(
                             select {
                                 class: "comic-select comic-swap-to",
                                 disabled: busy,
-                                onchange: move |event| rows.write()[index].to = event.value(),
-                                option { value: "", selected: row.to.is_empty(), "Character with sheet" }
+                                // "<id>:<slot>": each of the character's reference pictures, by name.
+                                onchange: move |event| {
+                                    let value = event.value();
+                                    let (to, picture) = value.rsplit_once(':').map_or((value.clone(), 0), |(id, n)| (id.to_string(), n.parse().unwrap_or(0)));
+                                    let mut rows = rows.write();
+                                    rows[index].to = to;
+                                    rows[index].picture = picture;
+                                },
+                                option { value: "", selected: row.to.is_empty(), "Character with a reference picture" }
                                 for person in &replacements {
-                                    option { key: "{person.id()}", value: "{person.id()}", selected: row.to == person.id(), "{person.get(\"name\")}" }
+                                    optgroup { key: "{person.id()}", label: "{person.get(\"name\")}",
+                                        for (i, r) in person.references().into_iter().filter(|r| person.reference_file(&library, r.slot).is_some()).enumerate() {
+                                            option { key: "{r.slot}", value: "{person.id()}:{r.slot}",
+                                                selected: row.to == person.id() && (row.picture == r.slot || (row.picture == 0 && i == 0)),
+                                                "{person.get(\"name\")}: {r.name}" }
+                                        }
+                                    }
                                 }
                             }
                         }

@@ -982,7 +982,8 @@ pub(crate) fn swap_comic_characters(
         let prompt = pw_core::comic::character_swap_prompt(replacements, &people)?;
         let references = replacements.iter().map(|swap| {
             let person = people.iter().find(|person| person.id() == swap.to).ok_or("The replacement character is missing.")?;
-            person.reference_sheet_file(&library).ok_or_else(|| format!("{} needs a saved reference sheet.", person.get("name")))
+            let file = if swap.picture == 0 { person.reference_sheet_file(&library) } else { person.reference_file(&library, swap.picture) };
+            file.ok_or_else(|| format!("{} needs a saved reference picture.", person.get("name")))
         }).collect::<Result<Vec<_>, _>>()?;
         let file = pw_core::comic::render_image(&data, page.id(), &render.id)
             .ok_or("Could not find the source render.")?.0;
@@ -1914,15 +1915,6 @@ fn as_character(mut ui: Ui, shot: &Shot) {
     }
 }
 
-/// The character slot in the words the Generate panel uses: the display
-/// image is shown in the library and cast, so a profile picture.
-fn role_words(role: pw_core::characters::ImageRole) -> &'static str {
-    match role {
-        pw_core::characters::ImageRole::Display => "profile picture",
-        pw_core::characters::ImageRole::ReferenceSheet => "reference sheet",
-    }
-}
-
 #[component]
 fn AssignShotImage(shot: Shot) -> Element {
     use pw_core::characters::{self as characters, ImageRole, Picked};
@@ -1946,23 +1938,28 @@ fn AssignShotImage(shot: Shot) -> Element {
                 projects.iter().find(|(id, _)| id == character.project_id())
                     .map(|(_, name)| name.as_str()).unwrap_or("Unavailable project")
             };
-            let name = character.get("name");
-            records.push((
-                character.id().to_owned(),
-                format!("{name} · {folder}"),
-                !active_role.path(&character).is_empty(),
-            ));
+            let label = format!("{} · {folder}", character.get("name"));
+            records.push((character.id().to_owned(), label, character));
         }
         records.sort_by_key(|(_, label, _)| label.to_lowercase());
     }
-    let target = records.iter().find(|(id, _, _)| id == &selected_id);
-    let replaces = target.is_some_and(|(_, _, replaces)| *replaces);
-    let slot = role_words(active_role);
+    let target = records.iter().find(|(id, _, _)| id == &selected_id).map(|(_, _, c)| c.clone());
+    // The picture can be the profile picture, replace one of the character's
+    // reference pictures (by its name), or be a new one while fewer than four.
+    let references = target.as_ref().map(|c| c.references()).unwrap_or_default();
+    let free = target.as_ref().and_then(|c| characters::REFERENCE_SLOTS.into_iter().find(|&n| c.get(&format!("imagePath{n}")).is_empty()));
+    let save_words = match (active_role, &target) {
+        (ImageRole::Display, Some(c)) if !c.display_image_path().is_empty() => "Replace profile picture".to_string(),
+        (ImageRole::Display, _) => "Save profile picture".to_string(),
+        (ImageRole::Reference(n), Some(c)) if !c.get(&format!("imagePath{n}")).is_empty() => format!("Replace {}", c.reference_name(n)),
+        (ImageRole::Reference(n), _) => format!("Save as reference picture {}", n - 1),
+    };
+    let role_value = match active_role { ImageRole::Display => "display".to_string(), ImageRole::Reference(n) => format!("ref-{n}") };
     rsx! {
         button {
             class: "generate-shot-act generate-shot-assign",
             aria_expanded: "{visible}",
-            title: "Make this picture a character's profile picture or reference sheet",
+            title: "Make this picture a character's profile picture or one of its reference pictures",
             onclick: move |_| open.toggle(),
             Icon { name: "user" }
             " Give to a character"
@@ -1976,7 +1973,7 @@ fn AssignShotImage(shot: Shot) -> Element {
                         span { "Character" }
                         select {
                             class: "generate-assign-character",
-                            onchange: move |e| selected.set(e.value()),
+                            onchange: move |e| { selected.set(e.value()); role.set(ImageRole::Display); },
                             option { value: "", selected: selected_id.is_empty(), "Choose a character…" }
                             for (id, label, _) in &records {
                                 option { key: "{id}", value: "{id}", selected: *id == selected_id, "{label}" }
@@ -1987,9 +1984,18 @@ fn AssignShotImage(shot: Shot) -> Element {
                         span { "Use as" }
                         select {
                             class: "generate-assign-role",
-                            onchange: move |e| role.set(if e.value() == "sheet" { ImageRole::ReferenceSheet } else { ImageRole::Display }),
+                            value: "{role_value}",
+                            onchange: move |e| role.set(match e.value().strip_prefix("ref-").and_then(|n| n.parse().ok()) {
+                                Some(n) => ImageRole::Reference(n),
+                                None => ImageRole::Display,
+                            }),
                             option { value: "display", selected: active_role == ImageRole::Display, "Profile picture" }
-                            option { value: "sheet", selected: active_role == ImageRole::ReferenceSheet, "Reference sheet" }
+                            for r in references.iter() {
+                                option { key: "{r.slot}", value: "ref-{r.slot}", selected: active_role == ImageRole::Reference(r.slot), "In place of {r.name}" }
+                            }
+                            if let Some(n) = free {
+                                option { value: "ref-{n}", selected: active_role == ImageRole::Reference(n), "New reference picture" }
+                            }
                         }
                     }
                     button {
@@ -2003,7 +2009,7 @@ fn AssignShotImage(shot: Shot) -> Element {
                                 open.set(false);
                             }
                         },
-                        if replaces { "Replace {slot}" } else { "Save {slot}" }
+                        "{save_words}"
                     }
                 }
             }

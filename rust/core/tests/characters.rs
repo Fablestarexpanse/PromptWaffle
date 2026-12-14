@@ -146,6 +146,8 @@ fn save_writes_the_snippet() {
             "created",
             "modified",
             "genitals",
+            "ears",
+            "tail",
             "filePath"
         ]
     );
@@ -260,7 +262,7 @@ fn attaching_a_render_replaces_only_the_chosen_character_slot() {
     let render = |bytes: Vec<u8>| characters::Picked { bytes, name: "render.png".into() };
     characters::save(library, &mut character, &form(&["Vexa"]), &[Some(render(vec![1])), None]).unwrap();
     let avatar = character.display_image_path().to_owned();
-    let sheet = characters::assign_image(library, &character, characters::ImageRole::ReferenceSheet, &render(vec![2])).unwrap();
+    let sheet = characters::assign_image(library, &character, characters::ImageRole::Reference(2), &render(vec![2])).unwrap();
     let updated = characters::assign_image(library, &sheet, characters::ImageRole::Display, &render(vec![3])).unwrap();
     assert_eq!(updated.id(), character.id());
     assert_eq!(updated.project_id(), character.project_id());
@@ -282,4 +284,34 @@ fn markdown_export() {
         md,
         "# Unnamed Character\n\n*Generated on 2026-12-03*\n\n## Character Prompt\n\n```\nf, a, b\n```\n\n## Character Details\n\n- **Gender:** f\n- **Tags:** a, b\n\n---\n\n*Exported from PromptWaffel Character Builder*\n"
     );
+}
+
+#[test]
+fn up_to_four_named_reference_pictures() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = dir.path();
+    let mut c = characters::new_character();
+    let pic = |b: u8| Some(characters::Picked { bytes: vec![b], name: "x.png".into() });
+    characters::save(library, &mut c, &form(&["Ann"]), &[None, pic(1), None, pic(3), None]).unwrap();
+    c.data.insert("imageName4".into(), serde_json::json!("Winter coat"));
+    let refs = c.references();
+    assert_eq!(refs.iter().map(|r| (r.slot, r.name.as_str())).collect::<Vec<_>>(), [(2, "Reference 1"), (4, "Winter coat")]);
+    assert_eq!(c.reference_sheet_file(library), c.reference_file(library, 2));
+    // A fifth picture goes to the last free slot; the first reference is
+    // what a use that names none takes.
+    let given = characters::assign_image(library, &c, characters::ImageRole::Reference(5), &characters::Picked { bytes: vec![5], name: "y.png".into() }).unwrap();
+    assert_eq!(given.references().len(), 3);
+    assert_eq!(given.reference_name(4), "Winter coat");
+    let copy = characters::duplicate(library, &given, &["Ann"]).unwrap();
+    assert_eq!(copy.references().iter().map(|r| r.slot).collect::<Vec<_>>(), [2, 4, 5]);
+    assert!(copy.reference_file(library, 5).is_some());
+}
+
+#[test]
+fn ears_and_tail_follow_the_eyes_in_the_prompt() {
+    let mut f = form(&["Mia", "female", "", "", "green eyes"]);
+    f[10] = "cat ears".into();
+    f[11] = "long striped tail".into();
+    f[5] = "hoodie".into();
+    assert_eq!(characters::prompt(&f), "female, green eyes, cat ears, long striped tail, hoodie");
 }

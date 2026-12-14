@@ -327,6 +327,10 @@ pub struct CharacterReplacement {
     pub from: String,
     pub to: String,
     pub cue: String,
+    /// Which of `to`'s reference pictures (slot 2-5); 0, as older saved
+    /// swaps have it, is its first one.
+    #[serde(default)]
+    pub picture: u8,
 }
 
 #[derive(Clone, Copy)]
@@ -384,7 +388,7 @@ pub fn character_swap_prompt(replacements: &[CharacterReplacement], people: &[Ch
 /// fields that can be drawn. Its style, personality and tags are left out
 /// (the comic has one style; the rest is not visible).
 pub fn look(c: &Character) -> String {
-    let parts: Vec<&str> = ["gender", "age", "hair", "eyes", "clothing", "genitals"]
+    let parts: Vec<&str> = ["gender", "age", "hair", "eyes", "ears", "tail", "clothing", "genitals"]
         .iter()
         .map(|k| c.get(k).trim())
         .filter(|v| !v.is_empty())

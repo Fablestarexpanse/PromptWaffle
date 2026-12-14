@@ -10741,7 +10741,7 @@ button.comic-page-entry:hover,
 .comic-edit-more .comic-edit-menu-list { width: 250px; gap: 8px; padding: 10px; }
 .comic-edit-more label { display: flex; align-items: center; gap: 6px; font-size: 0.82rem; color: var(--text-secondary); }
 .comic-edit-more label[hidden] { display: none; }
-.comic-edit-more .comic-input { height: 28px; }
+.comic-edit-more .comic-input { height: 28px; flex: none; }
 .comic-edit-more #editGuideStrength { width: 64px; }
 /* A Try: the answers of one press of Fix, waiting to be kept. */
 .comic-edit-try {
@@ -11582,3 +11582,6 @@ textarea.comic-prompt { width: 100%; box-sizing: border-box; min-height: 180px; 
 .comic-edit-swap-prompt > summary { font-size: .8rem; color: var(--text-secondary); cursor: pointer; }
 .comic-edit-swap-prompt[open] { display: grid; gap: 6px; }
 .comic-edit-swap-prompt textarea { width: 100%; min-height: 9em; font-size: .78rem; line-height: 1.35; resize: vertical; }
+
+/* Character Builder: a reference picture's name (Winter coat, Armour). */
+.character-image-name { width: 100%; margin: 4px 0; padding: 4px 8px; font-size: .8rem; }
