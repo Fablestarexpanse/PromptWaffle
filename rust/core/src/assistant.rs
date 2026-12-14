@@ -367,7 +367,7 @@ pub fn library_note(cast: &[(String, String)], look: &str) -> String {
     }
     let look = look.trim();
     if !look.is_empty() {
-        note.push_str(&format!("\n\nThe user's comics have this look. Use it as the Style line, word for word, unless they ask for another:\n{look}\n"));
+        note.push_str(&format!("\n\nThis comic's look, set in its Style Lab. Write shots that suit it, and use it as the Style line, word for word, unless they ask for another:\n{look}\n"));
     }
     note
 }

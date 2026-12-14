@@ -72,8 +72,6 @@ pub struct Assistant {
     turns: Vec<Turn>,
     /// Ids of the library characters the script is to be written for.
     cast: Vec<String>,
-    /// The comic whose look the script is to keep; empty leaves it to the model.
-    look: String,
     /// The turn whose script is open in the import dialog.
     reviewing: Option<usize>,
     /// A key is saved for the current address.
@@ -106,6 +104,26 @@ impl Default for Reply {
 /// The chat as shown, for saving.
 pub(crate) fn turns(a: &Assistant) -> Vec<Turn> {
     a.turns.clone()
+}
+
+/// Work in the comic `id` (opens it in the Comic view, where its chat and
+/// pages are), or with "" on the Prompts board.
+fn work_in(mut ui: Ui, id: String) {
+    // The panel stays in view wherever the work moves.
+    ui.assistant.write().set_panel_open(!id.is_empty(), true);
+    if id.is_empty() {
+        // On the board the Assistant and Generate share the side.
+        ui.gen.write().open = false;
+        ui.comic_view.set(false);
+        return;
+    }
+    let library = ui.data.peek().clone();
+    if let Err(e) = comic_projects::set_active(&library, &id) {
+        return say(ui, format!("That comic could not be opened: {e}"), true);
+    }
+    ui.open_comic.set(Some(id));
+    ui.workflow_view.set(false);
+    ui.comic_view.set(true);
 }
 
 /// Where a comic keeps its Assistant chat.
@@ -748,17 +766,6 @@ fn chosen_cast(ui: Ui) -> Vec<(String, String, String)> {
         .collect()
 }
 
-/// The comics that have a look written, as (id, title, look).
-fn looks(library: &std::path::Path) -> Vec<(String, String, String)> {
-    comic_projects::list(library)
-        .into_iter()
-        .filter_map(|(id, title)| {
-            let look = pw_core::comic::load_comic(&comic_projects::data_for(library, &id)?).style;
-            (!look.trim().is_empty()).then_some((id, title, look))
-        })
-        .collect()
-}
-
 /// Send the conversation with `text` added, and show what comes back. A
 /// script the importer refuses goes back to the model with the reason.
 fn send(mut ui: Ui, text: String) {
@@ -788,10 +795,11 @@ fn send(mut ui: Ui, text: String) {
     };
     let rules = assistant::script_rules(&ui.data.peek());
     let cast: Vec<(String, String)> = chosen_cast(ui).into_iter().map(|(_, name, look)| (name, look)).collect();
-    let look = {
-        let id = ui.assistant.peek().look.clone();
-        looks(&ui.data.peek()).into_iter().find(|(known, ..)| *known == id).map_or_else(String::new, |(.., look)| look)
-    };
+    // The look set in Style Lab for the comic the Assistant works in; on the
+    // Prompts board the model chooses, and Style Lab sets it afterwards.
+    let look = ui.assistant.peek().chat_comic.clone()
+        .and_then(|id| comic_projects::data_for(&ui.data.peek(), &id))
+        .map_or_else(String::new, |data| pw_core::comic::load_comic(&data).style);
     let revising = (chosen == REVISE && *ui.comic_view.peek()).then(|| open_page(&ui.data.peek())).flatten();
     // In the Comic view, the open comic's pages, so "replace page 3" or "add
     // a cover" comes back with Place lines the import follows.
@@ -1127,7 +1135,8 @@ pub fn AssistantPanel() -> Element {
             .map(|c| (c.id().to_string(), c.get("name").trim().to_string()))
             .collect::<Vec<_>>()
     });
-    let comics = use_memo(move || if open() { looks(&ui.data.read()) } else { Vec::new() });
+    // Every comic, for the picker that says which one the Assistant works in.
+    let projects = use_memo(move || if open() { comic_projects::list(&ui.data.read()) } else { Vec::new() });
     use_effect(use_reactive!(|(count, shown)| {
         if shown && count > 0 {
             let _ = document::eval("requestAnimationFrame(() => { for (const id of ['assistantPartial', 'assistantTurns']) { const l = document.getElementById(id); if (l) l.scrollTop = l.scrollHeight; } })");
@@ -1212,6 +1221,19 @@ pub fn AssistantPanel() -> Element {
                     if a.online == Some(false) { ": not answering. Start the model server." }
                 }
                 label { class: "generate-field",
+                    span { "Comic" }
+                    select {
+                        id: "assistantComic",
+                        title: "The comic the Assistant works in: it sees that comic's pages, puts new pages there, and keeps its chat with it",
+                        disabled: a.busy,
+                        onchange: move |e| work_in(ui, e.value()),
+                        option { value: "", selected: !in_comic, "None (Prompts board)" }
+                        for (id, title) in projects.read().iter().cloned() {
+                            option { value: "{id}", selected: in_comic && a.chat_comic.as_deref() == Some(id.as_str()), "{title}" }
+                        }
+                    }
+                }
+                label { class: "generate-field",
                     span { "Task" }
                     select {
                         id: "assistantTask",
@@ -1269,19 +1291,6 @@ pub fn AssistantPanel() -> Element {
                                     }
                                     span { "{name}" }
                                 }
-                            }
-                        }
-                    }
-                }
-                if !on_prompt && !revising && !checking && !comics.read().is_empty() {
-                    label { class: "generate-field",
-                        span { "Look" }
-                        select {
-                            id: "assistantLook",
-                            onchange: move |e| ui.assistant.write().look = e.value(),
-                            option { value: "", selected: a.look.is_empty(), "The model's choice" }
-                            for (id, title, _) in comics.read().iter() {
-                                option { value: "{id}", selected: *id == a.look, "Same as {title}" }
                             }
                         }
                     }
