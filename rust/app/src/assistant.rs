@@ -926,6 +926,22 @@ fn send(mut ui: Ui, text: String) {
     });
 }
 
+/// Send the newest message again: it and everything after it (the answer,
+/// or what went wrong) are taken off, then it goes out as if just written.
+fn resend(mut ui: Ui) {
+    let last = {
+        let a = ui.assistant.peek();
+        if a.busy { return }
+        a.turns.iter().rposition(|t| matches!(t, Turn::User(_)))
+    };
+    let Some(at) = last else { return };
+    let text = match ui.assistant.write().turns.drain(at..).next() {
+        Some(Turn::User(text)) => text,
+        _ => return,
+    };
+    send(ui, text);
+}
+
 /// End the running request: its connection is closed, so the server stops
 /// writing, and nothing of its answer is kept.
 fn stop(mut ui: Ui) {
@@ -1459,6 +1475,16 @@ pub fn AssistantPanel() -> Element {
                                 title: if comic { "Start afresh; this chat is kept under Earlier chats" } else { "Forget this conversation" },
                                 onclick: move |_| new_chat(ui),
                                 "New chat"
+                            }
+                        }
+                        if !a.busy && a.turns.iter().any(|t| matches!(t, Turn::User(_))) {
+                            button {
+                                id: "assistantResendBtn",
+                                class: "generate-btn",
+                                title: "Send your last message again, in place of its answer",
+                                onclick: move |_| resend(ui),
+                                Icon { name: "refresh-cw" }
+                                "Resend"
                             }
                         }
                         if a.busy {

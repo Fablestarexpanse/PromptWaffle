@@ -31,6 +31,8 @@ The light on the **Assistant** button is green when the chosen server answers an
 
 **Each comic keeps its own chat.** In the Comic view the conversation is saved with the open comic (in its `comics/assistant-chat.json`), so after closing the app, or after the model server stops, opening that comic brings the chat back, and the model is sent it again with your next question: it remembers the pages it already wrote. Switching comics shows that comic's chat; the Prompts board has its own, kept only while the app is open. **New chat** starts afresh; in a comic the chat you leave is kept under **Earlier chats** (above the conversation, with its first words and how many messages), and choosing one opens it again, keeping the one shown in its place. Changing the **Task** starts a new chat the same way. Earlier chats are kept in the comic's `comics/assistant-chats` folder. The bin beside an earlier chat deletes it: it goes to the comic's trash, and **Start ▸ Trash** puts it back. Switching comics while an answer is being written stops that answer.
 
+**Resend** sends your last message again: its answer (or what went wrong) is taken off and a new one is written in its place. Use it after a failed request or for another try at the same question.
+
 **Stop** ends an answer at once. A long answer is read to the end however long it takes, as long as the model keeps writing; a model that says nothing for ten minutes is given up on.
 
 Your words, and the page or prompt you work on, go only to the server you chose. See also [Comic Pages](Comic-Pages) and [ComfyUI](ComfyUI).

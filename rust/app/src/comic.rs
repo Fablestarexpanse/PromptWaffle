@@ -116,7 +116,7 @@ fn take_label(render: &comic::Render, number: usize) -> String {
     let kind = match render.output {
         Output::LetteringEdit => "Model lettered",
         Output::LetteringOverlay => "Lettered by hand",
-        Output::CleanArt => "Cleaned art",
+        Output::CleanArt => "Text removed",
         Output::CharacterSwap => "Character swap",
         Output::Moss => "Moss art",
         Output::Imported => "Imported",
@@ -2100,14 +2100,18 @@ fn ComicGenerateFooter(
                     plan.as_ref().filter(|plan| !plan.panels.is_empty()).map(|plan| (id.clone(), *seed, lettering.clone(), plan.clone()))
                 });
                 let pass = edit.as_ref().filter(|_| show_render).map(|(id, _, lettering, _)| (id.clone(), lettering.clone()));
-                let clean = chosen.filter(|_| show_render).and_then(|render| render.cleanup_pass().map(|pass| (render.id.clone(), pass.clone())));
+                // Remove text: any render but one the app lettered.
+                let removable = chosen.filter(|render| show_render && !matches!(render.output, Output::LetteringEdit | Output::LetteringOverlay))
+                    .map(|render| (render.id.clone(), render.text_removal_pass()));
+                let edit_workflows: Vec<_> = pw_core::comfy::load_edit_workflows(&ui.data.peek()).into_iter().filter(|w| w.mask().is_none()).collect();
+                let remove_model = lettering_workflow.clone().unwrap_or_else(|| "Ideogram 4.6 edit".into());
                 let approve = chosen.filter(|_| show_render && !lettering_preview()).map(|render| render.id.clone());
                 let approved = approve.as_deref().is_some_and(|id| page.read().approved_render() == Some(id));
                 let busy = generating || applying();
                 let no_render = "Open a render of this page first";
                 let apply_why = if !on_render { no_render } else if apply.is_none() { "This render has no lettering left to draw" } else { "Draw the held-back lettering on this render without rerendering the art" };
                 let pass_why = if !on_render { no_render } else if pass.is_none() { "This render has no lettering left to add" } else if lettering_workflow.is_none() { "Choose an image-edit workflow in Generate first" } else { "Send this render and its held-back lettering to the image-edit workflow" };
-                let clean_why = if !on_render { no_render } else if clean.is_none() { "Only an art render made without text or SFX can be cleaned" } else if lettering_workflow.is_none() { "Choose an image-edit workflow in Generate first" } else { "Use the image-edit workflow to remove stray lettering from this artwork" };
+                let remove_why = if !on_render { no_render } else if removable.is_none() { "This take has your lettering on it; open the art take to remove the model's text" } else { "Send this render to the edit model to take out every speech balloon, caption, sound effect and other text, and paint the art behind them. The result is a new render; this one stays." };
                 // A take the app drew the lettering on: what a model can redraw.
                 let placed = chosen.filter(|render| show_render && render.output == Output::LetteringOverlay)
                     .map(|render| (render.id.clone(), render.prompt.clone()));
@@ -2327,6 +2331,53 @@ fn ComicGenerateFooter(
                             },
                         }
                     }
+                    // On the Page tab's art and in Lettering: take out what
+                    // the art model lettered, with any edit model.
+                    div { class: "comic-step comic-remove-step",
+                        span { class: "comic-step-name", "Remove text" }
+                        button {
+                            id: "comicRemoveText", class: "control-btn",
+                            title: remove_why, disabled: busy || removable.is_none(),
+                            onclick: {
+                                let removable = removable.clone();
+                                move |_| {
+                                    let Some((id, art_pass)) = removable.clone() else { return };
+                                    crate::generate::remove_text(ui, scope.peek().clone(), page.peek().id().into(), id, art_pass)
+                                }
+                            },
+                            Icon { name: "x-square" }
+                            " Remove text and balloons"
+                        }
+                        // The same edit model as With a model; it returns to
+                        // its first line after each pick.
+                        select {
+                            id: "comicRemoveTextModel", class: "comic-remove-model", disabled: busy,
+                            title: "The edit model Remove text uses (also used by Lettering's With a model)",
+                            onchange: {
+                                let workflows = edit_workflows.clone();
+                                move |e: FormEvent| {
+                                    let value = e.value();
+                                    if value == "ideogram" {
+                                        crate::generate::use_ideogram_lettering(ui);
+                                    } else if value == "open" {
+                                        crate::generate::use_open_workflow(ui, crate::generate::WorkflowUse::Lettering);
+                                    } else if let Some(w) = value.strip_prefix("mine-").and_then(|id| workflows.iter().find(|w| w.id == id)) {
+                                        crate::generate::adopt_lettering(ui, w.nodes.clone(), Some(w.name.clone()));
+                                    }
+                                }
+                            },
+                            option { value: "", selected: true, disabled: true, "Model: {remove_model}" }
+                            option { value: "ideogram", "Ideogram 4.6 edit (comes with PromptWaffle)" }
+                            if !edit_workflows.is_empty() {
+                                optgroup { label: "Your edit workflows",
+                                    for w in edit_workflows.iter() {
+                                        option { key: "{w.id}", value: "mine-{w.id}", "{w.name}" }
+                                    }
+                                }
+                            }
+                            option { value: "open", "The workflow open in the Workflow view" }
+                        }
+                    }
                     div { class: "comic-step comic-letter-step",
                         span { class: "comic-step-number", "2" }
                         span { class: "comic-step-name", "Lettering" }
@@ -2447,16 +2498,6 @@ fn ComicGenerateFooter(
                                 "Model places it too"
                             }
                             span { class: "comic-letter-more-what", "The model decides where the words go, using each piece's placement note." }
-                            button {
-                                id: "comicCleanArt", class: "control-btn",
-                                title: clean_why, disabled: busy || clean.is_none() || lettering_workflow.is_none(),
-                                onclick: move |_| {
-                                    let Some((id, art_pass)) = clean.clone() else { return };
-                                    crate::generate::clean_comic_art(ui, scope.peek().clone(), page.peek().id().into(), id, art_pass)
-                                },
-                                "Clean art"
-                            }
-                            span { class: "comic-letter-more-what", "Removes stray letters the art model drew, before you letter." }
                         }
                     }
                     }
