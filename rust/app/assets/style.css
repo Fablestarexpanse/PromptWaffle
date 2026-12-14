@@ -11556,3 +11556,21 @@ textarea.comic-prompt { width: 100%; box-sizing: border-box; min-height: 180px; 
 .comic-start-delete { flex: none; width: 28px; height: 28px; min-height: 0; padding: 0; display: grid; place-items: center; color: #f87171; }
 .comic-start-delete svg { width: 15px; height: 15px; }
 .comic-start-delete:not(:disabled):hover { background: #ef44441a; border-color: #ef4444; }
+/* Start ▸ Page setup: one tile a size, drawn to its shape. */
+.comic-start-formats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.comic-start-format { display: grid; justify-items: center; gap: 2px; padding: 8px 4px 6px; border: 1px solid var(--border-subtle); border-radius: 6px; background: transparent; color: var(--text-primary); font: inherit; cursor: pointer; }
+.comic-start-format:hover { border-color: var(--accent-primary); }
+.comic-start-format.chosen { border-color: var(--accent-primary); background: color-mix(in srgb, var(--accent-primary) 12%, transparent); }
+.comic-start-shape-box { display: grid; place-items: center; width: 64px; height: 52px; }
+.comic-start-shape { display: block; box-sizing: border-box; border: 1.5px solid var(--text-secondary); border-radius: 2px; background: color-mix(in srgb, var(--text-primary) 8%, transparent); }
+.comic-start-format.chosen .comic-start-shape { border-color: var(--accent-primary); }
+.comic-start-shape.custom { width: 40px; height: 40px; display: grid; place-items: center; border-style: dashed; color: var(--text-secondary); font-size: .9rem; }
+.comic-start-format-name { font-size: .8rem; font-weight: 600; }
+.comic-start-format small { font-size: .7rem; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.comic-start-custom { align-items: center; flex-wrap: wrap; gap: 6px; }
+.comic-start-custom .comic-input { width: 84px; }
+/* Book details: short fields two a row. */
+.comic-book-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
+.comic-book-field { display: grid; gap: 3px; min-width: 0; }
+.comic-book-field.wide { grid-column: 1 / -1; }
+.comic-book-field label { font-size: .78rem; color: var(--text-secondary); }

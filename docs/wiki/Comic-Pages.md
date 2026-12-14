@@ -11,8 +11,8 @@ Opening the Comic view lands on **Start**, the first tab. It lists your comics, 
 Start also holds, for the open comic:
 
 - **Rename** and **Add pictures as pages** (finished pictures become pages of this comic, in file-name order).
-- **Page setup**: what size the pages are now, and **Apply to every page**, which gives every page one size (Comic page, Strip, Tall scroll, Square, Landscape page) and reading direction, after asking. Panels stretch to fit and keep their text; a page that changes needs approving again. A new page takes the shape of the page before it; Settings decides only a new comic's first page.
-- **Book details** (title, author, series, issue, language, summary, page turn), the same as in Final proof.
+- **Page setup**: what size the pages are now, and a tile for each size, drawn to its shape: Comic page, Strip, Tall scroll, Square, Landscape page, and **Custom**, where you type the width and height in pixels (256 to 4096, rounded to a multiple of 8, which image models need). Click one, then **Apply to every page**, which gives every page that size and reading direction, after asking. Panels stretch to fit and keep their text; a page that changes needs approving again. A new page takes the shape of the page before it; Settings decides only a new comic's first page.
+- **Book details**, the same as in Final proof (see there).
 - **Generate all pages**, **Export draft** and **Export approved**.
 - **Take the tour** and **Trash**.
 
@@ -219,7 +219,7 @@ If the image model drew unwanted text with both art-pass switches off, select th
 - **Order.** Drag a page onto another to move it there, or pick a page and use **Earlier** and **Later**. Pages named Page N are renumbered to match.
 - **Notes.** Pick a page and write under it. A note is for you: it is never drawn on the page and never exported. A page with a note shows a small mark.
 - **Approve.** **Approve page** approves the picture shown. **Open page** (or a double-click) goes back to that page in the editor.
-- **Book details.** Title, author, series, issue, language, summary and whether pages turn right to left. Language is a tag such as `en`, `ja` or `pt-BR`; leave it empty for English. All are optional; with no title the comic's own name is used.
+- **Book details.** Title, writer, artist, letterer, publisher, series, issue, year, language, genre, age rating, tags, copyright, website, summary and whether pages turn right to left. Language is a tag such as `en`, `ja` or `pt-BR`; leave it empty for English. Tags are words with commas between. The year is written to the book only as four digits. All are optional; with no title the comic's own name is used. They go into the EPUB (creator, contributors, publisher, date, subjects, rights), the CBZ's ComicInfo.xml (Writer, Penciller, Letterer, Publisher, Year, Genre, Tags, AgeRating, Web; the copyright line as Notes) and the PDF (genre and tags as keywords).
 - **Bundle.** Choose a format and **Export book**:
   - **EPUB**: a fixed-layout e-book, one page a screen, for e-readers, phones and tablets.
   - **CBZ**: a comic archive with a `ComicInfo.xml`, so reader apps show the details.
