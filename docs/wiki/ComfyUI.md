@@ -19,15 +19,17 @@ The same install also brings **PromptWaffle Krea 2 Guide** and **PromptWaffle De
 
 ## The Generate panel
 
-**Generate** in the toolbar opens it.
+On the Prompts board the panel stays open on the right; only the Assistant takes its place there, and **Generate** in the toolbar brings it back. In Comic and Workflow, **Generate** in the toolbar opens it.
 
 1. Load a workflow, either way:
    - **Use the open workflow** takes the workflow open in the Workflow view. It does not have to be run first. If the Workflow view has not been opened yet, PromptWaffle opens it and waits for ComfyUI's editor to load.
    - **Use ComfyUI's last run** takes the workflow ComfyUI last ran.
    - **Use Ideogram 4.6** and **Use Moss** take a workflow that comes with PromptWaffle. Their models must be in ComfyUI; a missing file is named.
+   - **Use a model ComfyUI has…** lists every model ComfyUI has from a family PromptWaffle knows (Krea 2, MOSS, Qwen Image 2.1, Flux 3 Klein, Anima, H3 Image, FIBO 2) and makes a plain text-to-image workflow for the one you pick, as Style Lab does.
+   - **Use a saved style…** takes the workflow and settings of a style saved in Style Lab.
 2. PromptWaffle says how many nodes it loaded. The workflow is kept until you load another, so do this again after changing it in ComfyUI. A workflow with partner nodes that run on a paid online service is not taken: PromptWaffle names those nodes, and you replace them in ComfyUI. If ComfyUI does not answer that question, PromptWaffle says so. Every run is checked again before it is sent, whichever workflow it uses (also Style Lab and the Comic Edit tab's workflows): a run with a paid node is not sent, and neither is one when ComfyUI cannot be asked.
 3. **Prompt goes to**: the text input that will receive the board's prompt. The PromptWaffle Prompt node is picked if the workflow has one; otherwise the text the sampler's positive input leads to. A text box that feeds the negative prompt is never picked by itself; if PromptWaffle finds no other, it asks you to pick one. Flux's and SD3's own text nodes get the prompt in each of their text boxes. SDXL's gets it in both boxes too, unless its second box (`text_l`) has words of its own, such as a style line: those are kept. Pick another if that is wrong.
-4. **Seed for the next run** is the seed the next picture is made with; type one to choose it. **After each run** says what it does next: **Random** draws a new one, **Fixed** keeps it, **Incremental** adds 1, **Decremental** takes 1 away. Under the board **Width** and **Height**, seven aspect ratios and 1 to 6 megapixels set the size of the next render.
+4. **Seed for the next run** is the seed the next picture is made with; type one to choose it. **After each run** says what it does next: **Random** draws a new one, **Fixed** keeps it, **Incremental** adds 1, **Decremental** takes 1 away. Under the board **Width** and **Height**, seven aspect ratios and 1 to 6 megapixels set the size of the next render. On the Prompts board, **Workflow settings** below them shows every setting the workflow has (models, steps, CFG, sampler and the rest) and **Add a LoRA**, as in Style Lab; a change is kept with the workflow.
 5. **Generate**. The panel shows the time while it runs and the pictures when it is done. Each picture is shown whole, whatever its shape; click it to see it full size. **Cancel** stops the run, also while it is still being sent.
 
 Under each picture:

@@ -4,6 +4,7 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ## [Unreleased]
 
+- Prompts board: the Generate panel stays open on the right (the Assistant still takes its place when opened), and it gains Style Lab's options: **Use a model ComfyUI has…** (every model by family), **Use a saved style…**, and **Workflow settings** with every setting the workflow has and **Add a LoRA**. Settings no longer show through under the Generate button when the panel scrolls.
 - Style Lab: **Saved styles**. Save the chosen test (workflow, settings, LoRAs, prompt, picture as cover) under a name; **Browse styles** shows them as cards with search, **Use** loads one, the pencil renames it, **Export…** writes a PNG that carries the style, **Import…** reads that or any picture ComfyUI saved (its workflow and prompt). Deleted styles can be put back. Shared by every comic.
 - Style Lab: the Workflow list now has every model ComfyUI has from a known family (Krea 2, MOSS, Qwen Image 2.1, Flux 3 Klein, Anima, H3 Image, FIBO 2), each made into a plain text-to-image workflow with its own encoder, VAE, steps, CFG and size, ready for LoRAs. Krea 2 Raw runs at 28 steps and CFG 3.5 with an empty negative (it was a pale sketch at turbo settings), in Edit too.
 - Style Lab: a test can be deleted (the bin under it; it goes to the comic's trash, and Start ▸ Trash puts it back) and compared with another, **Side by side** or with a **Slider** line dragged across the picture.

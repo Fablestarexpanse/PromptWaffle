@@ -11069,6 +11069,9 @@ button.comic-page-entry:hover,
   background: var(--bg-panel);
   border-top: 1px solid var(--border-subtle);
 }
+/* Stuck over the panel's bottom padding too, so settings scrolling
+   under it do not show below the button. */
+.generate-run { bottom: -14px; padding-bottom: 24px; }
 /* P2, K13: the message box and Send stay at the Assistant's foot; only the
    task, cast, look and conversation scroll. Before the first message the
    box sits under the hint, not at the bottom of empty space. */
@@ -11622,3 +11625,7 @@ textarea.comic-prompt { width: 100%; box-sizing: border-box; min-height: 180px; 
 .style-save { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--border-subtle); border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
 .style-save .comic-row input { flex: 1 1 auto; min-width: 0; }
 .style-save > button { align-self: flex-start; }
+
+/* Generate panel: the model and saved-style lists under Change. */
+.generate-select { width: 100%; margin: 4px 0; }
+.generate-panel .style-workflow { margin-top: 8px; }
