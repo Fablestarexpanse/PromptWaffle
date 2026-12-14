@@ -1,6 +1,6 @@
 # Comic Edit
 
-The **Edit** tab of the [Comic view](Comic-Pages), after **Lettering**, changes part of the chosen take with a model in ComfyUI: select an area, say what it should become, and keep the answer as a layer. **Make take** turns the page with its layers into a new take.
+The **Edit** tab of the [Comic view](Comic-Pages), between **Page** and **Lettering**, changes part of the chosen take with a model in ComfyUI: select an area, say what it should become, and keep the answer as a layer. **Make take** turns the page with its layers into a new take. **Use this one** (green, top right) is the step for when you are happy: the page as you see it becomes the page's preferred take, the one **Lettering**, the Pages list and the book use.
 
 ## Selecting
 
@@ -43,6 +43,10 @@ The edges between the pages list, the page, the inspector and the Assistant can 
 The **Layers** panel beside the page lists the kept answers, newest at the top, over the **Take**. Each layer is one row with a colour chip for its kind (Fix and Live violet, Detail teal, Remove rose, Extend amber, paint orange, marks red); a half-filled circle means it has a mask, and a percentage or a blend name shows when those are changed. Click a layer to choose it: its row opens to show the slider, the blend list and its buttons. The eye hides or shows a layer, the slider sets how strongly it shows, the arrows move it up or down, and the bin deletes it once you confirm (this cannot be undone). The colour tools and **Panel** read the page with its visible layers. Layers are kept with the take and are there the next time you open it. Double-click a name to rename it. The padlock locks a layer so it cannot be painted on, masked, merged into or deleted. The list under the slider sets the blend mode (Normal, Multiply, Screen, Overlay, Darken, Lighten), and the buttons along the bottom copy the layer, merge it into the one under it (neither may be hidden: show them first), and move it; you can also drag a layer up or down the list. A kept answer (Fix, Detail, Remove, Live or Extend) has a **Redo** button: it hides the layer, puts its selection back, and runs it again with the prompt, model and settings it was made with, on the page as it is now, so a later change underneath is taken into account. The Fix panel keeps your own settings; if Redo makes no answer, the layer is shown again.
 
 **Painting.** Click a layer to choose it, or press **Paint layer** at the top of **Layers** for an empty one on top. **Paint** draws on it in the **Colour**, at the **Brush** size, and **Eraser** rubs it out. If something is selected, strokes stay inside the selection. **+ Mask** gives a layer a mask; with **Mask** chosen, Paint hides that part of the layer and Eraser shows it again, and **Hide selected** and **Show selected** do the same for the whole selection. Nothing under a mask is lost. Ctrl+Z and Ctrl+Y undo and redo selection, paint and mask changes while Edit is open.
+
+## Use this one
+
+When you are happy with the page, press the green **Use this one** at the right of the row over the page. With visible layers, the page as you see it is saved as a new take (as **Make take** does) and made the page's preferred take; with none, the open take is made preferred. **Lettering** then opens on it, and the renders strip marks it **Preferred**. Choosing another take there with **Prefer render** changes it back.
 
 ## Make take
 

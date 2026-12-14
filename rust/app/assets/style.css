@@ -11606,3 +11606,16 @@ textarea.comic-prompt { width: 100%; box-sizing: border-box; min-height: 180px; 
 .comic-tool-box { border: 1px solid var(--tile-edge); border-radius: 8px; padding: 8px 10px; margin: 0 0 8px; }
 details.comic-tool-box > summary { display: none; }
 details.comic-tool-box:not([open]) { display: none; }
+
+/* Sidebar: New folder beside the Snippets heading (a top-level folder). */
+.tree-heading-snippets { display: flex; align-items: center; justify-content: space-between; }
+.tree-heading-btn { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border: 1px solid var(--border-subtle); border-radius: 6px; background: none; color: var(--text-secondary); font-size: 11px; font-weight: 500; letter-spacing: 0; text-transform: none; cursor: pointer; }
+.tree-heading-btn:hover { color: var(--text-primary); border-color: var(--border-medium); }
+.tree-heading-btn svg { width: 13px; height: 13px; }
+
+/* Edit: Use this one, the page's preferred take (green, like Approve). */
+.control-btn.comic-edit-use-this { background: #27500a; border-color: #639922; color: #eaf3de; font-weight: 500; }
+.control-btn.comic-edit-use-this:hover:not(:disabled) { background: #3b6d11; }
+
+/* Edit: the sampler step of the answer being made (12/30). */
+.comic-edit-reel-wait span.comic-edit-reel-steps { left: auto; right: 4px; top: auto; bottom: 2px; color: var(--text-primary); }

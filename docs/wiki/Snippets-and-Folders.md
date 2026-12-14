@@ -31,7 +31,7 @@ Ctrl+F (or `/`) searches snippet text and tags. Escape clears the search. The li
 
 ## Folders
 
-- **New folder**: the library's ⋯ menu. A name already in use is refused.
+- **New folder**: the **New folder** button beside the **Snippets** heading makes a folder at the top level (also in the library's ⋯ menu). A name already in use is refused.
 - **Rename**: hover the folder and click the pencil. Cards on your boards keep pointing at the snippets inside.
 - **Move**: drag a snippet or folder onto a folder. To take something out of its folder, drag it to "Drop here to take out of its folder" under the list, or use **Move to folder…**.
 - **Delete**: the folder's hover actions.

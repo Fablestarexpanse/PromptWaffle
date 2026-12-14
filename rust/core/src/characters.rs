@@ -132,19 +132,31 @@ pub fn load_reporting(data: &Path, skipped: &mut Vec<String>) -> Vec<Character> 
     if let Err(e) = std::fs::create_dir_all(&dir) {
         skipped.push(format!("the characters folder: {e}"));
     }
-    let Ok(entries) = std::fs::read_dir(&dir) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if !name.ends_with(".json") || !entry.file_type().is_ok_and(|t| t.is_file()) {
-            continue;
+    // A character moved into a folder of its own under characters/ (in the
+    // library) is still a character: its folders are read too, all but
+    // images/. There a snippet that is not a character is passed over.
+    let mut files = Vec::new();
+    let mut folders = vec![(dir.clone(), String::new())];
+    while let Some((folder, rel)) = folders.pop() {
+        let Ok(entries) = std::fs::read_dir(&folder) else { continue };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Ok(kind) = entry.file_type() else { continue };
+            if kind.is_dir() && !(rel.is_empty() && name == "images") {
+                folders.push((entry.path(), format!("{rel}{name}/")));
+            } else if kind.is_file() && name.ends_with(".json") {
+                files.push((entry.path(), format!("{rel}{name}"), !rel.is_empty()));
+            }
         }
-        let parsed = std::fs::read_to_string(entry.path())
+    }
+    files.sort_by(|a, b| a.1.cmp(&b.1));
+    let mut out = Vec::new();
+    for (path, name, nested) in files {
+        let parsed = std::fs::read_to_string(&path)
             .map_err(|e| e.to_string())
             .and_then(|t| serde_json::from_str::<Value>(&t).map_err(|e| e.to_string()));
         let mut data = match parsed {
+            Ok(Value::Object(map)) if nested && map.get("type") != Some(&json!("character")) => continue,
             Ok(Value::Object(mut map)) => match map.remove("characterData") {
                 Some(Value::Object(c)) if map.get("type") == Some(&json!("character")) => c,
                 Some(c) => {
