@@ -252,7 +252,7 @@ pub fn SettingsModal() -> Element {
                                     id: "settingsAssistantUnload", r#type: "checkbox", checked: a.settings.unload,
                                     onchange: move |e| crate::assistant::set_unload(ui, e.checked()),
                                 }
-                                span { class: "settings-hint", "Unload the model when Generate is pressed (LM Studio and Ollama)" }
+                                span { class: "settings-hint", "Unload the model when it has finished writing and when Generate is pressed, so ComfyUI has the card (LM Studio and Ollama); the next message loads it again" }
                                 button { id: "settingsAssistantUnloadNow", class: "generate-btn", onclick: move |_| crate::assistant::unload_now(ui), "Unload now" }
                             }
                             div { class: "settings-row",
