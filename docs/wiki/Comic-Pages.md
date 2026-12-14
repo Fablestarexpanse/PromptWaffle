@@ -8,7 +8,7 @@ The tabs in order: start or import a comic, set its look in **Style Lab**, lay o
 
 The comic picker opens a separate set of pages and render histories for each project. Use **New comic** to create another one. Existing libraries appear under **Original comic**. The active project is remembered when the app closes.
 
-The **Comic** menu under the comic picker holds **New comic**, **Import script**, **Import images**, **Rename**, **Export draft**, **Export approved** and **Delete comic**. Deleting a comic takes its pages and renders with it and asks first. The original comic cannot be renamed or deleted.
+The **Comic** menu under the comic picker holds **New comic**, **Import script**, **Import images**, **Rename**, **Export draft**, **Export approved** and **Delete comic**. The bin beside **Comic ▾** deletes the open comic too. Either way a red warning asks first, saying how many pages go with it; the comic, with its pages and renders, goes to the trash, and **Comic ▸ Trash** puts it back. The original comic cannot be renamed or deleted.
 
 The first time the Comic view is shown, a short tour points at each part of it. **Comic ▸ Take the tour** shows it again; so does **Restart tour** (Ctrl+Shift+T) while the Comic view is open. The tour opens **Page** and changes nothing else.
 

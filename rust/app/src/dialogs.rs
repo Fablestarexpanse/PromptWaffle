@@ -607,7 +607,15 @@ fn ConfirmModal(title: String, message: String, confirm: String, action: Pending
                 } else {
                     DialogHeader { title: "{title}", title_id: "confirmationTitle" }
                 }
-                p { id: "confirmationMessage", style: "white-space: pre-line;", "{message}" }
+                if danger {
+                    // A delete reads as one: red, with a warning sign.
+                    div { class: "confirm-danger", role: "alert",
+                        Icon { name: "alert-triangle" }
+                        p { id: "confirmationMessage", style: "white-space: pre-line;", "{message}" }
+                    }
+                } else {
+                    p { id: "confirmationMessage", style: "white-space: pre-line;", "{message}" }
+                }
                 div { class: "modal-buttons",
                     if !notice && !must { button {
                         id: "confirmationCancel",
