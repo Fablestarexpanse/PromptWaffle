@@ -4,6 +4,8 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ## [Unreleased]
 
+- Comic Page tab: the art tools are four coloured tiles under **Generate page** (Prompt and run, Replace characters, Remove text, Approve page); a tile opens its box below, outlined in its colour.
+- Comic tabs: **Edit** comes before **Lettering** (fix the art, then letter it).
 - Characters can have up to four named **reference pictures** (outfits, looks for other scenes) besides the display picture. Every place that takes a character picture lists them all by name: Replace with character and Reference in the Comic Edit tab, Replace characters on the Page tab, and Give to a character in the Generate panel. Older characters keep their reference sheet as the first one.
 - Character Builder has **Ears** and **Tail** fields; they go into the prompt after the eyes and into the look a comic page uses.
 - The Assistant takes a note written for a character in a page's **Cast** as that character's description on that page.
