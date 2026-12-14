@@ -1,16 +1,22 @@
 # Comic Pages
 
-The **Comic** view, between Prompts and Workflow in the toolbar, puts the page in the centre and its controls on the right. The tabs over the page are the steps: **Style Lab**, **Page**, **Lettering**, **Edit** and **Final proof**. In **Page**, **Frames** shows the panels to place and **Art** shows the latest image, so you can see the art before lettering. You can edit a panel while the finished image stays visible.
+The **Comic** view, between Prompts and Workflow in the toolbar, puts the page in the centre and its controls on the right. The tabs over the page are the steps: **Start**, **Style Lab**, **Page**, **Lettering**, **Edit** and **Final proof**. In **Page**, **Frames** shows the panels to place and **Art** shows the latest image, so you can see the art before lettering. You can edit a panel while the finished image stays visible.
 
-The tabs in order: start or import a comic, set its look in **Style Lab**, lay out and make the art in **Page**, put the words on in **Lettering**, touch up parts of the picture in **Edit** (its own page: [Comic Edit](Comic-Edit)), and check and export the book in **Final proof**.
+The tabs in order: start, import or set up a comic in **Start**, set its look in **Style Lab**, lay out and make the art in **Page**, put the words on in **Lettering**, touch up parts of the picture in **Edit** (its own page: [Comic Edit](Comic-Edit)), and check and export the book in **Final proof**.
 
 ## Start a comic
 
-The comic picker opens a separate set of pages and render histories for each project. Use **New comic** to create another one. Existing libraries appear under **Original comic**. The active project is remembered when the app closes.
+Opening the Comic view lands on **Start**, the first tab. It lists your comics: click one to open it, or use **New comic**, **Import script** or **Import images**. Existing libraries appear under **Original comic**. The active project is remembered when the app closes, and the picker over the pages switches comics from any tab.
 
-The **Comic** menu under the comic picker holds **New comic**, **Import script**, **Import images**, **Rename**, **Export draft**, **Export approved** and **Delete comic**. The bin beside **Comic ▾** deletes the open comic too. Either way a red warning asks first, saying how many pages go with it; the comic, with its pages and renders, goes to the trash, and **Comic ▸ Trash** puts it back. The original comic cannot be renamed or deleted.
+Start also holds, for the open comic:
 
-The first time the Comic view is shown, a short tour points at each part of it. **Comic ▸ Take the tour** shows it again; so does **Restart tour** (Ctrl+Shift+T) while the Comic view is open. The tour opens **Page** and changes nothing else.
+- **Rename**.
+- **Page setup**: what size the pages are now, and **Apply to every page**, which gives every page one size (Comic page, Strip, Tall scroll, Square, Landscape page) and reading direction, after asking. Panels stretch to fit and keep their text; a page that changes needs approving again. A new page takes the shape of the page before it; Settings decides only a new comic's first page.
+- **Book details** (title, author, series, issue, language, summary, page turn), the same as in Final proof.
+- **Generate all pages**, **Export draft** and **Export approved**.
+- **Take the tour**, **Trash** and **Delete comic**. Delete asks first in a red warning, saying how many pages go with it; the comic, with its pages and renders, goes to the trash, and **Start ▸ Trash** puts it back. The original comic cannot be renamed or deleted.
+
+The first time the Comic view is shown, a short tour points at each part of it. **Start ▸ Take the tour** shows it again; so does **Restart tour** (Ctrl+Shift+T) while the Comic view is open. The tour opens **Page** and changes nothing else.
 
 ### Import a script
 
@@ -141,7 +147,7 @@ Choose **Moss layout** for a compact JSON prompt with one box per panel. Only a 
 
 ### Generate all pages
 
-**Comic ▸ Generate all pages…** makes art for every page that has no render yet, in page order, one run at a time. It uses the Art mode chosen on screen (Prose or Moss layout) and the loaded workflow, and asks first, saying how many runs that is. Pages that already have a render are left alone; make another take of those with **Generate page**. A page that cannot be sent (no shot text, or a layout Moss refuses) is named and left out.
+**Start ▸ Generate all pages…** makes art for every page that has no render yet, in page order, one run at a time. It uses the Art mode chosen on screen (Prose or Moss layout) and the loaded workflow, and asks first, saying how many runs that is. Pages that already have a render are left alone; make another take of those with **Generate page**. A page that cannot be sent (no shot text, or a layout Moss refuses) is named and left out.
 
 While it runs, the page rail shows "Generating page 2 of 5" with **Stop**. Stop drops the page being made and sends no more. If a run fails, it stops there and says which page.
 
@@ -220,11 +226,11 @@ If the image model drew unwanted text with both art-pass switches off, select th
   - **PDF**: one page a sheet at 300 to the inch. Pictures are stored as high-quality JPEG to keep the file small.
   - **Image folder**: numbered pictures in a folder named after the book, made inside the folder you pick. Exporting again replaces the pictures from last time. If that folder holds any other files, the export stops and leaves them alone.
 
-A page that is not approved is exported all the same, and the view says which ones are not. A page with no picture at all stops the export and is named. The **Export draft** and **Export approved** entries in the Comic menu make the same CBZ, with the book details; **Export approved** uses each page's approved picture and stops if a page is not approved.
+A page that is not approved is exported all the same, and the view says which ones are not. A page with no picture at all stops the export and is named. The **Export draft** and **Export approved** buttons in Start make the same CBZ, with the book details; **Export approved** uses each page's approved picture and stops if a page is not approved.
 
 ## Pages, chapters and trash
 
-The **Pages** list on the left shows a render for each page. **New page** copies the layout, characters, their notes, the relationship line, and the art-pass switches. It starts with empty panel text and lettering. **Duplicate page**, beside it, copies everything on the page (layout, shots, lettering, cast and art direction) except its renders, approval and note, and places the copy straight after it. Rename the current page in the **Page** inspector. Use the trash button beside **New page** to delete the selected page. The confirmation names the page; the page and its saved renders go to the comic's trash (**Comic ▸ Trash**), where **Put back** restores them. The next page opens after deletion, or the preceding page if you removed the last one.
+The **Pages** list on the left shows a render for each page. **New page** copies the layout, characters, their notes, the relationship line, and the art-pass switches. It starts with empty panel text and lettering. **Duplicate page**, beside it, copies everything on the page (layout, shots, lettering, cast and art direction) except its renders, approval and note, and places the copy straight after it. Rename the current page in the **Page** inspector. Use the trash button beside **New page** to delete the selected page. The confirmation names the page; the page and its saved renders go to the comic's trash (**Start ▸ Trash**), where **Put back** restores them. The next page opens after deletion, or the preceding page if you removed the last one.
 
 ### Page order and undo
 
@@ -242,7 +248,7 @@ In an exported EPUB the contents list groups the pages under their chapters; pag
 
 ### Trash
 
-Deleting a page, a render, a saved layout, an earlier Assistant chat or a whole comic moves it to a trash; nothing is removed yet. **Comic ▸ Trash…** lists what is there, newest first. **Put back** returns a thing to where it was: a page comes back with its renders and its place in the order. If something else has taken its name since, rename that first. A render can only go back to a page that exists, so put the page back before its render.
+Deleting a page, a render, a saved layout, an earlier Assistant chat or a whole comic moves it to a trash; nothing is removed yet. **Start ▸ Trash…** lists what is there, newest first. **Put back** returns a thing to where it was: a page comes back with its renders and its place in the order. If something else has taken its name since, rename that first. A render can only go back to a page that exists, so put the page back before its render.
 
 **Empty trash…** asks once more, then removes everything in the list for good. The trash is the folder `comics/trash` in the library (and in each comic's own folder for its pages and renders); it takes disk space until it is emptied, and backups leave it out. In a comic other than the Original comic, the list also holds the Original comic's deleted pages and renders, marked "Original comic".
 

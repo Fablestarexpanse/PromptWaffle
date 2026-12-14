@@ -4,6 +4,7 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ## [Unreleased]
 
+- Comic: a **Start** tab before Style Lab replaces the **Comic ▾** menu and the bin beside it. Opening the Comic view lands on it. It lists your comics (open, New comic, Import script, Import images), renames the open one, sets every page's size and reading direction at once (**Apply to every page**, asked first), holds the book details (as in Final proof), Generate all pages, the two exports, the tour, the trash and Delete comic. The picker over the pages still switches comics.
 - Moving a comic page renumbers the pages named **Page N** to match their place, with the Earlier/Later arrows or in Final proof. Other names, such as "Cover", stay.
 - **Import script** (and the Assistant's **Review and import**) can put the pages into the open comic: **Put it in** chooses a new comic or the open one, and each script page goes onto a page you choose (**Replace**) or in as a **New page** at the end. **Add page** beside the preview list adds a page to the end of the script, with one panel to describe.
 - In the Lettering tab, **Draw as placed** and **Letter with model** are at the top of the right side, over the list of lettering, instead of at the bottom.

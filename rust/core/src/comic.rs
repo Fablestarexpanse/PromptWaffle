@@ -2017,6 +2017,21 @@ pub fn delete_page(data: &Path, name: &str) -> std::io::Result<()> {
     bin(data, TrashKind::Page, name, &homes)
 }
 
+/// Change every page of the comic at `data` with `change`, saving those
+/// that changed; how many did.
+pub fn change_every_page(data: &Path, change: impl Fn(&mut Page)) -> std::io::Result<usize> {
+    let mut changed = 0;
+    for mut page in pages(data) {
+        let before = page.clone();
+        change(&mut page);
+        if page != before {
+            save_page(data, &page)?;
+            changed += 1;
+        }
+    }
+    Ok(changed)
+}
+
 pub fn save_page(data: &Path, page: &Page) -> std::io::Result<()> {
     let folder = dir(data, "pages");
     std::fs::create_dir_all(&folder)?;

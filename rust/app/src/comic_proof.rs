@@ -100,12 +100,6 @@ pub fn FinalProof(
             Err(problem) => ui.toast("error", format!("The page was not moved: {problem}")),
         }
     };
-    let mut set_book = move |change: &dyn Fn(&mut Book)| {
-        change(&mut shared.write().book);
-        if let Err(problem) = comic::save_comic(&scope.peek(), &shared.peek()) {
-            ui.toast("error", format!("The book details could not be saved: {problem}"));
-        }
-    };
 
     let list = pages();
     let approved = list.iter().filter(|p| p.approved).count();
@@ -119,15 +113,6 @@ pub fn FinalProof(
     let picked = list.iter().position(|p| p.id == chosen());
     let book = shared.read().book.clone();
     let book_title = if book.title.trim().is_empty() { title.clone() } else { book.title.trim().to_owned() };
-    // The text fields are given their text once and then left alone: a redraw
-    // while someone types must not put the saved text back.
-    let fields: [(&str, &str, &str, String, fn(&mut Book, String)); 5] = [
-        ("comicBookTitle", "Title", &title, book.title.clone(), |book, value| book.title = value),
-        ("comicBookAuthor", "Author", "", book.author.clone(), |book, value| book.author = value),
-        ("comicBookSeries", "Series", "", book.series.clone(), |book, value| book.series = value),
-        ("comicBookIssue", "Issue", "", book.issue.clone(), |book, value| book.issue = value),
-        ("comicBookLanguage", "Language (en, ja, fr…)", "en", book.language.clone(), |book, value| book.language = value),
-    ];
     rsx! {
         div { id: "comicProof", class: "comic-proof",
             div { class: "comic-proof-pages",
@@ -222,20 +207,7 @@ pub fn FinalProof(
                 }
             }
             aside { class: "comic-proof-book", aria_label: "Book",
-                h3 { "Book details" }
-                for (id, name, hint, value, set) in fields {
-                    label { r#for: id, "{name}" }
-                    input { id, class: "comic-input wide", r#type: "text", initial_value: value, placeholder: hint,
-                        onchange: move |e: FormEvent| set_book(&|book| set(book, e.value().trim().to_owned())) }
-                }
-                label { r#for: "comicBookSummary", "Summary" }
-                textarea { id: "comicBookSummary", class: "comic-text", rows: "3", initial_value: "{book.summary}",
-                    onchange: move |e: FormEvent| set_book(&|book| book.summary = e.value().trim().to_owned()) }
-                label { class: "comic-proof-check",
-                    input { id: "comicBookRtl", r#type: "checkbox", checked: book.rtl,
-                        onchange: move |e: FormEvent| set_book(&|book| book.rtl = e.checked()) }
-                    "Pages turn right to left"
-                }
+                BookDetails { data: scope.read().clone(), title: title.clone(), shared }
                 h3 { "Bundle" }
                 div { class: "comic-proof-formats", role: "radiogroup", aria_label: "Format",
                     for choice in Format::ALL {
@@ -279,6 +251,44 @@ pub fn FinalProof(
                 }
                 }
             }
+        }
+    }
+}
+
+/// The details written into an exported book: in Final proof and in Start.
+#[component]
+pub fn BookDetails(data: ReadSignal<PathBuf>, title: String, shared: Signal<Comic>) -> Element {
+    let mut ui = use_context::<Ui>();
+    let mut set_book = move |change: &dyn Fn(&mut Book)| {
+        change(&mut shared.write().book);
+        if let Err(problem) = comic::save_comic(&data.peek(), &shared.peek()) {
+            ui.toast("error", format!("The book details could not be saved: {problem}"));
+        }
+    };
+    let book = shared.read().book.clone();
+    // The text fields are given their text once and then left alone: a redraw
+    // while someone types must not put the saved text back.
+    let fields: [(&str, &str, &str, String, fn(&mut Book, String)); 5] = [
+        ("comicBookTitle", "Title", &title, book.title.clone(), |book, value| book.title = value),
+        ("comicBookAuthor", "Author", "", book.author.clone(), |book, value| book.author = value),
+        ("comicBookSeries", "Series", "", book.series.clone(), |book, value| book.series = value),
+        ("comicBookIssue", "Issue", "", book.issue.clone(), |book, value| book.issue = value),
+        ("comicBookLanguage", "Language (en, ja, fr…)", "en", book.language.clone(), |book, value| book.language = value),
+    ];
+    rsx! {
+        h3 { "Book details" }
+        for (id, name, hint, value, set) in fields {
+            label { r#for: id, "{name}" }
+            input { id, class: "comic-input wide", r#type: "text", initial_value: value, placeholder: hint,
+                onchange: move |e: FormEvent| set_book(&|book| set(book, e.value().trim().to_owned())) }
+        }
+        label { r#for: "comicBookSummary", "Summary" }
+        textarea { id: "comicBookSummary", class: "comic-text", rows: "3", initial_value: "{book.summary}",
+            onchange: move |e: FormEvent| set_book(&|book| book.summary = e.value().trim().to_owned()) }
+        label { class: "comic-proof-check",
+            input { id: "comicBookRtl", r#type: "checkbox", checked: book.rtl,
+                onchange: move |e: FormEvent| set_book(&|book| book.rtl = e.checked()) }
+            "Pages turn right to left"
         }
     }
 }

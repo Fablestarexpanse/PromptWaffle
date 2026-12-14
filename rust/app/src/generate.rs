@@ -1913,6 +1913,10 @@ pub fn ViewSwitch() -> Element {
     let workflow = *ui.workflow_view.read();
     let comic = *ui.comic_view.read();
     let mut show = move |comic: bool, workflow: bool| {
+        // Coming to the Comic view from elsewhere lands on its Start tab.
+        if comic && !*ui.comic_view.peek() {
+            ui.comic_start.set(true);
+        }
         ui.comic_view.set(comic);
         ui.workflow_view.set(workflow);
         // ComfyUI's editor needs the room; the Assistant has no part in it.
