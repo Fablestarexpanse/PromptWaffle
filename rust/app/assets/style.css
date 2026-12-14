@@ -11210,7 +11210,11 @@ button.comic-page-entry:hover,
 }
 .reference-image-thumb:hover .controls-overlay,
 .reference-image-thumb:focus-within .controls-overlay { opacity: 1; }
-.reference-image-thumb .controls-overlay button { width: 20px; height: 20px; padding: 3px; }
+/* The buttons sit in the overlay's row, not at the older corner places
+   (absolute from the overlay's corner, they fell outside the picture and
+   the toolbar cut them off: no way to remove a reference picture). */
+.reference-image-thumb .controls-overlay { background: none; }
+.reference-image-thumb .controls-overlay button { position: static; width: 20px; height: 20px; min-width: 20px; min-height: 20px; padding: 3px; }
 .reference-image-thumb .controls-overlay button svg { width: 11px; height: 11px; }
 /* With reference pictures in the row, a narrow toolbar shows them smaller
    and closes up the gaps, so the View button stays on the first row. */

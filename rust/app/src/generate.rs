@@ -1678,6 +1678,9 @@ pub fn GeneratePanel() -> Element {
                             img { src: "{shot.src}", alt: "{shot.prompt}" }
                         }
                         div { class: "generate-shot-actions",
+                            // First, full width: last in the row, under the
+                            // other buttons, it was not found.
+                            AssignShotImage { shot: shot.clone() }
                             button {
                                 class: "generate-shot-act",
                                 title: "Add this picture to the board as a reference image",
@@ -1739,7 +1742,6 @@ pub fn GeneratePanel() -> Element {
                                 Icon { name: "trash-2" }
                                 "Remove"
                             }
-                            AssignShotImage { shot: shot.clone() }
                         }
                     }
                 }
@@ -1911,6 +1913,15 @@ fn as_character(mut ui: Ui, shot: &Shot) {
     }
 }
 
+/// The character slot in the words the Generate panel uses: the display
+/// image is shown in the library and cast, so a profile picture.
+fn role_words(role: pw_core::characters::ImageRole) -> &'static str {
+    match role {
+        pw_core::characters::ImageRole::Display => "profile picture",
+        pw_core::characters::ImageRole::ReferenceSheet => "reference sheet",
+    }
+}
+
 #[component]
 fn AssignShotImage(shot: Shot) -> Element {
     use pw_core::characters::{self as characters, ImageRole, Picked};
@@ -1945,15 +1956,15 @@ fn AssignShotImage(shot: Shot) -> Element {
     }
     let target = records.iter().find(|(id, _, _)| id == &selected_id);
     let replaces = target.is_some_and(|(_, _, replaces)| *replaces);
-    let slot = active_role.label().to_lowercase();
+    let slot = role_words(active_role);
     rsx! {
         button {
             class: "generate-shot-act generate-shot-assign",
             aria_expanded: "{visible}",
-            title: "Use this render as an existing character's display image or reference sheet",
+            title: "Make this picture a character's profile picture or reference sheet",
             onclick: move |_| open.toggle(),
             Icon { name: "user" }
-            " Assign image"
+            " Give to a character"
         }
         if visible {
             div { class: "generate-assignment", role: "group", aria_label: "Assign image to a character",
@@ -1976,7 +1987,7 @@ fn AssignShotImage(shot: Shot) -> Element {
                         select {
                             class: "generate-assign-role",
                             onchange: move |e| role.set(if e.value() == "sheet" { ImageRole::ReferenceSheet } else { ImageRole::Display }),
-                            option { value: "display", selected: active_role == ImageRole::Display, "Display image" }
+                            option { value: "display", selected: active_role == ImageRole::Display, "Profile picture" }
                             option { value: "sheet", selected: active_role == ImageRole::ReferenceSheet, "Reference sheet" }
                         }
                     }

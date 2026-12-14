@@ -29,12 +29,12 @@ pub struct Family {
     pub guide: bool,
 }
 
-/// Checked in this order: "kromoss" is MOSS, not Krea 2.
+/// Checked in this order: a MOSS file whose name also says Krea is MOSS.
 pub const FAMILIES: &[Family] = &[
     Family { name: "MOSS", patterns: &["moss"], clip: &["qwen35formossimage"], clip_type: "moss_image",
         vae: &["flux2-vae_small", "flux2-vae"], steps: 30, cfg: 3.0, sampler: "dpmpp_2m_sde", scheduler: "beta",
         shift: None, negative: Some(""), prefix: "", guide: false },
-    Family { name: "Krea 2", patterns: &["krea2", "krea 2", "kroma"], clip: &["qwen3vl_4b_fp8", "qwen3vl_4b"], clip_type: "krea2",
+    Family { name: "Krea 2", patterns: &["krea2", "krea 2"], clip: &["qwen3vl_4b_fp8", "qwen3vl_4b"], clip_type: "krea2",
         vae: &["qwen_image_vae"], steps: 8, cfg: 1.0, sampler: "euler", scheduler: "simple",
         shift: None, negative: None, prefix: "", guide: true },
     Family { name: "Qwen Image 2.1", patterns: &["qwen_image_2.1", "qwen-image-2.1"], clip: &["qwen3vl_8b_int8", "qwen3vl_8b_bf16", "qwen3vl_8b"], clip_type: "qwen_image",
@@ -55,8 +55,9 @@ pub const FAMILIES: &[Family] = &[
         shift: None, negative: Some(""), prefix: "", guide: false },
 ];
 
-/// The Krea 2 model Edit was built and tested with, and so the default.
-pub const DEFAULT_FILE: &str = "MoonMasterKrea2Turbo-NarrativeDrift-v1.0_fp8_scaled.safetensors";
+/// The base Krea 2 Turbo file, as ComfyUI's own template names it, and so
+/// the default. Missing, Edit takes the first Krea 2 ComfyUI has.
+pub const DEFAULT_FILE: &str = "krea2_turbo_fp8_scaled.safetensors";
 
 fn file_name(path: &str) -> String {
     path.rsplit(['/', '\\']).next().unwrap_or(path).to_lowercase()
@@ -232,12 +233,12 @@ mod tests {
 
     #[test]
     fn families_are_told_apart() {
-        assert_eq!(family_of("moss\\kromoss_int8_convrot.safetensors").unwrap().name, "MOSS");
-        assert_eq!(family_of("Kromoss.safetensors").unwrap().name, "MOSS");
-        assert_eq!(family_of("Krea 2 Turbo\\kroma-v0.3.1-turbo-opd-W8A8.safetensors").unwrap().name, "Krea 2");
+        assert_eq!(family_of("moss\\moss_image_sft_int8_convrot.safetensors").unwrap().name, "MOSS");
+        assert_eq!(family_of("moss_krea2_merge.safetensors").unwrap().name, "MOSS");
+        assert_eq!(family_of("Krea2\\krea2_raw_int8_convrot.safetensors").unwrap().name, "Krea 2");
         assert_eq!(family_of(DEFAULT_FILE).unwrap().name, "Krea 2");
         assert_eq!(family_of("Qwen\\qwen_image_2.1_int8_convrot.safetensors").unwrap().name, "Qwen Image 2.1");
-        assert_eq!(family_of("WAI-ANIMA1.safetensors").unwrap().name, "Anima");
+        assert_eq!(family_of("anima-base.safetensors").unwrap().name, "Anima");
         assert_eq!(family_of("H3\\minimax_h3_image_pruned_int8_convrot.safetensors").unwrap().name, "H3 Image");
         // Video, music and the instruction-edit FIBO are not for redrawing a selection.
         assert!(family_of("H3\\minimax_h3_ref2va_pruned_fp8_scaled.safetensors").is_none());
