@@ -6,8 +6,9 @@ use serde_json::{json, Map, Value};
 use std::io::{self, Result};
 use std::path::Path;
 
-/// The editor's fields, in getCharacterFromForm's order.
-pub const FIELDS: [&str; 10] = [
+/// The editor's fields, in getCharacterFromForm's order; ears and tail
+/// (animal people, fantasy races) came later, so they are last.
+pub const FIELDS: [&str; 12] = [
     "name",
     "gender",
     "age",
@@ -18,10 +19,12 @@ pub const FIELDS: [&str; 10] = [
     "personality",
     "genitals",
     "tags",
+    "ears",
+    "tail",
 ];
 
 /// The editor's values, in FIELDS order.
-pub type Form = [String; 10];
+pub type Form = [String; 12];
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Character {
@@ -55,13 +58,38 @@ impl Character {
         self.get("imagePath1")
     }
 
+    /// The first reference picture's path ("" with none).
     pub fn reference_sheet_path(&self) -> &str {
-        self.get("imagePath2")
+        self.references().first().map_or("", |r| self.get(&format!("imagePath{}", r.slot)))
     }
 
-    /// The full-resolution reference sheet for this character.
+    /// The first reference picture whose file is there: what a use that
+    /// is not told which one takes.
     pub fn reference_sheet_file(&self, library: &Path) -> Option<std::path::PathBuf> {
-        let path = self.reference_sheet_path();
+        self.references().iter().find_map(|r| self.reference_file(library, r.slot))
+    }
+
+    /// The reference pictures it has, in slot order (2 to 5), with their
+    /// names. Slot 2 is the one older characters call their reference sheet.
+    pub fn references(&self) -> Vec<RefPicture> {
+        REFERENCE_SLOTS.into_iter().filter_map(|slot| {
+            let path = self.get(&format!("imagePath{slot}"));
+            (!path.is_empty()).then(|| RefPicture { slot, name: self.reference_name(slot), path: path.to_string() })
+        }).collect()
+    }
+
+    /// A reference slot's name, or "Reference N" when it has none.
+    pub fn reference_name(&self, slot: u8) -> String {
+        match self.get(&format!("imageName{slot}")).trim() {
+            "" => format!("Reference {}", slot - 1),
+            name => name.to_string(),
+        }
+    }
+
+    /// The file of the picture in `slot` (1 the display picture, 2-5 the
+    /// references), when it is there.
+    pub fn reference_file(&self, library: &Path, slot: u8) -> Option<std::path::PathBuf> {
+        let path = self.get(&format!("imagePath{slot}"));
         (!path.is_empty()).then(|| image_file(library, path)).flatten().filter(|file| file.is_file())
     }
 
@@ -151,10 +179,10 @@ fn tag_list(tags: &str) -> Vec<&str> {
         .collect()
 }
 
-/// generateCharacterPrompt: every field but the name, then the tags.
+/// generateCharacterPrompt: every field but the name (ears and tail after
+/// the eyes), then the tags.
 pub fn prompt(form: &Form) -> String {
-    let mut parts: Vec<&str> = form[1..9]
-        .iter()
+    let mut parts: Vec<&str> = form[1..5].iter().chain(&form[10..12]).chain(&form[5..9])
         .map(String::as_str)
         .filter(|v| !v.is_empty())
         .collect();
@@ -239,29 +267,37 @@ pub struct Picked {
     pub name: String,
 }
 
+/// The picture slots: 1 the display (profile) picture, 2 to 5 up to four
+/// reference pictures (outfits, looks for other scenes), each with a name.
+pub const SLOTS: usize = 5;
+pub const REFERENCE_SLOTS: [u8; 4] = [2, 3, 4, 5];
+
+/// One of a character's reference pictures.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RefPicture {
+    /// 2 to 5: `imagePath<slot>`, `imageName<slot>`.
+    pub slot: u8,
+    pub name: String,
+    pub path: String,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ImageRole {
     Display,
-    ReferenceSheet,
+    /// A reference picture slot, 2 to 5.
+    Reference(u8),
 }
 
 impl ImageRole {
-    pub fn label(self) -> &'static str {
+    fn key(self) -> String {
         match self {
-            Self::Display => "Display image",
-            Self::ReferenceSheet => "Reference sheet",
-        }
-    }
-
-    fn key(self) -> &'static str {
-        match self {
-            Self::Display => "imagePath1",
-            Self::ReferenceSheet => "imagePath2",
+            Self::Display => "imagePath1".into(),
+            Self::Reference(slot) => format!("imagePath{slot}"),
         }
     }
 
     pub fn path(self, character: &Character) -> &str {
-        character.get(self.key())
+        character.get(&self.key())
     }
 }
 
@@ -284,7 +320,7 @@ pub fn assign_image(data: &Path, character: &Character, role: ImageRole, image: 
     drop(output);
     let result = written.and_then(|()| {
         let mut updated = character.clone();
-        updated.data.insert(role.key().into(), json!(rel));
+        updated.data.insert(role.key(), json!(rel));
         save(data, &mut updated, &character.form(), &[None, None])?;
         Ok(updated)
     });
@@ -353,7 +389,7 @@ pub fn save(
     data: &Path,
     character: &mut Character,
     form: &Form,
-    images: &[Option<Picked>; 2],
+    images: &[Option<Picked>],
 ) -> Result<String> {
     let at = now_ms();
     let c = &mut character.data;
@@ -465,9 +501,10 @@ pub fn duplicate(data: &Path, original: &Character, taken: &[&str]) -> Result<Ch
     c.insert("filePath".into(), json!(file));
     c.insert("created".into(), json!(at));
     c.insert("modified".into(), json!(at));
-    c.insert("imagePath1".into(), Value::Null);
-    c.insert("imagePath2".into(), Value::Null);
-    for slot in 1..=2 {
+    for slot in 1..=SLOTS {
+        c.insert(format!("imagePath{slot}"), Value::Null);
+    }
+    for slot in 1..=SLOTS {
         let old = original.get(&format!("imagePath{slot}")).to_string();
         if old.is_empty() {
             continue;
@@ -523,6 +560,8 @@ pub fn markdown(form: &Form, date: &str) -> String {
         "Personality",
         "Genitals",
         "Tags",
+        "Ears",
+        "Tail",
     ];
     for (label, value) in labels.iter().zip(&form[1..]) {
         if !value.is_empty() {

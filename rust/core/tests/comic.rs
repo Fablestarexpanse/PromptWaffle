@@ -21,8 +21,8 @@ fn a_dual_character_swap_tracks_the_render_cast_and_reference_order() {
         id: person.id().into(), note: "Keep this role".into(),
     }).collect();
     let draft = [
-        comic::CharacterReplacement { from: people[0].id().into(), to: people[2].id().into(), cue: "left".into() },
-        comic::CharacterReplacement { from: people[1].id().into(), to: people[3].id().into(), cue: "right".into() },
+        comic::CharacterReplacement { from: people[0].id().into(), to: people[2].id().into(), cue: "left".into(), picture: 0 },
+        comic::CharacterReplacement { from: people[1].id().into(), to: people[3].id().into(), cue: "right".into(), picture: 0 },
     ];
     let dir = tempfile::tempdir().unwrap();
     save_page(dir.path(), &page).unwrap();
@@ -45,7 +45,7 @@ fn a_dual_character_swap_tracks_the_render_cast_and_reference_order() {
     assert_eq!(page.cast[0].id, people[0].id());
     assert!(comic::swapped_cast(&page.cast, &[draft[0].clone(), draft[0].clone()]).is_err());
     assert!(comic::swapped_cast(&page.cast, &[
-        comic::CharacterReplacement { from: people[0].id().into(), to: people[1].id().into(), cue: String::new() }
+        comic::CharacterReplacement { from: people[0].id().into(), to: people[1].id().into(), cue: String::new(), picture: 0 }
     ]).is_err());
 }
 

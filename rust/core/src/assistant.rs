@@ -372,6 +372,22 @@ pub fn library_note(cast: &[(String, String)], look: &str) -> String {
     note
 }
 
+/// What the user wrote for characters in a page's Cast (outfit, look for
+/// that scene), as (page name, [(character name, note)]): the Assistant
+/// takes it as the character's description on that page. Empty with none.
+pub fn page_cast_note(pages: &[(String, Vec<(String, String)>)]) -> String {
+    let mut lines = String::new();
+    for (page, cast) in pages {
+        for (name, note) in cast.iter().filter(|(name, note)| !name.trim().is_empty() && !note.trim().is_empty()) {
+            lines.push_str(&format!("- {page}, {}: {}\n", name.trim(), note.trim()));
+        }
+    }
+    if lines.is_empty() {
+        return lines;
+    }
+    format!("\n\nWhat the user set for characters on the comic's pages (each page's Cast). On that page this is the character's description: how they look and what they wear there. Use it in place of their usual look when you write that page, and keep to it.\n{lines}")
+}
+
 /// What the script task is told about the comic open in the app, so a
 /// request to add or replace its pages comes back with Place lines naming
 /// them. `pages` are its page names in reading order.
@@ -647,6 +663,17 @@ mod tests {
         assert_eq!(script_in("Sure.\n```text\nIssue: A\nPage 1\n```\nEnjoy."), "Issue: A\nPage 1");
         assert_eq!(script_in("```json\n{}\n```\n```\nIssue: B\n```"), "Issue: B");
         assert_eq!(script_in("Issue: C\nPage 1"), "Issue: C\nPage 1");
+    }
+
+    #[test]
+    fn page_cast_note_keeps_only_notes() {
+        assert_eq!(page_cast_note(&[("Page 1".into(), vec![("Daisy".into(), " ".into())])]), "");
+        let note = page_cast_note(&[
+            ("Page 1".into(), vec![("Daisy".into(), "".into())]),
+            ("Page 3".into(), vec![("Daisy".into(), "winter coat, red scarf".into()), ("Cat".into(), "".into())]),
+        ]);
+        assert!(note.contains("- Page 3, Daisy: winter coat, red scarf\n"), "{note}");
+        assert!(!note.contains("Page 1") && !note.contains("Cat"), "{note}");
     }
 
     #[test]

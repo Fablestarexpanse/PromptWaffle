@@ -33,7 +33,7 @@ On the Prompts board the panel stays open on the right; only the Assistant takes
 
 Under each picture:
 
-- **Give to a character** (the first button) puts it on a character you already have: choose the character and whether it is the **Profile picture** (the picture shown in the library and cast) or the **Reference sheet**, then **Save** (or **Replace**, when that character already has one).
+- **Give to a character** (the first button) puts it on a character you already have: choose the character and whether it is the **Profile picture** (the picture shown in the library and cast) or one of its reference pictures: **In place of** one it has (listed by name), or **New reference picture** while it has fewer than four. Then **Save** (or **Replace**).
 - **Reference** adds it to the open board as a reference image.
 - **New character** opens Character Builder with it as a reference picture, in the first free image slot.
 - **Snippet** saves the prompt that made it as one snippet.

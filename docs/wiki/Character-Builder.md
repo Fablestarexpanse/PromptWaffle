@@ -2,8 +2,8 @@
 
 **Characters** in the toolbar opens the builder.
 
-1. Fill in the fields (name, gender, age, hair, eyes, clothing, style, personality, tags). Only what you fill in goes into the prompt.
-2. Add pictures if you have them: a **Display image** for the card, and a **Reference sheet** that the Comic view uses when it replaces characters. **Project folder** keeps the character with one comic, or leave it under **Shared characters**.
+1. Fill in the fields (name, gender, age, hair, eyes, ears, tail, clothing, style, personality, tags). **Ears** and **Tail** are for animal people and fantasy races ("fox ears", "fluffy orange cat tail"). Only what you fill in goes into the prompt.
+2. Add pictures if you have them: a **Display image** for the card, and up to four **Reference pictures** for model edits, one look each: a character sheet, a winter outfit, armour for the battle pages. Give each a name in the box under its title; that name is how it is listed wherever a picture is picked (Replace with character and Reference in the Edit tab, Replace characters on the Page tab, Give to a character). When nothing says which, the first reference picture is used. A new empty slot shows once the ones before it are filled. **Project folder** keeps the character with one comic, or leave it under **Shared characters**.
 3. Save. The character is kept in the library on the left of the builder and appears in the main library under the `characters` folder as a snippet.
 4. **Add to board** puts the character on the open board as a card. If the character has a picture, the card shows its first picture at the left edge.
 

@@ -4,6 +4,10 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ## [Unreleased]
 
+- Characters can have up to four named **reference pictures** (outfits, looks for other scenes) besides the display picture. Every place that takes a character picture lists them all by name: Replace with character and Reference in the Comic Edit tab, Replace characters on the Page tab, and Give to a character in the Generate panel. Older characters keep their reference sheet as the first one.
+- Character Builder has **Ears** and **Tail** fields; they go into the prompt after the eyes and into the look a comic page uses.
+- The Assistant takes a note written for a character in a page's **Cast** as that character's description on that page.
+- Comic Edit: the Character list in the settings menu no longer grows 160 px tall.
 - Comic Edit, **Replace with character**: the person keeps the page's facial expression, head angle and gaze instead of taking the reference sheet's calm face (new instruction, tried on Ideogram 4.6). **Prompt sent** shows the instruction the model gets and lets you rewrite it before it goes; **Use the made prompt** goes back.
 - Comic: **Remove text and balloons** on the Page tab's Art and in Lettering takes every speech balloon, caption, sound effect and other text the art model drew out of the chosen render and paints the art behind them, as a new **Text removed** render. Edit model: Ideogram 4.6 edit by default, or any mask-free edit workflow of yours, or the one open in the Workflow view. It replaces the hidden **Clean art**, which worked only on art made with no text asked.
 - Assistant: **Resend** sends your last message again in place of its answer.

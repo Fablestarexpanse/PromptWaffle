@@ -814,6 +814,21 @@ fn send(mut ui: Ui, text: String) {
     } else {
         String::new()
     };
+    // A note written for a character in a page's Cast is its description on
+    // that page (an outfit for that scene); the Assistant is told so.
+    let page_casts = if *ui.comic_view.peek() {
+        let library = ui.data.peek().clone();
+        let people = pw_core::characters::load(&library);
+        let name = |id: &str| people.iter().find(|c| c.id() == id).map(|c| c.get("name").to_string()).unwrap_or_default();
+        comic_projects::data_for(&library, &comic_projects::active(&library)).map_or_else(String::new, |data| {
+            let pages: Vec<(String, Vec<(String, String)>)> = pw_core::comic::pages(&data).into_iter()
+                .map(|page| (page.name.clone(), page.cast.iter().map(|c| (name(&c.id), c.note.clone())).collect()))
+                .collect();
+            assistant::page_cast_note(&pages)
+        })
+    } else {
+        String::new()
+    };
     let page_script = if checking { open_page(&ui.data.peek()).map(|(.., script)| script).unwrap_or_default() } else { String::new() };
     let (address, model, mut messages, run) = {
         let mut a = ui.assistant.write();
@@ -834,7 +849,7 @@ fn send(mut ui: Ui, text: String) {
         let mut instructions = match &on_prompt {
             _ if checking => assistant::render_check_instructions(&page_script, lettered),
             Some(task) => assistant::task_instructions(task, &prompt),
-            None => rules + &assistant::library_note(&cast, &look) + &open_comic,
+            None => rules + &assistant::library_note(&cast, &look) + &open_comic + &page_casts,
         };
         if let Some((_, panels, script)) = &revising {
             instructions.push_str(&assistant::revision_note(script, *panels));

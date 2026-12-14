@@ -163,7 +163,7 @@ In **Page**, choose **Approve page** (under **Review** at the foot of the right 
 
 ### Replace characters
 
-Under the Art step, **Replace characters with Ideogram** redraws chosen panels of the shown render with one or two other characters. Pick the panels, who is replaced and by whom, then **Generate swap**. The replacement needs a **Reference sheet** in Character Builder. **Use replacement cast** puts the new characters on the page's cast. This is early: results vary by page.
+Under the Art step, **Replace characters with Ideogram** redraws chosen panels of the shown render with one or two other characters. Pick the panels, who is replaced and by whom, then **Generate swap**. The replacement needs a reference picture in Character Builder; **With** lists each of its reference pictures by name, so you choose the outfit. **Use replacement cast** puts the new characters on the page's cast. This is early: results vary by page.
 
 ## Lettering
 
