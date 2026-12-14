@@ -2183,6 +2183,16 @@ impl Render {
         self.art_pass.as_ref()
     }
 
+    /// What a render made with Remove text keeps: its pass, now with no
+    /// words in the art, so the Lettering tab letters all of them. None for a
+    /// lettered take (its words are the user's) and for one with no pass.
+    pub fn text_removal_pass(&self) -> Option<ArtPass> {
+        if matches!(self.output, Output::LetteringEdit | Output::LetteringOverlay) {
+            return None;
+        }
+        self.art_pass.clone().map(|pass| ArtPass { text: false, sfx: false, ..pass })
+    }
+
     pub fn cleanup_pass(&self) -> Option<&ArtPass> {
         self.art_pass.as_ref().filter(|pass| {
             matches!(self.output, Output::Art | Output::Moss | Output::CleanArt | Output::ImageEdit) && !pass.text && !pass.sfx

@@ -730,7 +730,7 @@ pub(crate) fn polish_prompt(placed: &str) -> String {
     format!("This comic page has placeholder lettering: plain white speech balloons, thought bubbles and caption boxes with plain typed text, and plain sound-effect words. Redraw every one of them as professional hand-lettered comic book lettering that matches the artwork: bold upper-case comic lettering inside inked balloons, each tail pointing at its speaker, captions in neat boxes, sound effects as drawn display lettering. Keep each one in the place and panel it is in now, sized to fit that panel without covering faces. Keep every word exactly as written, with the same spelling and punctuation, and add no other text. Change nothing else in the image.\n\nThe lettering on the page, for the exact words:\n{rows}")
 }
 
-fn adopt_lettering(ui: Ui, nodes: Map<String, Value>, name: Option<String>) {
+pub(crate) fn adopt_lettering(ui: Ui, nodes: Map<String, Value>, name: Option<String>) {
     if comfy::image_targets(&nodes).is_empty() {
         return say(ui, "The lettering workflow needs a Load Image node for the comic page.", true);
     }
@@ -771,9 +771,9 @@ window.__pwApi = null;
 /// Take the workflow open in the Workflow view's editor, without running
 /// it: nothing has to be in ComfyUI's history.
 #[derive(Clone, Copy)]
-enum WorkflowUse { Generate, Lettering }
+pub(crate) enum WorkflowUse { Generate, Lettering }
 
-fn use_open_workflow(mut ui: Ui, purpose: WorkflowUse) {
+pub(crate) fn use_open_workflow(mut ui: Ui, purpose: WorkflowUse) {
     ui.gen.write().open = true;
     let editor = || EDITOR.with(|e| e.borrow().clone()).filter(|e| e.borrow().is_some());
     if editor().is_none() {
@@ -931,10 +931,38 @@ pub(crate) fn letter_comic(ui: Ui, data: std::path::PathBuf, page: String, rende
     }));
 }
 
-pub(crate) fn clean_comic_art(ui: Ui, data: std::path::PathBuf, page: String, render: String, art_pass: ArtPass) {
+/// Remove text and balloons with the edit workflow the Lettering tab uses;
+/// with none chosen yet, the bundled Ideogram 4.6 edit becomes it first.
+pub(crate) fn remove_text(ui: Ui, data: std::path::PathBuf, page: String, render: String, art_pass: Option<ArtPass>) {
+    if ui.gen.peek().lettering.is_some() {
+        return clean_comic_art(ui, data, page, render, art_pass);
+    }
+    let address = ui.gen.peek().settings.address.clone();
+    say(ui, "Checking ComfyUI for Ideogram 4.6…", false);
+    dioxus::core::Runtime::current().spawn(ui.gen.origin_scope(), async move {
+        let (nodes, missing, reached) = ideogram_edit(address).await;
+        if !reached {
+            return say(ui, "ComfyUI did not answer. Is it running?", true);
+        }
+        if !missing.is_empty() {
+            return say(ui, format!("Remove text uses Ideogram 4.6 edit, and ComfyUI does not have: {}. Add them, or pick another edit workflow.", missing.join(", ")), true);
+        }
+        let workflow = LetteringWorkflow {
+            nodes,
+            name: Some(IDEOGRAM_LETTERING.into()),
+            target: Some(("5".into(), "value".into())),
+            image_node: Some("55".into()),
+        };
+        if set_lettering_workflow(ui, workflow) {
+            clean_comic_art(ui, data, page, render, art_pass);
+        }
+    });
+}
+
+pub(crate) fn clean_comic_art(ui: Ui, data: std::path::PathBuf, page: String, render: String, art_pass: Option<ArtPass>) {
     let prompt = "Restore an unlettered comic art plate. Remove every speech balloon, thought bubble, caption box, floating text, and lettered sound effect, including their outlines and tails. Reconstruct the illustration behind each removed item using the neighboring art. Remove readable lettering from signs and screens while retaining their shapes, lighting and pictograms. Keep the panel borders, gutters, exact framing, character faces and poses, palette and all other artwork in place. Do not add any writing, balloons, borders or panels.";
     queue_prompt(ui, || prompt.into(), "Choose a comic art render to clean.", Some(ComicRun {
-        data, page, output: Output::CleanArt, art_pass: Some(art_pass), input_render: Some(render), negative_prompt: None, swap: None, style_test: None,
+        data, page, output: Output::CleanArt, art_pass, input_render: Some(render), negative_prompt: None, swap: None, style_test: None,
     }));
 }
 

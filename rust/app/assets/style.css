@@ -11286,6 +11286,7 @@ button.comic-page-entry:hover,
 /* Comic steps: the tabs are the steps, so the footer's numbers go, and
    the Page step (Frames or Art) keeps lettering for the Lettering tab. */
 .comic-step-number { display: none; }
+.comic-pane[data-comic-view="layout"] .comic-remove-step,
 .comic-pane[data-comic-view="layout"] .comic-letter-step,
 .comic-pane[data-comic-view="layout"] .comic-letter-path,
 .comic-pane[data-comic-view="render"] .comic-letter-step,
@@ -11572,3 +11573,7 @@ textarea.comic-prompt { width: 100%; box-sizing: border-box; min-height: 180px; 
 
 /* Generate panel. */
 .generate-panel .style-workflow { margin-top: 8px; }
+
+/* Remove text: the button and its edit model on one row. */
+.comic-remove-step { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.comic-remove-step .comic-remove-model { flex: 1 1 140px; min-width: 0; height: 30px; padding: 2px 8px; font-size: .8rem; }
