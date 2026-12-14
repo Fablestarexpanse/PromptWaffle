@@ -1136,7 +1136,15 @@ pub fn AssistantPanel() -> Element {
             .collect::<Vec<_>>()
     });
     // Every comic, for the picker that says which one the Assistant works in.
-    let projects = use_memo(move || if open() { comic_projects::list(&ui.data.read()) } else { Vec::new() });
+    // Read again when another comic opens (one made, imported or deleted
+    // switches to it) and when the list is clicked (a rename keeps the comic).
+    let working = use_memo(move || ui.assistant.read().chat_comic.clone());
+    let mut relist = use_signal(|| 0u32);
+    let projects = use_memo(move || {
+        working.read();
+        relist.read();
+        if open() { comic_projects::list(&ui.data.read()) } else { Vec::new() }
+    });
     use_effect(use_reactive!(|(count, shown)| {
         if shown && count > 0 {
             let _ = document::eval("requestAnimationFrame(() => { for (const id of ['assistantPartial', 'assistantTurns']) { const l = document.getElementById(id); if (l) l.scrollTop = l.scrollHeight; } })");
@@ -1226,6 +1234,8 @@ pub fn AssistantPanel() -> Element {
                         id: "assistantComic",
                         title: "The comic the Assistant works in: it sees that comic's pages, puts new pages there, and keeps its chat with it",
                         disabled: a.busy,
+                        onfocus: move |_| relist.with_mut(|n| *n = n.wrapping_add(1)),
+                        onmousedown: move |_| relist.with_mut(|n| *n = n.wrapping_add(1)),
                         onchange: move |e| work_in(ui, e.value()),
                         option { value: "", selected: !in_comic, "None (Prompts board)" }
                         for (id, title) in projects.read().iter().cloned() {
