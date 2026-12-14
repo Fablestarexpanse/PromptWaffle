@@ -172,14 +172,20 @@ fn swap_name(prompt: &str) -> Option<&str> {
 /// Replace with character: the selected person in image 1 becomes the
 /// character in image 2, in the same pose. Ideogram, FIBO and the user's
 /// workflows are told the same words.
+///
+/// Image 1 is named first and said to decide how they are drawn, and image
+/// 2's calm sheet views are named as not the expression: tried on Ideogram
+/// 4.6 (a smiling, waving woman on a bench, three seeds), the older words
+/// gave the sheet's blank face every time and these kept the smile every
+/// time. Naming the character's looks first lost the smile again.
 fn swap_instruction(name: &str, keep_clothes: bool, extra: &str) -> String {
-    let (gets, clothes) = if keep_clothes {
-        ("face, hair, skin and body type", " Keep the clothes they wear in image 1.")
+    let (takes, clothes) = if keep_clothes {
+        ("who they are: the face, hair, skin and body type", " Keep the clothes they wear in image 1.")
     } else {
-        ("face, hair, skin, body type, clothes and accessories", "")
+        ("who they are and what they wear: the face, hair, skin, body type, clothes and accessories", "")
     };
     let extra = if extra.is_empty() { String::new() } else { format!(" Also: {extra}.") };
-    format!("{SWAP_LEAD}{name}, the character shown in image 2. Keep image 1's pose exactly: the same body position, gestures, head angle, facial expression, size and place in the picture, and the same camera angle. Give them image 2's {gets}, and its colours.{clothes} Image 2 may show the character several times (a character sheet): draw them once. Draw them in image 1's comic art style, with its line work, colouring and lighting. Keep everything else in image 1 unchanged.{extra}")
+    format!("{SWAP_LEAD}{name}, the character shown in image 2. Image 1 decides how they are drawn: keep its pose exactly (body position, gestures, hands, legs), its head angle, where the eyes look, and its facial expression (the same mouth, smile or frown, eyebrows and how open the eyes are), at the same size, place and camera angle. From image 2 take {takes}, and their colours.{clothes} Do not copy image 2's pose, expression, head angle or where it looks; its calm reference views are not the expression to draw. Image 2 may show the character several times (a character sheet): draw them once. Draw them in image 1's comic art style, with its line work, colouring and lighting. Keep everything else in image 1 unchanged.{extra}")
 }
 
 /// Live's strength to start with, in percent: enough to turn a rough
@@ -220,6 +226,9 @@ pub struct Swap {
     pub sheet: bool,
     pub keep_clothes: bool,
     pub reference: Option<Reference>,
+    /// The instruction as the user rewrote it under Prompt sent; None: the
+    /// one built from the choices. Picking another character forgets it.
+    pub custom: Option<String>,
 }
 
 /// A picture Ideogram is shown beside the page, so what it draws looks
@@ -1137,6 +1146,7 @@ fn plan(edit: EditState, kind: Kind, one: bool) -> Result<Run, String> {
         }
     }
     let prompt = match &swap {
+        Some(Swap { custom: Some(custom), .. }) if !custom.trim().is_empty() => custom.trim().to_string(),
         Some(swap) => swap_instruction(&swap.name, swap.keep_clothes, &prompt),
         None => prompt,
     };
@@ -1572,7 +1582,7 @@ fn swap_pick(mut edit: EditState, library: std::path::PathBuf, id: String, sheet
     };
     let name = person.get("name").to_string();
     let keep_clothes = edit.swap.peek().keep_clothes;
-    edit.swap.set(Swap { id: id.clone(), name: name.clone(), sheet: use_sheet, keep_clothes, reference: None });
+    edit.swap.set(Swap { id: id.clone(), name: name.clone(), sheet: use_sheet, keep_clothes, reference: None, custom: None });
     spawn(async move {
         let made = blocking(move || {
             let bytes = std::fs::read(&file).map_err(|e| format!("Could not read {name}'s picture: {e}"))?;
@@ -2635,6 +2645,18 @@ pub fn EditFix(edit: EditState) -> Element {
                     }
                     p { class: "comic-edit-swap-what",
                         "Model: {instruct().name()}. Words in the box above are added (e.g. smiling, holding a sword). Answers above says how many to make." }
+                    // What the model is told, to read or rewrite before it goes.
+                    details { id: "editSwapPrompt", class: "comic-edit-swap-prompt",
+                        summary { if swap.custom.is_some() { "Prompt sent (changed)" } else { "Prompt sent" } }
+                        textarea { id: "editSwapPromptText", class: "comic-input", rows: "8",
+                            aria_label: "Prompt sent for Replace with character",
+                            value: swap.custom.clone().unwrap_or_else(|| swap_instruction(if swap.name.is_empty() { "the character" } else { &swap.name }, swap.keep_clothes, prompt().trim())),
+                            oninput: move |e| edit.swap.write().custom = Some(e.value()) }
+                        if swap.custom.is_some() {
+                            button { r#type: "button", class: "control-btn", title: "Forget your changes and send the prompt made from the choices above",
+                                onclick: move |_| edit.swap.write().custom = None, "Use the made prompt" }
+                        }
+                    }
                     div { class: "comic-edit-fix-run",
                         button { id: "editSwapBtn", r#type: "button", class: "control-btn primary",
                             disabled: busy || !selected || swap.reference.is_none(),

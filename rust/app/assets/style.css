@@ -11577,3 +11577,8 @@ textarea.comic-prompt { width: 100%; box-sizing: border-box; min-height: 180px; 
 /* Remove text: the button and its edit model on one row. */
 .comic-remove-step { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .comic-remove-step .comic-remove-model { flex: 1 1 140px; min-width: 0; height: 30px; padding: 2px 8px; font-size: .8rem; }
+
+/* Replace with character: the prompt that goes to the model, to rewrite. */
+.comic-edit-swap-prompt > summary { font-size: .8rem; color: var(--text-secondary); cursor: pointer; }
+.comic-edit-swap-prompt[open] { display: grid; gap: 6px; }
+.comic-edit-swap-prompt textarea { width: 100%; min-height: 9em; font-size: .78rem; line-height: 1.35; resize: vertical; }

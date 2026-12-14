@@ -4,6 +4,7 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ## [Unreleased]
 
+- Comic Edit, **Replace with character**: the person keeps the page's facial expression, head angle and gaze instead of taking the reference sheet's calm face (new instruction, tried on Ideogram 4.6). **Prompt sent** shows the instruction the model gets and lets you rewrite it before it goes; **Use the made prompt** goes back.
 - Comic: **Remove text and balloons** on the Page tab's Art and in Lettering takes every speech balloon, caption, sound effect and other text the art model drew out of the chosen render and paints the art behind them, as a new **Text removed** render. Edit model: Ideogram 4.6 edit by default, or any mask-free edit workflow of yours, or the one open in the Workflow view. It replaces the hidden **Clean art**, which worked only on art made with no text asked.
 - Assistant: **Resend** sends your last message again in place of its answer.
 - Toolbar: the **Generate** button is gone. On the Prompts board its panel is always on the right (the Assistant still takes its place while open), and ComfyUI's light is in the panel. Going to Comic no longer brings the Generate panel along; it opens there only when a Comic step needs it, and in Workflow from **Use for Generate**.
