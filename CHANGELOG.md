@@ -4,6 +4,7 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ## [Unreleased]
 
+- Style Lab: while a test picture is being made, a box over the picture area says so, with the run's time, as on Page and Lettering. Before, only a status line on the right said a run was going.
 - Comic Start: **Page setup** shows a tile for each page size, drawn to its shape, instead of a list, and a **Custom** tile for your own width and height (256 to 4096 pixels, rounded to 8). **Book details** gain artist, letterer, publisher, year, genre, age rating, tags, copyright and website, in two columns; they are written into EPUB, CBZ (ComicInfo.xml) and PDF exports.
 - Assistant: the **Comic** list shows a comic made, renamed or deleted in Start. Before, it kept the comics it had when the panel opened.
 - Assistant: the **Look** list is gone. The look is set in **Style Lab**: working in a comic, the Assistant is given that comic's Style Lab look and writes to suit it, and pages it adds use it. A comic it creates from the Prompts board takes the script's style as its Style Lab look.

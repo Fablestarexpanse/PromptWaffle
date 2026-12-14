@@ -3420,6 +3420,8 @@ fn StyleLab(data: std::path::PathBuf, project: String, style: String, apply: Eve
     let busy = gen.busy();
     let status = gen.status.clone();
     let test_page = comic::pages(&data).into_iter().next();
+    // A test of this comic's Style Lab is being made (not some other run).
+    let testing = busy && test_page.as_ref().is_some_and(|page| gen.comic_page.as_deref() == Some(page.id()));
     let history = test_page.as_ref().map(|page| comic::renders(&data, page.id())).unwrap_or_default();
     let choice = history.iter().find(|render| Some(&render.id) == selected.read().as_ref())
         .or_else(|| history.first());
@@ -3569,6 +3571,15 @@ fn StyleLab(data: std::path::PathBuf, project: String, style: String, apply: Eve
                 p { role: "status", class: "comic-hint", "{status}" }
             }
             div { class: "comic-style-viewer", aria_label: "Style test preview",
+                if testing {
+                    div { id: "styleMaking", class: "comic-stage-making", role: "status",
+                        div { class: "comic-stage-making-card",
+                            div { class: "comic-edit-spinner now" }
+                            p { "Making the style test. The picture shows here when it is done." }
+                            if !status.is_empty() { p { class: "comic-compare-status", "{status}" } }
+                        }
+                    }
+                }
                 if let Some(render) = choice {
                     figure { class: "comic-style-result",
                         img { src: url(&render.id).unwrap_or_default(), alt: "Selected style test" }
