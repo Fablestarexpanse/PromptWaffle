@@ -4,6 +4,8 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ## [Unreleased]
 
+- Assistant: the **Look** list is gone. The look is set in **Style Lab**: working in a comic, the Assistant is given that comic's Style Lab look and writes to suit it, and pages it adds use it. A comic it creates from the Prompts board takes the script's style as its Style Lab look.
+- Assistant: a **Comic** picker at the top of the panel says which comic it works in, and switches it: choosing a comic opens it (with its pages and its chat), **None (Prompts board)** goes back to the board. Before, it followed whichever comic happened to be open, with nothing on the panel saying which.
 - Comic Start: each comic in the list shows how many pages it has, and the bin to delete the open comic sits beside **Open** in its row (it was under More). **Import images** moved to This comic as **Add pictures as pages**, since it adds to the open comic; **New comic** is the main button.
 - Comic: a **Start** tab before Style Lab replaces the **Comic ▾** menu and the bin beside it. Opening the Comic view lands on it. It lists your comics (open, New comic, Import script, Import images), renames the open one, sets every page's size and reading direction at once (**Apply to every page**, asked first), holds the book details (as in Final proof), Generate all pages, the two exports, the tour, the trash and Delete comic. The picker over the pages still switches comics.
 - Moving a comic page renumbers the pages named **Page N** to match their place, with the Earlier/Later arrows or in Final proof. Other names, such as "Cover", stay.
