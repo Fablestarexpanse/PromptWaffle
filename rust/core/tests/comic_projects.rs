@@ -734,3 +734,21 @@ fn script_pages_go_first_after_a_page_or_replace_one_by_their_place_lines() {
     let open = comic::load_page(scope);
     assert_eq!((open.name.as_str(), open.layout.panels.len()), ("Page 7 — Kitchen", 2));
 }
+
+#[test]
+fn an_earlier_assistant_chat_goes_to_the_trash_and_comes_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path();
+    let chats = data.join("comics/assistant-chats");
+    std::fs::create_dir_all(&chats).unwrap();
+    std::fs::write(chats.join("1765000000000.json"), "[]").unwrap();
+    // Only a chat file's own name is taken: nothing outside the folder.
+    assert!(comic::delete_assistant_chat(data, "../comic.json", "x").is_err());
+    assert!(comic::delete_assistant_chat(data, "notes.json", "x").is_err());
+    comic::delete_assistant_chat(data, "1765000000000.json", "Chat: a cat comic").unwrap();
+    assert!(!chats.join("1765000000000.json").exists());
+    let bin = comic::trash(data);
+    assert_eq!((bin.len(), bin[0].kind, bin[0].name.as_str()), (1, comic::TrashKind::Chat, "Chat: a cat comic"));
+    comic::restore(data, &bin[0].id).unwrap();
+    assert_eq!(std::fs::read_to_string(chats.join("1765000000000.json")).unwrap(), "[]");
+}

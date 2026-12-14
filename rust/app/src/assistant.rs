@@ -168,6 +168,17 @@ fn open_earlier(mut ui: Ui, file: std::path::PathBuf) {
     ui.assistant.write().turns = turns;
 }
 
+/// Move an earlier chat to the comic's trash (Comic ▸ Trash puts it back).
+fn delete_earlier(ui: Ui, comic: &str, file: &std::path::Path, first: &str) {
+    let library = ui.data.peek().clone();
+    let (Some(data), Some(name)) = (comic_projects::data_for(&library, comic), file.file_name().and_then(|n| n.to_str())) else { return };
+    let label = if first.is_empty() { "Assistant chat".to_string() } else { format!("Chat: {first}") };
+    match pw_core::comic::delete_assistant_chat(&data, name, &label) {
+        Ok(()) => say(ui, "Chat moved to the trash. Comic ▸ Trash puts it back.", false),
+        Err(e) => say(ui, format!("The chat was not deleted: {e}"), true),
+    }
+}
+
 /// Show the chat of `comic` (None: the Prompts board's). Each comic keeps
 /// its own, so closing the app, or the model server stopping, does not
 /// lose what was said; it is sent again with the next question. A request
@@ -1283,11 +1294,19 @@ pub fn AssistantPanel() -> Element {
                         details { id: "assistantEarlier", class: "assistant-earlier",
                             summary { "Earlier chats ({earlier.len()})" }
                             for (file, first, count) in earlier {
-                                button { key: "{file.display()}", r#type: "button", class: "assistant-earlier-chat",
-                                    title: "Open this chat; the one shown now is kept here",
-                                    onclick: { let file = file.clone(); move |_| open_earlier(ui, file.clone()) },
-                                    span { if first.is_empty() { "(no question)" } else { "{first}" } }
-                                    small { "{count} messages" }
+                                div { key: "{file.display()}", class: "assistant-earlier-row",
+                                    button { r#type: "button", class: "assistant-earlier-chat",
+                                        title: "Open this chat; the one shown now is kept here",
+                                        onclick: { let file = file.clone(); move |_| open_earlier(ui, file.clone()) },
+                                        span { if first.is_empty() { "(no question)" } else { "{first}" } }
+                                        small { "{count} messages" }
+                                    }
+                                    button { r#type: "button", class: "icon-btn assistant-earlier-delete",
+                                        title: "Delete this chat (it goes to the trash: Comic ▸ Trash puts it back)",
+                                        aria_label: "Delete chat",
+                                        onclick: { let (file, first, id) = (file.clone(), first.clone(), id.clone()); move |_| delete_earlier(ui, &id, &file, &first) },
+                                        Icon { name: "trash-2" }
+                                    }
                                 }
                             }
                         }

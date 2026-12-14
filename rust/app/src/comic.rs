@@ -3063,7 +3063,9 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                         close: move |_| trash_open.set(false),
                         // A comic put back shows in the list when the dialog
                         // closes: the view is drawn again then.
-                        restored: move |_| {
+                        restored: move |kind| {
+                            // The Assistant's Earlier chats list is read when it is drawn.
+                            if kind == comic::TrashKind::Chat { ui.assistant.write(); }
                             names.set(page_names());
                             layouts.set(comic::layouts_for(&ui.data.peek(), page.peek().layout.width, page.peek().layout.height));
                             rail_version.with_mut(|version| *version = version.wrapping_add(1));
@@ -3828,7 +3830,7 @@ fn ComicTrash(library: std::path::PathBuf, scope: std::path::PathBuf, close: Eve
             }
             div { class: "comic-trash-list",
                 if count == 0 {
-                    p { class: "comic-note", "Nothing is in the trash. Deleted pages, renders, saved layouts and comics wait here." }
+                    p { class: "comic-note", "Nothing is in the trash. Deleted pages, renders, saved layouts, chats and comics wait here." }
                 }
                 for (at, item) in items.read().iter().cloned() {
                     div { key: "{at}-{item.id}", class: "comic-trash-item",
@@ -3837,6 +3839,7 @@ fn ComicTrash(library: std::path::PathBuf, scope: std::path::PathBuf, close: Eve
                             comic::TrashKind::Render => "Render",
                             comic::TrashKind::Comic => "Comic",
                             comic::TrashKind::Layout => "Layout",
+                            comic::TrashKind::Chat => "Chat",
                         }} }
                         span { class: "comic-trash-name", "{item.name}",
                             // In another comic, the library's own pages are the Original comic's.
