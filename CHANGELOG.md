@@ -4,6 +4,7 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ## [Unreleased]
 
+- Assistant: Show it the page sends the render on screen to a vision model, which lists what is off and gives the page back with fixed shots to apply; Free the graphics card now also unloads the model after each answer; thinking a server sends without its opening tag is hidden; notes round a script are shown above it.
 - Comic scripts: a bracketed note after a name (`Kenna [laughter]:`) no longer stops the import; the note is passed over. The Assistant's scripts were refused for it.
 - Comic Edit: Stamp (Alt+click where to copy from, then paint), Clean up brush (brush over specks; the instruction model redraws the spot), Size and Softness sliders, [ and ] resize the brush.
 - Comic Lettering: a Lettering style for the whole comic (starting points: Classic comic, Manga, Webcomic, Noir, Children's book, Retro 1960s), put into every page's lettering prompt; Approve page works in Lettering.

@@ -92,6 +92,10 @@ pub struct Assistant {
     chat_comic: Option<String>,
     /// The chat of the Prompts board, kept while a comic's chat is shown.
     board_turns: Vec<Turn>,
+    /// The page and render the Comic view shows now, for the model to see.
+    pub shown: Option<(String, String)>,
+    /// Send the shown page's picture with the next message.
+    show_page: bool,
 }
 
 impl Default for Reply {
@@ -645,12 +649,14 @@ fn open_page(library: &std::path::Path) -> Option<(String, usize, String)> {
 
 /// The render the open page shows (the chosen one, else the newest), as a
 /// `data:` URL for a vision model, and whether it is lettered.
-fn open_render(library: &std::path::Path) -> Option<(String, bool)> {
+fn open_render(library: &std::path::Path, shown: Option<(String, String)>) -> Option<(String, bool)> {
     use base64::Engine;
     let data = comic_projects::data_for(library, &comic_projects::active(library))?;
     let page = pw_core::comic::load_page(&data);
     let renders = pw_core::comic::renders(&data, page.id());
-    let id = page.preferred_render.clone().or_else(|| renders.first().map(|render| render.id.clone()))?;
+    // The render on screen when it is of this page; else the preferred, else the newest.
+    let on_screen = shown.filter(|(page_id, render)| page_id == page.id() && renders.iter().any(|r| &r.id == render)).map(|(_, render)| render);
+    let id = on_screen.or_else(|| page.preferred_render.clone()).or_else(|| renders.first().map(|render| render.id.clone()))?;
     use pw_core::comic::Output;
     let lettered = !renders.iter().any(|render| render.id == id && matches!(render.output, Output::Art | Output::CleanArt));
     let (file, mime) = pw_core::comic::render_image(&data, page.id(), &id)?;
@@ -781,12 +787,15 @@ fn send(mut ui: Ui, text: String) {
     let target = card.map(|(id, _)| id);
     // A task on the prompt needs no words of the user's own.
     let checking = chosen == CHECK && *ui.comic_view.peek();
-    let (picture, lettered) = match if checking { open_render(&ui.data.peek()) } else { None } {
+    // Shown the page: the model sees the picture on screen and revises the page.
+    let looking = !checking && on_prompt.is_none() && *ui.comic_view.peek() && ui.assistant.peek().show_page;
+    let shown = ui.assistant.peek().shown.clone();
+    let (picture, lettered) = match if checking || looking { open_render(&ui.data.peek(), shown) } else { None } {
         Some((picture, lettered)) => (Some(picture), lettered),
         None => (None, true),
     };
-    if checking && picture.is_none() {
-        return say(ui, "This page has no render to check. Generate or import one first.", true);
+    if (checking || looking) && picture.is_none() {
+        return say(ui, "This page has no picture to show the model. Generate or import one first.", true);
     }
     let text = match text.trim() {
         "" if on_prompt.is_some() => "Go ahead.".to_string(),
@@ -800,7 +809,7 @@ fn send(mut ui: Ui, text: String) {
     let look = ui.assistant.peek().chat_comic.clone()
         .and_then(|id| comic_projects::data_for(&ui.data.peek(), &id))
         .map_or_else(String::new, |data| pw_core::comic::load_comic(&data).style);
-    let revising = (chosen == REVISE && *ui.comic_view.peek()).then(|| open_page(&ui.data.peek())).flatten();
+    let revising = ((chosen == REVISE || looking) && *ui.comic_view.peek()).then(|| open_page(&ui.data.peek())).flatten();
     // In the Comic view, the open comic's pages, so "replace page 3" or "add
     // a cover" comes back with Place lines the import follows.
     let open_comic = if *ui.comic_view.peek() && revising.is_none() {
@@ -853,6 +862,9 @@ fn send(mut ui: Ui, text: String) {
         };
         if let Some((_, panels, script)) = &revising {
             instructions.push_str(&assistant::revision_note(script, *panels));
+            if looking {
+                instructions.push_str(assistant::look_note());
+            }
         }
         let mut messages = vec![Message { role: "system", content: instructions, image: None }];
         messages.extend(a.turns.iter().filter_map(|turn| match turn {
@@ -938,6 +950,12 @@ fn send(mut ui: Ui, text: String) {
         a.turns.push(turn);
         a.busy = false;
         a.cancel = None;
+        // Free the graphics card for ComfyUI until the next message.
+        let unload_after = a.settings.unload.then(|| (a.settings.address.clone(), a.settings.model.clone()));
+        drop(a);
+        if let Some((address, model)) = unload_after {
+            let _ = tokio::task::spawn_blocking(move || unload(&address, &model, Duration::from_secs(30))).await;
+        }
     });
 }
 
@@ -1390,8 +1408,12 @@ pub fn AssistantPanel() -> Element {
                             },
                             Turn::Reply(reply) => {
                                 let script = reply.script.clone();
+                                let notes = if reply.card || reply.note { String::new() } else { assistant::notes_beside_script(&reply.text) };
                                 rsx! {
                                     div { key: "{index}", class: "assistant-reply",
+                                        if !notes.is_empty() {
+                                            p { class: "assistant-notes", "{notes}" }
+                                        }
                                         pre { class: "assistant-script", tabindex: "0", "{reply.script}" }
                                         match &reply.check {
                                             Ok(_) if reply.card || reply.note => rsx! {},
@@ -1475,7 +1497,16 @@ pub fn AssistantPanel() -> Element {
                         placeholder: if checking { "Optional: look only at the lettering." } else if on_prompt { "Optional: keep it under 40 words." } else if revising { "Make the dialogue in panel 2 shorter." } else { "Two witches lose their cat in a flooded library. 2 pages." },
                         rows: "2",
                         value: "{draft}",
-                        oninput: move |e| draft.set(e.value()),
+                        oninput: move |e| {
+                            let value = e.value();
+                            // "look at the page", "what's wrong in the picture": show it.
+                            let lower = value.to_lowercase();
+                            if in_comic && !checking && !on_prompt && !ui.assistant.peek().show_page
+                                && ["look", "see ", "picture", "image", "render", "drawn", "art "].iter().any(|w| lower.contains(w)) {
+                                ui.assistant.write().show_page = true;
+                            }
+                            draft.set(value)
+                        },
                         onkeydown: move |e| {
                             if e.key() == Key::Enter && !e.modifiers().shift() {
                                 e.prevent_default();
@@ -1484,6 +1515,15 @@ pub fn AssistantPanel() -> Element {
                         },
                     }
                     div { class: "assistant-compose-actions",
+                        if in_comic && !checking && !on_prompt {
+                            label { class: "assistant-show-page",
+                                title: "Send the picture shown in the Comic view with your message, so a vision model can look at the page; its answer is the page with the shots fixed, to apply. Ticks itself when you write look, picture, image…",
+                                input { id: "assistantShowPage", r#type: "checkbox", checked: a.show_page,
+                                    onchange: move |e| ui.assistant.write().show_page = e.checked() }
+                                Icon { name: "eye" }
+                                "Show it the page"
+                            }
+                        }
                         if !a.turns.is_empty() && !a.busy {
                             button {
                                 class: "generate-btn",

@@ -315,6 +315,17 @@ pub fn task_instructions(task: &Task, prompt: &str) -> String {
 
 /// A task's answer as text for a card: a fence or quotation marks around
 /// the whole of it are dropped.
+/// What the model wrote round its fenced blocks: what it found and why,
+/// shown above the script. Empty when the answer is only the script.
+pub fn notes_beside_script(answer: &str) -> String {
+    let parts: Vec<&str> = answer.split("```").collect();
+    if parts.len() < 3 {
+        return String::new();
+    }
+    // Shown as plain text, so the markdown bold marks go.
+    parts.iter().step_by(2).map(|part| part.trim()).filter(|part| !part.is_empty()).collect::<Vec<_>>().join("\n\n").replace("**", "")
+}
+
 pub fn answer_text(answer: &str) -> String {
     let text = answer.trim();
     let text = match text.strip_prefix("```").and_then(|rest| rest.strip_suffix("```")) {
@@ -514,7 +525,12 @@ pub fn piece(line: &str) -> Option<Piece> {
 /// notes still being written (no closing tag yet) are hidden too.
 pub fn without_thinking(text: &str) -> String {
     let mut out = String::new();
-    let mut rest = text;
+    // Some servers open the thinking in the chat template and send only
+    // its end: all before a lone </think> is thinking.
+    let mut rest = match (text.find("<think>"), text.find("</think>")) {
+        (open, Some(end)) if open.is_none_or(|open| open > end) => &text[end + "</think>".len()..],
+        _ => text,
+    };
     while let Some(start) = rest.find("<think>") {
         out.push_str(&rest[..start]);
         match rest[start..].find("</think>") {
@@ -608,6 +624,12 @@ pub fn render_check_instructions(page_script: &str, lettered: bool) -> String {
     format!("You check a comic page against its script. The picture is the page; the script is below. {lettering}\n\nWrite one line for each panel of the picture, top to bottom, in this form:\nPanel N: shows <what is in the picture>; words: <every word written in it, or none>; <matches, or problem: what differs from the script>\n\nThen one last line: either the panels that are missing or extra compared with the script, or \"Panel count matches.\" Report only what you can see. Do not rewrite the script.\n\nThe script:\n```\n{}\n```", page_script.trim())
 }
 
+/// Told with the picture of the page as drawn, when the user shows the
+/// model the page: it compares and rewrites the shots the render missed.
+pub fn look_note() -> &'static str {
+    "\n\nThe picture sent with the user's message is this page as it is drawn now. Look at it panel by panel against the page's script. Where the picture misses or contradicts what a shot asks for (who is there, how many, pose, expression, clothing, colours, what is held, the setting), say so first in a few short lines, then rewrite those shots so the next render gets them right: plain, concrete words for what must be seen, and leave the shots it got right as they are. Do what the user asks; if they only ask what is wrong, list it and still give the page with the fixes."
+}
+
 /// What the model is told when the importer refuses its script.
 pub fn refusal(problem: &str) -> String {
     format!("PromptWaffle refused that script: {problem}. Fix it by the rules and answer with the whole corrected script in one fenced text block.")
@@ -656,6 +678,20 @@ mod tests {
         assert_eq!(reply(&answer).unwrap(), "Here:\n```text\nIssue: A\n```");
         assert_eq!(reply(&json!({"error": {"message": "model 'x' not found"}})).unwrap_err(), "model 'x' not found");
         assert!(reply(&json!({"choices": [{"message": {"content": "<think>never closed"}}]})).is_err());
+    }
+
+    #[test]
+    fn the_words_round_a_script_are_its_notes() {
+        assert_eq!(notes_beside_script("Off: the hair.\n```text\nIssue: A\n```\nFixed the hair."), "Off: the hair.\n\nFixed the hair.");
+        assert_eq!(notes_beside_script("```text\nIssue: A\n```"), "");
+        assert_eq!(notes_beside_script("No script here."), "");
+    }
+
+    #[test]
+    fn thinking_sent_without_its_opening_tag_is_dropped() {
+        // The chat template opened it; only the end came in the answer.
+        assert_eq!(without_thinking("Let me look at panel 1...\n</think>\nPanel 1 is fine."), "Panel 1 is fine.");
+        assert_eq!(without_thinking("A <think>x</think> B"), "A  B");
     }
 
     #[test]

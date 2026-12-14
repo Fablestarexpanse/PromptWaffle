@@ -3333,6 +3333,13 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let show_render = render_view().unwrap_or(chosen.is_some()) && (!lettering_preview() || chosen.is_some());
     let render_seed = chosen.filter(|_| show_render).map(|render| render.seed);
     let image = chosen.map(|r| render_url(&project.peek(), &page_id.read(), &r.id));
+    // What the Assistant's "Show it the page" sends: the render on screen.
+    let shown_now = chosen.filter(|_| show_render).map(|r| (page_id.read().clone(), r.id.clone()));
+    use_effect(use_reactive!(|shown_now| {
+        if ui.assistant.peek().shown != shown_now {
+            ui.assistant.write().shown = shown_now;
+        }
+    }));
     let edit = chosen.and_then(|render| {
         page.read().lettering_for_render(render).filter(|prompt| !prompt.is_empty())
             .map(|prompt| (render.id.clone(), render.seed, prompt, page.read().lettering_plan(render)))
