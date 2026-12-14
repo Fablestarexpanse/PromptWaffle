@@ -179,8 +179,9 @@ pub fn MainContent() -> Element {
                             " "
                             div {
                                 class: "control-group",
-                                crate::generate::GenerateButton {}
-                                " "
+                                // No Generate button: on the board its panel
+                                // is always there, elsewhere it opens from
+                                // what needs it.
                                 crate::assistant::AssistantButton {}
                             }
                         }

@@ -1350,33 +1350,6 @@ pub(crate) fn cancel(mut ui: Ui) {
     });
 }
 
-/// The toolbar button that shows or hides the panel.
-#[component]
-pub fn GenerateButton() -> Element {
-    let mut ui = use_context::<Ui>();
-    let open = ui.gen.read().open;
-    let online = ui.gen.read().online;
-    let at = comfy::base(&ui.gen.read().settings.address);
-    let title = match online {
-        Some(true) => format!("Generate images with ComfyUI. It is running at {at}."),
-        Some(false) => format!("Generate images with ComfyUI. Nothing is answering at {at}: start ComfyUI, or change the address in this panel."),
-        None => "Generate images from this board's prompt with ComfyUI".to_string(),
-    };
-    rsx! {
-        button {
-            id: "generateToggleBtn",
-            class: if open { "control-btn active" } else { "control-btn" },
-            title,
-            aria_pressed: "{open}",
-            onclick: move |_| ui.gen.write().open = !open,
-            Icon { name: "zap" }
-            " "
-            span { "Generate" }
-            {light(online)}
-        }
-    }
-}
-
 #[component]
 pub fn GeneratePanel() -> Element {
     let mut ui = use_context::<Ui>();
@@ -2017,9 +1990,12 @@ pub fn ViewSwitch() -> Element {
     let workflow = *ui.workflow_view.read();
     let comic = *ui.comic_view.read();
     let mut show = move |comic: bool, workflow: bool| {
-        // Coming to the Comic view from elsewhere lands on its Start tab.
+        // Coming to the Comic view from elsewhere lands on its Start tab,
+        // without the Generate panel: on the board it shows whatever its
+        // open flag says, so a flag set there followed him into Comic.
         if comic && !*ui.comic_view.peek() {
             ui.comic_start.set(true);
+            ui.gen.write().open = false;
         }
         ui.comic_view.set(comic);
         ui.workflow_view.set(workflow);

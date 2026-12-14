@@ -440,7 +440,7 @@ const TARGETS: [&str; 13] = [
     "#boardSelect",
     "#openCharacterBuilderBtn",
     "#addImageBtn",
-    "#generateToggleBtn",
+    "#generatePanel",
     "#viewMenuBtn",
     "#appMenuBtn",
 ];

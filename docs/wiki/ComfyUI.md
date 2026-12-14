@@ -1,6 +1,6 @@
 # ComfyUI
 
-Three ways to use a board's prompt in ComfyUI. All of them expect ComfyUI to be running; its address is set in the Generate panel (default `http://127.0.0.1:8188`). The light on the **Generate** button is green when ComfyUI answers at that address and red when nothing does; it is checked every ten seconds.
+Three ways to use a board's prompt in ComfyUI. All of them expect ComfyUI to be running; its address is set in the Generate panel (default `http://127.0.0.1:8188`). The light under that address is green when ComfyUI answers there and red when nothing does; it is checked every ten seconds.
 
 ## The PromptWaffle Prompt node
 
@@ -19,7 +19,7 @@ The same install also brings **PromptWaffle Krea 2 Guide** and **PromptWaffle De
 
 ## The Generate panel
 
-On the Prompts board the panel stays open on the right; only the Assistant takes its place there, and **Generate** in the toolbar brings it back. In Comic and Workflow, **Generate** in the toolbar opens it.
+On the Prompts board the panel stays open on the right; only the Assistant takes its place there, and closing the Assistant brings it back. The toolbar has no Generate button. In the Workflow view, **Use for Generate** opens it with the workflow open there; in Comic, steps that need it open it (such as **Choose another** for a workflow), and it closes when you go to Comic.
 
 1. Pick a workflow in the **Workflow** list, as in Style Lab; its first line names the one in use:
    - **Ideogram 4.6** and **Moss** come with PromptWaffle. Their models must be in ComfyUI; a missing file is named.
