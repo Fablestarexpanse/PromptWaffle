@@ -11520,3 +11520,12 @@ textarea.comic-prompt { width: 100%; box-sizing: border-box; min-height: 180px; 
 .assistant-earlier-row .assistant-earlier-chat { margin-top: 0; flex: 1; min-width: 0; }
 .assistant-earlier-delete { flex: none; width: 30px; display: grid; place-items: center; border: 1px solid var(--border-subtle); border-radius: 6px; background: transparent; color: var(--text-muted); cursor: pointer; }
 .assistant-earlier-delete:hover { color: var(--danger, #ef4444); border-color: currentColor; }
+.confirm-danger { display: flex; gap: 10px; align-items: flex-start; margin: 4px 0 12px; padding: 10px 12px; border: 1px solid #ef444499; border-radius: 8px; background: #ef44441a; color: #fecaca; }
+.confirm-danger svg { flex: none; width: 20px; height: 20px; color: #f87171; margin-top: 2px; }
+.confirm-danger p { margin: 0; }
+.comic-menu:has(.comic-delete-quick) { display: flex; gap: 6px; align-items: stretch; position: relative; }
+.comic-delete-quick { flex: none; display: grid; place-items: center; padding: 0 8px; color: var(--text-muted); }
+.comic-delete-quick:not(:disabled):hover { color: #f87171; border-color: #ef444499; }
+.comic-delete-quick svg { width: 16px; height: 16px; }
+.comic-menu > #comicMenuBtn { flex: 1; width: auto; }
+.comic-menu > .comic-delete-quick { width: auto; }

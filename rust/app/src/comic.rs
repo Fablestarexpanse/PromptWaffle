@@ -512,6 +512,27 @@ fn ComicMenu(
     let PageStore { mut ui, scope, mut page, mut shared, mut names, mut rail_version, .. } = store;
     let open = move |p: Page| store.open(p);
     let page_names = move || store.page_names();
+    // Asked from the Comic menu and from the bin beside it.
+    let ask_delete = {
+        let title = title.clone();
+        let pages = names.peek().len();
+        EventHandler::new(move |_: ()| {
+            menu.set(false);
+            let what = match pages { 0 => "no pages".to_string(), 1 => "its 1 page".to_string(), n => format!("all {n} pages") };
+            ui.modal.set(Modal::Confirm {
+                title: "Delete comic".into(),
+                message: format!("Are you sure? This deletes the whole comic \"{title}\": {what}, their renders, lettering and notes.\n\nIt goes to the trash; Comic ▸ Trash puts it back until the trash is emptied."),
+                confirm: "Delete comic".into(),
+                action: Pending::DeleteComicPage(EventHandler::new(move |_| {
+                    let library = ui.data.peek().clone();
+                    match comic_projects::delete(&library, &project.peek()) {
+                        Ok(()) => switch.call(comic_projects::DEFAULT.into()),
+                        Err(error) => ui.toast("error", format!("The comic was not deleted: {}", plain(&error))),
+                    }
+                })),
+            });
+        })
+    };
     rsx! {
         div { class: "comic-project-controls",
             select {
@@ -528,6 +549,13 @@ fn ComicMenu(
                     title: "New, import, rename, export or delete a comic",
                     onclick: move |_| { menu.toggle(); },
                     "Comic ▾"
+                }
+                button {
+                    id: "comicDeleteQuick", class: "control-btn comic-delete-quick", disabled: original,
+                    title: if original { "The original comic cannot be deleted" } else { "Delete this comic (asks first)" },
+                    aria_label: "Delete comic",
+                    onclick: move |_| ask_delete.call(()),
+                    Icon { name: "trash-2" }
                 }
                 if menu() {
                     div { class: "comic-menu-list", role: "menu",
@@ -676,24 +704,7 @@ fn ComicMenu(
                             "Trash…" }
                         button { id: "comicDeleteProject", role: "menuitem", class: "danger", disabled: original,
                             title: if original { "The original comic cannot be deleted" } else { "Delete this comic with its pages and renders" },
-                            onclick: {
-                                let title = title.clone();
-                                move |_| {
-                                    menu.set(false);
-                                    ui.modal.set(Modal::Confirm {
-                                        title: "Delete comic".into(),
-                                        message: format!("Delete {title} with all its pages and saved renders? It goes to the trash (Comic ▸ Trash)."),
-                                        confirm: "Delete comic".into(),
-                                        action: Pending::DeleteComicPage(EventHandler::new(move |_| {
-                                            let library = ui.data.peek().clone();
-                                            match comic_projects::delete(&library, &project.peek()) {
-                                                Ok(()) => switch.call(comic_projects::DEFAULT.into()),
-                                                Err(error) => ui.toast("error", format!("The comic was not deleted: {}", plain(&error))),
-                                            }
-                                        })),
-                                    });
-                                }
-                            },
+                            onclick: move |_| ask_delete.call(()),
                             "Delete comic…" }
                     }
                 }
