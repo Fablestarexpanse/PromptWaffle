@@ -11575,3 +11575,23 @@ textarea.comic-prompt { width: 100%; box-sizing: border-box; min-height: 180px; 
 .comic-book-field { display: grid; gap: 3px; min-width: 0; }
 .comic-book-field.wide { grid-column: 1 / -1; }
 .comic-book-field label { font-size: .78rem; color: var(--text-secondary); }
+/* Style Lab compare: side by side, or one over the other with a line. */
+.style-compare { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 10px; flex: 1 1 0; min-height: 0; }
+.style-compare-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.style-compare-tools .comic-hint { margin: 0; flex: 1; }
+.style-side { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; min-height: 0; }
+.style-side figure { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 4px; margin: 0; min-height: 0; }
+.style-side img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.style-side figcaption { text-align: center; color: var(--text-secondary); }
+.style-wipe { display: grid; place-items: center; min-height: 0; overflow: hidden; container-type: size; }
+/* The frame is the picture's own shape, as large as fits, so the line's
+   place is a place on the picture. */
+.style-wipe-frame { position: relative; width: min(100cqw, 100cqh * var(--w) / var(--h)); aspect-ratio: var(--w) / var(--h); }
+.style-wipe-frame img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; }
+.style-wipe-line { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px #000a; pointer-events: none; }
+.style-wipe-line b { position: absolute; top: 50%; left: -11px; width: 22px; height: 22px; margin-top: -11px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px #000a; }
+.style-wipe-line b::before { content: "\2194"; display: grid; place-items: center; height: 100%; color: #111; font: 700 12px/1 sans-serif; }
+.style-wipe-label { position: absolute; top: 8px; padding: 2px 8px; border-radius: 4px; background: #000b; color: #fff; font-size: 11px; pointer-events: none; }
+.style-wipe-label.l { left: 8px; } .style-wipe-label.r { right: 8px; }
+.style-wipe-range { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
+.comic-style-history .style-against { outline: 2px dashed var(--accent-primary); outline-offset: 1px; }
