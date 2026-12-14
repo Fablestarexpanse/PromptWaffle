@@ -1925,6 +1925,8 @@ pub enum TrashKind {
     Layout,
     /// An Assistant chat set aside by New chat.
     Chat,
+    /// A Style Lab test picture (kept under the comic's `style-lab`).
+    StyleTest,
 }
 
 /// Something deleted and kept in `comics/trash` until the trash is
@@ -1995,7 +1997,10 @@ pub fn restore(data: &Path, id: &str) -> io::Result<Trashed> {
     let _guard = RENDER_FILES.lock().map_err(|_| io::Error::other("The render store is unavailable"))?;
     let item = trash(data).into_iter().find(|item| item.id == id)
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "This is no longer in the trash"))?;
-    let safe = |home: &String| home.starts_with("comics/") && !home.split('/').any(|part| part.is_empty() || part == ".." || part.contains(['\\', ':']));
+    // A Style Lab test lives in the comic's style-lab folder; nothing else
+    // comes back outside `comics/`.
+    let root = if item.kind == TrashKind::StyleTest { "style-lab/comics/renders/" } else { "comics/" };
+    let safe = |home: &String| home.starts_with(root) && !home.split('/').any(|part| part.is_empty() || part == ".." || part.contains(['\\', ':']));
     if item.homes.is_empty() || !item.homes.iter().all(safe) {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "This trash entry is damaged"));
     }
@@ -2251,6 +2256,21 @@ pub fn delete_render(data: &Path, page_id: &str, id: &str) -> io::Result<()> {
     }
     let page = pages(data).into_iter().find(|page| page.id() == page_id).map_or_else(|| "a page".to_string(), |page| page.name);
     bin(data, TrashKind::Render, &format!("Render of {page}"), &[format!("comics/renders/{page_id}/{id}")])
+}
+
+/// A render's picture size in pixels, read from the file's header.
+pub fn render_size(data: &Path, page_id: &str, id: &str) -> Option<(u32, u32)> {
+    let (file, _) = render_image(data, page_id, id)?;
+    image::image_dimensions(file).ok()
+}
+
+/// Move a Style Lab test of the comic at `data` to that comic's trash.
+pub fn delete_style_test(data: &Path, page_id: &str, id: &str) -> io::Result<()> {
+    let _guard = RENDER_FILES.lock().map_err(|_| io::Error::other("The render store is unavailable"))?;
+    if !valid_page_id(page_id) || !valid_render_id(id) {
+        return Err(io::Error::new(io::ErrorKind::NotFound, "This test is missing"));
+    }
+    bin(data, TrashKind::StyleTest, "Style Lab test", &[format!("style-lab/comics/renders/{page_id}/{id}")])
 }
 
 pub fn renders(data: &Path, page_id: &str) -> Vec<Render> {

@@ -770,3 +770,25 @@ fn an_earlier_assistant_chat_goes_to_the_trash_and_comes_back() {
     comic::restore(data, &bin[0].id).unwrap();
     assert_eq!(std::fs::read_to_string(chats.join("1765000000000.json")).unwrap(), "[]");
 }
+
+#[test]
+fn a_style_lab_test_goes_to_the_comic_trash_and_comes_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path();
+    let lab = data.join("style-lab");
+    let page = comic::Page::new("Style test", comic::presets().remove(0));
+    comic::save_page(&lab, &page).unwrap();
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_pixel(30, 40, image::Rgb([1, 2, 3])).write_to(&mut png, image::ImageFormat::Png).unwrap();
+    comic::save_render(&lab, page.id(), comic::Output::Art, "a cat", 7, None, &png.into_inner()).unwrap();
+    let id = comic::renders(&lab, page.id())[0].id.clone();
+    assert_eq!(comic::render_size(&lab, page.id(), &id), Some((30, 40)));
+    assert!(comic::delete_style_test(data, page.id(), "../x").is_err());
+    comic::delete_style_test(data, page.id(), &id).unwrap();
+    assert!(comic::renders(&lab, page.id()).is_empty());
+    // It waits in the comic's own trash, not one inside style-lab.
+    let bin = comic::trash(data);
+    assert_eq!((bin.len(), bin[0].kind), (1, comic::TrashKind::StyleTest));
+    comic::restore(data, &bin[0].id).unwrap();
+    assert_eq!(comic::renders(&lab, page.id()).len(), 1);
+}

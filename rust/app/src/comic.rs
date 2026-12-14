@@ -3426,6 +3426,19 @@ fn StyleLab(data: std::path::PathBuf, project: String, style: String, apply: Eve
     let choice = history.iter().find(|render| Some(&render.id) == selected.read().as_ref())
         .or_else(|| history.first());
     let url = |id: &str| test_page.as_ref().map(|page| format!("/comic-render/style-lab/{project}/{}/{id}", page.id()));
+    // Compare: the chosen test on the left, `against` on the right, side by
+    // side or one over the other with a line to drag between them.
+    let mut against = use_signal(|| None::<String>);
+    let mut slider = use_signal(|| false);
+    let mut wipe = use_signal(|| 50.0_f64);
+    let compared = against.read().clone()
+        .and_then(|id| history.iter().find(|render| render.id == id && Some(&render.id) != choice.map(|c| &c.id)));
+    let test_page_id = test_page.as_ref().map(|page| page.id().to_string()).unwrap_or_default();
+    let comic_data = data.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+    // The left test's shape, so the slider's frame is exactly the picture.
+    let (shape_w, shape_h) = choice.filter(|_| compared.is_some())
+        .and_then(|render| comic::render_size(&data, &test_page_id, &render.id))
+        .unwrap_or((1, 1));
     let snapshot = choice.and_then(|render| {
         let (image, _) = comic::render_image(&data, test_page.as_ref()?.id(), &render.id)?;
         StyleSetup::load(&image.parent()?.join("setup.json"))
@@ -3580,7 +3593,40 @@ fn StyleLab(data: std::path::PathBuf, project: String, style: String, apply: Eve
                         }
                     }
                 }
-                if let Some(render) = choice {
+                if let (Some(left), Some(right)) = (choice, compared) {
+                    div { id: "styleCompare", class: "style-compare",
+                        div { class: "style-compare-tools",
+                            div { class: "comic-view-toggle", role: "group", aria_label: "Compare as",
+                                button { id: "styleCompareSide", class: "control-btn", aria_pressed: "{!slider()}", onclick: move |_| slider.set(false), "Side by side" }
+                                button { id: "styleCompareSlider", class: "control-btn", aria_pressed: "{slider()}", onclick: move |_| slider.set(true), "Slider" }
+                            }
+                            span { class: "comic-hint", "Click a test below to change the right side." }
+                            button { id: "styleCompareStop", class: "control-btn", onclick: move |_| against.set(None), "Stop comparing" }
+                        }
+                        if slider() {
+                            div { class: "style-wipe", div { class: "style-wipe-frame", style: "--w: {shape_w}; --h: {shape_h}",
+                                img { class: "style-wipe-under", src: url(&right.id).unwrap_or_default(), alt: "Seed {right.seed}" }
+                                img { class: "style-wipe-over", src: url(&left.id).unwrap_or_default(), alt: "Seed {left.seed}",
+                                    style: "clip-path: inset(0 {100.0 - wipe()}% 0 0)" }
+                                div { class: "style-wipe-line", style: "left: {wipe()}%", b {} }
+                                span { class: "style-wipe-label l", "Seed {left.seed}" }
+                                span { class: "style-wipe-label r", "Seed {right.seed}" }
+                                input { id: "styleWipe", class: "style-wipe-range", r#type: "range", min: "0", max: "100", step: "0.5",
+                                    aria_label: "Move the line between the two tests", value: "{wipe}",
+                                    oninput: move |e: FormEvent| if let Ok(v) = e.value().parse() { wipe.set(v) } }
+                            } }
+                        } else {
+                            div { class: "style-side",
+                                for (render, side) in [(left, "Left"), (right, "Right")] {
+                                    figure { key: "{side}",
+                                        img { src: url(&render.id).unwrap_or_default(), alt: "{side}: seed {render.seed}" }
+                                        figcaption { small { if let Some(workflow) = &render.workflow { "{workflow} · " } "Seed {render.seed}" } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if let Some(render) = choice {
                     figure { class: "comic-style-result",
                         img { src: url(&render.id).unwrap_or_default(), alt: "Selected style test" }
                         figcaption {
@@ -3592,6 +3638,37 @@ fn StyleLab(data: std::path::PathBuf, project: String, style: String, apply: Eve
                             button { class: "control-btn",
                                 onclick: { let seed = render.seed; move |_| crate::generate::reuse_seed(ui, seed) },
                                 "Reuse seed"
+                            }
+                            button { id: "styleCompareBtn", class: "control-btn", disabled: history.len() < 2,
+                                title: "See this test beside another, or over it with a line to drag",
+                                onclick: {
+                                    let other = history.iter().find(|r| r.id != render.id).map(|r| r.id.clone());
+                                    move |_| against.set(other.clone())
+                                },
+                                Icon { name: "columns" } " Compare"
+                            }
+                            button { id: "styleDeleteTest", class: "icon-btn comic-start-delete", disabled: busy,
+                                title: "Delete this test (it goes to the trash)", aria_label: "Delete this test",
+                                onclick: {
+                                    let id = render.id.clone();
+                                    let page_id = test_page_id.clone();
+                                    let comic_data = comic_data.clone();
+                                    move |_| {
+                                        let (id, page_id, comic_data) = (id.clone(), page_id.clone(), comic_data.clone());
+                                        ui.modal.set(Modal::Confirm {
+                                            title: "Delete test".into(),
+                                            message: "Delete this Style Lab test picture? It goes to the comic's trash; Start ▸ Trash puts it back.".into(),
+                                            confirm: "Delete test".into(),
+                                            action: Pending::DeleteComicPage(EventHandler::new(move |_| {
+                                                match comic::delete_style_test(&comic_data, &page_id, &id) {
+                                                    Ok(()) => { selected.set(None); against.set(None); }
+                                                    Err(e) => ui.toast("error", format!("The test was not deleted: {}", plain(&e))),
+                                                }
+                                            })),
+                                        });
+                                    }
+                                },
+                                Icon { name: "trash-2" }
                             }
                             if let Some(snapshot) = snapshot.as_ref() {
                                 button { id: "styleRestoreSetup", class: "control-btn", disabled: busy,
@@ -3635,10 +3712,11 @@ fn StyleLab(data: std::path::PathBuf, project: String, style: String, apply: Eve
                 }
                 div { class: "comic-style-history", aria_label: "Style test history",
                     for render in &history {
-                        button { class: "control-btn", key: "{render.id}",
+                        button { key: "{render.id}",
+                            class: if compared.is_some_and(|other| other.id == render.id) { "control-btn style-against" } else { "control-btn" },
                             aria_pressed: "{choice.is_some_and(|picked| picked.id == render.id)}",
-                            title: "{render.prompt}",
-                            onclick: { let id = render.id.clone(); move |_| selected.set(Some(id.clone())) },
+                            title: if against.read().is_some() { "Show this on the right" } else { "{render.prompt}" },
+                            onclick: { let id = render.id.clone(); move |_| if against.peek().is_some() { against.set(Some(id.clone())) } else { selected.set(Some(id.clone())) } },
                             img { src: url(&render.id).unwrap_or_default(), alt: "Style test {render.id}", loading: "lazy" }
                         }
                     }
@@ -4088,6 +4166,7 @@ fn ComicTrash(library: std::path::PathBuf, scope: std::path::PathBuf, close: Eve
                             comic::TrashKind::Comic => "Comic",
                             comic::TrashKind::Layout => "Layout",
                             comic::TrashKind::Chat => "Chat",
+                            comic::TrashKind::StyleTest => "Style test",
                         }} }
                         span { class: "comic-trash-name", "{item.name}",
                             // In another comic, the library's own pages are the Original comic's.

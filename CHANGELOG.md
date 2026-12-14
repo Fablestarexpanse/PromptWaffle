@@ -4,6 +4,7 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ## [Unreleased]
 
+- Style Lab: a test can be deleted (the bin under it; it goes to the comic's trash, and Start ▸ Trash puts it back) and compared with another, **Side by side** or with a **Slider** line dragged across the picture.
 - Style Lab: while a test picture is being made, a box over the picture area says so, with the run's time, as on Page and Lettering. Before, only a status line on the right said a run was going.
 - Comic Start: **Page setup** shows a tile for each page size, drawn to its shape, instead of a list, and a **Custom** tile for your own width and height (256 to 4096 pixels, rounded to 8). **Book details** gain artist, letterer, publisher, year, genre, age rating, tags, copyright and website, in two columns; they are written into EPUB, CBZ (ComicInfo.xml) and PDF exports.
 - Assistant: the **Comic** list shows a comic made, renamed or deleted in Start. Before, it kept the comics it had when the panel opened.
