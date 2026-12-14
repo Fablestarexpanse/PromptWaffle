@@ -1,4 +1,4 @@
-use pw_core::comfy::{EditMask, EditWorkflow};
+use pw_core::comfy::{self, EditMask, EditWorkflow};
 use serde_json::{json, Map, Value};
 
 fn wf(v: Value) -> EditWorkflow {
@@ -83,4 +83,38 @@ fn a_seed_fed_from_its_own_node_is_changed_too() {
     assert_eq!(nodes["4"]["inputs"]["seed"], json!(["9", 0]));
     assert_eq!(nodes["6"]["inputs"]["noise_seed"], 77);
     assert_eq!(nodes["9"]["inputs"]["value"], 77);
+}
+
+#[test]
+fn a_style_lab_workflow_becomes_a_redraw_of_the_selection() {
+    // He wanted a panel redrawn "on the settings we picked at the start of Style Lab".
+    let nodes = serde_json::json!({
+        "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "base.safetensors"}},
+        "2": {"class_type": "LoraLoader", "inputs": {"model": ["1", 0], "clip": ["1", 1], "lora_name": "ink.safetensors", "strength_model": 0.8, "strength_clip": 0.8}},
+        "3": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 1], "text": "comic look"}},
+        "4": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 1], "text": "blurry"}},
+        "5": {"class_type": "EmptyLatentImage", "inputs": {"width": 1024, "height": 1536, "batch_size": 1}},
+        "6": {"class_type": "KSampler", "inputs": {"model": ["2", 0], "positive": ["3", 0], "negative": ["4", 0], "latent_image": ["5", 0],
+            "seed": 1, "steps": 28, "cfg": 5.0, "sampler_name": "euler", "scheduler": "normal", "denoise": 1.0}},
+        "7": {"class_type": "VAEDecode", "inputs": {"samples": ["6", 0], "vae": ["1", 2]}},
+        "8": {"class_type": "SaveImage", "inputs": {"images": ["7", 0], "filename_prefix": "x"}}
+    });
+    let setup = comfy::StyleSetup { nodes: nodes.as_object().unwrap().clone(), target: None, name: None, seed: 1, seed_mode: comfy::SeedMode::Hold };
+    let made = comfy::style_as_edit(&setup).unwrap();
+    assert_eq!(made.id, comfy::COMIC_STYLE_ID);
+    assert_eq!(made.problem(), None);
+    assert!(matches!(made.mask(), Some(comfy::EditMask::Node(_))));
+    let filled = made.filled("crop.png", Some("mask.png"), None, "a cat waves", 7, 0.6).unwrap();
+    // The LoRA, steps and cfg stay; the sampler starts from the masked picture at the strength.
+    assert_eq!(filled["2"]["inputs"]["lora_name"], "ink.safetensors");
+    assert_eq!(filled["6"]["inputs"]["steps"], 28);
+    assert_eq!(filled["6"]["inputs"]["denoise"], 0.6);
+    let latent = filled["6"]["inputs"]["latent_image"][0].as_str().unwrap();
+    assert_eq!(filled[latent]["class_type"], "SetLatentNoiseMask");
+    assert_eq!(filled["3"]["inputs"]["text"], "a cat waves");
+    assert_eq!(filled["4"]["inputs"]["text"], "blurry");
+    // A workflow with no latent to start from is refused.
+    let mut no_sampler = setup.clone();
+    no_sampler.nodes.remove("6");
+    assert!(comfy::style_as_edit(&no_sampler).is_err());
 }

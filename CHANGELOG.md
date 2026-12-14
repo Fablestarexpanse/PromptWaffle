@@ -4,6 +4,7 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ## [Unreleased]
 
+- Comic Edit: Comic style (Style Lab) in the Model list redraws the selection (for example a panel picked with the Panel tool) with the comic's Style Lab settings: its model, LoRAs and sampler; with the box empty it draws that panel's shot; a Character pick adds their look.
 - Assistant: Show it the page sends the render on screen to a vision model, which lists what is off and gives the page back with fixed shots to apply; Free the graphics card now also unloads the model after each answer; thinking a server sends without its opening tag is hidden; notes round a script are shown above it.
 - Comic scripts: a bracketed note after a name (`Kenna [laughter]:`) no longer stops the import; the note is passed over. The Assistant's scripts were refused for it.
 - Comic Edit: Stamp (Alt+click where to copy from, then paint), Clean up brush (brush over specks; the instruction model redraws the spot), Size and Softness sliders, [ and ] resize the brush.
