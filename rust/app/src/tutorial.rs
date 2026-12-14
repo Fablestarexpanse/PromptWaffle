@@ -447,7 +447,7 @@ const TARGETS: [&str; 13] = [
 
 /// The Comic view's tour: (title, description) and what each step points at.
 const COMIC_STEPS: [(&str, &str); 10] = [
-    ("Start here", "Start lists your comics: make a new one, import a script or finished pictures, rename or delete one. It also sets the page size of every page, the book details, export, the trash and this tour. The list over the pages switches comics."),
+    ("Start here", "Start lists your comics: make a new one, import a script, open one, or delete the open one with the bin beside Open. This comic renames it and adds finished pictures as pages. It also sets the page size of every page, the book details, export, the trash and this tour. The list over the pages switches comics."),
     ("Pages", "These buttons add, duplicate, move and delete a page; the list under them opens one. Page Up and Page Down turn the page."),
     ("Find the look", "Style Lab keeps test images and their workflow settings together. Choose a test and apply its setup when you are ready to render pages."),
     ("Lay out the panels", "Page is where a page is made. Frames shows its panels, numbered in reading order: click one to select it and drag its edges to resize it; Add panel and the Split buttons are above. Art shows the picture made from it."),

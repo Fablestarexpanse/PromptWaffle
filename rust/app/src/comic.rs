@@ -535,6 +535,14 @@ fn ComicMenu(
             });
         })
     };
+    // Each comic with how many pages it has, for the Start list.
+    let counted: Vec<(String, String, String)> = if start {
+        let library = ui.data.peek().clone();
+        projects.iter().map(|(id, name)| {
+            let n = comic_projects::data_for(&library, id).map_or(0, |d| comic::pages(&d).len());
+            (id.clone(), name.clone(), match n { 0 => "no pages".into(), 1 => "1 page".into(), n => format!("{n} pages") })
+        }).collect()
+    } else { Vec::new() };
     rsx! {
             if start {
                 section { id: "comicStart", class: "comic-start", aria_label: "Start",
@@ -542,74 +550,37 @@ fn ComicMenu(
                         div { class: "comic-start-col",
                         section { class: "comic-card comic-start-card",
                             h3 { "Comics" }
-                            p { class: "comic-hint", "Each comic keeps its own pages, renders, look and book details. Click one to open it." }
                             div { class: "comic-start-list", role: "list",
-                                for (id, name) in projects.iter().cloned() {
-                                    button { key: "{id}", role: "listitem", r#type: "button",
-                                        class: if id == *project.read() { "comic-start-comic current" } else { "comic-start-comic" },
-                                        aria_current: if id == *project.read() { "true" } else { "false" },
-                                        onclick: { let id = id.clone(); move |_| switch.call(id.clone()) },
-                                        span { "{name}" }
-                                        if id == *project.read() { small { "open" } }
+                                for (id, name, count) in counted.iter().cloned() {
+                                    div { key: "{id}", role: "listitem",
+                                        class: if id == *project.read() { "comic-start-row current" } else { "comic-start-row" },
+                                        button { class: "comic-start-comic", r#type: "button",
+                                            aria_current: if id == *project.read() { "true" } else { "false" },
+                                            title: if id == *project.read() { "This comic is open" } else { "Open this comic" },
+                                            onclick: { let id = id.clone(); move |_| switch.call(id.clone()) },
+                                            span { class: "comic-start-name", "{name}" }
+                                            span { class: "comic-start-count", "{count}" }
+                                        }
+                                        if id == *project.read() {
+                                            span { class: "comic-start-open", "Open" }
+                                            if !original {
+                                                button { id: "comicDeleteProject", class: "icon-btn comic-start-delete", r#type: "button",
+                                                    title: "Delete this comic with its pages and renders", aria_label: "Delete comic {name}",
+                                                    onclick: move |_| ask_delete.call(()),
+                                                    Icon { name: "trash-2" }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
                             div { class: "comic-start-actions",
-                        button { id: "comicNewProject", class: "control-btn",
+                        button { id: "comicNewProject", class: "control-btn primary",
                             onclick: move |_| { menu.set(false); renaming.set(false); creating.set(true); },
                             "New comic…" }
                         button { id: "comicImportScript", class: "control-btn",
                             onclick: move |_| { menu.set(false); importing.set(true); },
                             "Import script…" }
-                        button { id: "comicImportImages", class: "control-btn",
-                            title: "Add finished pictures as pages of this comic, in file-name order",
-                            onclick: move |_| {
-                                menu.set(false);
-                                if IMPORTING.load(std::sync::atomic::Ordering::SeqCst) {
-                                    return ui.toast("info", "Pictures are still being imported. Wait until that is done.");
-                                }
-                                spawn(async move {
-                                    let picked = rfd::AsyncFileDialog::new()
-                                        .set_title("Import finished pages")
-                                        .add_filter("Images", &["png", "jpg", "jpeg", "webp", "gif", "bmp"])
-                                        .pick_files().await;
-                                    let Some(picked) = picked else { return };
-                                    let files: Vec<_> = picked.iter().map(|file| file.path().to_path_buf()).collect();
-                                    let data = scope.peek().clone();
-                                    // The open page first, so a page not yet on disk keeps its place.
-                                    let saved = comic::save_page(&data, &page.peek());
-                                    // Big pictures are read off the window's thread, so it does not freeze.
-                                    let result = match saved {
-                                        Ok(()) => {
-                                            let into = data.clone();
-                                            IMPORTING.store(true, std::sync::atomic::Ordering::SeqCst);
-                                            let result = tokio::task::spawn_blocking(move || comic::import_images(&into, &files)).await
-                                                .unwrap_or_else(|e| Err(std::io::Error::other(e.to_string())));
-                                            IMPORTING.store(false, std::sync::atomic::Ordering::SeqCst);
-                                            result
-                                        }
-                                        Err(e) => Err(e),
-                                    };
-                                    match result {
-                                        // Another comic was opened meanwhile: the pages are in the first one.
-                                        Ok((made, _)) if *scope.peek() != data => {
-                                            ui.toast("success", format!("{} pages imported into the comic you had open.", made.len()));
-                                        }
-                                        Ok((made, skipped)) => {
-                                            shared.set(comic::load_comic(&data));
-                                            let first = made.first().and_then(|name| comic::pages(&data).into_iter().find(|page| &page.name == name));
-                                            if let Some(first) = first {
-                                                open(first);
-                                            }
-                                            rail_version.with_mut(|version| *version = version.wrapping_add(1));
-                                            let left_out = skipped.first().map(|(name, why)| format!(" {} left out ({name}: {why}).", skipped.len())).unwrap_or_default();
-                                            ui.toast(if made.is_empty() { "error" } else { "success" }, format!("{} pages imported.{left_out}", made.len()));
-                                        }
-                                        Err(e) => ui.toast("error", format!("The images were not imported: {}", plain(&e))),
-                                    }
-                                });
-                            },
-                            "Import images…" }
                             }
                             if creating() {
                 form {
@@ -658,10 +629,6 @@ fn ComicMenu(
                             title: "Deleted pages, renders, layouts and comics, to put back or remove for good",
                             onclick: move |_| { menu.set(false); trash_open.set(true); },
                             "Trash…" }
-                        button { id: "comicDeleteProject", class: "control-btn comic-start-delete", disabled: original,
-                            title: if original { "The original comic cannot be deleted" } else { "Delete this comic with its pages and renders" },
-                            onclick: move |_| ask_delete.call(()),
-                            "Delete comic…" }
                             }
                         }
                         }
@@ -677,6 +644,55 @@ fn ComicMenu(
                                 move |_| { menu.set(false); creating.set(false); new_title.set(title.clone()); renaming.set(true); }
                             },
                             "Rename…" }
+                        button { id: "comicImportImages", class: "control-btn",
+                            title: "Add finished pictures as pages of this comic, in file-name order",
+                            onclick: move |_| {
+                                menu.set(false);
+                                if IMPORTING.load(std::sync::atomic::Ordering::SeqCst) {
+                                    return ui.toast("info", "Pictures are still being imported. Wait until that is done.");
+                                }
+                                spawn(async move {
+                                    let picked = rfd::AsyncFileDialog::new()
+                                        .set_title("Import finished pages")
+                                        .add_filter("Images", &["png", "jpg", "jpeg", "webp", "gif", "bmp"])
+                                        .pick_files().await;
+                                    let Some(picked) = picked else { return };
+                                    let files: Vec<_> = picked.iter().map(|file| file.path().to_path_buf()).collect();
+                                    let data = scope.peek().clone();
+                                    // The open page first, so a page not yet on disk keeps its place.
+                                    let saved = comic::save_page(&data, &page.peek());
+                                    // Big pictures are read off the window's thread, so it does not freeze.
+                                    let result = match saved {
+                                        Ok(()) => {
+                                            let into = data.clone();
+                                            IMPORTING.store(true, std::sync::atomic::Ordering::SeqCst);
+                                            let result = tokio::task::spawn_blocking(move || comic::import_images(&into, &files)).await
+                                                .unwrap_or_else(|e| Err(std::io::Error::other(e.to_string())));
+                                            IMPORTING.store(false, std::sync::atomic::Ordering::SeqCst);
+                                            result
+                                        }
+                                        Err(e) => Err(e),
+                                    };
+                                    match result {
+                                        // Another comic was opened meanwhile: the pages are in the first one.
+                                        Ok((made, _)) if *scope.peek() != data => {
+                                            ui.toast("success", format!("{} pages imported into the comic you had open.", made.len()));
+                                        }
+                                        Ok((made, skipped)) => {
+                                            shared.set(comic::load_comic(&data));
+                                            let first = made.first().and_then(|name| comic::pages(&data).into_iter().find(|page| &page.name == name));
+                                            if let Some(first) = first {
+                                                open(first);
+                                            }
+                                            rail_version.with_mut(|version| *version = version.wrapping_add(1));
+                                            let left_out = skipped.first().map(|(name, why)| format!(" {} left out ({name}: {why}).", skipped.len())).unwrap_or_default();
+                                            ui.toast(if made.is_empty() { "error" } else { "success" }, format!("{} pages imported.{left_out}", made.len()));
+                                        }
+                                        Err(e) => ui.toast("error", format!("The images were not imported: {}", plain(&e))),
+                                    }
+                                });
+                            },
+                            "Add pictures as pages…" }
                             }
                             if renaming() {
                 form {

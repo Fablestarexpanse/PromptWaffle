@@ -11544,12 +11544,15 @@ textarea.comic-prompt { width: 100%; box-sizing: border-box; min-height: 180px; 
 .comic-start-card label { font-size: .82rem; color: var(--text-secondary); }
 .comic-start-title { margin: 0; font-size: 1.15rem; font-weight: 600; }
 .comic-start-list { display: grid; gap: 4px; max-height: 260px; overflow: auto; }
-.comic-start-comic { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 8px 10px; text-align: left; border: 1px solid var(--border-subtle); border-radius: 6px; background: transparent; color: var(--text-primary); cursor: pointer; font: inherit; }
-.comic-start-comic span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.comic-start-comic small { color: var(--accent-primary); }
-.comic-start-comic:hover { border-color: var(--accent-primary); }
-.comic-start-comic.current { border-color: var(--accent-primary); background: color-mix(in srgb, var(--accent-primary) 12%, transparent); }
+.comic-start-row { display: flex; align-items: center; gap: 8px; min-height: 40px; padding-right: 8px; border: 1px solid var(--border-subtle); border-radius: 6px; }
+.comic-start-row:hover { border-color: var(--accent-primary); }
+.comic-start-row.current { border-color: var(--accent-primary); background: color-mix(in srgb, var(--accent-primary) 12%, transparent); }
+.comic-start-comic { display: flex; align-items: baseline; gap: 10px; flex: 1; min-width: 0; padding: 8px 10px; text-align: left; border: 0; background: transparent; color: var(--text-primary); cursor: pointer; font: inherit; }
+.comic-start-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.comic-start-count { flex: none; font-size: .78rem; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.comic-start-open { flex: none; font-size: .75rem; font-weight: 600; color: var(--accent-primary); }
 .comic-start-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .comic-start-setup { display: grid; gap: 8px; }
-.comic-start-delete { color: #f87171; border-color: #ef444466; }
+.comic-start-delete { flex: none; width: 28px; height: 28px; min-height: 0; padding: 0; display: grid; place-items: center; color: #f87171; }
+.comic-start-delete svg { width: 15px; height: 15px; }
 .comic-start-delete:not(:disabled):hover { background: #ef44441a; border-color: #ef4444; }
