@@ -281,6 +281,8 @@ pub struct Ui {
     /// board). Never set together with `workflow_view`.
     pub comic_view: Signal<bool>,
     pub comic_style_lab: Signal<bool>,
+    /// The Comic view's Start tab is open; kept when another comic opens.
+    pub comic_start: Signal<bool>,
     /// The first-run tour's open step.
     pub tour: Signal<Option<usize>>,
     /// The open tour is the Comic view's, not the first-run one.
@@ -340,6 +342,7 @@ impl Ui {
             workflow_view: Signal::new(false),
             comic_view: Signal::new(test_open("comic") || test_open("comic-open")),
             comic_style_lab: Signal::new(false),
+            comic_start: Signal::new(false),
             history: Signal::new(Vec::new()),
             future: Signal::new(Vec::new()),
             baseline: Signal::new(None),

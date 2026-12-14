@@ -654,3 +654,28 @@ fn a_page_read_right_to_left_numbers_each_tier_from_the_right() {
     // A left-to-right page is stored as before.
     assert!(!serde_json::to_string(&tiers("x", &[2])).unwrap().contains("rtl"));
 }
+
+#[test]
+fn every_page_takes_one_size_and_reading_direction() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path();
+    let mut first = Page::new("Page 1", tiers("test", &[2]));
+    first.texts = vec!["the cat".into(), "the dog".into()];
+    save_page(data, &first).unwrap();
+    save_page(data, &Page::new("Page 2", tiers("test", &[1]))).unwrap();
+    let (width, height) = (1024.0, 1024.0);
+    let change = |p: &mut Page| {
+        if (p.layout.width, p.layout.height) != (width, height) {
+            p.layout = p.layout.on_page(width, height);
+        }
+        p.layout.rtl = true;
+    };
+    assert_eq!(pw_core::comic::change_every_page(data, change).unwrap(), 2);
+    let pages = pages(data);
+    assert!(pages.iter().all(|p| (p.layout.width, p.layout.height, p.layout.rtl) == (width, height, true)));
+    let one = pages.iter().find(|p| p.name == "Page 1").unwrap();
+    assert_eq!(one.texts, vec!["the cat".to_string(), "the dog".to_string()], "the panels keep their words");
+    assert!(one.layout.panels.iter().all(|r| r.x + r.w <= width && r.y + r.h <= height), "panels fit the new page");
+    // Already that way: nothing is written again.
+    assert_eq!(pw_core::comic::change_every_page(data, change).unwrap(), 0);
+}

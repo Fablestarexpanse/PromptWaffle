@@ -32,7 +32,8 @@ The app opens with a short tour that points at each part of the window.
 - **Character Builder**: build a character from fields and reference pictures; its card on the board carries the picture.
 - **Wildcard Studio**: roll a prompt from a profile and lists of alternatives.
 - **Images**: reference images on the board, and a watched folder that shows the newest picture.
-- **Comic pages**: a comic is a project of pages, made in five tabs:
+- **Comic pages**: a comic is a project of pages, made in six tabs:
+  - **Start**: your comics (new, import, rename, delete), page size for every page, book details and export.
   - **Style Lab**: try a ComfyUI workflow, its settings and LoRAs, and keep the look for the whole comic.
   - **Page**: lay out panels, add library characters, describe each shot, and generate the art with the page's prose prompt or Moss layout (the prompt can be rewritten before it is sent).
   - **Lettering**: place balloons, captions and sound effects on the art, style them (font, outline, opacity, blend), then draw them as placed or have an image-edit model letter them.

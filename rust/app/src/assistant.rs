@@ -168,13 +168,13 @@ fn open_earlier(mut ui: Ui, file: std::path::PathBuf) {
     ui.assistant.write().turns = turns;
 }
 
-/// Move an earlier chat to the comic's trash (Comic ▸ Trash puts it back).
+/// Move an earlier chat to the comic's trash (Start ▸ Trash puts it back).
 fn delete_earlier(ui: Ui, comic: &str, file: &std::path::Path, first: &str) {
     let library = ui.data.peek().clone();
     let (Some(data), Some(name)) = (comic_projects::data_for(&library, comic), file.file_name().and_then(|n| n.to_str())) else { return };
     let label = if first.is_empty() { "Assistant chat".to_string() } else { format!("Chat: {first}") };
     match pw_core::comic::delete_assistant_chat(&data, name, &label) {
-        Ok(()) => say(ui, "Chat moved to the trash. Comic ▸ Trash puts it back.", false),
+        Ok(()) => say(ui, "Chat moved to the trash. Start ▸ Trash puts it back.", false),
         Err(e) => say(ui, format!("The chat was not deleted: {e}"), true),
     }
 }
@@ -1064,7 +1064,7 @@ fn imported(mut ui: Ui, index: usize, id: String, added: bool) {
     if added {
         ui.toast("success", format!("The pages were put into “{title}”.{linked}"));
     } else {
-        ui.toast("success", format!("Comic “{title}” created.{linked} Delete it from the Comic menu if you do not want it."));
+        ui.toast("success", format!("Comic “{title}” created.{linked} Delete it in Start if you do not want it."));
     }
 }
 
@@ -1302,7 +1302,7 @@ pub fn AssistantPanel() -> Element {
                                         small { "{count} messages" }
                                     }
                                     button { r#type: "button", class: "icon-btn assistant-earlier-delete",
-                                        title: "Delete this chat (it goes to the trash: Comic ▸ Trash puts it back)",
+                                        title: "Delete this chat (it goes to the trash: Start ▸ Trash puts it back)",
                                         aria_label: "Delete chat",
                                         onclick: { let (file, first, id) = (file.clone(), first.clone(), id.clone()); move |_| delete_earlier(ui, &id, &file, &first) },
                                         Icon { name: "trash-2" }

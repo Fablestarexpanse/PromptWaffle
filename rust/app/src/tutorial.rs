@@ -30,7 +30,7 @@ if (!window.__pwNoAutofill) {
 if (window.__pwKeys) document.removeEventListener('keydown', window.__pwKeys, true);
 window.__pwKeys = e => {
   // An open menu owns the arrows, Home/End, Tab, Enter and Space.
-  const menu = document.querySelector('.context-menu, .comic-menu-list');
+  const menu = document.querySelector('.context-menu');
   if (menu && ['ArrowDown', 'ArrowUp', 'Home', 'End', 'Tab', 'Enter', ' '].includes(e.key)) {
     const items = [...menu.querySelectorAll('[role^=menuitem]:not(:disabled)')];
     const i = items.indexOf(document.activeElement);
@@ -332,7 +332,7 @@ fn finish(mut ui: Ui, mut step: Signal<Option<usize>>) {
     if step().is_some() {
         step.set(None);
         if *ui.tour_comic.peek() {
-            ui.toast("success", "That is the Comic view. Comic ▸ Take the tour shows it again.");
+            ui.toast("success", "That is the Comic view. Start ▸ Take the tour shows it again.");
         } else {
             ui.toast("success", "Tutorial completed! Welcome to PromptWaffle!");
         }
@@ -447,19 +447,19 @@ const TARGETS: [&str; 13] = [
 
 /// The Comic view's tour: (title, description) and what each step points at.
 const COMIC_STEPS: [(&str, &str); 10] = [
-    ("A comic is a set of pages", "The list above this button switches between your comics. The Comic menu starts a new one, imports a script or finished pages, exports the book, and holds the trash."),
+    ("Start here", "Start lists your comics: make a new one, import a script or finished pictures, rename or delete one. It also sets the page size of every page, the book details, export, the trash and this tour. The list over the pages switches comics."),
     ("Pages", "These buttons add, duplicate, move and delete a page; the list under them opens one. Page Up and Page Down turn the page."),
     ("Find the look", "Style Lab keeps test images and their workflow settings together. Choose a test and apply its setup when you are ready to render pages."),
     ("Lay out the panels", "Page is where a page is made. Frames shows its panels, numbered in reading order: click one to select it and drag its edges to resize it; Add panel and the Split buttons are above. Art shows the picture made from it."),
     ("Say what is on the page", "On the right: the page's format and layout, look, cast and chapter, then the chosen panel's shot and its words. Prompt sent, folded at the foot, shows what went to ComfyUI."),
-    ("The art", "Generate page sends the page to your ComfyUI and keeps the picture as a render. Under Prompt and run, Prose describes the page in words and Moss layout sends the panel boxes too. Comic ▸ Generate all pages does every page that has no render yet."),
+    ("The art", "Generate page sends the page to your ComfyUI and keeps the picture as a render. Under Prompt and run, Prose describes the page in words and Moss layout sends the panel boxes too. Start ▸ Generate all pages does every page that has no render yet."),
     ("Every run is kept", "Each render of the page stays in this strip. Click one to look at it, and Compare puts two side by side."),
     ("The lettering", "The Lettering tab puts the balloons, captions and SFX on the art for you to move and style; Draw as placed makes them part of the picture. Letter with model has an image model redraw them as comic lettering."),
     ("Approve", "Approve page marks the open render as the one that goes in the book. The count over the pages list says how many pages are approved."),
     ("Read it as a book", "Final proof shows every page in order. Drag pages to reorder them, fill in the book details, and export an EPUB, CBZ, PDF or image folder."),
 ];
 const COMIC_TARGETS: [&str; 10] = [
-    "#comicMenuBtn",
+    "#comicStartBtn",
     ".comic-pages-head",
     "#comicStyleLabBtn",
     "#comicCanvas",
