@@ -841,13 +841,19 @@ fn ComicPageSetup(store: PageStore) -> Element {
     let PageStore { mut ui, scope, page, mut names, mut rail_version, .. } = store;
     rail_version.read();
     let all = comic::pages(&scope.read());
-    let format_of = |w: f64, h: f64| comic::FORMATS.iter().find(|f| (f.1, f.2) == (w, h)).map_or("Own size", |f| f.0);
-    let open_format = { let l = &page.read().layout; format_of(l.width, l.height).to_string() };
-    let mut size = use_signal(|| if open_format == "Own size" { comic::FORMATS[0].0.to_string() } else { open_format });
+    let format_of = |w: f64, h: f64| comic::FORMATS.iter().find(|f| (f.1, f.2) == (w, h)).map_or("Custom", |f| f.0);
+    let (open_w, open_h) = { let l = &page.peek().layout; (l.width, l.height) };
+    // The chosen tile, and the custom width and height (kept as typed).
+    let mut size = use_signal(|| format_of(open_w, open_h).to_string());
+    let mut custom_w = use_signal(|| (open_w as u32).to_string());
+    let mut custom_h = use_signal(|| (open_h as u32).to_string());
     let mut rtl = use_signal(|| page.peek().layout.rtl);
-    let mut counts: Vec<(&str, usize)> = Vec::new();
+    let mut counts: Vec<(String, usize)> = Vec::new();
     for p in &all {
-        let f = format_of(p.layout.width, p.layout.height);
+        let f = match format_of(p.layout.width, p.layout.height) {
+            "Custom" => format!("{} × {}", p.layout.width, p.layout.height),
+            named => named.to_string(),
+        };
         match counts.iter_mut().find(|c| c.0 == f) { Some(c) => c.1 += 1, None => counts.push((f, 1)) }
     }
     let rtl_pages = all.iter().filter(|p| p.layout.rtl).count();
@@ -862,12 +868,38 @@ fn ComicPageSetup(store: PageStore) -> Element {
         div { class: "comic-start-setup",
             h4 { "Page setup" }
             p { class: "comic-hint", id: "comicStartSetupNow", "{now}" }
-            div { class: "comic-row",
-                select { id: "comicStartFormat", class: "comic-select", aria_label: "Page size for every page",
-                    onchange: move |e: FormEvent| size.set(e.value()),
-                    for (format, width, height) in comic::FORMATS {
-                        option { value: "{format}", selected: *size.read() == format, "{format} · {width} × {height}" }
+            div { id: "comicStartFormats", class: "comic-start-formats", role: "radiogroup", aria_label: "Page size for every page",
+                for (format, width, height, box_w, box_h) in comic::FORMATS.into_iter().chain([("Custom", 0.0, 0.0)]).map(|(f, w, h)| {
+                    // Drawn to the page's shape, inside 64 × 48.
+                    let scale = if w > 0.0 { (64.0 / w).min(48.0 / h) } else { 0.0 };
+                    (f, w, h, (w * scale).round(), (h * scale).round())
+                }) {
+                    button { key: "{format}", r#type: "button", role: "radio",
+                        class: if *size.read() == format { "comic-start-format chosen" } else { "comic-start-format" },
+                        aria_checked: "{*size.read() == format}",
+                        "data-format": "{format}",
+                        onclick: move |_| size.set(format.to_string()),
+                        span { class: "comic-start-shape-box",
+                            if width > 0.0 {
+                                span { class: "comic-start-shape", style: "width:{box_w}px;height:{box_h}px" }
+                            } else {
+                                span { class: "comic-start-shape custom", "?" }
+                            }
+                        }
+                        span { class: "comic-start-format-name", "{format}" }
+                        small { if width > 0.0 { "{width} × {height}" } else { "your size" } }
                     }
+                }
+            }
+            if *size.read() == "Custom" {
+                div { class: "comic-row comic-start-custom",
+                    label { r#for: "comicStartWidth", "Width" }
+                    input { id: "comicStartWidth", class: "comic-input", r#type: "number", min: "256", max: "4096", step: "8",
+                        value: "{custom_w}", oninput: move |e: FormEvent| custom_w.set(e.value()) }
+                    label { r#for: "comicStartHeight", "Height" }
+                    input { id: "comicStartHeight", class: "comic-input", r#type: "number", min: "256", max: "4096", step: "8",
+                        value: "{custom_h}", oninput: move |e: FormEvent| custom_h.set(e.value()) }
+                    small { class: "comic-hint", "px, 256 to 4096; rounded to 8" }
                 }
             }
             label { class: "comic-proof-check",
@@ -878,7 +910,21 @@ fn ComicPageSetup(store: PageStore) -> Element {
                 title: "Give every page this size and reading direction; panels stretch to fit, and their text stays",
                 onclick: move |_| {
                     let chosen = size.peek().clone();
-                    let Some((_, width, height)) = comic::FORMATS.into_iter().find(|f| f.0 == chosen) else { return };
+                    // A custom side: whole pixels, a multiple of 8 (what image
+                    // models take), from 256 to 4096.
+                    let side = |typed: &str| typed.trim().parse::<f64>().ok().filter(|v| v.is_finite())
+                        .map(|v| ((v / 8.0).round() * 8.0).clamp(256.0, 4096.0));
+                    let (chosen, width, height) = match comic::FORMATS.into_iter().find(|f| f.0 == chosen) {
+                        Some(found) => (chosen, found.1, found.2),
+                        None => match { let (w, h) = (side(&custom_w.peek()), side(&custom_h.peek())); (w, h) } {
+                            (Some(w), Some(h)) => {
+                                custom_w.set(w.to_string());
+                                custom_h.set(h.to_string());
+                                (format!("{w} × {h}"), w, h)
+                            }
+                            _ => return ui.toast("error", "Give the custom size a width and height in pixels."),
+                        },
+                    };
                     let rtl = *rtl.peek();
                     ui.modal.set(Modal::Confirm {
                         title: "Page setup".into(),

@@ -267,24 +267,55 @@ pub fn BookDetails(data: ReadSignal<PathBuf>, title: String, shared: Signal<Comi
     };
     let book = shared.read().book.clone();
     // The text fields are given their text once and then left alone: a redraw
-    // while someone types must not put the saved text back.
-    let fields: [(&str, &str, &str, String, fn(&mut Book, String)); 5] = [
-        ("comicBookTitle", "Title", &title, book.title.clone(), |book, value| book.title = value),
-        ("comicBookAuthor", "Author", "", book.author.clone(), |book, value| book.author = value),
-        ("comicBookSeries", "Series", "", book.series.clone(), |book, value| book.series = value),
-        ("comicBookIssue", "Issue", "", book.issue.clone(), |book, value| book.issue = value),
-        ("comicBookLanguage", "Language (en, ja, fr…)", "en", book.language.clone(), |book, value| book.language = value),
+    // while someone types must not put the saved text back. `wide` fields
+    // take the whole row.
+    let fields: [(&str, &str, &str, bool, String, fn(&mut Book, String)); 14] = [
+        ("comicBookTitle", "Title", &title, true, book.title.clone(), |book, value| book.title = value),
+        ("comicBookAuthor", "Writer", "", false, book.author.clone(), |book, value| book.author = value),
+        ("comicBookArtist", "Artist", "", false, book.artist.clone(), |book, value| book.artist = value),
+        ("comicBookLetterer", "Letterer", "", false, book.letterer.clone(), |book, value| book.letterer = value),
+        ("comicBookPublisher", "Publisher", "", false, book.publisher.clone(), |book, value| book.publisher = value),
+        ("comicBookSeries", "Series", "", false, book.series.clone(), |book, value| book.series = value),
+        ("comicBookIssue", "Issue", "", false, book.issue.clone(), |book, value| book.issue = value),
+        ("comicBookYear", "Year", "", false, book.year.clone(), |book, value| book.year = value),
+        ("comicBookLanguage", "Language (en, ja…)", "en", false, book.language.clone(), |book, value| book.language = value),
+        ("comicBookGenre", "Genre", "", false, book.genre.clone(), |book, value| book.genre = value),
+        ("comicBookRating", "", "", false, String::new(), |_, _| {}),
+        ("comicBookTags", "Tags (comma between)", "", true, book.tags.clone(), |book, value| book.tags = value),
+        ("comicBookRights", "Copyright", "", true, book.rights.clone(), |book, value| book.rights = value),
+        ("comicBookWebsite", "Website", "", true, book.website.clone(), |book, value| book.website = value),
     ];
+    let rating = book.age_rating.clone();
     rsx! {
         h3 { "Book details" }
-        for (id, name, hint, value, set) in fields {
-            label { r#for: id, "{name}" }
-            input { id, class: "comic-input wide", r#type: "text", initial_value: value, placeholder: hint,
-                onchange: move |e: FormEvent| set_book(&|book| set(book, e.value().trim().to_owned())) }
+        p { class: "comic-hint", "Written into the EPUB, CBZ and PDF you export. All optional." }
+        div { class: "comic-book-grid",
+            for (id, name, hint, wide, value, set) in fields {
+                if id == "comicBookRating" {
+                    div { class: "comic-book-field",
+                        label { r#for: "comicBookRating", "Age rating" }
+                        select { id: "comicBookRating", class: "comic-select",
+                            onchange: move |e: FormEvent| set_book(&|book| book.age_rating = e.value()),
+                            option { value: "", selected: rating.is_empty(), "Not rated" }
+                            for r in comic::AGE_RATINGS {
+                                option { value: "{r}", selected: rating == r, "{r}" }
+                            }
+                        }
+                    }
+                } else {
+                    div { class: if wide { "comic-book-field wide" } else { "comic-book-field" },
+                        label { r#for: id, "{name}" }
+                        input { id, class: "comic-input wide", r#type: "text", initial_value: value, placeholder: hint,
+                            onchange: move |e: FormEvent| set_book(&|book| set(book, e.value().trim().to_owned())) }
+                    }
+                }
+            }
+            div { class: "comic-book-field wide",
+                label { r#for: "comicBookSummary", "Summary" }
+                textarea { id: "comicBookSummary", class: "comic-text", rows: "3", initial_value: "{book.summary}",
+                    onchange: move |e: FormEvent| set_book(&|book| book.summary = e.value().trim().to_owned()) }
+            }
         }
-        label { r#for: "comicBookSummary", "Summary" }
-        textarea { id: "comicBookSummary", class: "comic-text", rows: "3", initial_value: "{book.summary}",
-            onchange: move |e: FormEvent| set_book(&|book| book.summary = e.value().trim().to_owned()) }
         label { class: "comic-proof-check",
             input { id: "comicBookRtl", r#type: "checkbox", checked: book.rtl,
                 onchange: move |e: FormEvent| set_book(&|book| book.rtl = e.checked()) }

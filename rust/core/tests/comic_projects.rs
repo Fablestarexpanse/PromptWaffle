@@ -232,6 +232,14 @@ fn the_book_is_bundled_in_every_format_with_its_details() {
         summary: String::new(),
         rtl: true,
         language: "ja".into(),
+        artist: "Mo Ink".into(),
+        publisher: "Waffle Press".into(),
+        year: "2026".into(),
+        genre: "Comedy".into(),
+        tags: "cats, , food".into(),
+        age_rating: "Teen".into(),
+        rights: "© 2026 R. Ó".into(),
+        ..Default::default()
     };
     comic::save_comic(&scope, &shared).unwrap();
     // Nothing approved: the pages are exported all the same.
@@ -258,6 +266,11 @@ fn the_book_is_bundled_in_every_format_with_its_details() {
         "page-progression-direction=\"rtl\"",
         "pre-paginated",
         "href=\"i0002.png\"",
+        "<dc:contributor id=\"artist\">Mo Ink</dc:contributor>",
+        "<dc:publisher>Waffle Press</dc:publisher>",
+        "<dc:date>2026</dc:date>",
+        "<dc:subject>Comedy</dc:subject>\n<dc:subject>cats</dc:subject>\n<dc:subject>food</dc:subject>",
+        "<dc:rights>© 2026 R. Ó</dc:rights>",
     ] {
         assert!(opf.contains(expected), "{expected} missing from {opf}");
     }
@@ -271,6 +284,11 @@ fn the_book_is_bundled_in_every_format_with_its_details() {
     let info = read(&mut archive, "ComicInfo.xml");
     assert!(info.contains("<Series>Clockwitch</Series>") && info.contains("<PageCount>2</PageCount>"));
     assert!(info.contains("<LanguageISO>ja</LanguageISO>"));
+    for expected in ["<Notes>© 2026 R. Ó</Notes>", "<Year>2026</Year>", "<Penciller>Mo Ink</Penciller>", "<Publisher>Waffle Press</Publisher>",
+        "<Genre>Comedy</Genre>", "<Tags>cats, food</Tags>", "<AgeRating>Teen</AgeRating>"] {
+        assert!(info.contains(expected), "{expected} missing from {info}");
+    }
+    assert!(!info.contains("<Letterer>"), "an empty field is left out");
     assert!(info.contains("<Manga>YesAndRightToLeft</Manga>") && archive.by_name("0002.png").is_ok());
 
     let pdf = out.path().join("book.pdf");

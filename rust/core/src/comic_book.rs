@@ -225,12 +225,22 @@ fn cbz(file: File, book: &Book, pages: &[Art]) -> io::Result<File> {
     }
     // Elements in the order the ComicInfo schema lists them.
     let mut info = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<ComicInfo>\n");
+    let tags = book.tag_list().join(", ");
     let pairs = [
         ("Title", book.title.as_str()),
         ("Series", &book.series),
         ("Number", &book.issue),
         ("Summary", &book.summary),
+        // ComicInfo has no rights element; Notes is where readers show it.
+        ("Notes", &book.rights),
+        ("Year", book.year_number().unwrap_or("")),
         ("Writer", &book.author),
+        ("Penciller", &book.artist),
+        ("Letterer", &book.letterer),
+        ("Publisher", &book.publisher),
+        ("Genre", &book.genre),
+        ("Tags", &tags),
+        ("Web", &book.website),
     ];
     for (tag, value) in pairs {
         if !value.trim().is_empty() {
@@ -243,6 +253,9 @@ fn cbz(file: File, book: &Book, pages: &[Art]) -> io::Result<File> {
     }
     if book.rtl {
         info.push_str("<Manga>YesAndRightToLeft</Manga>\n");
+    }
+    if let Some(rating) = comic::AGE_RATINGS.iter().find(|r| **r == book.age_rating.trim()) {
+        info.push_str(&format!("<AgeRating>{rating}</AgeRating>\n"));
     }
     info.push_str("</ComicInfo>\n");
     entry(&mut zip, "ComicInfo.xml", &info)?;
@@ -351,8 +364,28 @@ fn epub(file: File, book: &Book, pages: &[Art]) -> io::Result<File> {
     if !book.author.trim().is_empty() {
         details.push_str(&format!("<dc:creator>{}</dc:creator>\n", xml(book.author.trim())));
     }
+    for (id, name, role) in [("artist", &book.artist, "ill"), ("letterer", &book.letterer, "ctb")] {
+        if !name.trim().is_empty() {
+            details.push_str(&format!(
+                "<dc:contributor id=\"{id}\">{}</dc:contributor>\n<meta refines=\"#{id}\" property=\"role\" scheme=\"marc:relators\">{role}</meta>\n",
+                xml(name.trim())
+            ));
+        }
+    }
     if !book.summary.trim().is_empty() {
         details.push_str(&format!("<dc:description>{}</dc:description>\n", xml(book.summary.trim())));
+    }
+    if !book.publisher.trim().is_empty() {
+        details.push_str(&format!("<dc:publisher>{}</dc:publisher>\n", xml(book.publisher.trim())));
+    }
+    if let Some(year) = book.year_number() {
+        details.push_str(&format!("<dc:date>{year}</dc:date>\n"));
+    }
+    for subject in std::iter::once(book.genre.trim()).filter(|g| !g.is_empty()).chain(book.tag_list()) {
+        details.push_str(&format!("<dc:subject>{}</dc:subject>\n", xml(subject)));
+    }
+    if !book.rights.trim().is_empty() {
+        details.push_str(&format!("<dc:rights>{}</dc:rights>\n", xml(book.rights.trim())));
     }
     if !book.series.trim().is_empty() {
         details.push_str(&format!(
@@ -433,6 +466,10 @@ fn pdf(mut file: File, book: &Book, pages: &[Art]) -> io::Result<File> {
     }
     if !book.summary.trim().is_empty() {
         info.push_str(&format!(" /Subject {}", pdf_text(book.summary.trim())));
+    }
+    let keywords: Vec<&str> = std::iter::once(book.genre.trim()).filter(|g| !g.is_empty()).chain(book.tag_list()).collect();
+    if !keywords.is_empty() {
+        info.push_str(&format!(" /Keywords {}", pdf_text(&keywords.join(", "))));
     }
     write(&mut file, 3, info + " >>", None)?;
     for (index, page) in pages.iter().enumerate() {

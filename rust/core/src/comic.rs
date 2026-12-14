@@ -426,9 +426,46 @@ pub struct Book {
     /// `pt-BR`. Empty means English.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub language: String,
+    /// Who drew it (the writer is `author`).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub artist: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub letterer: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub publisher: String,
+    /// The year it came out; written to exports only as four digits.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub year: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub genre: String,
+    /// Comma-separated words a reader app can sort by.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub tags: String,
+    /// One of `AGE_RATINGS`, or empty.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub age_rating: String,
+    /// The copyright or licence line.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub rights: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub website: String,
 }
 
+/// Age ratings a comic reader understands (ComicInfo's own values).
+pub const AGE_RATINGS: [&str; 5] = ["Everyone", "Everyone 10+", "Teen", "Mature 17+", "Adults Only 18+"];
+
 impl Book {
+    /// The year when it is four digits, else nothing.
+    pub fn year_number(&self) -> Option<&str> {
+        let year = self.year.trim();
+        (year.len() == 4 && year.bytes().all(|b| b.is_ascii_digit())).then_some(year)
+    }
+
+    /// The tags, one by one, trimmed, empty ones left out.
+    pub fn tag_list(&self) -> Vec<&str> {
+        self.tags.split(',').map(str::trim).filter(|t| !t.is_empty()).collect()
+    }
+
     /// The language tag an export writes: the book's own when it has the
     /// shape of one (letters, then optional `-part`s), `en` otherwise.
     pub fn language_tag(&self) -> &str {
