@@ -79,7 +79,9 @@ pub(crate) fn WorkflowEditor(value: StyleSetup, busy: bool, on_change: EventHand
         });
     };
     rsx! {
-        details { class: "style-workflow", open: true,
+        // Folded in the Generate panel, so its pictures are not pushed far
+        // below the settings.
+        details { class: "style-workflow", open: !basics_elsewhere,
             summary { "Workflow settings" }
             p { class: "comic-hint", {value.name.as_deref().unwrap_or("Copied workflow")} }
             if !basics_elsewhere { fieldset { disabled: busy, class: "style-workflow-fields",

@@ -4,6 +4,9 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ## [Unreleased]
 
+- Board reference pictures in the toolbar: their expand and remove buttons fell outside the small thumbnail and were cut off, so a reference picture could not be removed. They now sit inside it, at its bottom right.
+- Generate panel: **Give to a character** (was **Assign image**, the last button) is now the first button under each picture, and its choices read **Profile picture** or **Reference sheet**. **Workflow settings** starts folded, so the pictures are not pushed far down.
+- Comic Edit: the default Krea 2 model is now the base Krea 2 Turbo file (`krea2_turbo_fp8_scaled.safetensors`, as ComfyUI's template names it) instead of a community fine-tune; without it, Edit takes the first Krea 2 model ComfyUI has, and a model you chose before is kept.
 - Generate panel: **Change** and its buttons become one **Workflow** list, as in Style Lab: its first line names the workflow in use, then the workflows that come with PromptWaffle, every model by family, saved styles, and the open or last-run ComfyUI workflow.
 - Prompts board: the Generate panel stays open on the right (the Assistant still takes its place when opened), and it gains Style Lab's options: **Use a model ComfyUI has…** (every model by family), **Use a saved style…**, and **Workflow settings** with every setting the workflow has and **Add a LoRA**. Settings no longer show through under the Generate button when the panel scrolls.
 - Style Lab: **Saved styles**. Save the chosen test (workflow, settings, LoRAs, prompt, picture as cover) under a name; **Browse styles** shows them as cards with search, **Use** loads one, the pencil renames it, **Export…** writes a PNG that carries the style, **Import…** reads that or any picture ComfyUI saved (its workflow and prompt). Deleted styles can be put back. Shared by every comic.
