@@ -18,6 +18,7 @@ pub mod model;
 pub mod paths;
 pub mod state;
 pub mod store;
+pub mod style_library;
 pub mod tree;
 pub mod txt;
 pub mod wildcards;

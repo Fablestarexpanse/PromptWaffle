@@ -11595,3 +11595,30 @@ textarea.comic-prompt { width: 100%; box-sizing: border-box; min-height: 180px; 
 .style-wipe-label.l { left: 8px; } .style-wipe-label.r { right: 8px; }
 .style-wipe-range { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
 .comic-style-history .style-against { outline: 2px dashed var(--accent-primary); outline-offset: 1px; }
+
+/* Saved styles: the library grid in Style Lab's picture area. */
+.style-library { display: flex; flex-direction: column; gap: 12px; flex: 1 1 0; min-height: 0; overflow: auto; }
+.style-library-tools { display: flex; align-items: center; gap: 8px; }
+.style-library-tools h3 { margin: 0 auto 0 0; font-size: 15px; }
+.style-library-tools input { flex: 0 1 260px; width: auto; }
+.style-library-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.style-card {
+  display: flex; flex-direction: column; gap: 8px; padding: 8px; min-width: 0;
+  background: rgba(0, 0, 0, 0.2); border: 1px solid var(--border-subtle); border-radius: 8px;
+}
+.style-card > img, .style-card-blank { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 6px; background: rgba(255, 255, 255, 0.04); }
+.style-card-blank { display: grid; place-items: center; color: var(--text-muted); }
+.style-card-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.style-card-text strong, .style-card-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.style-card-text small { color: var(--text-muted); }
+.style-card-actions { display: flex; gap: 6px; align-items: center; }
+.style-card-actions .control-btn, .style-card-actions .icon-btn { flex: none; }
+.style-card-actions .icon-btn { width: 30px; height: 30px; padding: 0; display: grid; place-items: center; }
+.style-card-actions .icon-btn svg { width: 15px; height: 15px; }
+.style-card-actions .icon-btn:not(.comic-start-delete) { margin-left: auto; }
+.style-rename { width: 100%; }
+.style-library-trash summary { cursor: pointer; color: var(--text-muted); }
+.style-library-trash .comic-row { justify-content: space-between; padding: 4px 0; }
+.style-save { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--border-subtle); border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
+.style-save .comic-row input { flex: 1 1 auto; min-width: 0; }
+.style-save > button { align-self: flex-start; }
