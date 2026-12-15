@@ -1467,6 +1467,20 @@ impl Layout {
     /// The lines panel `skip`'s edges snap to: ((for a left edge, for a
     /// right edge), (for a top edge, for a bottom edge)).
     #[allow(clippy::type_complexity)]
+    /// The snap lines the `edges` (left, top, right, bottom) of panel `i`
+    /// sit on at `r`: (true for an up-and-down line at x, false for a level
+    /// one at y), so the line an edge caught on can be drawn while dragged.
+    pub fn snapped_on(&self, i: usize, r: Rect, edges: [bool; 4]) -> Vec<(bool, f64)> {
+        let (xs, ys) = self.lines(i);
+        let on = |v: f64, lines: &[f64]| lines.iter().any(|l| (l - v).abs() < 0.5);
+        let mut found = Vec::new();
+        if edges[0] && on(r.x, &xs.0) { found.push((true, r.x)) }
+        if edges[2] && on(r.right(), &xs.1) { found.push((true, r.right())) }
+        if edges[1] && on(r.y, &ys.0) { found.push((false, r.y)) }
+        if edges[3] && on(r.bottom(), &ys.1) { found.push((false, r.bottom())) }
+        found
+    }
+
     fn lines(&self, skip: usize) -> ((Vec<f64>, Vec<f64>), (Vec<f64>, Vec<f64>)) {
         let mut xs = (vec![MARGIN], vec![self.width - MARGIN]);
         let mut ys = (vec![MARGIN], vec![self.height - MARGIN]);

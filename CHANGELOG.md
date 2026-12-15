@@ -4,6 +4,7 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ## [Unreleased]
 
+- Comic Page: a pink guide line shows the snap line a dragged panel edge has caught on; dragging redraws the page only when the panel really moves.
 - Comic Page: Snap on/off for dragging panel edges (off: anywhere, across other panels); panel by panel, Approve page and Edit make the page from the panels first, where they used to take the whole-page render under them.
 - Comic Page, Panel by panel: Custom size is now Set size, the long side in pixels, with the other side following the frame's shape, so a resized panel is drawn at its new shape.
 - Comic Page, Panel by panel: Delete (or the bin) throws away the chosen panel's art to the comic trash; the chosen panel's frame can be resized from its corners and edges on the art; the Art card no longer runs past its edge when the Assistant is open.

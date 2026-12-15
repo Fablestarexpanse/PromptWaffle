@@ -231,6 +231,8 @@ struct PageStore {
     rail_version: Signal<u32>,
     /// Panel edges snap to the margins and other panels while dragged.
     snap: Signal<bool>,
+    /// The snap lines the dragged panel sits on, drawn while it is dragged.
+    guides: Signal<Vec<(bool, f64)>>,
 }
 
 // The signals are made once per comic; Ui is the app's own and the same for all.
@@ -2865,6 +2867,16 @@ fn ComicGenerateFooter(
     }
 }
 
+/// The snap lines a dragged panel's edges sit on, across the page.
+fn guide_lines(lines: &[(bool, f64)], width: f64, height: f64) -> Element {
+    rsx! {
+        for (n, (upright, at)) in lines.iter().copied().enumerate() {
+            span { key: "guide{n}", class: if upright { "comic-snap-guide upright" } else { "comic-snap-guide level" },
+                style: if upright { format!("left: {}%;", at / width * 100.0) } else { format!("top: {}%;", at / height * 100.0) } }
+        }
+    }
+}
+
 /// Panel by panel: the render made from the panels, made now when the
 /// panels changed since it was last made (on the render shown under them).
 /// None when the page is not panel by panel, no panel has art, or making
@@ -3156,6 +3168,7 @@ fn ComicStage(
                                     },
                                     onmouseup: move |_| if nudge.peek().is_some() { nudge.set(None); save_page(); },
                                     onmouseleave: move |_| if nudge.peek().is_some() { nudge.set(None); save_page(); },
+                                    {guide_lines(&store.guides.read(), layout.width, layout.height)}
                                     for (i, p) in layout.panels.iter().copied().enumerate() {
                                         {
                                         let art = page.read().panel_art(i).filter(|_| panel_mode).and_then(|a| {
@@ -3296,6 +3309,7 @@ fn ComicStage(
                     style: "--comic-ratio: {layout.width / layout.height};",
                     onmounted: move |e| sheet.set(Some(e.data())),
                     onmousedown: move |_| selected.set(None),
+                    {guide_lines(&store.guides.read(), layout.width, layout.height)}
                     for (i, p) in layout.panels.iter().copied().enumerate() {
                         div {
                             key: "{i}",
@@ -3536,7 +3550,8 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     });
 
     let snap = use_signal(|| true);
-    let store = PageStore { ui, scope, page, shared, names, page_name, name, selected, render_choice, render_view, compare, letter_wait, full_size, lettering_preview, inspector, proof_row, undo, redo, last_saved, last_push, rail_version, snap };
+    let guides = use_signal(Vec::new);
+    let store = PageStore { ui, scope, page, shared, names, page_name, name, selected, render_choice, render_view, compare, letter_wait, full_size, lettering_preview, inspector, proof_row, undo, redo, last_saved, last_push, rail_version, snap, guides };
     // Edit's Use this one: that take becomes the page's preferred one, so
     // Lettering, the Pages list and the book open on it.
     use_effect(move || {
@@ -3773,7 +3788,9 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                 let (dx, dy) = ((at.x - g.mouse.0) * g.scale, (at.y - g.mouse.1) * g.scale);
                 // Alt: no snapping.
                 let near = if e.modifiers().alt() || !*store.snap.peek() { 0.0 } else { NEAR * g.scale };
-                let mut p = page.write();
+                // Worked out on a read; the page is only written (and the
+                // view redrawn) when the panel really moves.
+                let p = page.peek();
                 if g.panel >= p.layout.panels.len() {
                     return;
                 }
@@ -3781,15 +3798,24 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                     None => p.layout.moved(g.panel, g.start.x + dx, g.start.y + dy, near),
                     Some(edges) => p.layout.resized(g.panel, g.start, edges, dx, dy, near),
                 };
-                p.layout.panels[g.panel] = rect;
+                if p.layout.panels[g.panel] == rect {
+                    return;
+                }
+                let on = if near > 0.0 { p.layout.snapped_on(g.panel, rect, g.edges.unwrap_or([true; 4])) } else { Vec::new() };
+                drop(p);
+                page.write().layout.panels[g.panel] = rect;
+                let mut guides = store.guides;
+                if *guides.peek() != on { guides.set(on); }
             },
             onmouseup: move |_| {
                 if grab.take().is_some() {
+                    store.guides.clone().set(Vec::new());
                     save_page();
                 }
             },
             onmouseleave: move |_| {
                 if grab.take().is_some() {
+                    store.guides.clone().set(Vec::new());
                     save_page();
                 }
             },
