@@ -3048,6 +3048,39 @@ fn ComicStage(
                             }
                         },
                         Icon { name: "rotate-ccw" } " Reset panels" }
+                    button { id: "comicFitPanelsBtn", class: "control-btn",
+                        disabled: chosen.is_none(),
+                        title: "Find the panels the model drew in the render shown and move the page's frames onto them (Undo or Reset panels bring them back)",
+                        onclick: {
+                            let render = chosen.map(|r| r.id.clone());
+                            move |_| {
+                                let mut ui = store.ui;
+                                let Some(render) = render.clone() else { return };
+                                let (data, page_id) = (scope.peek().clone(), page.peek().id().to_string());
+                                spawn(async move {
+                                    let found = tokio::task::spawn_blocking(move || {
+                                        let (file, _) = comic::render_image(&data, &page_id, &render).ok_or("The render is missing")?;
+                                        comic::find_panels(&file)
+                                    }).await.unwrap_or_else(|e| Err(e.to_string()));
+                                    let (w, h, found) = match found {
+                                        Ok(found) => found,
+                                        Err(why) => return ui.toast("error", why),
+                                    };
+                                    let have = page.peek().layout.panels.len();
+                                    let fitted = page.peek().layout.fitted_to(&found, f64::from(w), f64::from(h));
+                                    match fitted {
+                                        Some(panels) => {
+                                            store.change(&|p| { p.layout.panels = panels.clone(); true });
+                                            ui.toast("info", format!("Frames moved onto the {have} panels in this render."));
+                                        }
+                                        None => ui.toast("info", format!(
+                                            "Found {} panel{} in this render; the page has {have}. Nothing moved: where art runs across a gutter the panels join.",
+                                            found.len(), if found.len() == 1 { "" } else { "s" })),
+                                    }
+                                });
+                            }
+                        },
+                        Icon { name: "maximize" } " Fit to render" }
                     if show_render {
                         span { class: "comic-hint",
                             if page.read().panel_by_panel { "Drag a corner or edge of the chosen panel to resize it; Frames for the rest." }
