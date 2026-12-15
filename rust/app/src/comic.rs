@@ -3224,6 +3224,12 @@ fn ComicStage(
                                             span { "{number(i)}" }
                                             // Panel by panel: the chosen frame can be resized here too.
                                             if panel_mode && sel == Some(i) {
+                                                // The whole of each side is a grip, not only its square.
+                                                for (dir, edges) in HANDLES.into_iter().filter(|(d, _)| d.len() == 1) {
+                                                    span { key: "edge{dir}", class: "comic-edge {dir}",
+                                                        onclick: move |e| e.stop_propagation(),
+                                                        onmousedown: move |e| start(e, i, Some(edges)) }
+                                                }
                                                 for (dir, edges) in HANDLES {
                                                     span { key: "{dir}", class: "comic-handle {dir}", title: "Drag to resize this panel's frame",
                                                         onclick: move |e| e.stop_propagation(),
@@ -3338,6 +3344,9 @@ fn ComicStage(
                                 }
                             }
                             if sel == Some(i) {
+                                for (dir, edges) in HANDLES.into_iter().filter(|(d, _)| d.len() == 1) {
+                                    span { key: "edge{dir}", class: "comic-edge {dir}", onmousedown: move |e| start(e, i, Some(edges)) }
+                                }
                                 for (dir, edges) in HANDLES {
                                     span {
                                         key: "{dir}",
