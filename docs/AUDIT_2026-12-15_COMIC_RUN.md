@@ -299,3 +299,18 @@ Also run:
 - Lettering style Noir: it goes into the Lettering prompt sent and does not change the placed balloons, as the wiki says. Set back to Classic.
 - Import script (pasted): 2 pages, the layout, scenes, style, genre and rating, and "[left]" as a left tail.
 - Generate page on the imported comic: 24 s, the layout and shots as written.
+
+Seventh round:
+
+17. **Two panels with no Layout line became two slivers.**
+    - The Assistant's "The Last Bloom" pages have 2 panels each. It wrote "Layout: 2 / 1" (3 slots), so the importer dropped that line.
+    - The fallback then paired the panels in one row: 490 × 1504 each, for a "wide shot".
+    - Portrait presets start at 3 panels. Now 2 panels stack on a page taller than wide; a strip still puts them side by side (test `two_panels_with_no_layout_stack_on_a_portrait_page`).
+
+Also run:
+- Lettering on the imported comic: heads found (3), nothing over a face, and "There you are." pointing at the keeper.
+- Assistant, Write a new comic: a script in about 2-5 min, Review and import, Create comic. The Assistant follows the new comic.
+- Character Builder: Save character writes the snippet with its prompt and tags.
+- Prompts board Generate: 20 s, picture shown.
+
+Not changed, worth a word: the Assistant gave the moon-base comic the Look of the comic picked in it (Test Lighthouse, "quiet coastal mood"), as PR #102 has it. For a new comic, the Look of another comic may not fit.

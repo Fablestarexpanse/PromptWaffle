@@ -125,9 +125,13 @@ impl PageDraft {
                 .into_iter()
                 .find(|preset| preset.panels.len() == count)
                 .unwrap_or_else(|| {
-                    let rows: Vec<_> = (0..count.div_ceil(2))
-                        .map(|index| (count - index * 2).min(2))
-                        .collect();
+                    // Two on a page taller than wide stack: side by side
+                    // they were two slivers 490 wide and 1504 tall.
+                    let rows: Vec<_> = if count == 2 && self.size.1 > self.size.0 {
+                        vec![1, 1]
+                    } else {
+                        (0..count.div_ceil(2)).map(|index| (count - index * 2).min(2)).collect()
+                    };
                     comic::tiers_on("Script layout", &rows, self.size.0, self.size.1)
                 }),
         };

@@ -285,3 +285,16 @@ fn script_scene_genre_rating_and_described_sounds() {
     // Written back for a revision, the scene comes too.
     assert!(script::write_page("A", "", page).contains("Scene: Cargo deck of a derelict"));
 }
+
+#[test]
+fn two_panels_with_no_layout_stack_on_a_portrait_page() {
+    let script = pw_core::comic_script::parse("Issue: Two\nPage 1\nPanel 1: a wide shot\nPanel 2: a close-up\n").unwrap();
+    let panels = &script.pages[0].layout.panels;
+    assert_eq!(panels.len(), 2);
+    // One above the other, each the page's width.
+    assert!(panels[1].y > panels[0].y + panels[0].h - 1.0);
+    assert!(panels.iter().all(|p| p.w > 900.0));
+    // A strip still puts them side by side.
+    let strip = pw_core::comic_script::parse("Issue: Two\nFormat: strip\nPage 1\nPanel 1: a\nPanel 2: b\n").unwrap();
+    assert_eq!(strip.pages[0].layout.panels[0].y, strip.pages[0].layout.panels[1].y);
+}

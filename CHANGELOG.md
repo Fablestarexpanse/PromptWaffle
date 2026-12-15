@@ -27,6 +27,7 @@ All notable changes to PromptWaffle will be documented in this file.
   - Step progress shows only sampler steps: Ideogram 4.6's prompt writer had shown as "83/8192".
   - Letter with model asks for a "Caption box (rectangular, no tail)"; with just "Caption" the model drew the caption as a balloon.
   - Remove text and balloons tells the model to keep objects with printing on them, and steam and motion lines; it had taken a mug with a logo for text. Better, not solved: see the audit file.
+  - Scripts: a page of two panels with no Layout line stacks them on a page taller than wide; side by side they were two slivers 490 wide.
   - Start: Page setup counts the pages again after one is added or duplicated.
   - Assistant: a message refused before sending (no picture to show) stays in the box, and Resend keeps it in the chat.
   - Comic Page:
