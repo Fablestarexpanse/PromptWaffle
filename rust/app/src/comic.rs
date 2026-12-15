@@ -2118,6 +2118,28 @@ fn PanelArtBox(store: PageStore, project: Signal<String>, base: Option<String>, 
     let tries: Vec<String> = art.as_ref().map(|a| a.tries.iter().rev().cloned().collect()).unwrap_or_default();
     let set_art = move |i: usize, f: &dyn Fn(&mut comic::PanelArt)| { change(&|p| { f(p.panel_art_mut(i)); true }); };
     let mut making = use_signal(|| false);
+    // The chosen try of the panel picked goes to the comic's trash; the
+    // panel shows its newest other try, or none.
+    let shown_number = current.map_or(0, number);
+    let delete_try = move |_| {
+        let mut ui = ui;
+        let Some(i) = current else { return };
+        let Some((id, _, _)) = page.peek().panel_art(i).and_then(|a| a.chosen.clone()) else { return };
+        let data = scope.peek().clone();
+        let (page_id, name) = (page.peek().id().to_string(), page.peek().name.clone());
+        if let Err(e) = comic::delete_panel_try(&data, &page_id, &id, &format!("Panel {shown_number} try of {name}")) {
+            return ui.toast("error", format!("The try was not deleted: {e}"));
+        }
+        let next = page.peek().panel_art(i).and_then(|a| a.tries.iter().rev().find(|t| **t != id).cloned());
+        let size = next.as_ref().and_then(|t| comic::panel_try_size(&data, &page_id, t));
+        change(&|p| {
+            let art = p.panel_art_mut(i);
+            art.tries.retain(|t| *t != id);
+            art.chosen = next.clone().zip(size).map(|(t, (w, h))| (t, w, h));
+            true
+        });
+        ui.toast("info", "Panel art moved to the comic trash.");
+    };
     let compose = move |_| {
         let mut ui = ui;
         let blank = page.peek().panel_blank;
@@ -2188,7 +2210,15 @@ fn PanelArtBox(store: PageStore, project: Signal<String>, base: Option<String>, 
                         button { id: "comicPanelSizeCustom", r#type: "button", class: "control-btn comic-pill", aria_pressed: "{custom.is_some()}",
                             title: "Draw every panel of this page at one size you set, then crop or zoom it into the frame",
                             onclick: move |_| { change(&|p| { if p.panel_size.is_none() { p.panel_size = Some((1024, 1024)) } true }); }, "Custom" }
-                        if let Some((cw, ch)) = custom {
+                        if custom.is_none() {
+                            span { class: "comic-panel-size", id: "comicPanelSizeNote",
+                                title: "Panel {number(i)}'s frame is {frame.w.round()} × {frame.h.round()} px on the page; it is drawn at {dw} × {dh}, the same shape",
+                                "{dw} × {dh}" }
+                        }
+                    }
+                    if let Some((cw, ch)) = custom {
+                        div { class: "comic-panel-row",
+                            span { class: "comic-run-label", "" }
                             input { id: "comicPanelWidth", r#type: "number", class: "comic-input", min: "256", max: "2048", step: "16", value: "{cw}",
                                 aria_label: "Width",
                                 onchange: move |e| if let Ok(w) = e.value().parse::<u32>() { change(&|p| { p.panel_size = Some(((w.clamp(256, 2048) / 16) * 16, ch)); true }); } }
@@ -2196,10 +2226,6 @@ fn PanelArtBox(store: PageStore, project: Signal<String>, base: Option<String>, 
                             input { id: "comicPanelHeight", r#type: "number", class: "comic-input", min: "256", max: "2048", step: "16", value: "{ch}",
                                 aria_label: "Height",
                                 onchange: move |e| if let Ok(h) = e.value().parse::<u32>() { change(&|p| { p.panel_size = Some((cw, (h.clamp(256, 2048) / 16) * 16)); true }); } }
-                        } else {
-                            span { class: "comic-panel-size", id: "comicPanelSizeNote",
-                                title: "Panel {number(i)}'s frame is {frame.w.round()} × {frame.h.round()} px on the page; it is drawn at {dw} × {dh}, the same shape",
-                                "{dw} × {dh}" }
                         }
                     }
                     if art.as_ref().is_some_and(|a| a.chosen.is_some()) {
@@ -2220,6 +2246,9 @@ fn PanelArtBox(store: PageStore, project: Signal<String>, base: Option<String>, 
                             span { class: "comic-panel-zoom", "{zoom}%" }
                             button { id: "comicPanelReset", r#type: "button", class: "control-btn comic-pill", title: "Back to just filling the frame, in the middle",
                                 onclick: move |_| set_art(i, &|a| { a.zoom = 1.0; a.dx = 0.0; a.dy = 0.0; }), "Reset" }
+                            button { id: "comicPanelDeleteTry", r#type: "button", class: "control-btn comic-pill comic-icon-btn",
+                                title: "Delete this panel's art (Delete key); it goes to the comic trash", aria_label: "Delete this panel's art",
+                                onclick: delete_try, Icon { name: "trash-2" } }
                         }
                     }
                     if !tries.is_empty() {
@@ -2952,7 +2981,9 @@ fn ComicStage(
                             onclick: move |_| render_view.set(Some(true)), "Art" }
                     }
                     if show_render {
-                        span { class: "comic-hint", "Switch to Frames to change the panels." }
+                        span { class: "comic-hint",
+                            if page.read().panel_by_panel { "Drag a corner or edge of the chosen panel to resize it; Frames for the rest." }
+                            else { "Switch to Frames to change the panels." } }
                     }
                 }
             }
@@ -3070,7 +3101,8 @@ fn ComicStage(
                                         _ => "comic-render-panels",
                                     },
                                     style: "--comic-ratio: {layout.width / layout.height}; --comic-page-width: {layout.width}px;",
-                                    onmounted: move |e| panels_box.set(Some(e.data())),
+                                    // Also the sheet the frame handles measure, in panel by panel.
+                                    onmounted: move |e| { panels_box.set(Some(e.data())); if panel_mode { sheet.set(Some(e.data())) } },
                                     onmousemove: move |e| {
                                         let Some((i, (x0, y0), (dx, dy), (fw, fh))) = *nudge.peek() else { return };
                                         let at = e.client_coordinates();
@@ -3135,6 +3167,14 @@ fn ComicStage(
                                                 div { class: "comic-panel-art", img { src: "{src}", alt: "", draggable: "false", style: "{style}" } }
                                             }
                                             span { "{number(i)}" }
+                                            // Panel by panel: the chosen frame can be resized here too.
+                                            if panel_mode && sel == Some(i) {
+                                                for (dir, edges) in HANDLES {
+                                                    span { key: "{dir}", class: "comic-handle {dir}", title: "Drag to resize this panel's frame",
+                                                        onclick: move |e| e.stop_propagation(),
+                                                        onmousedown: move |e| start(e, i, Some(edges)) }
+                                                }
+                                            }
                                         }
                                         }
                                         }

@@ -11681,3 +11681,20 @@ details.comic-tool-box:not([open]) { display: none; }
 .comic-render-panel .comic-panel-art img { position: absolute; max-width: none; max-height: none; user-select: none; }
 .comic-render-panel.movable { cursor: grab; }
 .comic-render-panels.panel-art-mode .comic-render-panel { outline: 1px dashed rgba(124, 124, 255, .55); }
+/* Panel by panel: the chosen frame's handles over the art. */
+.comic-render-panels.panel-art-mode .comic-render-panel.selected { overflow: visible; }
+.comic-render-panels.panel-art-mode .comic-handle { z-index: 2; }
+.comic-render-panel span.comic-handle { min-width: 0; padding: 0; border-radius: 2px; opacity: 1; }
+.comic-render-panel .comic-handle.ne, .comic-render-panel .comic-handle.e, .comic-render-panel .comic-handle.se { left: auto; }
+.comic-render-panel .comic-handle.sw, .comic-render-panel .comic-handle.s, .comic-render-panel .comic-handle.se { top: auto; }
+
+/* Art card in a narrow inspector (the Assistant open): nothing runs past its edge. */
+.comic-art-step.in-card, .comic-art-step.in-card > *, .comic-panel-box { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.comic-panel-row { flex-wrap: wrap; row-gap: 4px; }
+.comic-panel-row input[type="number"] { width: 64px; min-width: 0; flex: 0 1 64px; }
+.control-btn.comic-pill { white-space: nowrap; flex: none; }
+.comic-panel-mode .control-btn, .comic-panel-runs .control-btn { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.comic-panel-runs { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.comic-art-tiles { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.comic-art-tile { min-width: 0; }
+.comic-art-tile-name { overflow: hidden; text-overflow: ellipsis; }

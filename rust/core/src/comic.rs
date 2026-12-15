@@ -2486,6 +2486,15 @@ pub fn panel_try_file(data: &Path, page_id: &str, id: &str) -> Option<PathBuf> {
     file.is_file().then_some(file)
 }
 
+/// Move a panel try to the comic's trash.
+pub fn delete_panel_try(data: &Path, page_id: &str, id: &str, name: &str) -> io::Result<()> {
+    let _guard = RENDER_FILES.lock().map_err(|_| io::Error::other("The render store is unavailable"))?;
+    if panel_try_file(data, page_id, id).is_none() {
+        return Err(io::Error::new(io::ErrorKind::NotFound, "This try is missing"));
+    }
+    bin(data, TrashKind::Render, name, &[format!("comics/renders/{page_id}/panels/{id}.png")])
+}
+
 /// A panel try's width and height in pixels.
 pub fn panel_try_size(data: &Path, page_id: &str, id: &str) -> Option<(u32, u32)> {
     image::image_dimensions(panel_try_file(data, page_id, id)?).ok()
