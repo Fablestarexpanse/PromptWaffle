@@ -11637,25 +11637,46 @@ details.comic-tool-box:not([open]) { display: none; }
 .comic-edit-style-cast { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-secondary); }
 .comic-edit-style-cast select { flex: 1; min-width: 0; }
 
-/* Page tab, Art: whole page or panel by panel. */
-.comic-panel-mode { display: flex; gap: 4px; padding: 3px; margin: 8px 0 4px; border: 1px solid var(--border-color, #2c2f3a); border-radius: 8px; }
-.comic-panel-mode .control-btn { flex: 1; justify-content: center; }
-.comic-panel-mode .control-btn[aria-pressed="true"] { background: var(--accent, #5b5bf0); color: #fff; border-color: transparent; }
-.comic-panel-box { display: flex; flex-direction: column; gap: 6px; padding: 10px; margin-bottom: 8px; border: 1px solid var(--border-color, #2c2f3a); border-radius: 8px; }
-.comic-panel-box .comic-hint { margin: 0; }
-.comic-panel-chips, .comic-panel-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.comic-panel-row .comic-run-label, .comic-panel-chips .comic-run-label { width: 44px; flex: none; }
-.comic-panel-row input[type="number"] { width: 72px; }
-.comic-panel-row input[type="range"] { flex: 1; min-width: 80px; }
-.comic-panel-row .control-btn[aria-pressed="true"], .comic-panel-chip[aria-pressed="true"] { border-color: var(--accent, #7c7cff); color: var(--text-primary, #fff); }
-.comic-panel-chip { position: relative; width: 30px; height: 30px; border-radius: 6px; border: 1px solid var(--border-color, #343848); background: var(--bg-secondary, #262935); color: inherit; cursor: pointer; }
-.comic-panel-chip-dot { position: absolute; right: -3px; top: -3px; width: 9px; height: 9px; border-radius: 50%; background: #3fbf6a; }
-.comic-panel-zoom { width: 40px; font-size: 12px; text-align: right; }
-.comic-panel-tries { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
-.comic-panel-try { flex: none; padding: 0; width: 72px; height: 48px; border-radius: 5px; border: 2px solid transparent; background: none; cursor: pointer; overflow: hidden; }
-.comic-panel-try[aria-pressed="true"] { border-color: var(--accent, #7c7cff); }
+/* Page tab, Art: one card. Head (Art, workflow), whole page or panel by
+   panel, Generate, the run's state; then the tools for the render shown,
+   joined below it. */
+.comic-art-step.in-card {
+  display: flex; flex-direction: column; align-items: stretch; gap: 10px;
+  padding: 12px; border: 1px solid var(--border-subtle); border-bottom: 0; border-radius: 10px 10px 0 0;
+  background: var(--bg-elevated, #1f2129);
+}
+.comic-art-step.in-card > .comic-step-name { font-size: .95rem; }
+.comic-art-step.in-card > .comic-step-hint { margin: -28px 0 0 auto; max-width: 75%; text-align: right; font-size: .75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.comic-art-step.in-card > .comic-art-actions { margin: 0; flex-direction: column; }
+.comic-art-step.in-card > .comic-art-actions:empty { display: none; }
+.comic-art-step.in-card .comic-art-actions .control-btn, .comic-art-step.in-card #comicGeneratePanelBtn { width: 100%; justify-content: center; padding: 9px; font-weight: 600; }
+.comic-art-step.in-card .comic-run-note { margin: 0; font-size: .78rem; }
+.comic-art-step.in-card + .comic-art-tiles {
+  margin: 0 0 8px; padding: 10px 12px 12px; border: 1px solid var(--border-subtle); border-top: 1px solid var(--border-subtle);
+  border-radius: 0 0 10px 10px; background: var(--bg-elevated, #1f2129);
+}
+.comic-art-tools-head { grid-column: 1 / -1; margin: 0; font-size: .68rem; letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary); }
+.comic-panel-mode { display: flex; gap: 3px; padding: 3px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-input, #14151b); }
+.comic-panel-mode .control-btn { flex: 1; justify-content: center; border-color: transparent; background: none; }
+.comic-panel-mode .control-btn[aria-pressed="true"] { background: var(--accent-primary, #5b5bf0); color: #fff; }
+.comic-panel-box { display: flex; flex-direction: column; gap: 7px; padding: 10px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-panel); }
+.comic-panel-row { display: flex; align-items: center; gap: 6px; min-height: 28px; }
+.comic-panel-row > .comic-run-label { width: 40px; flex: none; font-size: .75rem; color: var(--text-secondary); }
+.comic-panel-row input[type="number"] { width: 68px; padding: 3px 6px; }
+.comic-panel-row input[type="range"] { flex: 1; min-width: 60px; }
+.control-btn.comic-pill { padding: 3px 9px; font-size: .78rem; }
+.control-btn.comic-pill[aria-pressed="true"], .comic-panel-chip[aria-pressed="true"] { border-color: var(--accent-primary, #7c7cff); color: var(--text-primary); }
+.comic-panel-size { font-size: .75rem; color: var(--text-secondary); margin-left: 2px; }
+.comic-panel-chip { position: relative; width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--border-subtle); background: var(--bg-hover, #262935); color: inherit; cursor: pointer; }
+.comic-panel-chip-dot { position: absolute; right: -3px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: #3fbf6a; }
+.comic-panel-zoom { width: 38px; font-size: .75rem; text-align: right; }
+.comic-panel-tries { display: flex; gap: 6px; overflow-x: auto; flex: 1; min-width: 0; }
+.comic-panel-try { flex: none; padding: 0; width: 60px; height: 34px; border-radius: 5px; border: 2px solid transparent; background: none; cursor: pointer; overflow: hidden; }
+.comic-panel-try[aria-pressed="true"] { border-color: var(--accent-primary, #7c7cff); }
 .comic-panel-try img { width: 100%; height: 100%; object-fit: cover; display: block; }
-#comicMakePageBtn, #comicGenerateAllPanelsBtn, #comicGeneratePanelBtn { width: 100%; justify-content: center; }
+.comic-panel-runs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.comic-panel-runs .control-btn { justify-content: center; }
+.comic-panel-drag { margin: 0; font-size: .75rem; }
 .comic-render-panel .comic-panel-art { position: absolute; inset: 0; overflow: hidden; pointer-events: none; background: #fff; }
 .comic-render-panel .comic-panel-art img { position: absolute; max-width: none; max-height: none; user-select: none; }
 .comic-render-panel.movable { cursor: grab; }
