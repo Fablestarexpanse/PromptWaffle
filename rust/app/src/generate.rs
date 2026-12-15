@@ -132,6 +132,9 @@ pub struct Gen {
     /// (page id, render id) the Edit tab's Use this one asked to be the
     /// page's preferred take; the Comic view sets it and clears this.
     pub prefer_comic_render: Option<(String, String)>,
+    /// (page id, panel, try id, width, height) of the last panel try kept;
+    /// already in the page's file, the Comic view puts it in the open page.
+    pub panel_try: Option<(String, usize, String, u32, u32)>,
     /// The status line and whether it is an error.
     pub status: String,
     pub failed: bool,
@@ -932,7 +935,7 @@ fn generate_board(ui: Ui) {
 
 pub(crate) fn generate_style_test(ui: Ui, data: std::path::PathBuf, page: String, prompt: String, setup: comfy::StyleSetup) {
     queue_prompt(ui, || prompt, "Enter a prompt for the style test.", Some(ComicRun {
-        data, page, output: Output::Art, art_pass: None, input_render: None, negative_prompt: None, swap: None, style_test: Some(setup),
+        data, page, output: Output::Art, art_pass: None, input_render: None, negative_prompt: None, swap: None, style_test: Some(setup), panel: None,
     }));
 }
 
@@ -942,8 +945,66 @@ pub fn generate_comic(mut ui: Ui, data: std::path::PathBuf, page: String, output
         ui.gen.write().open = true;
     }
     queue_prompt(ui, || prompt, "Choose a comic output with a prompt first.", Some(ComicRun {
-        data, page, output, art_pass: Some(art_pass), input_render: None, negative_prompt, swap: None, style_test: None,
+        data, page, output, art_pass: Some(art_pass), input_render: None, negative_prompt, swap: None, style_test: None, panel: None,
     }));
+}
+
+/// Draw panels of one page on their own, one run each, in the order given;
+/// each is read again from the library when its turn comes. Stops at the
+/// first run that fails, and when the user stops it.
+pub(crate) fn generate_panels(mut ui: Ui, data: std::path::PathBuf, page_id: String, panels: Vec<usize>) {
+    if panels.is_empty() || ui.gen.peek().busy() || ui.gen.peek().batch.is_some() {
+        return;
+    }
+    if ui.gen.peek().target().is_none() && !data.join("style-lab/active-workflow.json").is_file() {
+        ui.gen.write().open = true;
+    }
+    let total = panels.len();
+    if total > 1 {
+        ui.gen.write().batch = Some((1, total));
+    }
+    dioxus::core::Runtime::current().spawn(ui.gen.origin_scope(), async move {
+        for (at, panel) in panels.into_iter().enumerate() {
+            if total > 1 {
+                if ui.gen.peek().batch.is_none() {
+                    return;
+                }
+                ui.gen.write().batch = Some((at + 1, total));
+            }
+            let Some(page) = pw_core::comic::pages(&data).into_iter().find(|p| p.id() == page_id) else {
+                ui.gen.write().batch = None;
+                return say(ui, "The page was deleted.", true);
+            };
+            let Some(size) = page.panel_draw_size(panel) else {
+                ui.gen.write().batch = None;
+                return say(ui, format!("Panel {} has no size to draw at.", panel + 1), true);
+            };
+            let style = pw_core::comic::load_comic(&data).style;
+            let people = pw_core::characters::load(&ui.data.peek());
+            let prompt = page.panel_prompt(panel, &style, &people);
+            queue_prompt(ui, || prompt, "This panel has nothing to draw.", Some(ComicRun {
+                data: data.clone(), page: page_id.clone(), output: Output::Art, art_pass: None, input_render: None,
+                negative_prompt: page.negative_prompt.clone(), swap: None, style_test: None, panel: Some((panel, size)),
+            }));
+            let sent = ui.gen.peek().busy();
+            while ui.gen.peek().busy() {
+                tokio::time::sleep(Duration::from_millis(400)).await;
+            }
+            if total == 1 {
+                return;
+            }
+            if ui.gen.peek().batch.is_none() {
+                return;
+            }
+            if !sent || ui.gen.peek().failed {
+                ui.gen.write().batch = None;
+                let why = ui.gen.peek().status.clone();
+                return say(ui, format!("Stopped at panel {} ({} of {total}). {why}", panel + 1, at + 1), true);
+            }
+        }
+        ui.gen.write().batch = None;
+        say(ui, format!("Art made for {total} panels."), false);
+    });
 }
 
 /// Generate art for each page in turn, one run at a time. It stops at the
@@ -1013,7 +1074,7 @@ pub(crate) fn generate_comic_pages(mut ui: Ui, data: std::path::PathBuf, output:
 
 pub(crate) fn letter_comic(ui: Ui, data: std::path::PathBuf, page: String, render: String, prompt: String) {
     queue_prompt(ui, || prompt, "There is no lettering to add to this render.", Some(ComicRun {
-        data, page, output: Output::LetteringEdit, art_pass: None, input_render: Some(render), negative_prompt: None, swap: None, style_test: None,
+        data, page, output: Output::LetteringEdit, art_pass: None, input_render: Some(render), negative_prompt: None, swap: None, style_test: None, panel: None,
     }));
 }
 
@@ -1048,7 +1109,7 @@ pub(crate) fn remove_text(ui: Ui, data: std::path::PathBuf, page: String, render
 pub(crate) fn clean_comic_art(ui: Ui, data: std::path::PathBuf, page: String, render: String, art_pass: Option<ArtPass>) {
     let prompt = "Restore an unlettered comic art plate. Remove every speech balloon, thought bubble, caption box, floating text, and lettered sound effect, including their outlines and tails. Reconstruct the illustration behind each removed item using the neighboring art. Remove readable lettering from signs and screens while retaining their shapes, lighting and pictograms. Keep the panel borders, gutters, exact framing, character faces and poses, palette and all other artwork in place. Do not add any writing, balloons, borders or panels.";
     queue_prompt(ui, || prompt.into(), "Choose a comic art render to clean.", Some(ComicRun {
-        data, page, output: Output::CleanArt, art_pass, input_render: Some(render), negative_prompt: None, swap: None, style_test: None,
+        data, page, output: Output::CleanArt, art_pass, input_render: Some(render), negative_prompt: None, swap: None, style_test: None, panel: None,
     }));
 }
 
@@ -1122,7 +1183,7 @@ pub(crate) fn swap_comic_characters(
         let swap = SwapRun { recipe, references, regions, prompts };
         queue_prompt(ui, || prompt, "Choose which characters to replace.", Some(ComicRun {
             data, page, output: Output::CharacterSwap, art_pass: Some(art_pass),
-            input_render: Some(render), negative_prompt: None, swap: Some(swap), style_test: None,
+            input_render: Some(render), negative_prompt: None, swap: Some(swap), style_test: None, panel: None,
         }));
     });
 }
@@ -1136,6 +1197,8 @@ struct ComicRun {
     negative_prompt: Option<String>,
     swap: Option<SwapRun>,
     style_test: Option<comfy::StyleSetup>,
+    /// A panel drawn on its own: its index and the size it is drawn at.
+    panel: Option<(usize, (u32, u32))>,
 }
 
 struct SwapRun {
@@ -1217,6 +1280,12 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
             }
             // The run goes on: the picture is still usable, at the workflow's size.
             ui.toast("info", format!("Page size not applied: this workflow has no image size PromptWaffle can set, so the picture comes out at the workflow's own size, not the page's {width:.0} × {height:.0}. Lettering placed by hand may not line up."));
+        }
+    }
+    if let Some((_, (width, height))) = comic.as_ref().and_then(|run| run.panel) {
+        if comfy::put_canvas_size(&mut prepared, comfy::CanvasSize { width, height }).is_none() {
+            ui.gen.write().batch = None;
+            return say(ui, "This workflow has no image size PromptWaffle can set, so it cannot draw a panel at the panel's size. Use a workflow with an Empty Latent Image (or set one in Style Lab).", true);
         }
     }
     if comic.is_none() {
@@ -1381,11 +1450,31 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
         }
         ui.gen.write().submitting = true;
         say(ui, "Receiving images…", false);
-        let (shots, saved, save_error) = tokio::task::spawn_blocking(move || {
+        let (shots, saved, saved_panel, save_error) = tokio::task::spawn_blocking(move || {
             let shots: Vec<_> = images.iter().filter_map(|i| fetch_shot(&address, i, &prompt, seed)).collect();
             let mut saved = None;
+            let mut saved_panel = None;
             let mut save_error = None;
-            if let Some(run) = comic {
+            if let Some(run) = comic.as_ref().filter(|run| run.panel.is_some()) {
+                let panel = run.panel.map(|(i, _)| i).unwrap_or_default();
+                for shot in &shots {
+                    let kept = shot_bytes(shot).ok_or_else(|| std::io::Error::other("The picture could not be read"))
+                        .and_then(|bytes| pw_core::comic::save_panel_try(&run.data, &run.page, &bytes))
+                        .and_then(|(id, w, h)| {
+                            let mut page = pw_core::comic::pages(&run.data).into_iter().find(|p| p.id() == run.page)
+                                .ok_or_else(|| std::io::Error::other("The page for this panel no longer exists"))?;
+                            let art = page.panel_art_mut(panel);
+                            art.tries.push(id.clone());
+                            art.chosen = Some((id.clone(), w, h));
+                            pw_core::comic::save_page(&run.data, &page)?;
+                            Ok((id, w, h))
+                        });
+                    match kept {
+                        Ok((id, w, h)) => saved_panel = Some((run.page.clone(), panel, id, w, h)),
+                        Err(error) => save_error = Some(error.to_string()),
+                    }
+                }
+            } else if let Some(run) = comic {
                 for shot in &shots {
                     let stored = shot_bytes(shot).ok_or_else(|| std::io::Error::other("The picture could not be read"))
                         .and_then(|bytes| pw_core::comic::save_render_with_workflow(&run.data, &run.page, run.output, &prompt, seed, run.art_pass.clone(), workflow_name.clone(), &bytes));
@@ -1407,7 +1496,7 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
                     }
                 }
             }
-            (shots, saved, save_error)
+            (shots, saved, saved_panel, save_error)
         })
         .await
         .unwrap_or_default();
@@ -1424,6 +1513,9 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
             }
             if let Some(saved) = saved {
                 g.last_comic_render = Some(saved);
+            }
+            if let Some(kept) = saved_panel {
+                g.panel_try = Some(kept);
             }
             if save_error.is_some() {
                 g.open = true;

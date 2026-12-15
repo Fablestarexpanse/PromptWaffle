@@ -679,3 +679,54 @@ fn every_page_takes_one_size_and_reading_direction() {
     // Already that way: nothing is written again.
     assert_eq!(pw_core::comic::change_every_page(data, change).unwrap(), 0);
 }
+
+#[test]
+fn panels_drawn_on_their_own_are_sized_placed_and_joined_into_a_page() {
+    // He asked for "panel by panel ... know the dimension of the panel it is
+    // generating or allow user to set size ... and crop or zoom to fit it".
+    use pw_core::comic::{compose_panels, panel_try_file, save_panel_try, PanelFit};
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path();
+    let mut page = Page::new("Panels", tiers("test", &[1, 1]));
+    page.texts = vec!["A cat at a microwave".into(), "The cat eats".into()];
+    save_page(data, &page).unwrap();
+    let wide = page.layout.panels[0];
+    // Drawn at the frame's shape, about a megapixel, in sixteens.
+    let (w, h) = page.panel_draw_size(0).unwrap();
+    assert!(w % 16 == 0 && h % 16 == 0 && w > h);
+    assert!(((w as f64 / h as f64) - wide.w / wide.h).abs() < 0.05);
+    assert!((w * h) as f64 > 900_000.0 && ((w * h) as f64) < 1_200_000.0);
+    page.panel_size = Some((1024, 1024));
+    assert_eq!(page.panel_draw_size(1), Some((1024, 1024)));
+    // One panel's prompt has its shot, not the other's, and says it is one panel.
+    let prompt = page.panel_prompt(0, "ink comic", &[]);
+    assert!(prompt.contains("A cat at a microwave") && !prompt.contains("The cat eats") && prompt.contains("ink comic"));
+    assert!(prompt.contains("single comic panel"));
+    // A red square in the first frame, filled: it covers the frame.
+    let mut red = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(64, 64, image::Rgba([255, 0, 0, 255])))
+        .write_to(&mut red, image::ImageFormat::Png).unwrap();
+    assert!(compose_panels(data, &page, None).is_err(), "no panel art yet");
+    let (id, iw, ih) = save_panel_try(data, page.id(), red.get_ref()).unwrap();
+    assert!(panel_try_file(data, page.id(), &id).is_some());
+    let art = page.panel_art_mut(0);
+    art.tries.push(id.clone());
+    art.chosen = Some((id, iw, ih));
+    let (x, y, pw, ph) = art.place(wide.w, wide.h).unwrap();
+    assert!(x <= 0.0 && y <= 0.0 && pw >= wide.w && ph >= wide.h);
+    art.fit = PanelFit::Whole;
+    let (_, _, pw, ph) = art.place(wide.w, wide.h).unwrap();
+    assert!(pw <= wide.w + 0.01 && ph <= wide.h + 0.01);
+    art.fit = PanelFit::Fill;
+    let joined = image::load_from_memory(&compose_panels(data, &page, None).unwrap()).unwrap().to_rgba8();
+    assert_eq!((joined.width(), joined.height()), (page.layout.width as u32, page.layout.height as u32));
+    let middle = |r: Rect| joined.get_pixel((r.x + r.w / 2.0) as u32, (r.y + r.h / 2.0) as u32).0;
+    assert_eq!(middle(wide), [255, 0, 0, 255]);
+    assert_eq!(middle(page.layout.panels[1]), [255, 255, 255, 255]);
+    // Taking a panel off moves the others' art with them.
+    page.panel_art_mut(1).dx = 0.5;
+    page.remove(0);
+    assert_eq!(page.panel_art.len(), 1);
+    assert_eq!(page.panel_art[0].panel, 0);
+    assert_eq!(page.panel_art[0].dx, 0.5);
+}

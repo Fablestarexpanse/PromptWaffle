@@ -92,6 +92,8 @@ fn use_render_assets(ui: Ui) {
                 // Before the page pattern, which has as many parts.
                 ["", "comic-render", "style-library", id] => pw_core::style_library::cover(&data, id).map(|file| (file, "image/png")),
                 ["", "comic-render", page, id] => comic::render_image(&data, page, id),
+                ["", "comic-render", "panel", project, page, id] => comic_projects::data_for(&data, project)
+                    .and_then(|scope| comic::panel_try_file(&scope, page, id)).map(|file| (file, "image/png")),
                 ["", "comic-render", "style-lab", project, page, id] => comic_projects::data_for(&data, project)
                     .and_then(|scope| comic::render_image(&scope.join("style-lab"), page, id)),
                 ["", "comic-render", project, page, id] => comic_projects::data_for(&data, project)
@@ -2091,6 +2093,174 @@ fn LetteringStyle(store: PageStore) -> Element {
     }
 }
 
+/// Art made as one page or panel by panel: the switch, and for panel by
+/// panel the panel's size, how it fits its frame, its tries, and the runs.
+#[component]
+fn PanelArtBox(store: PageStore, project: Signal<String>, base: Option<String>, busy: bool) -> Element {
+    let PageStore { ui, scope, mut page, mut selected, mut render_view, .. } = store;
+    let change = move |f: &dyn Fn(&mut Page) -> bool| store.change(f);
+    let on = page.read().panel_by_panel;
+    let order = page.read().layout.reading_order();
+    let number = |i: usize| order.iter().position(|&o| o == i).map_or(0, |n| n + 1);
+    let current = selected().filter(|i| order.contains(i)).or_else(|| order.first().copied());
+    let read = page.read();
+    let art = current.and_then(|i| read.panel_art(i)).cloned();
+    let frame = current.and_then(|i| read.layout.panels.get(i).copied());
+    let draw = current.and_then(|i| read.panel_draw_size(i));
+    let custom = read.panel_size;
+    let with_art = read.panel_art.iter().filter(|a| a.chosen.is_some() && a.panel < read.layout.panels.len()).count();
+    let page_id = read.id().to_string();
+    drop(read);
+    let fit = art.as_ref().map(|a| a.fit).unwrap_or_default();
+    let zoom = art.as_ref().map_or(100.0, |a| (a.zoom * 100.0).round());
+    let chosen_try = art.as_ref().and_then(|a| a.chosen.as_ref().map(|c| c.0.clone()));
+    let tries: Vec<String> = art.as_ref().map(|a| a.tries.iter().rev().cloned().collect()).unwrap_or_default();
+    let set_art = move |i: usize, f: &dyn Fn(&mut comic::PanelArt)| { change(&|p| { f(p.panel_art_mut(i)); true }); };
+    let mut making = use_signal(|| false);
+    let compose = move |_| {
+        let mut ui = ui;
+        let (data, page_now, base) = (scope.peek().clone(), page.peek().clone(), base.clone());
+        making.set(true);
+        spawn(async move {
+            let done = tokio::task::spawn_blocking(move || -> Result<(String, String), String> {
+                let base_file = base.as_deref().and_then(|id| comic::render_image(&data, page_now.id(), id)).map(|(f, _)| f);
+                let bytes = comic::compose_panels(&data, &page_now, base_file.as_deref())?;
+                let prompt = page_now.prompt(Output::Art, &comic::load_comic(&data).style, &[]).unwrap_or_default();
+                let render = comic::save_render_with_workflow(&data, page_now.id(), Output::Art, &prompt, 0, Some(page_now.art_pass()), Some("Panels".into()), &bytes)
+                    .map_err(|e| e.to_string())?;
+                Ok((page_now.id().to_string(), render.id))
+            }).await.unwrap_or_else(|e| Err(e.to_string()));
+            making.set(false);
+            match done {
+                Ok(saved) => {
+                    ui.gen.write().last_comic_render = Some(saved);
+                    ui.toast("success", "Page made from the panels: a new render. The panels' art stays, to change and make again.");
+                }
+                Err(why) => ui.toast("error", why),
+            }
+        });
+    };
+    rsx! {
+        div { class: "comic-panel-mode", role: "group", aria_label: "How the art is made",
+            button { id: "comicWholePageBtn", r#type: "button", class: "control-btn", aria_pressed: "{!on}",
+                title: "Draw the whole page in one picture",
+                onclick: move |_| { change(&|p| { p.panel_by_panel = false; true }); }, "Whole page" }
+            button { id: "comicPanelByPanelBtn", r#type: "button", class: "control-btn", aria_pressed: "{on}",
+                title: "Draw each panel on its own, at its own size, then put them in their frames",
+                onclick: move |_| {
+                    change(&|p| { p.panel_by_panel = true; true });
+                    render_view.set(Some(true));
+                },
+                "Panel by panel" }
+        }
+        if on {
+            div { class: "comic-panel-box", id: "comicPanelBox",
+                p { class: "comic-hint", "Each panel is drawn on its own with this comic's workflow, then put in its frame. A panel without its own art shows the page render under it." }
+                div { class: "comic-panel-chips", role: "group", aria_label: "Panel",
+                    span { class: "comic-run-label", "Panel" }
+                    for i in order.iter().copied() {
+                        button { key: "{i}", r#type: "button", class: "comic-panel-chip",
+                            aria_pressed: "{current == Some(i)}",
+                            title: if page.read().panel_art(i).is_some_and(|a| a.chosen.is_some()) { "Panel {number(i)}: has its own art" } else { "Panel {number(i)}: no art of its own yet" },
+                            onclick: move |_| selected.set(Some(i)),
+                            "{number(i)}"
+                            if page.read().panel_art(i).is_some_and(|a| a.chosen.is_some()) { i { class: "comic-panel-chip-dot" } }
+                        }
+                    }
+                }
+                if let (Some(i), Some(frame), Some((dw, dh))) = (current, frame, draw) {
+                    div { class: "comic-panel-row",
+                        span { class: "comic-run-label", "Size" }
+                        button { id: "comicPanelSizeShape", r#type: "button", class: "control-btn", aria_pressed: "{custom.is_none()}",
+                            title: "Draw each panel at its frame's shape, about a megapixel",
+                            onclick: move |_| { change(&|p| { p.panel_size = None; true }); }, "Panel shape" }
+                        button { id: "comicPanelSizeCustom", r#type: "button", class: "control-btn", aria_pressed: "{custom.is_some()}",
+                            title: "Draw every panel of this page at one size you set, then crop or zoom it into the frame",
+                            onclick: move |_| { change(&|p| { if p.panel_size.is_none() { p.panel_size = Some((1024, 1024)) } true }); }, "Custom" }
+                    }
+                    if let Some((cw, ch)) = custom {
+                        div { class: "comic-panel-row",
+                            span { class: "comic-run-label", "" }
+                            input { id: "comicPanelWidth", r#type: "number", class: "comic-input", min: "256", max: "2048", step: "16", value: "{cw}",
+                                aria_label: "Width",
+                                onchange: move |e| if let Ok(w) = e.value().parse::<u32>() { change(&|p| { p.panel_size = Some(((w.clamp(256, 2048) / 16) * 16, ch)); true }); } }
+                            span { "×" }
+                            input { id: "comicPanelHeight", r#type: "number", class: "comic-input", min: "256", max: "2048", step: "16", value: "{ch}",
+                                aria_label: "Height",
+                                onchange: move |e| if let Ok(h) = e.value().parse::<u32>() { change(&|p| { p.panel_size = Some((cw, (h.clamp(256, 2048) / 16) * 16)); true }); } }
+                        }
+                    }
+                    p { class: "comic-hint", id: "comicPanelSizeNote",
+                        "Panel {number(i)}'s frame is {frame.w.round()} × {frame.h.round()} px on the page; it is drawn at {dw} × {dh}"
+                        if custom.is_none() { " (same shape), and scaled into the frame." } else { ", and fitted into the frame as set below." }
+                    }
+                    if art.as_ref().is_some_and(|a| a.chosen.is_some()) {
+                        div { class: "comic-panel-row",
+                            span { class: "comic-run-label", "Fit" }
+                            button { id: "comicPanelFill", r#type: "button", class: "control-btn", aria_pressed: "{fit == comic::PanelFit::Fill}",
+                                title: "Cover the frame; what sticks out is cut off",
+                                onclick: move |_| set_art(i, &|a| a.fit = comic::PanelFit::Fill), "Fill (crop)" }
+                            button { id: "comicPanelWhole", r#type: "button", class: "control-btn", aria_pressed: "{fit == comic::PanelFit::Whole}",
+                                title: "Show all of it, with white bars where it does not reach",
+                                onclick: move |_| set_art(i, &|a| a.fit = comic::PanelFit::Whole), "Whole (bars)" }
+                        }
+                        div { class: "comic-panel-row",
+                            span { class: "comic-run-label", "Zoom" }
+                            input { id: "comicPanelZoom", r#type: "range", min: "20", max: "300", step: "5", value: "{zoom}",
+                                oninput: move |e| if let Ok(z) = e.value().parse::<f64>() { page.write().panel_art_mut(i).zoom = (z / 100.0).clamp(0.2, 5.0); },
+                                onchange: move |_| store.save_page() }
+                            span { class: "comic-panel-zoom", "{zoom}%" }
+                            button { id: "comicPanelReset", r#type: "button", class: "control-btn", title: "Back to just filling the frame, in the middle",
+                                onclick: move |_| set_art(i, &|a| { a.zoom = 1.0; a.dx = 0.0; a.dy = 0.0; }), "Reset" }
+                        }
+                        p { class: "comic-hint", "Drag the panel on the page to move its art in the frame; the mouse wheel zooms." }
+                    }
+                    if !tries.is_empty() {
+                        div { class: "comic-panel-tries", role: "group", aria_label: "Panel {number(i)} tries",
+                            for id in tries {
+                                button { key: "{id}", r#type: "button", class: "comic-panel-try",
+                                    aria_pressed: "{chosen_try.as_deref() == Some(id.as_str())}",
+                                    title: "Use this try in the frame",
+                                    onclick: {
+                                        let id = id.clone();
+                                        move |_| {
+                                            let size = comic::panel_try_size(&scope.peek(), page.peek().id(), &id);
+                                            if let Some((w, h)) = size {
+                                                let id = id.clone();
+                                                set_art(i, &|a| a.chosen = Some((id.clone(), w, h)));
+                                            }
+                                        }
+                                    },
+                                    img { src: "/comic-render/panel/{project}/{page_id}/{id}", alt: "", loading: "lazy" }
+                                }
+                            }
+                        }
+                    }
+                    button { id: "comicGeneratePanelBtn", r#type: "button", class: "control-btn comic-generate-primary", disabled: busy,
+                        title: "Draw this panel on its own from its shot, the cast, the scene and the comic's look",
+                        onclick: move |_| {
+                            store.save_page();
+                            crate::generate::generate_panels(ui, scope.peek().clone(), page.peek().id().to_string(), vec![i]);
+                        },
+                        Icon { name: "play" } " Generate panel {number(i)}" }
+                    button { id: "comicGenerateAllPanelsBtn", r#type: "button", class: "control-btn", disabled: busy,
+                        title: "Draw every panel on its own, one after another",
+                        onclick: move |_| {
+                            store.save_page();
+                            let order = page.peek().layout.reading_order();
+                            crate::generate::generate_panels(ui, scope.peek().clone(), page.peek().id().to_string(), order);
+                        },
+                        "Generate all panels ({order.len()})" }
+                    button { id: "comicMakePageBtn", r#type: "button", class: "control-btn", disabled: busy || making() || with_art == 0,
+                        title: if with_art == 0 { "Generate a panel first" } else { "Put each panel's art in its frame and keep the page as a new render, for Edit and Lettering" },
+                        onclick: compose,
+                        if making() { "Making the page…" } else { "Make page from panels → new render" } }
+                }
+            }
+        }
+    }
+}
+
 /// The steps under the inspector: art (generate, cancel, output and
 /// run settings), lettering, and approval, with the run's status.
 #[component]
@@ -2142,6 +2312,7 @@ fn ComicGenerateFooter(
     let mut art_tool = use_signal(|| None::<&'static str>);
     let tiles = !lettering_preview();
     let tool = if tiles { art_tool() } else { None };
+    let panel_mode = tiles && page.read().panel_by_panel;
     rsx! {
         footer { class: "comic-generate",
             {
@@ -2209,7 +2380,7 @@ fn ComicGenerateFooter(
                         div { class: "comic-art-actions",
                             if can_cancel {
                                 button { class: "control-btn", onclick: move |_| crate::generate::cancel(ui), "Cancel run" }
-                            } else {
+                            } else if !panel_mode {
                                 button {
                                     id: "comicGenerateBtn",
                                     class: "control-btn comic-generate-primary",
@@ -2255,6 +2426,9 @@ fn ComicGenerateFooter(
                                 }
                             }
                         }
+                    }
+                    if tiles {
+                        PanelArtBox { store, project, base: chosen.filter(|_| show_render).map(|r| r.id.clone()), busy: generating || can_cancel }
                     }
                     if tiles {
                         div { class: "comic-art-tiles", role: "group", aria_label: "Art tools",
@@ -2654,8 +2828,19 @@ fn ComicStage(
     current: String,
     /// This page's art is being made: the run's status line.
     #[props(default)] making: Option<String>,
+    project: Signal<String>,
 ) -> Element {
     let PageStore { mut ui, scope, mut page, mut selected, mut inspector, mut lettering_preview, mut proof_row, mut render_choice, mut render_view, full_size, .. } = store;
+    // Panel by panel: each panel's own art over the page, or over white
+    // when the page has no render yet; the chosen panel's can be moved.
+    let panel_mode = page.read().panel_by_panel && !lettering_preview() && !edit_view();
+    let image = image.or_else(|| panel_mode.then(|| format!(
+        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='{}' height='{}'%3E%3Crect width='100%25' height='100%25' fill='white'/%3E%3C/svg%3E",
+        layout.width, layout.height)));
+    let mut panels_box = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    // (panel, mouse at the start, its dx and dy then, the frame's size on screen)
+    let mut nudge = use_signal(|| None::<(usize, (f64, f64), (f64, f64), (f64, f64))>);
+    let (lw, lh) = (layout.width, layout.height);
     let save_page = move || store.save_page();
     let change = move |f: &dyn Fn(&mut Page) -> bool| store.change(f);
     let history = renders.read();
@@ -2729,8 +2914,8 @@ fn ComicStage(
                             title: "The panel frames, to draw and split them",
                             onclick: move |_| render_view.set(Some(false)), "Frames" }
                         button { id: "comicArtBtn", class: "control-btn", aria_pressed: "{show_render}",
-                            disabled: chosen.is_none(),
-                            title: if chosen.is_some() { "The chosen render, to see the art before lettering" } else { "No art yet: Generate page first" },
+                            disabled: chosen.is_none() && !page.read().panel_by_panel,
+                            title: if chosen.is_some() { "The chosen render, to see the art before lettering" } else if page.read().panel_by_panel { "The page with each panel's own art" } else { "No art yet: Generate page first" },
                             onclick: move |_| render_view.set(Some(true)), "Art" }
                     }
                     if show_render {
@@ -2812,7 +2997,7 @@ fn ComicStage(
                 div { class: "comic-stage-making", role: "status",
                     div { class: "comic-stage-making-card",
                         div { class: "comic-edit-spinner now" }
-                        p { "Making this page's art. The picture shows here when it is done." }
+                        p { if panel_mode { "Making a panel's art. It goes in its frame when it is done." } else { "Making this page's art. The picture shows here when it is done." } }
                         if !status.is_empty() { p { class: "comic-compare-status", "{status}" } }
                     }
                 }
@@ -2846,20 +3031,79 @@ fn ComicStage(
                             img { id: "comicRenderImage", src: "{src}", alt: "Rendered comic page: {current}" }
                             if !zoom && !lettering_preview() && !edit_view() && compared.is_none() {
                                 div {
-                                    class: if inspector() == Inspector::Panel { "comic-render-panels picking" } else { "comic-render-panels" },
+                                    class: match (inspector() == Inspector::Panel, panel_mode) {
+                                        (_, true) => "comic-render-panels picking panel-art-mode",
+                                        (true, false) => "comic-render-panels picking",
+                                        _ => "comic-render-panels",
+                                    },
                                     style: "--comic-ratio: {layout.width / layout.height}; --comic-page-width: {layout.width}px;",
+                                    onmounted: move |e| panels_box.set(Some(e.data())),
+                                    onmousemove: move |e| {
+                                        let Some((i, (x0, y0), (dx, dy), (fw, fh))) = *nudge.peek() else { return };
+                                        let at = e.client_coordinates();
+                                        let mut page = page;
+                                        let mut p = page.write();
+                                        let art = p.panel_art_mut(i);
+                                        art.dx = (dx + (at.x - x0) / fw.max(1.0)).clamp(-2.0, 2.0);
+                                        art.dy = (dy + (at.y - y0) / fh.max(1.0)).clamp(-2.0, 2.0);
+                                    },
+                                    onmouseup: move |_| if nudge.peek().is_some() { nudge.set(None); save_page(); },
+                                    onmouseleave: move |_| if nudge.peek().is_some() { nudge.set(None); save_page(); },
                                     for (i, p) in layout.panels.iter().copied().enumerate() {
+                                        {
+                                        let art = page.read().panel_art(i).filter(|_| panel_mode).and_then(|a| {
+                                            let (id, _, _) = a.chosen.as_ref()?;
+                                            let (x, y, w, h) = a.place(p.w, p.h)?;
+                                            Some((format!("/comic-render/panel/{}/{}/{id}", project.peek(), page_id.peek()),
+                                                format!("left: {}%; top: {}%; width: {}%; height: {}%;", x / p.w * 100.0, y / p.h * 100.0, w / p.w * 100.0, h / p.h * 100.0)))
+                                        });
+                                        let movable = art.is_some() && sel == Some(i);
+                                        rsx! {
                                         button {
                                             key: "{i}",
-                                            class: if sel == Some(i) { "comic-render-panel selected" } else { "comic-render-panel" },
-                                            aria_label: "Panel {number(i)}", title: "Panel {number(i)}: edit its shot and lettering",
+                                            class: match (sel == Some(i), movable) {
+                                                (true, true) => "comic-render-panel selected movable",
+                                                (true, false) => "comic-render-panel selected",
+                                                _ => "comic-render-panel",
+                                            },
+                                            aria_label: "Panel {number(i)}",
+                                            title: if movable { "Panel {number(i)}: drag to move its art in the frame, wheel to zoom" } else { "Panel {number(i)}: edit its shot and lettering" },
                                             style: "left: {p.x / layout.width * 100.0}%; top: {p.y / layout.height * 100.0}%; width: {p.w / layout.width * 100.0}%; height: {p.h / layout.height * 100.0}%;",
                                             onclick: move |_| {
                                                 selected.set(Some(i));
                                                 proof_row.set(None);
                                                 inspector.set(Inspector::Panel);
                                             },
+                                            onmousedown: move |e| {
+                                                if !movable { return }
+                                                e.prevent_default();
+                                                let at = e.client_coordinates();
+                                                let (dx, dy) = page.peek().panel_art(i).map_or((0.0, 0.0), |a| (a.dx, a.dy));
+                                                let Some(el) = panels_box.peek().clone() else { return };
+                                                spawn(async move {
+                                                    if let Ok(r) = el.get_client_rect().await {
+                                                        nudge.set(Some((i, (at.x, at.y), (dx, dy), (r.width() * p.w / lw, r.height() * p.h / lh))));
+                                                    }
+                                                });
+                                            },
+                                            onwheel: move |e| {
+                                                if !movable { return }
+                                                e.prevent_default();
+                                                let up = e.delta().strip_units().y < 0.0;
+                                                let mut page = page;
+                                                {
+                                                    let mut p = page.write();
+                                                    let art = p.panel_art_mut(i);
+                                                    art.zoom = (art.zoom * if up { 1.1 } else { 1.0 / 1.1 }).clamp(0.2, 5.0);
+                                                }
+                                                save_page();
+                                            },
+                                            if let Some((src, style)) = art {
+                                                div { class: "comic-panel-art", img { src: "{src}", alt: "", draggable: "false", style: "{style}" } }
+                                            }
                                             span { "{number(i)}" }
+                                        }
+                                        }
                                         }
                                     }
                                 }
@@ -3192,6 +3436,23 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
         store.save_page();
         rail_version.clone().with_mut(|v| *v = v.wrapping_add(1));
     });
+    // A panel try just kept (already in the page's file): into the open page.
+    use_effect(move || {
+        let Some((page_for, panel, id, w, h)) = ui.gen.read().panel_try.clone() else { return };
+        let mut ui = ui;
+        ui.gen.write().panel_try = None;
+        let mut page = page;
+        if page.peek().id() != page_for {
+            return;
+        }
+        {
+            let mut p = page.write();
+            let art = p.panel_art_mut(panel);
+            if !art.tries.contains(&id) { art.tries.push(id.clone()) }
+            art.chosen = Some((id, w, h));
+        }
+        store.save_page();
+    });
     let save_page = move || store.save_page();
     let save_shared = move || store.save_shared();
     let choose_page = move |chosen: &str| store.choose_page(chosen);
@@ -3506,7 +3767,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                     store, renders, chosen_id: chosen.map(|render| render.id.clone()), page_id, grab, sheet, edit_view, edit_tab,
                     layout: layout.clone(), sel, panel_texts: panel_texts.clone(), empty, image: image.clone(),
                     lettering_stage: lettering_stage.clone(), compared: compared.clone(), readout: readout.clone(),
-                    show_render, workflow: workflow.clone(), current: current.clone(),
+                    show_render, workflow: workflow.clone(), current: current.clone(), project,
                     making: (generating && comic_run && letter_wait.read().is_none()).then(|| gen_status.clone()),
                 }
                 ComicRenderStrip {

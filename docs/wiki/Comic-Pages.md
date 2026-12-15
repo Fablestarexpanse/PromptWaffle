@@ -147,6 +147,14 @@ The top of the Comic view shows the loaded workflow and the seed that will be se
 
 Choose **Moss layout** for a compact JSON prompt with one box per panel. Only a Moss model reads that JSON: with any other workflow loaded, Generate stops once to say so (press it again to send anyway), and **Prose** is the mode to use. A one-panel splash uses Moss’s single-image canvas. The Text and SFX switches control whether lettering boxes are sent with the art. Balloons and captions share the top third of their panel, ordered left to right. SFX go near the lower right. Placement notes describe where the lettering belongs within the shot. Use the displayed canvas dimensions in your ComfyUI workflow so the boxes line up with the image.
 
+### Panel by panel
+
+Under **Art**, **Whole page** draws the page in one picture, as above; **Panel by panel** draws each panel on its own and puts it in its frame. Pick a panel with the numbered buttons (a green dot marks one that has art of its own) or click it on the page, then **Generate panel**: its prompt is that panel's shot, with the cast, the scene and the comic's look, and it says the picture is a single panel. It uses the same workflow as the page (the Style Lab settings when the comic has them). **Generate all panels** draws every panel in reading order, one run at a time, and stops at a run that fails.
+
+**Size**: **Panel shape** draws each panel at its frame's shape, about one megapixel (a 992 × 493 frame is drawn at 1456 × 720), and scales it into the frame; **Custom** draws every panel of the page at one width × height you set. **Fit**: **Fill (crop)** covers the frame and cuts off what sticks out; **Whole (bars)** shows all of it with white bars. **Zoom** and dragging the chosen panel on the page move the art inside its frame (the mouse wheel zooms too); **Reset** puts it back. Each try is kept under the panel's buttons; click one to put it in the frame.
+
+A panel without art of its own shows the page render under it, so you can draw the whole page first and redo one panel. **Make page from panels** joins them into a new render (each frame with a black border, on the render shown, or on white when there is none), which Edit, Lettering and Final proof use like any other. A panel's art moves with it when panels are split or removed; picking another layout clears it.
+
 ### Generate all pages
 
 **Start ▸ Generate all pages…** makes art for every page that has no render yet, in page order, one run at a time. It uses the Art mode chosen on screen (Prose or Moss layout) and the loaded workflow, and asks first, saying how many runs that is. Pages that already have a render are left alone; make another take of those with **Generate page**. A page that cannot be sent (no shot text, or a layout Moss refuses) is named and left out.
