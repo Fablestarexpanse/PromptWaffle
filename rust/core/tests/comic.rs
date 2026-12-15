@@ -738,3 +738,28 @@ fn panels_drawn_on_their_own_are_sized_placed_and_joined_into_a_page() {
     assert_eq!(page.panel_art[0].panel, 0);
     assert_eq!(page.panel_art[0].dx, 0.5);
 }
+
+#[test]
+fn panels_are_found_in_a_page_picture_by_their_gutters_and_the_frames_moved_onto_them() {
+    // A white page with three panels the model drew where it liked: one wide
+    // on top, two below with an offset gutter.
+    let dir = std::env::temp_dir().join(format!("pw-find-panels-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("page.png");
+    let drawn = [(30u32, 40u32, 960u32, 700u32), (30, 790, 470, 700), (530, 790, 460, 700)];
+    let picture = image::RgbImage::from_fn(1024, 1536, |x, y| {
+        let inside = drawn.iter().any(|&(px, py, pw, ph)| x >= px && x < px + pw && y >= py && y < py + ph);
+        if inside { image::Rgb([40, 90, (x % 200) as u8]) } else { image::Rgb([245, 245, 245]) }
+    });
+    picture.save(&file).unwrap();
+    let (w, h, found) = pw_core::comic::find_panels(&file).unwrap();
+    assert_eq!((w, h, found.len()), (1024, 1536, 3));
+    let page = Page::new("Fit", tiers("Fit", &[1, 2]));
+    let fitted = page.layout.fitted_to(&found, f64::from(w), f64::from(h)).unwrap();
+    // The bottom-left frame went to the bottom-left panel, at its place.
+    let bottom_left = page.layout.panels.iter().position(|p| p.y > 500.0 && p.x < 100.0).unwrap();
+    assert_eq!(fitted[bottom_left], Rect { x: 30.0, y: 790.0, w: 470.0, h: 700.0 });
+    // Not as many panels found as frames: nothing to fit.
+    assert!(page.layout.fitted_to(&found[..2], 1024.0, 1536.0).is_none());
+    std::fs::remove_dir_all(&dir).ok();
+}

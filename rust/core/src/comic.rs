@@ -2564,6 +2564,125 @@ pub fn save_panel_try(data: &Path, page_id: &str, bytes: &[u8]) -> io::Result<(S
 /// The page with each panel's chosen art in its frame, as PNG: on `base`
 /// (a render of the page, scaled to it) or on white at the layout's size,
 /// each frame with a black border. None of the panels has art: an error.
+/// The panels drawn on a page picture, found by their gutters: the page
+/// colour is read from the picture's border, then the page is cut again and
+/// again along rows and columns that are nearly all that colour, until only
+/// panels are left. Returns the picture's size and the panels in its pixels.
+/// Art that runs across a gutter joins its panels into one.
+pub fn find_panels(file: &Path) -> Result<(u32, u32, Vec<Rect>), String> {
+    let picture = image::open(file).map_err(|e| format!("Could not read the render: {e}"))?.to_luma8();
+    let (w, h) = picture.dimensions();
+    if w < 16 || h < 16 {
+        return Err("The render is too small to find panels in".into());
+    }
+    let mut border: Vec<u8> = Vec::new();
+    for (x, y, p) in picture.enumerate_pixels() {
+        if x < 4 || y < 4 || x >= w - 4 || y >= h - 4 {
+            border.push(p.0[0]);
+        }
+    }
+    border.sort_unstable();
+    let page = i16::from(border[border.len() / 2]);
+    let gutters = Gutters { w, gut: picture.pixels().map(|p| (i16::from(p.0[0]) - page).abs() < 28).collect() };
+    let mut found = Vec::new();
+    gutters.cut((0, 0, w, h), 0, true, (w, h), &mut found);
+    Ok((w, h, found))
+}
+
+/// Which pixels of a picture are page colour, for `find_panels`.
+struct Gutters {
+    w: u32,
+    gut: Vec<bool>,
+}
+
+impl Gutters {
+    /// Share of row `y` (horizontal) or column `y` between `a` and `b` that is page colour.
+    fn share(&self, across: bool, at: u32, a: u32, b: u32) -> f64 {
+        let n = (a..b).filter(|&i| if across { self.gut[(at * self.w + i) as usize] } else { self.gut[(i * self.w + at) as usize] }).count();
+        n as f64 / f64::from((b - a).max(1))
+    }
+
+    /// Cut the box (x0, y0, x1, y1) along its gutters, rows first when
+    /// `rows`, and keep what cannot be cut as a panel.
+    fn cut(&self, (x0, y0, x1, y1): (u32, u32, u32, u32), depth: u32, rows: bool, size: (u32, u32), found: &mut Vec<Rect>) {
+        const BLANK: f64 = 0.97;
+        // Page colour around the box is no part of it.
+        let ink_rows: Vec<u32> = (y0..y1).filter(|&y| self.share(true, y, x0, x1) <= BLANK).collect();
+        let ink_cols: Vec<u32> = (x0..x1).filter(|&x| self.share(false, x, y0, y1) <= BLANK).collect();
+        let (Some(&top), Some(&bottom), Some(&left), Some(&right)) = (ink_rows.first(), ink_rows.last(), ink_cols.first(), ink_cols.last()) else { return };
+        let (x0, y0, x1, y1) = (left, top, right + 1, bottom + 1);
+        if depth < 4 {
+            for along_rows in [rows, !rows] {
+                let (from, to, least) = if along_rows { (y0, y1, size.1) } else { (x0, x1, size.0) };
+                let least = (f64::from(least) * 0.004).max(4.0) as u32;
+                // The gutters across the box, as runs of blank lines at least `least` long.
+                let mut cuts = vec![from];
+                let mut start = None;
+                for i in from..=to {
+                    let blank = i < to && if along_rows { self.share(true, i, x0, x1) } else { self.share(false, i, y0, y1) } > BLANK;
+                    match (blank, start) {
+                        (true, None) => start = Some(i),
+                        (false, Some(s)) => {
+                            if i - s >= least {
+                                cuts.extend([s, i]);
+                            }
+                            start = None;
+                        }
+                        _ => {}
+                    }
+                }
+                if cuts.len() > 1 {
+                    cuts.push(to);
+                    for part in cuts.chunks(2) {
+                        let part = if along_rows { (x0, part[0], x1, part[1]) } else { (part[0], y0, part[1], y1) };
+                        self.cut(part, depth + 1, !along_rows, size, found);
+                    }
+                    return;
+                }
+            }
+        }
+        let (bw, bh) = (f64::from(x1 - x0), f64::from(y1 - y0));
+        if bw * bh > 0.01 * f64::from(size.0) * f64::from(size.1) {
+            found.push(Rect { x: f64::from(x0), y: f64::from(y0), w: bw, h: bh });
+        }
+    }
+}
+
+impl Layout {
+    /// The frames moved onto the panels `found` in a `w` x `h` picture of
+    /// the page: each frame to the found panel it overlaps most. None unless
+    /// as many were found as there are frames.
+    pub fn fitted_to(&self, found: &[Rect], w: f64, h: f64) -> Option<Vec<Rect>> {
+        if found.len() != self.panels.len() || w <= 0.0 || h <= 0.0 {
+            return None;
+        }
+        let (sx, sy) = (self.width / w, self.height / h);
+        let found: Vec<Rect> = found.iter()
+            .map(|r| Rect { x: (r.x * sx).round(), y: (r.y * sy).round(), w: (r.w * sx).round(), h: (r.h * sy).round() })
+            .collect();
+        let overlap = |a: &Rect, b: &Rect| {
+            let ix = (a.right().min(b.right()) - a.x.max(b.x)).max(0.0);
+            let iy = (a.bottom().min(b.bottom()) - a.y.max(b.y)).max(0.0);
+            let both = ix * iy;
+            both / (a.w * a.h + b.w * b.h - both).max(1.0)
+        };
+        // Best pairs first; a frame overlapping nothing takes what is left.
+        let mut pairs: Vec<(f64, usize, usize)> = self.panels.iter().enumerate()
+            .flat_map(|(i, p)| found.iter().enumerate().map(move |(j, f)| (overlap(p, f), i, j)))
+            .collect();
+        pairs.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let mut fitted = vec![None; self.panels.len()];
+        let mut taken = vec![false; found.len()];
+        for (_, i, j) in pairs {
+            if fitted[i].is_none() && !taken[j] {
+                fitted[i] = Some(found[j]);
+                taken[j] = true;
+            }
+        }
+        fitted.into_iter().collect()
+    }
+}
+
 /// What a page made from the panels is made from: each panel's art and
 /// place, the frames and the blank-page choice. Equal keys, same page.
 pub fn panels_key(page: &Page) -> String {
