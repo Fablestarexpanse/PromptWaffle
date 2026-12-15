@@ -229,6 +229,8 @@ struct PageStore {
     last_saved: Signal<Page>,
     last_push: Signal<Option<std::time::Instant>>,
     rail_version: Signal<u32>,
+    /// Panel edges snap to the margins and other panels while dragged.
+    snap: Signal<bool>,
 }
 
 // The signals are made once per comic; Ui is the app's own and the same for all.
@@ -1144,6 +1146,8 @@ fn ComicHeader(
                             compare.set(None);
                             full_size.set(false);
                             edit_view.set(true);
+                            // Panel by panel: Edit opens on the page made from the panels.
+                            spawn(async move { page_from_panels(store).await; });
                         }, "Edit" }
                     button {
                         id: "comicLetteringPreviewBtn", class: "control-btn",
@@ -2096,7 +2100,7 @@ fn LetteringStyle(store: PageStore) -> Element {
 /// Art made as one page or panel by panel: the switch, and for panel by
 /// panel the panel's size, how it fits its frame, its tries, and the runs.
 #[component]
-fn PanelArtBox(store: PageStore, project: Signal<String>, base: Option<String>, busy: bool) -> Element {
+fn PanelArtBox(store: PageStore, project: Signal<String>, busy: bool) -> Element {
     let PageStore { ui, scope, mut page, mut selected, mut render_view, .. } = store;
     let change = move |f: &dyn Fn(&mut Page) -> bool| store.change(f);
     let on = page.read().panel_by_panel;
@@ -2142,25 +2146,14 @@ fn PanelArtBox(store: PageStore, project: Signal<String>, base: Option<String>, 
     };
     let compose = move |_| {
         let mut ui = ui;
-        let blank = page.peek().panel_blank;
-        let (data, page_now, base) = (scope.peek().clone(), page.peek().clone(), base.clone().filter(|_| !blank));
         making.set(true);
         spawn(async move {
-            let done = tokio::task::spawn_blocking(move || -> Result<(String, String), String> {
-                let base_file = base.as_deref().and_then(|id| comic::render_image(&data, page_now.id(), id)).map(|(f, _)| f);
-                let bytes = comic::compose_panels(&data, &page_now, base_file.as_deref())?;
-                let prompt = page_now.prompt(Output::Art, &comic::load_comic(&data).style, &[]).unwrap_or_default();
-                let render = comic::save_render_with_workflow(&data, page_now.id(), Output::Art, &prompt, 0, Some(page_now.art_pass()), Some("Panels".into()), &bytes)
-                    .map_err(|e| e.to_string())?;
-                Ok((page_now.id().to_string(), render.id))
-            }).await.unwrap_or_else(|e| Err(e.to_string()));
+            let made = page_from_panels(store).await;
             making.set(false);
-            match done {
-                Ok(saved) => {
-                    ui.gen.write().last_comic_render = Some(saved);
-                    ui.toast("success", "Page made from the panels: a new render. The panels' art stays, to change and make again.");
-                }
-                Err(why) => ui.toast("error", why),
+            match made {
+                Some((_, true)) => ui.toast("success", "Page made from the panels: a new render. The panels' art stays, to change and make again."),
+                Some((_, false)) => ui.toast("info", "The page made from these panels is up to date."),
+                None => {}
             }
         });
     };
@@ -2383,6 +2376,23 @@ fn ComicGenerateFooter(
                 let toggle_approve = Callback::new({
                     let approve = approve.clone();
                     move |_: ()| {
+                                // Panel by panel: the page made from the panels is what is approved.
+                                if !approved && page.peek().panel_by_panel && page.peek().panel_art.iter().any(|a| a.chosen.is_some()) {
+                                    spawn(async move {
+                                        let Some((made, _)) = page_from_panels(store).await else { return };
+                                        let mut updated = page.peek().clone();
+                                        let data = scope.peek().clone();
+                                        match updated.approve_render(&data, &made).and_then(|()| comic::save_page(&data, &updated)) {
+                                            Ok(()) => {
+                                                page.set(updated);
+                                                render_choice.set(Some(made));
+                                                rail_version.with_mut(|version| *version = version.wrapping_add(1));
+                                            }
+                                            Err(problem) => ui.toast("error", format!("Could not update approval: {problem}")),
+                                        }
+                                    });
+                                    return;
+                                }
                                 let Some(approval_id) = approve.clone() else { return };
                                 let mut updated = page.peek().clone();
                                 let data = scope.peek();
@@ -2426,7 +2436,7 @@ fn ComicGenerateFooter(
                         span { class: "comic-step-name", "Art" }
                         span { class: "comic-step-hint", "{workflow_text} · {described}" }
                         if tiles {
-                            PanelArtBox { store, project, base: chosen.filter(|_| show_render).map(|r| r.id.clone()), busy: generating || can_cancel }
+                            PanelArtBox { store, project, busy: generating || can_cancel }
                         }
                         div { class: "comic-art-actions",
                             if can_cancel {
@@ -2855,6 +2865,41 @@ fn ComicGenerateFooter(
     }
 }
 
+/// Panel by panel: the render made from the panels, made now when the
+/// panels changed since it was last made (on the render shown under them).
+/// None when the page is not panel by panel, no panel has art, or making
+/// failed (said in a toast). The bool is true when it was just made.
+async fn page_from_panels(store: PageStore) -> Option<(String, bool)> {
+    let PageStore { mut ui, scope, mut page, render_choice, .. } = store;
+    let (data, now) = (scope.peek().clone(), page.peek().clone());
+    if !now.panel_by_panel || !now.panel_art.iter().any(|a| a.chosen.is_some()) {
+        return None;
+    }
+    if let Some(made) = comic::made_from_panels(&data, &now) {
+        return Some((made, false));
+    }
+    let base = render_choice.peek().clone().or_else(|| now.preferred_render.clone())
+        .or_else(|| comic::renders(&data, now.id()).first().map(|r| r.id.clone()));
+    let style = comic::load_comic(&data).style;
+    let page_id = now.id().to_string();
+    let made = tokio::task::spawn_blocking(move || comic::make_page_from_panels(&data, &now, base.as_deref(), &style))
+        .await.unwrap_or_else(|e| Err(e.to_string()));
+    match made {
+        Ok((render, key)) => {
+            if page.peek().id() == page_id {
+                page.write().panels_made = Some((render.clone(), key));
+                store.save_page();
+            }
+            ui.gen.write().last_comic_render = Some((page_id, render.clone()));
+            Some((render, true))
+        }
+        Err(why) => {
+            ui.toast("error", why);
+            None
+        }
+    }
+}
+
 /// The page stage: the tools above the canvas (panel tools in Layout,
 /// lettering tools in Lettering, Edit's tools) and the canvas itself.
 #[component]
@@ -2912,7 +2957,9 @@ fn ComicStage(
         // the sheet's size on screen is known (scale 0 till then).
         let held = Grab { panel, edges, mouse: (at.x, at.y), start: rect, scale: 0.0 };
         grab.set(Some(held));
-        let Some(el) = sheet.peek().clone() else { return };
+        // On the art, panel by panel, the page is the art's own box.
+        let on_art = if panel_mode && show_render { panels_box.peek().clone() } else { None };
+        let Some(el) = on_art.or_else(|| sheet.peek().clone()) else { return };
         spawn(async move {
             if let Ok(r) = el.get_client_rect().await {
                 if r.width() > 0.0 && *grab.peek() == Some(held) {
@@ -2971,6 +3018,10 @@ fn ComicStage(
                             title: if chosen.is_some() { "The chosen render, to see the art before lettering" } else if page.read().panel_by_panel { "The page with each panel's own art" } else { "No art yet: Generate page first" },
                             onclick: move |_| render_view.set(Some(true)), "Art" }
                     }
+                    button { id: "comicSnapBtn", class: "control-btn", aria_pressed: "{(store.snap)()}",
+                        title: "Snap panel edges to the page margin and to other panels while you drag them; off to place them freely, across other panels too (Alt skips it for one drag)",
+                        onclick: move |_| { let mut snap = store.snap; snap.toggle(); },
+                        if (store.snap)() { "Snap on" } else { "Snap off" } }
                     if show_render {
                         span { class: "comic-hint",
                             if page.read().panel_by_panel { "Drag a corner or edge of the chosen panel to resize it; Frames for the rest." }
@@ -3093,7 +3144,7 @@ fn ComicStage(
                                     },
                                     style: "--comic-ratio: {layout.width / layout.height}; --comic-page-width: {layout.width}px;",
                                     // Also the sheet the frame handles measure, in panel by panel.
-                                    onmounted: move |e| { panels_box.set(Some(e.data())); if panel_mode { sheet.set(Some(e.data())) } },
+                                    onmounted: move |e| panels_box.set(Some(e.data())),
                                     onmousemove: move |e| {
                                         let Some((i, (x0, y0), (dx, dy), (fw, fh))) = *nudge.peek() else { return };
                                         let at = e.client_coordinates();
@@ -3484,7 +3535,8 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
         }
     });
 
-    let store = PageStore { ui, scope, page, shared, names, page_name, name, selected, render_choice, render_view, compare, letter_wait, full_size, lettering_preview, inspector, proof_row, undo, redo, last_saved, last_push, rail_version };
+    let snap = use_signal(|| true);
+    let store = PageStore { ui, scope, page, shared, names, page_name, name, selected, render_choice, render_view, compare, letter_wait, full_size, lettering_preview, inspector, proof_row, undo, redo, last_saved, last_push, rail_version, snap };
     // Edit's Use this one: that take becomes the page's preferred one, so
     // Lettering, the Pages list and the book open on it.
     use_effect(move || {
@@ -3720,7 +3772,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                 let at = e.client_coordinates();
                 let (dx, dy) = ((at.x - g.mouse.0) * g.scale, (at.y - g.mouse.1) * g.scale);
                 // Alt: no snapping.
-                let near = if e.modifiers().alt() { 0.0 } else { NEAR * g.scale };
+                let near = if e.modifiers().alt() || !*store.snap.peek() { 0.0 } else { NEAR * g.scale };
                 let mut p = page.write();
                 if g.panel >= p.layout.panels.len() {
                     return;

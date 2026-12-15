@@ -115,6 +115,10 @@ pub struct Page {
     /// may not line up with the layout's).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub panel_blank: bool,
+    /// The page last made from the panels (its render) and what it was made
+    /// from (`panels_key`), so Approve and Edit can tell it is still current.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panels_made: Option<(String, String)>,
 }
 
 /// How a panel's picture fills its frame.
@@ -590,6 +594,7 @@ impl Page {
             panel_art: Vec::new(),
             panel_size: None,
             panel_blank: false,
+            panels_made: None,
         }
     }
 
@@ -2523,6 +2528,34 @@ pub fn save_panel_try(data: &Path, page_id: &str, bytes: &[u8]) -> io::Result<(S
 /// The page with each panel's chosen art in its frame, as PNG: on `base`
 /// (a render of the page, scaled to it) or on white at the layout's size,
 /// each frame with a black border. None of the panels has art: an error.
+/// What a page made from the panels is made from: each panel's art and
+/// place, the frames and the blank-page choice. Equal keys, same page.
+pub fn panels_key(page: &Page) -> String {
+    let made_from = (&page.panel_art, &page.layout, page.panel_blank);
+    let digest = Sha256::digest(serde_json::to_vec(&made_from).expect("panels are serializable"));
+    digest.iter().take(12).map(|b| format!("{b:02x}")).collect()
+}
+
+/// The render last made from the panels, if nothing it was made from has
+/// changed since and it is still there.
+pub fn made_from_panels(data: &Path, page: &Page) -> Option<String> {
+    let (render, key) = page.panels_made.as_ref()?;
+    (*key == panels_key(page) && render_image(data, page.id(), render).is_some()).then(|| render.clone())
+}
+
+/// Join the panels into a new render of the page, on `base` (a render of
+/// the page) unless the page wants them on a blank one. Returns the render
+/// and the key to keep in `panels_made`.
+pub fn make_page_from_panels(data: &Path, page: &Page, base: Option<&str>, style: &str) -> Result<(String, String), String> {
+    let base_file = base.filter(|_| !page.panel_blank)
+        .and_then(|id| render_image(data, page.id(), id)).map(|(f, _)| f);
+    let bytes = compose_panels(data, page, base_file.as_deref())?;
+    let prompt = page.prompt(Output::Art, style, &[]).unwrap_or_default();
+    let render = save_render_with_workflow(data, page.id(), Output::Art, &prompt, 0, Some(page.art_pass()), Some("Panels".into()), &bytes)
+        .map_err(|e| e.to_string())?;
+    Ok((render.id, panels_key(page)))
+}
+
 pub fn compose_panels(data: &Path, page: &Page, base: Option<&Path>) -> Result<Vec<u8>, String> {
     use image::{imageops, Rgba, RgbaImage};
     let layout = &page.layout;
