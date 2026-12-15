@@ -11698,3 +11698,7 @@ details.comic-tool-box:not([open]) { display: none; }
 .comic-art-tiles { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .comic-art-tile { min-width: 0; }
 .comic-art-tile-name { overflow: hidden; text-overflow: ellipsis; }
+/* The snap line a dragged panel edge has caught on. */
+.comic-snap-guide { position: absolute; z-index: 3; pointer-events: none; background: #ff3fb4; }
+.comic-snap-guide.upright { top: 0; bottom: 0; width: 1px; margin-left: -0.5px; }
+.comic-snap-guide.level { left: 0; right: 0; height: 1px; margin-top: -0.5px; }
