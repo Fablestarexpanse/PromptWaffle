@@ -813,6 +813,20 @@ fn send(mut ui: Ui, text: String) -> bool {
         .and_then(|id| comic_projects::data_for(&ui.data.peek(), &id))
         .map_or_else(String::new, |data| pw_core::comic::load_comic(&data).style);
     let revising = ((chosen == REVISE || looking) && *ui.comic_view.peek()).then(|| open_page(&ui.data.peek())).flatten();
+    // Revise changes the open page only: words about another page stop here.
+    if let Some((id, ..)) = &revising {
+        let named = assistant::named_pages(&text);
+        let library = ui.data.peek().clone();
+        let open = comic_projects::data_for(&library, &comic_projects::active(&library))
+            .and_then(|data| pw_core::comic::pages(&data).iter().position(|page| page.id() == id.as_str()))
+            .map(|at| at + 1);
+        if let (Some(open), Some(&other)) = (open, named.first()) {
+            if !named.contains(&open) {
+                say(ui, format!("You named page {other}, but page {open} is open, and Revise changes the open page. Open page {other}, then send again."), true);
+                return false;
+            }
+        }
+    }
     // In the Comic view, the open comic's pages, so "replace page 3" or "add
     // a cover" comes back with Place lines the import follows.
     let open_comic = if *ui.comic_view.peek() && revising.is_none() {
@@ -883,6 +897,30 @@ fn send(mut ui: Ui, text: String) -> bool {
     };
     // Run for the lifetime of the app state, even if the panel closes.
     dioxus::core::Runtime::current().spawn(ui.assistant.origin_scope(), async move {
+        // A check looks at the picture first, without the script, and then
+        // judges from what it saw: see assistant::blind_look_instructions.
+        let picture = messages.iter().rev().find(|m| m.role == "user").and_then(|m| m.image.clone());
+        if let (true, Some(image)) = (checking, picture) {
+            say(ui, "Looking at the page before reading the script…", false);
+            let look = vec![
+                Message { role: "system", content: assistant::blind_look_instructions().into(), image: None },
+                Message { role: "user", content: "Describe this page.".into(), image: Some(image) },
+            ];
+            let (a, m) = (address.clone(), model.clone());
+            let (think, temperature) = (ui.assistant.peek().settings.think, ui.assistant.peek().settings.temperature);
+            let cancel = Arc::new(AtomicBool::new(false));
+            ui.assistant.write().cancel = Some(cancel.clone());
+            let seen = tokio::task::spawn_blocking(move || chat(&a, &m, think, temperature, &look, &cancel, |_| {})).await;
+            if ui.assistant.peek().run != run {
+                return;
+            }
+            // If the first look fails, the check goes on in one pass, as before.
+            if let Ok(Ok(text)) = seen {
+                messages[0].content.push_str(&assistant::described_note(&assistant::without_thinking(&text)));
+                messages.iter_mut().for_each(|m| m.image = None);
+            }
+            say(ui, "Comparing what it saw with the script…", false);
+        }
         let mut retries = 0;
         let turn = loop {
             let (a, m, sent) = (address.clone(), model.clone(), messages.clone());

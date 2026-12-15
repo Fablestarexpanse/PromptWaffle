@@ -639,6 +639,32 @@ pub fn render_check_instructions(page_script: &str, lettered: bool) -> String {
     format!("You check a comic page against its script. The picture is the page; the script is below. {lettering}\n\nWrite one line for each panel of the picture, top to bottom, in this form:\nPanel N: shows <what is in the picture>; words: <every word written in it, or none>; <matches, or problem: what differs from the script>\n\nThen one last line: either the panels that are missing or extra compared with the script, or \"Panel count matches.\" Report only what you can see. Do not rewrite the script.\n\nThe script:\n```\n{}\n```", page_script.trim())
 }
 
+/// The page numbers the user's words name: "page 2", "Page two", "p. 3"
+/// is not read. Revise changes only the open page, and asked about page 2
+/// with page 4 open it rewrote page 4's panel 3 (2026-12-15).
+pub fn named_pages(text: &str) -> Vec<usize> {
+    const WORDS: [&str; 12] = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+    let lower = text.to_lowercase();
+    let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    words.windows(2).filter(|pair| pair[0] == "page")
+        .filter_map(|pair| pair[1].parse().ok().or_else(|| WORDS.iter().position(|w| *w == pair[1]).map(|i| i + 1)))
+        .collect()
+}
+
+/// The first look of "check the page's render": the picture alone, before
+/// the script. Shown the script with the picture, a vision model repeated
+/// the shot back ("jaw dropped wide open; matches") over a face whose
+/// mouth was closed; asked with the picture alone, it saw it was closed.
+pub fn blind_look_instructions() -> &'static str {
+    "Describe this comic page panel by panel: top to bottom, and left to right within a row. For each panel write one line starting \"Panel N:\" with who is in it (how many people, what they wear), each one's pose and facial expression (mouth open or closed, where the eyes look), what they hold, the setting and light, and every word written in it, exactly as written, or \"no words\". Describe only what you can see; do not guess a story or what anyone is thinking."
+}
+
+/// Added to the check's instructions in place of the picture: what the
+/// first look saw, which the check judges from.
+pub fn described_note(description: &str) -> String {
+    format!("\n\nThe picture is not sent with this message. Below is what it shows, panel by panel, written by someone who looked at it before reading the script. Judge only from this description: where it does not show what a shot asks for (who, how many, pose, expression, what is held, the words), that is a problem, even if the script says otherwise.\n\nWhat the picture shows:\n```\n{}\n```", description.trim())
+}
+
 /// Told with the picture of the page as drawn, when the user shows the
 /// model the page: it compares and rewrites the shots the render missed.
 pub fn look_note() -> &'static str {
@@ -652,6 +678,14 @@ pub fn refusal(problem: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_pages_a_request_names_are_read() {
+        assert_eq!(super::named_pages("On page 2 panel 3, redo the face"), vec![2]);
+        assert_eq!(super::named_pages("Page two: shorter words"), vec![2]);
+        assert_eq!(super::named_pages("make panel 3 darker"), Vec::<usize>::new());
+        assert_eq!(super::named_pages("the front page is fine"), Vec::<usize>::new());
+    }
+
     use super::*;
 
     #[test]

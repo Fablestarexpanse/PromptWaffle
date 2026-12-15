@@ -313,4 +313,18 @@ Also run:
 - Character Builder: Save character writes the snippet with its prompt and tags.
 - Prompts board Generate: 20 s, picture shown.
 
+Eighth round: can the Assistant run the tool by itself?
+
+Ronan asked whether the Assistant can make a comic from start to finish, check its own work, and act on "on page 2 panel 3, redo it with…".
+
+**What it can do now:** write a script (Review and import, Create comic), revise the open page's script (Apply to page), and check a render. Every step waits for a button press. It has no tool calls: it cannot open a page, generate, run an Edit tool, letter, or approve. A "redo panel 3" changes the shot text only; the art stays until someone presses Generate or uses Edit's Fix.
+
+18. **Revise rewrote the wrong page.** "On page 2 panel 3, …" with page 4 open put a screaming helmet face into page 4's panel 3, with no word that it had. `assistant::named_pages` reads the page numbers in the request; if none is the open page, Revise stops with "You named page 2, but page 4 is open…" and the words stay in the box. Checked live.
+    - With page 2 open, the same request changed panel 3's shot only, and Apply kept the layout and lettering.
+    - The reply began with the model's own reasoning ("The user wants a one-page script…"). Not changed.
+19. **Check the page's render repeated the script.** With page 2's shot changed to a scream and the art not yet redrawn, it answered "jaw dropped wide open; matches" over a closed mouth.
+    - Asked about the picture alone, the same model said the mouth was "nearly closed" and the eyes "calm".
+    - The check now runs in two passes: `blind_look_instructions` with the picture only, then the script with `described_note` and no picture.
+    - Checked: panel 3 is reported as "mouth only slightly open … rather than wide with terror". Two other real misses were found too (Dex not visible in panel 2; panel 5 not as shot). It takes 90 s instead of 35 s.
+
 Not changed, worth a word: the Assistant gave the moon-base comic the Look of the comic picked in it (Test Lighthouse, "quiet coastal mood"), as PR #102 has it. For a new comic, the Look of another comic may not fit.

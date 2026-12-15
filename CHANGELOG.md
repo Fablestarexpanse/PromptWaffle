@@ -28,6 +28,8 @@ All notable changes to PromptWaffle will be documented in this file.
   - Letter with model asks for a "Caption box (rectangular, no tail)"; with just "Caption" the model drew the caption as a balloon.
   - Remove text and balloons tells the model to keep objects with printing on them, and steam and motion lines; it had taken a mug with a logo for text. Better, not solved: see the audit file.
   - Scripts: a page of two panels with no Layout line stacks them on a page taller than wide; side by side they were two slivers 490 wide.
+  - Assistant, Check the page's render: the model describes the picture before it reads the script, then compares. Shown both at once, it repeated the script back ("jaw dropped wide open; matches") over a closed mouth.
+  - Assistant, Revise the open page: a request that names another page stops with a note, instead of rewriting the open page.
   - Start: Page setup counts the pages again after one is added or duplicated.
   - Assistant: a message refused before sending (no picture to show) stays in the box, and Resend keeps it in the chat.
   - Comic Page:
