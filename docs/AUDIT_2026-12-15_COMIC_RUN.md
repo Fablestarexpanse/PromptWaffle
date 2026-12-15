@@ -285,3 +285,17 @@ Also run:
 - Replace with character (Mira Hale on the right-hand woman in panel 1): 19 s, one answer with a wipe line.
 - Remove on the flashlight: 9 s, with a clean empty hand.
 - Letter with model: 28 s, all words right.
+
+Sixth round:
+
+16. **Remove text and balloons removed the comic's mug.**
+    - On The Captain's Mug page 1 (art with no lettering), Ideogram 4.6 took out the mug in all three panels. The mug has a printed logo and steam.
+    - The prompt now says to keep every object, including ones with words printed on them; that steam, smoke and motion lines are art; and to change nothing when there is no lettering.
+    - Two runs after the change each kept one mug of three, a different one each time; the window view and a wall panel also changed. **Not solved**: model behaviour. The old render always stays.
+
+Also run:
+- Detail on the cat's head: 30 s, the same drawing, a little sharper.
+- Make take: a new `image_edit` render.
+- Lettering style Noir: it goes into the Lettering prompt sent and does not change the placed balloons, as the wiki says. Set back to Classic.
+- Import script (pasted): 2 pages, the layout, scenes, style, genre and rating, and "[left]" as a left tail.
+- Generate page on the imported comic: 24 s, the layout and shots as written.
