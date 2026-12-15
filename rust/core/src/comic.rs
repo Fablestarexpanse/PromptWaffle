@@ -100,6 +100,73 @@ pub struct Page {
     /// does. It moves with the page.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub chapter: String,
+    /// Art is made panel by panel (Page tab, Art), not as one picture.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub panel_by_panel: bool,
+    /// Each panel's own art: its tries, the one used, how it sits in its frame.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub panel_art: Vec<PanelArt>,
+    /// One size every panel is drawn at; None draws each at its frame's shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel_size: Option<(u32, u32)>,
+}
+
+/// How a panel's picture fills its frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PanelFit {
+    /// Covers the frame; what sticks out is cut off.
+    #[default]
+    Fill,
+    /// All of it shows, with white bars where it does not reach.
+    Whole,
+}
+
+fn full_zoom() -> f64 {
+    1.0
+}
+
+/// A panel's own art (Page tab, Art, Panel by panel).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PanelArt {
+    /// The panel, as an index into the layout's panels.
+    pub panel: usize,
+    /// Its tries, oldest first (see `panel_try_file`).
+    #[serde(default)]
+    pub tries: Vec<String>,
+    /// The try in the frame, with its size in pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chosen: Option<(String, u32, u32)>,
+    #[serde(default)]
+    pub fit: PanelFit,
+    /// 1 is just filling (or just fitting) the frame.
+    #[serde(default = "full_zoom")]
+    pub zoom: f64,
+    /// How far the picture is moved, as a share of the frame's width and height.
+    #[serde(default)]
+    pub dx: f64,
+    #[serde(default)]
+    pub dy: f64,
+}
+
+impl PanelArt {
+    pub fn new(panel: usize) -> Self {
+        Self { panel, tries: Vec::new(), chosen: None, fit: PanelFit::Fill, zoom: 1.0, dx: 0.0, dy: 0.0 }
+    }
+
+    /// Where the chosen picture sits in a frame `fw` × `fh`: left, top,
+    /// width and height, in the frame's units.
+    pub fn place(&self, fw: f64, fh: f64) -> Option<(f64, f64, f64, f64)> {
+        let (_, iw, ih) = self.chosen.as_ref()?;
+        let (iw, ih) = (f64::from((*iw).max(1)), f64::from((*ih).max(1)));
+        let fit = match self.fit {
+            PanelFit::Fill => (fw / iw).max(fh / ih),
+            PanelFit::Whole => (fw / iw).min(fh / ih),
+        };
+        let scale = fit * self.zoom.clamp(0.2, 5.0);
+        let (w, h) = (iw * scale, ih * scale);
+        Some(((fw - w) / 2.0 + self.dx * fw, (fh - h) / 2.0 + self.dy * fh, w, h))
+    }
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -513,6 +580,9 @@ impl Page {
             lettering_prompt: String::new(),
             art_prompt: String::new(),
             chapter: String::new(),
+            panel_by_panel: false,
+            panel_art: Vec::new(),
+            panel_size: None,
         }
     }
 
@@ -624,6 +694,7 @@ impl Page {
         let done = self.layout.split(i, across);
         if done {
             self.texts.insert(i + 1, String::new());
+            self.panel_art.iter_mut().filter(|a| a.panel > i).for_each(|a| a.panel += 1);
             if i < self.lettering.len() {
                 self.lettering.insert(i + 1, Vec::new());
             }
@@ -643,6 +714,8 @@ impl Page {
             self.texts.resize(self.layout.panels.len(), String::new());
             self.layout.panels.remove(i);
             self.texts.remove(i);
+            self.panel_art.retain(|a| a.panel != i);
+            self.panel_art.iter_mut().filter(|a| a.panel > i).for_each(|a| a.panel -= 1);
             if i < self.lettering.len() {
                 self.lettering.remove(i);
             }
@@ -675,6 +748,8 @@ impl Page {
         self.layout = layout;
         self.texts = texts;
         self.lettering = lettering;
+        // Other frames: the panels' own art no longer has a place.
+        self.panel_art.clear();
     }
 
     /// Adds the character to the page; false when it is already on it.
@@ -825,6 +900,69 @@ impl Page {
         page.art_text = text;
         page.art_sfx = sfx;
         Some(page)
+    }
+
+    /// Panel `i`'s own art, if it has any.
+    pub fn panel_art(&self, i: usize) -> Option<&PanelArt> {
+        self.panel_art.iter().find(|a| a.panel == i)
+    }
+
+    /// Panel `i`'s own art, made when it has none.
+    pub fn panel_art_mut(&mut self, i: usize) -> &mut PanelArt {
+        if let Some(at) = self.panel_art.iter().position(|a| a.panel == i) {
+            return &mut self.panel_art[at];
+        }
+        self.panel_art.push(PanelArt::new(i));
+        self.panel_art.last_mut().expect("just pushed")
+    }
+
+    /// The size panel `i` is drawn at: the page's panel size if set, else
+    /// the frame's shape at about one megapixel (models draw badly at small
+    /// or odd sizes), in multiples of 16.
+    pub fn panel_draw_size(&self, i: usize) -> Option<(u32, u32)> {
+        if let Some(size) = self.panel_size {
+            return Some(size);
+        }
+        let r = self.layout.panels.get(i)?;
+        if !(r.w > 0.0 && r.h > 0.0) {
+            return None;
+        }
+        let scale = (1024.0 * 1024.0 / (r.w * r.h)).sqrt();
+        let side = |v: f64| (((v * scale) / 16.0).round() * 16.0).clamp(256.0, 2048.0) as u32;
+        Some((side(r.w), side(r.h)))
+    }
+
+    /// The prompt for panel `i` drawn on its own: the look, scene and cast,
+    /// that it is one panel, its shot, and the lettering drawn in the art.
+    pub fn panel_prompt(&self, i: usize, style: &str, people: &[Character]) -> String {
+        let mut parts = Vec::new();
+        let style = self.effective_style(style);
+        if !style.is_empty() {
+            parts.push(style.to_string());
+        }
+        parts.extend(self.scene_direction());
+        parts.extend(self.cast_lines(people));
+        if !self.relation.trim().is_empty() {
+            parts.push(self.relation.trim().to_string());
+        }
+        parts.push("A single comic panel filling the whole picture: no panel borders, no other panels, no page.".into());
+        let shot = self.text(i).trim();
+        let mut panel = if shot.is_empty() { Vec::new() } else { vec![shot.to_string()] };
+        for row in self.lettering(i).iter().filter(|row| !row.text.trim().is_empty()) {
+            if self.in_art(row.kind) {
+                panel.push(format!("{}: \"{}\"", row.kind.label(), row.text.trim()));
+            } else if row.kind.has_tail() {
+                let space = "Leave some simple, low-detail background in the upper third.".to_string();
+                if !panel.contains(&space) {
+                    panel.push(space);
+                }
+            }
+        }
+        if !panel.is_empty() {
+            parts.push(panel.join("\n"));
+        }
+        parts.extend(self.art_instructions().map(str::to_string));
+        parts.join("\n\n")
     }
 
     fn effective_style<'a>(&'a self, comic_style: &'a str) -> &'a str {
@@ -2327,4 +2465,79 @@ pub fn render_image(data: &Path, page_id: &str, id: &str) -> Option<(PathBuf, &'
         return None;
     }
     Some((path, render.image.mime()))
+}
+
+/// Where panel tries are kept: `comics/renders/<page>/panels/<id>.png`.
+fn panel_dir(data: &Path, page_id: &str) -> PathBuf {
+    dir(data, "renders").join(page_id).join("panels")
+}
+
+/// The file of a panel try, if it is there.
+pub fn panel_try_file(data: &Path, page_id: &str, id: &str) -> Option<PathBuf> {
+    if !valid_page_id(page_id) || !valid_render_id(id) {
+        return None;
+    }
+    let file = panel_dir(data, page_id).join(format!("{id}.png"));
+    file.is_file().then_some(file)
+}
+
+/// A panel try's width and height in pixels.
+pub fn panel_try_size(data: &Path, page_id: &str, id: &str) -> Option<(u32, u32)> {
+    image::image_dimensions(panel_try_file(data, page_id, id)?).ok()
+}
+
+/// Keep a picture made for one panel, as PNG; its id, width and height.
+pub fn save_panel_try(data: &Path, page_id: &str, bytes: &[u8]) -> io::Result<(String, u32, u32)> {
+    let _guard = RENDER_FILES.lock().map_err(|_| io::Error::other("The render store is unavailable"))?;
+    if !valid_page_id(page_id) || !pages(data).iter().any(|page| page.id() == page_id) {
+        return Err(io::Error::new(io::ErrorKind::NotFound, "The page for this panel no longer exists"));
+    }
+    let picture = image::load_from_memory(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let folder = panel_dir(data, page_id);
+    fs::create_dir_all(&folder)?;
+    let last = fs::read_dir(&folder)?
+        .filter_map(|entry| entry.ok()?.path().file_stem()?.to_str()?.parse::<u32>().ok())
+        .max().unwrap_or(0);
+    let id = format!("{:010}", last + 1);
+    picture.save_with_format(folder.join(format!("{id}.png")), image::ImageFormat::Png).map_err(io::Error::other)?;
+    Ok((id, picture.width(), picture.height()))
+}
+
+/// The page with each panel's chosen art in its frame, as PNG: on `base`
+/// (a render of the page, scaled to it) or on white at the layout's size,
+/// each frame with a black border. None of the panels has art: an error.
+pub fn compose_panels(data: &Path, page: &Page, base: Option<&Path>) -> Result<Vec<u8>, String> {
+    use image::{imageops, Rgba, RgbaImage};
+    let layout = &page.layout;
+    let mut sheet = match base {
+        Some(file) => image::open(file).map_err(|e| format!("The page render could not be read: {e}"))?.to_rgba8(),
+        None => RgbaImage::from_pixel(layout.width.max(1.0) as u32, layout.height.max(1.0) as u32, Rgba([255, 255, 255, 255])),
+    };
+    let (sx, sy) = (f64::from(sheet.width()) / layout.width, f64::from(sheet.height()) / layout.height);
+    let border = (3.0 * sx).round().max(1.0) as u32;
+    let mut placed = 0;
+    for art in &page.panel_art {
+        let (Some(rect), Some((id, _, _))) = (layout.panels.get(art.panel), art.chosen.as_ref()) else { continue };
+        let Some(file) = panel_try_file(data, page.id(), id) else { continue };
+        let picture = image::open(&file).map_err(|e| format!("Panel art could not be read: {e}"))?.to_rgba8();
+        let (fx, fy) = ((rect.x * sx).round() as i64, (rect.y * sy).round() as i64);
+        let (fw, fh) = ((rect.w * sx).round().max(1.0) as u32, (rect.h * sy).round().max(1.0) as u32);
+        let Some((x, y, w, h)) = art.place(f64::from(fw), f64::from(fh)) else { continue };
+        let mut frame = RgbaImage::from_pixel(fw, fh, Rgba([255, 255, 255, 255]));
+        let scaled = imageops::resize(&picture, w.round().max(1.0) as u32, h.round().max(1.0) as u32, imageops::FilterType::Lanczos3);
+        imageops::overlay(&mut frame, &scaled, x.round() as i64, y.round() as i64);
+        for (px, py, pixel) in frame.enumerate_pixels_mut() {
+            if px < border || py < border || px + border >= fw || py + border >= fh {
+                *pixel = Rgba([0, 0, 0, 255]);
+            }
+        }
+        imageops::replace(&mut sheet, &frame, fx, fy);
+        placed += 1;
+    }
+    if placed == 0 {
+        return Err("No panel has art of its own yet. Generate a panel first.".into());
+    }
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(sheet).write_to(&mut out, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+    Ok(out.into_inner())
 }
