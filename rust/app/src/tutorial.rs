@@ -120,7 +120,11 @@ window.__pwKeys = e => {
         return;
       }
       else if (plain && (e.key === 'p' || e.key === 'P')) hit = document.getElementById('comicFinalProofBtn');
-      else if (plain && e.key === 'Delete') hit = document.getElementById('comicRemovePanelBtn');
+      else if (plain && e.key === 'Delete') {
+        // On the art, the chosen panel's own art; on the frames, the panel.
+        const art = document.getElementById('comicArtBtn')?.getAttribute('aria-pressed') === 'true';
+        hit = (art && document.getElementById('comicPanelDeleteTry')) || document.getElementById('comicRemovePanelBtn');
+      }
       if (hit && hit.getClientRects().length) {
         e.preventDefault();
         if (!hit.disabled) hit.click();
@@ -553,7 +557,7 @@ pub const SHORTCUTS: [(&str, &[(&str, &str)]); 5] = [
             ("Ctrl+D", "Duplicate the page"),
             ("M, O, G, A, W, B, D, E …", "In Edit, pick a tool; each tool's tip names its key"),
             ("L, R or P", "Show the layout, the render or the final proof"),
-            ("Delete", "Remove the selected panel (layout view)"),
+            ("Delete", "Remove the selected panel (Frames), or its own art (Art, panel by panel)"),
             ("Ctrl+Enter", "Generate the page"),
             ("Ctrl+Shift+Enter", "Approve the page"),
             ("Ctrl+Z or Ctrl+Y", "Undo or redo a change to the page"),

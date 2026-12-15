@@ -4,6 +4,7 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ## [Unreleased]
 
+- Comic Page, Panel by panel: Delete (or the bin) throws away the chosen panel's art to the comic trash; the chosen panel's frame can be resized from its corners and edges on the art; the Art card no longer runs past its edge when the Assistant is open.
 - Comic Page, Panel by panel: Under: Page render or Blank page, for a page render whose panels do not line up with the layout; clicking a panel try no longer closes the app.
 - Comic Page: the Art section is one card: Whole page / Panel by panel, Generate, the run's state, then the tools for the render shown; the panel settings are compact rows.
 - Comic Page: Panel by panel beside Whole page under Art. Each panel is drawn on its own at its frame's shape (or a size you set), fitted with Fill or Whole, zoom and drag, with its tries kept; Make page from panels joins them into a new render. Generate all panels draws them in turn.
