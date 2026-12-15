@@ -696,8 +696,16 @@ fn panels_drawn_on_their_own_are_sized_placed_and_joined_into_a_page() {
     assert!(w % 16 == 0 && h % 16 == 0 && w > h);
     assert!(((w as f64 / h as f64) - wide.w / wide.h).abs() < 0.05);
     assert!((w * h) as f64 > 900_000.0 && ((w * h) as f64) < 1_200_000.0);
-    page.panel_size = Some((1024, 1024));
-    assert_eq!(page.panel_draw_size(1), Some((1024, 1024)));
+    // A set size is the long side; the other follows the frame, also after
+    // the frame is resized ("the generation size doesnt scale to match").
+    page.panel_size = Some((1536, 1536));
+    let (w, h) = page.panel_draw_size(1).unwrap();
+    assert_eq!(w, 1536);
+    assert!(((w as f64 / h as f64) - page.layout.panels[1].w / page.layout.panels[1].h).abs() < 0.05);
+    page.layout.panels[1].h = page.layout.panels[1].w;
+    assert_eq!(page.panel_draw_size(1), Some((1536, 1536)));
+    page.layout.panels[1].w /= 2.0;
+    assert_eq!(page.panel_draw_size(1), Some((768, 1536)));
     // One panel's prompt has its shot, not the other's, and says it is one panel.
     let prompt = page.panel_prompt(0, "ink comic", &[]);
     assert!(prompt.contains("A cat at a microwave") && !prompt.contains("The cat eats") && prompt.contains("ink comic"));
