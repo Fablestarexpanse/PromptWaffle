@@ -106,6 +106,9 @@ pub struct Page {
     /// Each panel's own art: its tries, the one used, how it sits in its frame.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub panel_art: Vec<PanelArt>,
+    /// The frames as the layout first gave them, for Reset panels.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub original_panels: Vec<Rect>,
     /// The long side every panel is drawn at (the larger of the two), the
     /// other side following its frame's shape; None draws each at about a
     /// megapixel.
@@ -571,6 +574,7 @@ impl Book {
 
 impl Page {
     pub fn new(name: &str, layout: Layout) -> Page {
+        let original_panels = layout.panels.clone();
         Page {
             name: name.into(),
             id: page_id(),
@@ -592,6 +596,7 @@ impl Page {
             chapter: String::new(),
             panel_by_panel: false,
             panel_art: Vec::new(),
+            original_panels,
             panel_size: None,
             panel_blank: false,
             panels_made: None,
@@ -757,11 +762,28 @@ impl Page {
             }
             lettering[to].extend_from_slice(self.lettering(from));
         }
+        self.original_panels = layout.panels.clone();
         self.layout = layout;
         self.texts = texts;
         self.lettering = lettering;
         // Other frames: the panels' own art no longer has a place.
         self.panel_art.clear();
+    }
+
+    /// The frames this page's layout first had, when as many as now and
+    /// not where they are now: as kept when the layout was chosen, else as
+    /// the page's oldest render was drawn with, else the preset of the same
+    /// name. None when there is nothing to go back to.
+    pub fn original_panels(&self, data: &Path) -> Option<Vec<Rect>> {
+        let n = self.layout.panels.len();
+        let kept = (self.original_panels.len() == n).then(|| self.original_panels.clone());
+        let drawn = || renders(data, self.id()).into_iter().rev()
+            .filter_map(|r| r.art_pass.map(|pass| pass.layout))
+            .find(|l| l.panels.len() == n && l.width == self.layout.width && l.height == self.layout.height)
+            .map(|l| l.panels);
+        let preset = || presets_for(self.layout.width, self.layout.height).into_iter()
+            .find(|l| l.name == self.layout.name && l.panels.len() == n).map(|l| l.panels);
+        kept.or_else(drawn).or_else(preset).filter(|panels| *panels != self.layout.panels)
     }
 
     /// Adds the character to the page; false when it is already on it.

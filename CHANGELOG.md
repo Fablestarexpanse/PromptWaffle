@@ -4,6 +4,7 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ## [Unreleased]
 
+- Comic Page: Reset panels puts a page's frames back where its layout first had them (kept when the layout is chosen; for older pages, from the page's oldest render, else the preset of that name).
 - Comic Page: a chosen panel's sides can be dragged anywhere along their length, and its handle squares take the mouse a little way around them, on Frames and on the art.
 - Comic Page: a pink guide line shows the snap line a dragged panel edge has caught on; dragging redraws the page only when the panel really moves.
 - Comic Page: Snap on/off for dragging panel edges (off: anywhere, across other panels); panel by panel, Approve page and Edit make the page from the panels first, where they used to take the whole-page render under them.

@@ -3034,6 +3034,20 @@ fn ComicStage(
                         title: "Snap panel edges to the page margin and to other panels while you drag them; off to place them freely, across other panels too (Alt skips it for one drag)",
                         onclick: move |_| { let mut snap = store.snap; snap.toggle(); },
                         if (store.snap)() { "Snap on" } else { "Snap off" } }
+                    button { id: "comicResetPanelsBtn", class: "control-btn",
+                        title: "Put the panels back where this page's layout first had them (Undo brings yours back)",
+                        onclick: move |_| {
+                            let mut ui = store.ui;
+                            let original = page.peek().original_panels(&scope.peek());
+                            match original {
+                                Some(panels) => {
+                                    store.change(&|p| { p.layout.panels = panels.clone(); true });
+                                    ui.toast("info", "Panels back where the layout first had them. Undo brings yours back.");
+                                }
+                                None => ui.toast("info", "The panels are where the layout first had them."),
+                            }
+                        },
+                        Icon { name: "rotate-ccw" } " Reset panels" }
                     if show_render {
                         span { class: "comic-hint",
                             if page.read().panel_by_panel { "Drag a corner or edge of the chosen panel to resize it; Frames for the rest." }
