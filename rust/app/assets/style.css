@@ -11702,3 +11702,17 @@ details.comic-tool-box:not([open]) { display: none; }
 .comic-snap-guide { position: absolute; z-index: 3; pointer-events: none; background: #ff3fb4; }
 .comic-snap-guide.upright { top: 0; bottom: 0; width: 1px; margin-left: -0.5px; }
 .comic-snap-guide.level { left: 0; right: 0; height: 1px; margin-top: -0.5px; }
+/* A chosen panel's sides are grips along their whole length, and each
+   handle square takes the mouse a little way around it. */
+.comic-edge { position: absolute; z-index: 2; }
+.comic-render-panel span.comic-edge { min-width: 0; padding: 0; border-radius: 0; background: transparent; opacity: 1; }
+.comic-edge.n, .comic-edge.s { left: 8px; right: 8px; height: 14px; cursor: ns-resize; }
+.comic-edge.e, .comic-edge.w { top: 8px; bottom: 8px; width: 14px; cursor: ew-resize; }
+.comic-edge.n { top: -7px; }
+.comic-edge.s { bottom: -7px; }
+.comic-edge.w { left: -7px; }
+.comic-edge.e { right: -7px; }
+.comic-render-panel .comic-edge.e { left: auto; }
+.comic-render-panel .comic-edge.s { top: auto; }
+.comic-handle { z-index: 3; }
+.comic-handle::after { content: ""; position: absolute; inset: -6px; }
