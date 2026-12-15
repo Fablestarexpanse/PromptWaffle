@@ -2108,6 +2108,7 @@ fn PanelArtBox(store: PageStore, project: Signal<String>, base: Option<String>, 
     let frame = current.and_then(|i| read.layout.panels.get(i).copied());
     let draw = current.and_then(|i| read.panel_draw_size(i));
     let custom = read.panel_size;
+    let blank = read.panel_blank;
     let with_art = read.panel_art.iter().filter(|a| a.chosen.is_some() && a.panel < read.layout.panels.len()).count();
     let page_id = read.id().to_string();
     drop(read);
@@ -2119,7 +2120,8 @@ fn PanelArtBox(store: PageStore, project: Signal<String>, base: Option<String>, 
     let mut making = use_signal(|| false);
     let compose = move |_| {
         let mut ui = ui;
-        let (data, page_now, base) = (scope.peek().clone(), page.peek().clone(), base.clone());
+        let blank = page.peek().panel_blank;
+        let (data, page_now, base) = (scope.peek().clone(), page.peek().clone(), base.clone().filter(|_| !blank));
         making.set(true);
         spawn(async move {
             let done = tokio::task::spawn_blocking(move || -> Result<(String, String), String> {
@@ -2167,6 +2169,15 @@ fn PanelArtBox(store: PageStore, project: Signal<String>, base: Option<String>, 
                             if page.read().panel_art(i).is_some_and(|a| a.chosen.is_some()) { i { class: "comic-panel-chip-dot" } }
                         }
                     }
+                }
+                div { class: "comic-panel-row",
+                    span { class: "comic-run-label", "Under" }
+                    button { id: "comicPanelUnderRender", r#type: "button", class: "control-btn comic-pill", aria_pressed: "{!blank}",
+                        title: "Put the panels on the page render, so panels without their own art keep the render's",
+                        onclick: move |_| { change(&|p| { p.panel_blank = false; true }); }, "Page render" }
+                    button { id: "comicPanelUnderBlank", r#type: "button", class: "control-btn comic-pill", aria_pressed: "{blank}",
+                        title: "Put the panels on a blank page, with only the layout's frames; for a page render whose panels do not line up with them",
+                        onclick: move |_| { change(&|p| { p.panel_blank = true; true }); }, "Blank page" }
                 }
                 if let (Some(i), Some(frame), Some((dw, dh))) = (current, frame, draw) {
                     div { class: "comic-panel-row",
@@ -2222,7 +2233,9 @@ fn PanelArtBox(store: PageStore, project: Signal<String>, base: Option<String>, 
                                         onclick: {
                                             let id = id.clone();
                                             move |_| {
-                                                if let Some((w, h)) = comic::panel_try_size(&scope.peek(), page.peek().id(), &id) {
+                                                // Read first: the page must not be borrowed while it is changed.
+                                                let size = comic::panel_try_size(&scope.peek(), page.peek().id(), &id);
+                                                if let Some((w, h)) = size {
                                                     let id = id.clone();
                                                     set_art(i, &|a| a.chosen = Some((id.clone(), w, h)));
                                                 }
@@ -2853,7 +2866,8 @@ fn ComicStage(
     // Panel by panel: each panel's own art over the page, or over white
     // when the page has no render yet; the chosen panel's can be moved.
     let panel_mode = page.read().panel_by_panel && !lettering_preview() && !edit_view();
-    let image = image.or_else(|| panel_mode.then(|| format!(
+    let blank_under = panel_mode && page.read().panel_blank;
+    let image = image.filter(|_| !blank_under).or_else(|| panel_mode.then(|| format!(
         "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='{}' height='{}'%3E%3Crect width='100%25' height='100%25' fill='white'/%3E%3C/svg%3E",
         layout.width, layout.height)));
     let mut panels_box = use_signal(|| None::<std::rc::Rc<MountedData>>);

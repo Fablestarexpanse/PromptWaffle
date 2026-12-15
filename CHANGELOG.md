@@ -4,6 +4,7 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ## [Unreleased]
 
+- Comic Page, Panel by panel: Under: Page render or Blank page, for a page render whose panels do not line up with the layout; clicking a panel try no longer closes the app.
 - Comic Page: the Art section is one card: Whole page / Panel by panel, Generate, the run's state, then the tools for the render shown; the panel settings are compact rows.
 - Comic Page: Panel by panel beside Whole page under Art. Each panel is drawn on its own at its frame's shape (or a size you set), fitted with Fill or Whole, zoom and drag, with its tries kept; Make page from panels joins them into a new render. Generate all panels draws them in turn.
 - Comic Edit: Comic style (Style Lab) in the Model list redraws the selection (for example a panel picked with the Panel tool) with the comic's Style Lab settings: its model, LoRAs and sampler; with the box empty it draws that panel's shot; a Character pick adds their look.

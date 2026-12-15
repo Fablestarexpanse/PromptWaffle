@@ -153,7 +153,7 @@ Under **Art**, **Whole page** draws the page in one picture, as above; **Panel b
 
 **Size**: **Panel shape** draws each panel at its frame's shape, about one megapixel (a 992 × 493 frame is drawn at 1456 × 720), and scales it into the frame; **Custom** draws every panel of the page at one width × height you set. **Fit**: **Fill (crop)** covers the frame and cuts off what sticks out; **Whole (bars)** shows all of it with white bars. **Zoom** and dragging the chosen panel on the page move the art inside its frame (the mouse wheel zooms too); **Reset** puts it back. Each try is kept under the panel's buttons; click one to put it in the frame.
 
-A panel without art of its own shows the page render under it, so you can draw the whole page first and redo one panel. **Make page from panels** joins them into a new render (each frame with a black border, on the render shown, or on white when there is none), which Edit, Lettering and Final proof use like any other. A panel's art moves with it when panels are split or removed; picking another layout clears it.
+A panel without art of its own shows the page render under it, so you can draw the whole page first and redo one panel. **Under** chooses what the panels go on: **Page render**, or **Blank page** (white, with only the layout's frames) for a page render whose panels do not line up with the layout, as happens when a whole-page run does not keep to its frames. **Make page from panels** joins them into a new render (each frame with a black border, on the render shown, or on white when there is none), which Edit, Lettering and Final proof use like any other. A panel's art moves with it when panels are split or removed; picking another layout clears it.
 
 ### Generate all pages
 
