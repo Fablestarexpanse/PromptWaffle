@@ -106,7 +106,9 @@ pub struct Page {
     /// Each panel's own art: its tries, the one used, how it sits in its frame.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub panel_art: Vec<PanelArt>,
-    /// One size every panel is drawn at; None draws each at its frame's shape.
+    /// The long side every panel is drawn at (the larger of the two), the
+    /// other side following its frame's shape; None draws each at about a
+    /// megapixel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub panel_size: Option<(u32, u32)>,
     /// The panels go on a blank page, not on the page render (whose frames
@@ -921,18 +923,19 @@ impl Page {
         self.panel_art.last_mut().expect("just pushed")
     }
 
-    /// The size panel `i` is drawn at: the page's panel size if set, else
-    /// the frame's shape at about one megapixel (models draw badly at small
-    /// or odd sizes), in multiples of 16.
+    /// The size panel `i` is drawn at, always in its frame's shape (so a
+    /// resized frame is drawn at its new shape), in multiples of 16: with
+    /// the long side the page's panel size sets, else at about a megapixel
+    /// (models draw badly at small or odd sizes).
     pub fn panel_draw_size(&self, i: usize) -> Option<(u32, u32)> {
-        if let Some(size) = self.panel_size {
-            return Some(size);
-        }
         let r = self.layout.panels.get(i)?;
         if !(r.w > 0.0 && r.h > 0.0) {
             return None;
         }
-        let scale = (1024.0 * 1024.0 / (r.w * r.h)).sqrt();
+        let scale = match self.panel_size {
+            Some((w, h)) => f64::from(w.max(h).clamp(256, 2048)) / r.w.max(r.h),
+            None => (1024.0 * 1024.0 / (r.w * r.h)).sqrt(),
+        };
         let side = |v: f64| (((v * scale) / 16.0).round() * 16.0).clamp(256.0, 2048.0) as u32;
         Some((side(r.w), side(r.h)))
     }

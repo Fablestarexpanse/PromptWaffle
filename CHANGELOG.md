@@ -4,6 +4,7 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ## [Unreleased]
 
+- Comic Page, Panel by panel: Custom size is now Set size, the long side in pixels, with the other side following the frame's shape, so a resized panel is drawn at its new shape.
 - Comic Page, Panel by panel: Delete (or the bin) throws away the chosen panel's art to the comic trash; the chosen panel's frame can be resized from its corners and edges on the art; the Art card no longer runs past its edge when the Assistant is open.
 - Comic Page, Panel by panel: Under: Page render or Blank page, for a page render whose panels do not line up with the layout; clicking a panel try no longer closes the app.
 - Comic Page: the Art section is one card: Whole page / Panel by panel, Generate, the run's state, then the tools for the render shown; the panel settings are compact rows.

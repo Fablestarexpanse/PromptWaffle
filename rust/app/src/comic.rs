@@ -2208,25 +2208,16 @@ fn PanelArtBox(store: PageStore, project: Signal<String>, base: Option<String>, 
                             title: "Draw each panel at its frame's shape, about a megapixel, and scale it into the frame",
                             onclick: move |_| { change(&|p| { p.panel_size = None; true }); }, "Panel shape" }
                         button { id: "comicPanelSizeCustom", r#type: "button", class: "control-btn comic-pill", aria_pressed: "{custom.is_some()}",
-                            title: "Draw every panel of this page at one size you set, then crop or zoom it into the frame",
-                            onclick: move |_| { change(&|p| { if p.panel_size.is_none() { p.panel_size = Some((1024, 1024)) } true }); }, "Custom" }
-                        if custom.is_none() {
-                            span { class: "comic-panel-size", id: "comicPanelSizeNote",
-                                title: "Panel {number(i)}'s frame is {frame.w.round()} × {frame.h.round()} px on the page; it is drawn at {dw} × {dh}, the same shape",
-                                "{dw} × {dh}" }
+                            title: "Set the long side in pixels; the other side follows each frame's shape",
+                            onclick: move |_| { change(&|p| { if p.panel_size.is_none() { p.panel_size = Some((1536, 1536)) } true }); }, "Set size" }
+                        if let Some((cw, ch)) = custom {
+                            input { id: "comicPanelLong", r#type: "number", class: "comic-input", min: "256", max: "2048", step: "16", value: "{cw.max(ch)}",
+                                aria_label: "Long side in pixels", title: "The long side in pixels (256-2048); the other side follows the frame's shape",
+                                onchange: move |e| if let Ok(v) = e.value().parse::<u32>() { let v = (v.clamp(256, 2048) / 16) * 16; change(&|p| { p.panel_size = Some((v, v)); true }); } }
                         }
-                    }
-                    if let Some((cw, ch)) = custom {
-                        div { class: "comic-panel-row",
-                            span { class: "comic-run-label", "" }
-                            input { id: "comicPanelWidth", r#type: "number", class: "comic-input", min: "256", max: "2048", step: "16", value: "{cw}",
-                                aria_label: "Width",
-                                onchange: move |e| if let Ok(w) = e.value().parse::<u32>() { change(&|p| { p.panel_size = Some(((w.clamp(256, 2048) / 16) * 16, ch)); true }); } }
-                            span { "×" }
-                            input { id: "comicPanelHeight", r#type: "number", class: "comic-input", min: "256", max: "2048", step: "16", value: "{ch}",
-                                aria_label: "Height",
-                                onchange: move |e| if let Ok(h) = e.value().parse::<u32>() { change(&|p| { p.panel_size = Some((cw, (h.clamp(256, 2048) / 16) * 16)); true }); } }
-                        }
+                        span { class: "comic-panel-size", id: "comicPanelSizeNote",
+                            title: "Panel {number(i)}'s frame is {frame.w.round()} × {frame.h.round()} px on the page; it is drawn at {dw} × {dh}, the same shape",
+                            "{dw} × {dh}" }
                     }
                     if art.as_ref().is_some_and(|a| a.chosen.is_some()) {
                         div { class: "comic-panel-row",
