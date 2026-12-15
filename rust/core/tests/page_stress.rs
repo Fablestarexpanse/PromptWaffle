@@ -500,7 +500,7 @@ fn create_with_pages_keeps_script_order_and_ids() {
         text.push_str(&format!("Page {i}\nPanel 1: shot {i}\n"));
     }
     let pages = script(&text);
-    let id = projects::create_with_pages(library, "Long", "", &pages).unwrap();
+    let id = projects::create_with_pages(library, "Long", "", &pages, Default::default()).unwrap();
     let data = projects::data_for(library, &id).unwrap();
     check(&data);
     let all = comic::pages(&data);
@@ -520,7 +520,7 @@ fn create_with_pages_refuses_two_pages_with_one_name() {
     let library = tmp.path();
     let a = comic::Page::new("Page 1", splash());
     let b = comic::Page::new("Page 1", splash());
-    let made = projects::create_with_pages(library, "Twin", "", &[a, b]);
+    let made = projects::create_with_pages(library, "Twin", "", &[a, b], Default::default());
     if let Ok(id) = made {
         let data = projects::data_for(library, &id).unwrap();
         assert_eq!(comic::pages(&data).len(), 2, "one page lost");

@@ -4,6 +4,32 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ## [Unreleased]
 
+- Fixes from the comic audit (docs/AUDIT_2026-12-15_COMIC_RUN.md):
+  - Comic Import:
+    - The cast is found by first name.
+    - New Scene:, Genre: and Rating: lines; long SFX descriptions go into the shot.
+  - Comic Edit:
+    - Replace, Remove and Detail no longer need the Style Lab setup.
+    - Ideogram and FIBO get a tight crop of the selection, and Replace says which person to change.
+    - With Krea 2 Raw, Fix, Extend and Live draw again instead of speckled noise.
+    - The Panel tool keeps to the frame on pages whose gutters are dark lines.
+  - Comic Lettering:
+    - Approve takes the lettered take, only one newer than the take shown.
+    - Balloons keep reading order and a usable width, and tails point aside for an off-panel speaker.
+    - Draw as placed shows the lettered take.
+  - Final proof: warns about undrawn words, or words on moved panels, and has **Draw the words on them**.
+  - Character Builder: Body field; personality and "none" values stay out of the prompt.
+  - Style Lab: Test subject field, and tests at the page size.
+  - Comic Lettering keeps off faces: SAM 3 finds the heads in a take once (kept in its render.json), and automatic balloons move off them while there is room. Placed pieces stay put. Tails point at the speaker's own head (SAM 3 finds each cast member a panel names, by what they wear), else at the head on the speaker's side.
+  - Comic Page, Panel by panel: Make page, and the view under the panels, use the newest art take when a lettered take is chosen, so words are not drawn into the art.
+  - Style Lab: Save style, Restore test setup and Use this test's setup and prompt take only the Look; the test subject ("a scarred captain in an airlock") had been saved into the style and the comic's style with it.
+  - Comic Page: Fit to render finds 2 px gutters in small pictures, and a page with one frame (an imported picture) takes the panels it finds as its frames.
+  - Start: Page setup counts the pages again after one is added or duplicated.
+  - Assistant: a message refused before sending (no picture to show) stays in the box, and Resend keeps it in the chat.
+  - Comic Page:
+    - Clearer Reset panels and Fit to render messages.
+    - Replace and Remove text tiles wait for a render.
+    - A new page size also moves the frames Reset panels goes back to.
 - Comic Page: Fit to render finds the panels a whole-page render drew (by its gutters) and moves the page's frames onto them, when it finds as many as the page has.
 - Comic Page: Reset panels puts a page's frames back where its layout first had them (kept when the layout is chosen; for older pages, from the page's oldest render, else the preset of that name).
 - Comic Page: a chosen panel's sides can be dragged anywhere along their length, and its handle squares take the mouse a little way around them, on Frames and on the art.

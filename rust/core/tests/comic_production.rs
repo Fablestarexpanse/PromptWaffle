@@ -101,7 +101,7 @@ fn approved_export_only_uses_the_reviewed_render_and_refuses_changed_pages() {
     let dir = tempfile::tempdir().unwrap();
     let issue = script::parse(script::EXAMPLE).unwrap();
     let id =
-        projects::create_with_pages(dir.path(), &issue.title, &issue.style, &issue.pages).unwrap();
+        projects::create_with_pages(dir.path(), &issue.title, &issue.style, &issue.pages, Default::default()).unwrap();
     let scope = projects::data_for(dir.path(), &id).unwrap();
     let mut page = comic::load_page(&scope);
     assert_eq!(page, issue.pages[0]);
@@ -128,9 +128,9 @@ fn approved_export_only_uses_the_reviewed_render_and_refuses_changed_pages() {
     let mut bytes = Vec::new();
     std::io::Read::read_to_end(&mut cbz.by_name("0001.png").unwrap(), &mut bytes).unwrap();
     assert_eq!(bytes, old);
-    page.scene = "A different setting.".into();
+    let scene = std::mem::replace(&mut page.scene, "A different setting.".into());
     assert_eq!(page.approved_render(), None);
-    page.scene.clear();
+    page.scene = scene;
     page.style_override = "Black and white.".into();
     assert_eq!(page.approved_render(), None);
     page.style_override.clear();
@@ -243,7 +243,7 @@ fn a_script_may_start_at_a_later_page_and_a_new_comic_starts_it_at_page_1() {
     let gap = script::parse("Issue: A\nPage 3\nPanel 1: Rain.\nPage 5\nPanel 1: Dawn.\n").unwrap_err();
     assert!(gap.to_string().contains("Expected Page 4"), "{gap}");
     let dir = tempfile::tempdir().unwrap();
-    let id = projects::create_with_pages(dir.path(), &next.title, &next.style, &next.pages).unwrap();
+    let id = projects::create_with_pages(dir.path(), &next.title, &next.style, &next.pages, Default::default()).unwrap();
     let scope = projects::data_for(dir.path(), &id).unwrap();
     let names: Vec<_> = comic::pages(&scope).into_iter().map(|p| p.name).collect();
     assert_eq!(names, ["Page 1 — Alley", "Page 2"]);
@@ -266,4 +266,22 @@ fn a_page_sends_its_own_prompt_words_until_they_are_cleared() {
     page.art_prompt.clear();
     assert_eq!(page.prompt(Output::Art, "Ink", &[]).unwrap(), made);
     assert!(!serde_json::to_string(&page).unwrap().contains("art_prompt"));
+}
+
+#[test]
+fn script_scene_genre_rating_and_described_sounds() {
+    let issue = script::parse("Issue: Dead Signal\nGenre: Sci-fi horror\nRating: 18+\nPage 1\nScene: Cargo deck of a derelict, red emergency light\nPanel 1: Rosa steps in.\nSFX: an unholy chorus of dead voices\nSFX: KRAKK\nPanel 2: Dex follows.").unwrap();
+    assert_eq!(issue.book.genre, "Sci-fi horror");
+    assert_eq!(issue.book.age_rating, "Adults Only 18+");
+    let page = &issue.pages[0];
+    assert_eq!(page.scene, "Cargo deck of a derelict, red emergency light");
+    let first = page.layout.reading_order()[0];
+    // A described sound joins the shot; a sound word is lettering.
+    assert!(page.text(first).ends_with("Sound: an unholy chorus of dead voices."));
+    assert_eq!(page.lettering(first).len(), 1);
+    assert_eq!(page.lettering(first)[0].text, "KRAKK");
+    assert!(script::parse("Issue: A\nRating: whatever\nPage 1\nPanel 1: x").is_err());
+    assert!(script::parse("Issue: A\nPage 1\nPanel 1: x\nScene: late").is_err());
+    // Written back for a revision, the scene comes too.
+    assert!(script::write_page("A", "", page).contains("Scene: Cargo deck of a derelict"));
 }

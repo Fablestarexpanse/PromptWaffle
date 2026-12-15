@@ -546,7 +546,8 @@ fn SnippetItem(path: String, snippet: Snippet, depth: usize, is_last: bool) -> E
     let character = snippet.is_character();
     let pad = depth * DEPTH + 8;
     let text = snippet.text.clone().unwrap_or_default();
-    let aria = format!("Add to board: {}", text.chars().take(60).collect::<String>());
+    // A character is called by its name, as the row shows it.
+    let aria = if character { format!("Add to board: {}", snippet_display_text(&snippet)) } else { format!("Add to board: {}", text.chars().take(60).collect::<String>()) };
     // The row is one line: the tooltip has the whole text and the tags.
     let tags = if character || matches!(snippet.tags, Some(pw_core::model::Tags::List(_))) {
         snippet.tags_display()

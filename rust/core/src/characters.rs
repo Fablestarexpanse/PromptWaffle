@@ -7,8 +7,9 @@ use std::io::{self, Result};
 use std::path::Path;
 
 /// The editor's fields, in getCharacterFromForm's order; ears and tail
-/// (animal people, fantasy races) came later, so they are last.
-pub const FIELDS: [&str; 12] = [
+/// (animal people, fantasy races) came later, so they are last, then body
+/// (skin, build, height), which the image models need to draw the person.
+pub const FIELDS: [&str; 13] = [
     "name",
     "gender",
     "age",
@@ -21,10 +22,18 @@ pub const FIELDS: [&str; 12] = [
     "tags",
     "ears",
     "tail",
+    "body",
 ];
 
 /// The editor's values, in FIELDS order.
-pub type Form = [String; 12];
+pub type Form = [String; 13];
+
+/// A field answered with "none", "human" or the like says there is nothing
+/// to draw: in a prompt the word itself would be drawn ("none" became a
+/// sign, "human" a second person).
+pub fn says_nothing(value: &str) -> bool {
+    matches!(value.trim().to_lowercase().trim_end_matches('.'), "" | "none" | "no" | "n/a" | "na" | "-" | "nothing" | "human" | "normal" | "regular" | "no tail" | "no ears" | "human ears")
+}
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Character {
@@ -81,7 +90,7 @@ impl Character {
     /// A reference slot's name, or "Reference N" when it has none.
     pub fn reference_name(&self, slot: u8) -> String {
         match self.get(&format!("imageName{slot}")).trim() {
-            "" => format!("Reference {}", slot - 1),
+            "" => format!("Reference picture {}", slot - 1),
             name => name.to_string(),
         }
     }
@@ -191,12 +200,13 @@ fn tag_list(tags: &str) -> Vec<&str> {
         .collect()
 }
 
-/// generateCharacterPrompt: every field but the name (ears and tail after
-/// the eyes), then the tags.
+/// generateCharacterPrompt: what can be drawn, in order: gender, age,
+/// body, hair, eyes, ears, tail, clothing, style, genitals, then the tags.
+/// The name and the personality are left out (a model draws words, not a
+/// temper), and so is a field that says there is nothing ("none").
 pub fn prompt(form: &Form) -> String {
-    let mut parts: Vec<&str> = form[1..5].iter().chain(&form[10..12]).chain(&form[5..9])
-        .map(String::as_str)
-        .filter(|v| !v.is_empty())
+    let mut parts: Vec<&str> = [1, 2, 12, 3, 4, 10, 11, 5, 6, 8].iter().map(|&i| form[i].trim())
+        .filter(|v| !says_nothing(v))
         .collect();
     parts.extend(tag_list(&form[9]));
     parts.join(", ")
@@ -574,6 +584,7 @@ pub fn markdown(form: &Form, date: &str) -> String {
         "Tags",
         "Ears",
         "Tail",
+        "Body",
     ];
     for (label, value) in labels.iter().zip(&form[1..]) {
         if !value.is_empty() {

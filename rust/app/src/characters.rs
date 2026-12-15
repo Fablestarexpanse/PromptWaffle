@@ -88,7 +88,7 @@ impl Builder {
 }
 
 /// Electron's form: label, id, placeholder, in page order (FIELDS index).
-const INPUTS: [(&str, &str, &str, usize); 12] = [
+const INPUTS: [(&str, &str, &str, usize); 13] = [
     (
         "Name",
         "characterName",
@@ -118,6 +118,12 @@ const INPUTS: [(&str, &str, &str, usize); 12] = [
         "characterEyes",
         "e.g., blue eyes, cybernetic eyes…",
         4,
+    ),
+    (
+        "Body",
+        "characterBody",
+        "e.g., dark brown skin, tall and broad, lean…",
+        12,
     ),
     (
         "Ears",
@@ -1001,7 +1007,9 @@ fn LibraryItem(i: usize, selected: bool, character: Character) -> Element {
 }
 
 fn image_label(slot: u8) -> String {
-    if slot == 1 { "Display image".into() } else { format!("Reference picture {}", slot - 1) }
+    // The same names as everywhere else: the Generate panel's Use as list,
+    // the toasts, the pickers.
+    if slot == 1 { "Profile picture".into() } else { format!("Reference picture {}", slot - 1) }
 }
 
 /// Which reference slots to show: those with a picture, then one empty

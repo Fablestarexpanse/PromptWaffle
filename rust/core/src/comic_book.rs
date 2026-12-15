@@ -46,6 +46,12 @@ pub struct ProofPage {
     pub note: String,
     /// The chapter that starts on this page, if one does.
     pub chapter: String,
+    /// Lettering is placed on that picture but not drawn: the book would
+    /// have the page without its words.
+    pub words_waiting: bool,
+    /// Lettering is placed, but for panels moved since that picture was
+    /// made: it cannot be drawn on it until the art matches again.
+    pub words_stale: bool,
 }
 
 /// Every page in reading order with the picture an export would use.
@@ -54,7 +60,15 @@ pub fn proof(data: &Path) -> Vec<ProofPage> {
         .into_iter()
         .map(|page| {
             let render = chosen(data, &page);
+            let shown = render.as_deref().and_then(|id| comic::renders(data, page.id()).into_iter().find(|r| r.id == id));
+            let words_waiting = shown.as_ref().is_some_and(|r| page.words_to_draw(r).is_some());
+            let words_stale = shown.as_ref().is_some_and(|r| {
+                !matches!(r.output, comic::Output::LetteringEdit | comic::Output::LetteringOverlay)
+                    && page.lettering_plan(r).is_some_and(|plan| !plan.editable && !plan.panels.is_empty())
+            });
             ProofPage {
+                words_waiting,
+                words_stale,
                 approved: page.approved_render().is_some(),
                 id: page.id().to_owned(),
                 note: page.note.clone(),

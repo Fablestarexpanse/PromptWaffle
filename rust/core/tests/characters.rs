@@ -55,7 +55,8 @@ fn prompt_skips_the_name_and_splits_tags() {
     let f = form(&[
         "Zed", "male", "", "red hair", "", "", "", "calm", "", " a, ,b ",
     ]);
-    assert_eq!(characters::prompt(&f), "male, red hair, calm, a, b");
+    // The personality ("calm") is not something to draw.
+    assert_eq!(characters::prompt(&f), "male, red hair, a, b");
     assert_eq!(characters::prompt(&form(&["Only a name"])), "");
 }
 
@@ -119,7 +120,7 @@ fn save_writes_the_snippet() {
         ]
     );
     assert_eq!(v["name"], " Zoë! Q-1 ");
-    assert_eq!(v["text"], "female, none, hero, x");
+    assert_eq!(v["text"], "female, hero, x");
     assert_eq!(
         v["tags"],
         serde_json::json!(["character", "Zoë! Q-1", "hero", "x"])
@@ -148,6 +149,7 @@ fn save_writes_the_snippet() {
             "genitals",
             "ears",
             "tail",
+            "body",
             "filePath"
         ]
     );
@@ -295,7 +297,7 @@ fn up_to_four_named_reference_pictures() {
     characters::save(library, &mut c, &form(&["Ann"]), &[None, pic(1), None, pic(3), None]).unwrap();
     c.data.insert("imageName4".into(), serde_json::json!("Winter coat"));
     let refs = c.references();
-    assert_eq!(refs.iter().map(|r| (r.slot, r.name.as_str())).collect::<Vec<_>>(), [(2, "Reference 1"), (4, "Winter coat")]);
+    assert_eq!(refs.iter().map(|r| (r.slot, r.name.as_str())).collect::<Vec<_>>(), [(2, "Reference picture 1"), (4, "Winter coat")]);
     assert_eq!(c.reference_sheet_file(library), c.reference_file(library, 2));
     // A fifth picture goes to the last free slot; the first reference is
     // what a use that names none takes.
@@ -314,6 +316,11 @@ fn ears_and_tail_follow_the_eyes_in_the_prompt() {
     f[11] = "long striped tail".into();
     f[5] = "hoodie".into();
     assert_eq!(characters::prompt(&f), "female, green eyes, cat ears, long striped tail, hoodie");
+    // "none" and "human" say there is nothing to draw.
+    f[10] = "human".into();
+    f[11] = "None".into();
+    f[12] = "dark brown skin, tall".into();
+    assert_eq!(characters::prompt(&f), "female, dark brown skin, tall, green eyes, hoodie");
 }
 
 #[test]

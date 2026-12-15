@@ -9558,6 +9558,12 @@ button.comic-page-entry:hover,
 }
 .comic-run-settings .comic-run-workflow {
   max-width: 100%;
+  /* The Stop Style Lab setup button goes under the workflow in a narrow
+     card instead of past its edge. */
+  flex-wrap: wrap;
+}
+.comic-run-workflow #comicStopStyleSetup {
+  flex: none;
 }
 .comic-run-settings .comic-run-label {
   width: 92px;

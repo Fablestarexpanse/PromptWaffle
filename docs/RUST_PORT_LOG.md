@@ -1,5 +1,26 @@
 # Rust port log
 
+NEXT (2026-12-15, second test pass): he said "Keep testing and looking for issues with tools".
+- Seven fixes, listed in the audit file's Second pass section. The big one: `edit_models::graph` fed ConditioningZeroOut at CFG 3.5, so every Krea 2 Raw edit was noise.
+- Proven with `$S/krea/try.py`, which re-sends ComfyUI's last Fix graph with one change at a time.
+- Uncommitted with the first pass; waiting for his word.
+- Then he asked that lettering not hide faces. Done:
+  - `comic_lettering::find_faces` (SAM 3, "head:20" at 0.3) → `comic::mask_boxes` → `Render::faces`;
+  - it runs when Lettering shows a take, or inside `apply` if not yet done;
+  - `comicLabels(..., faces)` avoids them.
+- Tails (his next ask): `comic::who_to_find` searches each panel for the cast it names, and `whose_heads` gives each head a name (`Face.who`). The JS tail goes to the speaker's own head.
+- Also fixed: the Start page count, and `assistant::send` now returns false on a refusal, so the box keeps the words.
+- Third and fourth rounds: Make page skips lettered takes; `comic::test_look` keeps the test subject out of styles; `find_panels` 2 px floor; `fitted_to` takes found panels on one-frame pages. Audit items 11-13.
+- Only Stamp is still untried.
+
+NEXT (2026-12-15, audit fixes): he said "Yes, start fixing all of them. Don't run a test until you fixed everything." Every item of docs/AUDIT_2026-12-15_COMIC_RUN.md was fixed or ruled out; that file's Fixes section says how and what was checked live.
+- Two fixes came from the one live pass:
+  - Replace with two people: the instruction now says where the selected one stands. JS editPrepare returns `side` from the centroid of the selected pixels, and SWAP_WHO is replaced.
+  - Final proof: a words_stale warning for words placed on moved panels.
+- The seed item was wrong; the renders' seeds differ.
+- Not checked live: the Assistant chat moving to the new comic, and the Start page count for an unsaved page.
+- Uncommitted; waiting for his word.
+
 NEXT (2026-12-15, Fit to render): he asked for "a tool that could find the new panels after a page generates and then adjust the panels to that". Prototype first ($S/panels/find.py, read-only on his renders): gutter XY-cut found 3/3, 3/3, 5/5, 5/5 (offset bottom row) and missed one 2-panel page whose art crosses the gutter (found 1). Core: find_panels(file) -> (w, h, rects): page colour = median of a 4 px border; a pixel is gutter within 28 grey levels; Gutters::cut trims page colour, then cuts along runs of >97 % blank rows/columns at least 0.4 % of the page long, rows then columns, depth 4; leaves over 1 % of the page are panels. Layout::fitted_to(found, w, h) scales to the layout and gives each frame the found panel it overlaps most (greedy IoU), None unless the counts match. App #comicFitPanelsBtn "Fit to render" beside Reset panels, on the render shown, via store.change (undoable); a count mismatch changes nothing and says how many were found. Test panels_are_found_in_a_page_picture_by_their_gutters_and_the_frames_moved_onto_them. Driven: test Page 2 on Moss render 2: frames 16/521/1027 x 992 moved to 22/19 981 x 489, 22/523 1002 x 489, 22/1027 1002 x 490 (the cat's tail runs past the border to the right edge). Not built: running it by itself after Generate page. On main as PR #129 on his word.
 
 NEXT (2026-12-15, Reset panels): he asked "can we get a reset panels to what they were originally for that page". His pages are mostly "Script layout" (from Import script), not presets, so the name alone cannot rebuild them. Page.original_panels is kept by Page::new and set_layout; Page::original_panels(data) takes it when as many panels as now, else the oldest render's ArtPass layout of the same count and page size, else the preset of the same name; None when nothing differs. #comicResetPanelsBtn beside Snap (Frames and Art) sets layout.panels through store.change (undoable); texts, lettering and panel art stay by index. Driven: test Page 2 panel 2 from 642 back to 493, read from its oldest render. On main as PR #128 on his word.

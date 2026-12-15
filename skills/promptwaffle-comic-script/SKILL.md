@@ -20,6 +20,7 @@ it as a UTF-8 `.txt` or `.md` file and open it there.
 Issue: A signal in the dark
 Style: Industrial sci-fi in black ink and muted colors
 Page 1 — Arrival
+Scene: Docking ring of a dead station, cold blue light
 Layout: 1 / 2
 Panel 1: A battered salvage ship approaches the station, seen from below.
 Caption: Nothing called us here.
@@ -39,11 +40,21 @@ Every line is one of these, in this order:
 1. `Issue: <title>` — required, once, first. Up to 120 characters. It becomes
    the comic's name, which must not match a comic the user already has.
 2. `Style: <look>` — optional, once, before `Page 1`. The look shared by every
-   page: medium, line, colour, mood. No story content.
+   page: medium, line, colour, mood. No story content, no places, and no
+   lettering words (balloons, captions, text, letters): the image model would
+   draw fake writing, and the app letters the page itself.
+   `Genre: <genre>` and `Rating: <rating>` — optional, once each, before
+   `Page 1`: the book details of a new comic. Rating is one of Everyone,
+   Everyone 10+, Teen, Mature 17+, Adults Only 18+. Give both for a new
+   comic.
 3. `Page <n>` or `Page <n> — <title>` — pages count up with no gaps: 1, 2, 3
    for a new comic. Pages added to an open comic may start at a later
    number (see Adding pages below).
    Title optional, up to 100 characters.
+   `Scene: <where>` — optional, once per page, before `Panel 1`: the place
+   and light every panel on the page shares ("the derelict's cargo deck,
+   red emergency light"). Write one for every page; the app sends it with
+   each panel so the place stays the same.
 4. `Layout: <rows>` — optional, once per page, directly under the Page line
    and before `Panel 1`. See Layout below.
    `Place: <where>` — optional, once per page, before `Panel 1`, only when
@@ -187,6 +198,8 @@ Control [radio]: DO NOT DOCK
 - Keep a balloon under about 25 words and a panel under about three
   lettering items. Split longer exchanges across panels.
 - Put the look in `Style:` once. Do not restate it in shots.
+- `SFX:` is the sound word drawn on the page, one to three words (KRAKK,
+  SHHHK). A sound described in a sentence belongs in the shot.
 
 ## Before handing the script over
 

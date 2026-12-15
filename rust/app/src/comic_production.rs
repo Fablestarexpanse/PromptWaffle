@@ -8,6 +8,17 @@ use pw_core::{
 };
 use std::{io::Read, path::PathBuf};
 
+/// Whether a script goes into the open comic unless the user says
+/// otherwise: when it has Place lines, or when it was written for the comic
+/// being worked on (it starts after Page 1). A script starting at Page 1
+/// with no Place lines is a new comic, wherever it was written.
+fn into_open_first(script: &comic_script::Script, in_comic: bool) -> bool {
+    let placed = script.places.iter().any(|place| *place != comic_script::Place::End);
+    let first = script.pages.first().map(|page| page.name.as_str()).unwrap_or_default();
+    let starts_new = first == "Page 1" || first.starts_with("Page 1 ");
+    placed || (in_comic && !starts_new)
+}
+
 #[component]
 pub fn ImportScript(
     library: PathBuf,
@@ -148,8 +159,7 @@ pub fn ImportScript(
                         let layout = &page.layout;
                         let order = layout.reading_order();
                         let script_pages: Vec<String> = script.pages.iter().map(|p| p.name.clone()).collect();
-                        let placed = script.places.iter().any(|place| *place != comic_script::Place::End);
-                        let into = into_open().unwrap_or(placed || in_comic);
+                        let into = into_open().unwrap_or(into_open_first(script, in_comic));
                         let spots: Vec<String> = open_comic.as_ref().map(|(_, _, _, existing)| spot_values(&script.places, existing, &picked.read())).unwrap_or_default();
                         let becomes = open_comic.as_ref().map(|(_, _, _, existing)| becomes(&script_pages, existing, &spots)).unwrap_or_default();
                         rsx! {
@@ -292,8 +302,7 @@ pub fn ImportScript(
                                     }
                                 }
                             }
-                            let placed = script.places.iter().any(|place| *place != comic_script::Place::End);
-                            match open_comic.as_ref().filter(|_| into_open.peek().unwrap_or(placed || in_comic)) {
+                            match open_comic.as_ref().filter(|_| into_open.peek().unwrap_or(into_open_first(&script, in_comic))) {
                                 Some((id, data, _, existing)) => {
                                     let values = spot_values(&script.places, existing, &picked.peek());
                                     if let Some((i, name)) = values.iter().enumerate().find_map(|(i, value)| value.strip_prefix("missing:").map(|name| (i, name))) {
@@ -310,7 +319,7 @@ pub fn ImportScript(
                                         }).collect();
                                     pw_core::comic::place_pages(data, &pages, &spots).map(|()| (id.clone(), true))
                                 }
-                                None => comic_projects::create_with_pages(&library, &script.title, &script.style, &pages).map(|id| (id, false)),
+                                None => comic_projects::create_with_pages(&library, &script.title, &script.style, &pages, script.book.clone()).map(|id| (id, false)),
                             }
                         };
                         match result {
@@ -319,8 +328,8 @@ pub fn ImportScript(
                         }
                     },
                     {
-                        let placed = preview.read().as_ref().is_some_and(|script| script.places.iter().any(|place| *place != comic_script::Place::End));
-                        if open_comic.is_some() && into_open().unwrap_or(placed || in_comic) { "Add to comic" } else { "Create comic" }
+                        let first = preview.read().as_ref().is_some_and(|script| into_open_first(script, in_comic));
+                        if open_comic.is_some() && into_open().unwrap_or(first) { "Add to comic" } else { "Create comic" }
                     }
                 }
             }

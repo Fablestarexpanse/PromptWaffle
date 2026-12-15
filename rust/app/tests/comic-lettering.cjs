@@ -116,3 +116,57 @@ test("a narrow reshaped balloon wraps and shrinks capped text instead of clippin
   assert.ok(Number(narrow.font.match(/(\d+)px/)[1]) < Number(wide.font.match(/(\d+)px/)[1]));
   assert.equal(narrow.lines.join(" "), row.text);
 });
+
+test("automatic lettering keeps off a head while there is room", () => {
+  const tall = { x: 0, y: 0, w: 600, h: 900 };
+  const page = { w: 600, h: 900 };
+  const head = { x: 60, y: 20, w: 260, h: 260 };
+  const [plain] = layout(ctx, [speech("left", "Where is my coffee?")], tall, 1, 1, page);
+  const overlaps = (l, f) => l.x < f.x + f.w && l.x + l.w > f.x && l.y < f.y + f.h && l.y + l.h > f.y;
+  assert.ok(overlaps(plain, head), "the test head sits where the balloon goes without it");
+  const [kept] = layout(ctx, [speech("left", "Where is my coffee?")], tall, 1, 1, page, [head]);
+  assert.ok(!overlaps(kept, head), JSON.stringify(kept));
+  assert.equal(kept.lines.join(" "), "Where is my coffee?");
+});
+
+test("a head that fills the panel still gets its lettering", () => {
+  const small = { x: 0, y: 0, w: 400, h: 300 };
+  const [label] = layout(ctx, [speech("left", "Hello there.")], small, 1, 1, { w: 400, h: 300 }, [{ x: 0, y: 0, w: 400, h: 300 }]);
+  assert.equal(label.lines.join(" "), "Hello there.");
+});
+
+test("a placed balloon stays where it was put, head or not", () => {
+  const tall = { x: 0, y: 0, w: 600, h: 900 };
+  const row = { ...speech("left", "Here."), position: { x: .3, y: .1 } };
+  const [a] = layout(ctx, [row], tall, 1, 1, { w: 600, h: 900 });
+  const [b] = layout(ctx, [row], tall, 1, 1, { w: 600, h: 900 }, [{ x: 0, y: 0, w: 600, h: 300 }]);
+  assert.deepEqual([a.x, a.y], [b.x, b.y]);
+});
+
+test("a tail points at the speaker's head, not past it", () => {
+  const tall = { x: 0, y: 0, w: 600, h: 900 };
+  const page = { w: 600, h: 900 };
+  const head = { x: 60, y: 20, w: 260, h: 260 };
+  const [kept] = layout(ctx, [speech("left", "Where is my coffee?")], tall, 1, 1, page, [head]);
+  // Below the head: the tip is under the chin, above the balloon.
+  assert.ok(kept.tip.y < kept.y && kept.tip.y > head.y + head.h * .8, JSON.stringify(kept.tip));
+  assert.ok(Math.abs(kept.tip.x - (head.x + head.w / 2)) < 1);
+});
+
+test("of two heads the tail picks the one on the speaker's side", () => {
+  const wide = { x: 0, y: 0, w: 900, h: 600 };
+  const heads = [{ x: 80, y: 250, w: 160, h: 160 }, { x: 640, y: 250, w: 160, h: 160 }];
+  const [right] = layout(ctx, [speech("right", "Mine.")], wide, 1, 1, { w: 900, h: 600 }, heads);
+  assert.ok(right.tip.x > 600, JSON.stringify(right.tip));
+  const [left] = layout(ctx, [speech("left", "No, mine.")], wide, 1, 1, { w: 900, h: 600 }, heads);
+  assert.ok(left.tip.x < 300, JSON.stringify(left.tip));
+});
+
+test("a tail goes to its speaker's own head when the heads are named", () => {
+  const wide = { x: 0, y: 0, w: 900, h: 600 };
+  const heads = [{ x: 80, y: 250, w: 160, h: 160, who: "Rosa Quintero" }, { x: 380, y: 250, w: 160, h: 160, who: "Dex Okafor" },
+    { x: 640, y: 250, w: 160, h: 160, who: "Mira Hale" }];
+  // Dex is said to stand right, where Mira is: his own head wins.
+  const [dex] = layout(ctx, [{ ...speech("right", "Maybe they locked it."), speaker: "Dex" }], wide, 1, 1, { w: 900, h: 600 }, heads);
+  assert.ok(dex.tip.x > 380 && dex.tip.x < 540, JSON.stringify(dex.tip));
+});

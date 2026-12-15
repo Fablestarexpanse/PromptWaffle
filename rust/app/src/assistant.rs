@@ -774,7 +774,9 @@ fn chosen_cast(ui: Ui) -> Vec<(String, String, String)> {
 
 /// Send the conversation with `text` added, and show what comes back. A
 /// script the importer refuses goes back to the model with the reason.
-fn send(mut ui: Ui, text: String) {
+/// Send a message; false when it was refused before it went (no picture,
+/// no model), so the box can keep the words.
+fn send(mut ui: Ui, text: String) -> bool {
     let chosen = ui.assistant.peek().task.clone();
     let on_prompt = assistant::tasks(&ui.data.peek()).into_iter().find(|task| task.id == chosen);
     let card = if on_prompt.is_some() { ui.assistant.peek().card.clone() } else { None };
@@ -795,7 +797,8 @@ fn send(mut ui: Ui, text: String) {
         None => (None, true),
     };
     if (checking || looking) && picture.is_none() {
-        return say(ui, "This page has no picture to show the model. Generate or import one first.", true);
+        say(ui, "This page has no picture to show the model. Generate or import one first.", true);
+        return false;
     }
     let text = match text.trim() {
         "" if on_prompt.is_some() => "Go ahead.".to_string(),
@@ -842,12 +845,12 @@ fn send(mut ui: Ui, text: String) {
     let (address, model, mut messages, run) = {
         let mut a = ui.assistant.write();
         if text.is_empty() || a.busy || !a.settings.enabled {
-            return;
+            return false;
         }
         if a.settings.model.is_empty() {
             a.status = "Choose a model first, in Settings.".into();
             a.failed = true;
-            return;
+            return false;
         }
         a.turns.push(Turn::User(text));
         a.busy = true;
@@ -957,6 +960,7 @@ fn send(mut ui: Ui, text: String) {
             let _ = tokio::task::spawn_blocking(move || unload(&address, &model, Duration::from_secs(30))).await;
         }
     });
+    true
 }
 
 /// Send the newest message again: it and everything after it (the answer,
@@ -972,7 +976,10 @@ fn resend(mut ui: Ui) {
         Some(Turn::User(text)) => text,
         _ => return,
     };
-    send(ui, text);
+    // Refused (no picture now): the message stays in the chat.
+    if !send(ui, text.clone()) {
+        ui.assistant.write().turns.push(Turn::User(text));
+    }
 }
 
 /// End the running request: its connection is closed, so the server stops
@@ -1115,6 +1122,23 @@ fn imported(mut ui: Ui, index: usize, id: String, added: bool) {
     } else {
         format!(" In its cast: {}.", linked.into_iter().collect::<Vec<_>>().join(", "))
     };
+    // The chat that wrote a new comic is that comic's chat: it goes with it,
+    // so opening the comic does not show an empty chat.
+    if !added && ui.assistant.peek().chat_comic.as_deref() != Some(id.as_str()) {
+        let turns = ui.assistant.peek().turns.clone();
+        let moved = chat_file(&library, &id).map(|file| {
+            serde_json::to_vec_pretty(&turns).map_err(std::io::Error::other)
+                .and_then(|bytes| pw_core::store::Store::write_file(&file, &bytes))
+        });
+        match moved {
+            Some(Ok(())) => {
+                save_chat(ui, &[]);
+                ui.assistant.write().chat_comic = Some(id.clone());
+            }
+            Some(Err(e)) => ui.toast("error", format!("The chat stays with the comic it was written in: {e}")),
+            None => {}
+        }
+    }
     ui.open_comic.set(Some(id));
     ui.workflow_view.set(false);
     ui.comic_view.set(true);
@@ -1212,7 +1236,9 @@ pub fn AssistantPanel() -> Element {
         let wordless = ui.assistant.peek().task == CHECK || tasks.peek().iter().any(|task| task.id == ui.assistant.peek().task);
         if (wordless || !text.trim().is_empty()) && !ui.assistant.peek().busy {
             draft.set(String::new());
-            send(ui, text);
+            if !send(ui, text.clone()) {
+                draft.set(text);
+            }
         }
     };
     let connection_title = format!(

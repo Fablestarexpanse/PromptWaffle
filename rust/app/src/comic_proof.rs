@@ -62,6 +62,7 @@ pub fn FinalProof(
     let mut over = use_signal(|| None::<usize>);
     let mut format = use_signal(|| Format::Epub);
     let mut exporting = use_signal(|| false);
+    let mut drawing = use_signal(|| false);
 
     let mut refresh = move || {
         version.with_mut(|version| *version = version.wrapping_add(1));
@@ -105,6 +106,9 @@ pub fn FinalProof(
     let approved = list.iter().filter(|p| p.approved).count();
     let unapproved: Vec<&str> = list.iter().filter(|p| !p.approved && p.render.is_some()).map(|p| p.name.as_str()).collect();
     let empty: Vec<&str> = list.iter().filter(|p| p.render.is_none()).map(|p| p.name.as_str()).collect();
+    let wordless: Vec<&str> = list.iter().filter(|p| p.words_waiting).map(|p| p.name.as_str()).collect();
+    let stale: Vec<&str> = list.iter().filter(|p| p.words_stale).map(|p| p.name.as_str()).collect();
+    let wordless_ids: Vec<String> = list.iter().filter(|p| p.words_waiting).map(|p| p.id.clone()).collect();
     let names = |names: &[&str]| match names {
         [one] => format!("{one} is"),
         [one, two] => format!("{one} and {two} are"),
@@ -170,7 +174,7 @@ pub fn FinalProof(
                         textarea {
                             key: "{list[index].id}",
                             id: "comicProofNote", class: "comic-text", rows: "2",
-                            placeholder: "Balloon covers her hat in panel 1",
+                            placeholder: "A note to yourself about this page (not exported)",
                             initial_value: "{list[index].note}",
                             onchange: { let id = list[index].id.clone(); move |e: FormEvent| {
                                 let note = e.value();
@@ -221,6 +225,49 @@ pub fn FinalProof(
                 }
                 // Stays at the foot of the column while the details scroll.
                 div { class: "comic-proof-export",
+                if !stale.is_empty() {
+                    p { class: "comic-proof-warning", role: "status",
+                        "{names(&stale)} lettered for panels moved since the picture was made: the words cannot be drawn on it. Generate the page again, or Reset panels in the Page tab." }
+                }
+                // Placed lettering is drawn by Draw as placed or a model;
+                // undrawn, the book would have the page without words.
+                if !wordless.is_empty() {
+                    p { class: "comic-proof-warning", role: "status",
+                        "{names(&wordless)} lettered but the words are not drawn on the picture yet: the book would have none." }
+                    button { id: "comicProofDrawWords", class: "control-btn",
+                        disabled: drawing() || exporting(),
+                        title: "Draw the placed lettering on each of these pages, as Draw as placed does, and use the lettered take as the page's picture",
+                        onclick: {
+                            let ids = wordless_ids.clone();
+                            let project = project.clone();
+                            move |_| {
+                                let ids = ids.clone();
+                                let project = project.clone();
+                                let mut edit = edit;
+                                drawing.set(true);
+                                spawn(async move {
+                                    let data = scope.peek().clone();
+                                    for id in ids {
+                                        let Some(saved) = comic::pages(&data).into_iter().find(|p| p.id() == id) else { continue };
+                                        let current = if page.peek().id() == id { page.peek().clone() } else { saved };
+                                        let Some(render) = comic_book::proof(&data).into_iter().find(|p| p.id == id).and_then(|p| p.render)
+                                            .and_then(|render| comic::renders(&data, &id).into_iter().find(|r| r.id == render)) else { continue };
+                                        let Some((prompt, plan)) = current.words_to_draw(&render) else { continue };
+                                        let image = crate::comic::render_url(&project, &id, &render.id);
+                                        match crate::comic_lettering::apply(ui, data.clone(), id.clone(), image, &render.id, plan, prompt, render.seed).await {
+                                            Ok(made) => edit(&id, "The lettered take was not made the page's picture", &|p, data| {
+                                                if p.approved_render().is_some() { p.approve_render(data, &made) } else { p.preferred_render = Some(made.clone()); Ok(()) }
+                                            }),
+                                            Err(problem) => ui.toast("error", format!("{}: the words were not drawn: {problem}", current.name)),
+                                        }
+                                    }
+                                    drawing.set(false);
+                                });
+                            }
+                        },
+                        if drawing() { "Drawing the words…" } else { "Draw the words on them" }
+                    }
+                }
                 if !empty.is_empty() {
                     p { class: "comic-proof-warning", role: "status",
                         "{names(&empty)} without a picture. Render or import one before exporting." }

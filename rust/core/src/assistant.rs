@@ -378,7 +378,7 @@ pub fn library_note(cast: &[(String, String)], look: &str) -> String {
     }
     let look = look.trim();
     if !look.is_empty() {
-        note.push_str(&format!("\n\nThis comic's look, set in its Style Lab. Write shots that suit it, and use it as the Style line, word for word, unless they ask for another:\n{look}\n"));
+        note.push_str(&format!("\n\nThe look of the comic the user is working in, set in its Style Lab. When they ask for pages of that comic, write shots that suit it and use it as the Style line, word for word. When they ask for a new story of another genre, setting or mood, do not use it: write a Style line that fits their story, and take no places, subjects or colours from this look:\n{look}\n"));
     }
     note
 }
@@ -418,8 +418,23 @@ pub fn revision_note(page_script: &str, panels: usize) -> String {
 }
 
 /// `name` stands in `text` as a word of its own, whatever its case: "Lan"
-/// is named in "Lan [left]: Hi" and "LAN!", not in "Landing".
+/// is named in "Lan [left]: Hi" and "LAN!", not in "Landing". A script
+/// calls people by one part of their name, so "Rosa Quintero" is named by
+/// "Rosa" or "Quintero" too; never by "The" of "The Choir" or a title.
 pub fn named_in(text: &str, name: &str) -> bool {
+    const NOT_A_NAME: &[&str] = &["the", "and", "of", "von", "van", "der", "de", "la", "le", "dr", "mr", "mrs", "ms", "miss", "sir", "lady", "lord", "captain", "doctor", "agent", "officer"];
+    if word_in(text, name) {
+        return true;
+    }
+    let parts: Vec<&str> = name.split_whitespace().collect();
+    parts.len() > 1
+        && parts.iter().any(|part| {
+            let part = part.trim_matches(|c: char| !c.is_alphanumeric());
+            part.chars().count() >= 3 && !NOT_A_NAME.contains(&part.to_lowercase().as_str()) && word_in(text, part)
+        })
+}
+
+fn word_in(text: &str, name: &str) -> bool {
     let (text, name) = (text.to_lowercase(), name.trim().to_lowercase());
     if name.is_empty() {
         return false;
@@ -717,7 +732,7 @@ mod tests {
         assert_eq!(library_note(&[], "  "), "");
         let note = library_note(&[("Lan".into(), "male, 30s, short black hair".into()), ("Vexa".into(), String::new())], "Black ink, muted colours");
         assert!(note.contains("- Lan: male, 30s, short black hair\n- Vexa\n"));
-        assert!(note.contains("Style line, word for word, unless they ask for another:\nBlack ink, muted colours"));
+        assert!(note.contains("take no places, subjects or colours from this look:\nBlack ink, muted colours"));
     }
 
     #[test]
@@ -727,6 +742,12 @@ mod tests {
         assert!(named_in("Wide shot of Mara Vey's desk", "Mara Vey"));
         assert!(!named_in("Landing on the plan", "Lan"));
         assert!(!named_in("anything", " "));
+        // A script calls people by one part of their name.
+        assert!(named_in("Rosa [left]: Don't touch it.", "Rosa Quintero"));
+        assert!(named_in("Quintero steps through", "Rosa Quintero"));
+        assert!(named_in("The Choir rises", "The Choir"));
+        assert!(!named_in("The door opens", "The Choir"));
+        assert!(!named_in("Captain's log", "Captain Rosa"));
     }
 
     #[test]
