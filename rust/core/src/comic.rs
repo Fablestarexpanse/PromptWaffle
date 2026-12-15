@@ -109,6 +109,10 @@ pub struct Page {
     /// One size every panel is drawn at; None draws each at its frame's shape.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub panel_size: Option<(u32, u32)>,
+    /// The panels go on a blank page, not on the page render (whose frames
+    /// may not line up with the layout's).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub panel_blank: bool,
 }
 
 /// How a panel's picture fills its frame.
@@ -583,6 +587,7 @@ impl Page {
             panel_by_panel: false,
             panel_art: Vec::new(),
             panel_size: None,
+            panel_blank: false,
         }
     }
 
