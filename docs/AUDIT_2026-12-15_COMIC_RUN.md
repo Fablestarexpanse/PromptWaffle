@@ -275,3 +275,13 @@ Not changed:
 - Page order is not in Undo, which is for the open page; Move earlier and later undo it.
 - Export book waits while any page has no picture, and says which.
 - A changed page loses its approval.
+
+Fifth round (after PR #130 was opened):
+
+14. **Step progress showed "83/8192" during Remove.** That was `Ideogram46MagicPrompt` counting tokens against `max_length` 8192. `StepWatch` now keeps progress only when its max is 1 to 1000. Checked: the next Remove showed 4/12 and 12/12.
+15. **Letter with model drew the caption as a balloon.** The style line says "oval balloons", and the row only said "Caption". Rows now say "Caption box (rectangular, no tail)". Checked: one run with the same seed kept the box.
+
+Also run:
+- Replace with character (Mira Hale on the right-hand woman in panel 1): 19 s, one answer with a wipe line.
+- Remove on the flashlight: 9 s, with a clean empty hand.
+- Letter with model: 28 s, all words right.

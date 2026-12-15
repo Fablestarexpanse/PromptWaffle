@@ -1097,7 +1097,9 @@ impl Page {
                     }
                 }
                 if output == Output::Full || (output == Output::Art && in_art) || (output == Output::LetteringEdit && !in_art) {
-                    let label = row.kind.label();
+                    // "Caption" alone, under a style of oval balloons, came
+                    // back from Ideogram as a balloon.
+                    let label = if row.kind == LetteringKind::Caption { "Caption box (rectangular, no tail)" } else { row.kind.label() };
                     let label = if placement.is_empty() { label.to_string() } else { format!("{label} ({placement})") };
                     let label = if row.kind.has_tail() && !row.speaker.trim().is_empty() {
                         format!("{label} for {}", row.speaker.trim())

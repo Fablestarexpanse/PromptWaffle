@@ -24,6 +24,8 @@ All notable changes to PromptWaffle will be documented in this file.
   - Comic Page, Panel by panel: Make page, and the view under the panels, use the newest art take when a lettered take is chosen, so words are not drawn into the art.
   - Style Lab: Save style, Restore test setup and Use this test's setup and prompt take only the Look; the test subject ("a scarred captain in an airlock") had been saved into the style and the comic's style with it.
   - Comic Page: Fit to render finds 2 px gutters in small pictures, and a page with one frame (an imported picture) takes the panels it finds as its frames.
+  - Step progress shows only sampler steps: Ideogram 4.6's prompt writer had shown as "83/8192".
+  - Letter with model asks for a "Caption box (rectangular, no tail)"; with just "Caption" the model drew the caption as a balloon.
   - Start: Page setup counts the pages again after one is added or duplicated.
   - Assistant: a message refused before sending (no picture to show) stays in the box, and Resend keeps it in the chat.
   - Comic Page:

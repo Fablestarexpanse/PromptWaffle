@@ -62,7 +62,9 @@ fn watch_steps(host: &str, url: &str, steps: &Mutex<Option<(u64, u64)>>, stop: &
             Ok(tungstenite::Message::Text(text)) => {
                 let Ok(note) = serde_json::from_str::<Value>(text.as_str()) else { continue };
                 if note["type"] == "progress" {
-                    if let (Some(value), Some(max)) = (note["data"]["value"].as_u64(), note["data"]["max"].as_u64()) {
+                    // Steps only: a prompt-writing node (Ideogram 4.6's
+                    // MagicPrompt) counts tokens against 8192, shown as "83/8192".
+                    if let (Some(value), Some(max @ 1..=1000)) = (note["data"]["value"].as_u64(), note["data"]["max"].as_u64()) {
                         *steps.lock().unwrap_or_else(|e| e.into_inner()) = Some((value, max));
                     }
                 }
