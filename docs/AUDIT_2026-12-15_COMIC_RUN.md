@@ -341,3 +341,7 @@ Live run on the test copy, Dead Signal page 2, "make the frozen face scream":
 - Open, not fixed: the art model drew panel 3 as two pictures (a strip of the cast over the face) both times. Panel prompts now name only the cast the shot names; the face it drew was still Dex's (his description is sent because the shot names his hand), and the "leave background in the upper third" line for balloons may be what makes the top strip. Not tried yet.
 - Open: with "unload after every answer" on, the first answer after a run took about 7 minutes (LM Studio loading the 35B model again); later answers took 26-47 s.
 - Open: the model's reasoning still shows at the start of some answers ("The user wants…").
+
+## Round 10: @ names for characters (2026-12-15)
+
+He asked for identifiers the agent could use instead of names, easy for the user to enter. Built as @ names: `@dex` in a shot = drawn; a plain name = words only (round 9: "Dex's hand" sent Dex's whole description and his face was drawn). Live: the Drawn here chips insert at the cursor, an unknown @ name shows in red, the Builder shows the default, and the Assistant wrote `@rosa`, `@dex`, `@mira` in a revised shot. Not yet run: a panel drawn from an @-named shot.

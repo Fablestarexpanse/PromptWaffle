@@ -88,12 +88,18 @@ impl Builder {
 }
 
 /// Electron's form: label, id, placeholder, in page order (FIELDS index).
-const INPUTS: [(&str, &str, &str, usize); 13] = [
+const INPUTS: [(&str, &str, &str, usize); 14] = [
     (
         "Name",
         "characterName",
         "e.g., Remi",
         0,
+    ),
+    (
+        "@ name (in shots)",
+        "characterHandle",
+        "Blank: the first name, e.g. @remi",
+        13,
     ),
     (
         "Gender",
@@ -799,7 +805,11 @@ pub fn CharacterBuilder() -> Element {
                                                 id,
                                                 // No browser list of past entries over the fields.
                                                 autocomplete: "off",
-                                                placeholder,
+                                                // Blank @ name: the one it gets, from the first name.
+                                                placeholder: match form[0].split_whitespace().next() {
+                                                    Some(first) if f == 13 => format!("@{} (blank: from the first name)", first.to_lowercase()),
+                                                    _ => placeholder.to_string(),
+                                                },
                                                 value: "{form[f]}",
                                                 oninput: move |e| ui.builder.write().form[f] = e.value(),
                                             }

@@ -867,3 +867,29 @@ fn a_panel_prompt_names_only_the_cast_its_shot_names() {
     let all = page.panel_prompt(1, "ink comic", &people);
     assert!(all.contains("Rosa Quintero") && all.contains("Dex Okafor") && all.contains("Mira Hale") && all.contains("head taller"));
 }
+
+#[test]
+fn a_page_with_at_names_draws_only_the_people_named_with_at() {
+    use pw_core::{characters, comic};
+    let people = ["Rosa Quintero", "Dex Okafor", "Mira Hale"].map(|name| {
+        let mut character = characters::new_character();
+        character.data.insert("name".into(), serde_json::json!(name));
+        character.data.insert("hair".into(), serde_json::json!(format!("{name}'s hair")));
+        character
+    });
+    let mut page = Page::new("Test", tiers("test", &[1, 1]));
+    page.cast = people.iter().map(|person| comic::Cast { id: person.id().into(), note: String::new() }).collect();
+    page.texts = vec!["Close-up on a dead miner's frozen face; Dex's metal hand reaches in.".into(), "@rosa and @mira walk on.".into()];
+    assert!(page.uses_mentions());
+    // Dex is only named, not @-named: his look is not sent.
+    let close = page.panel_prompt(0, "ink comic", &people);
+    assert!(!close.contains("Dex Okafor's hair") && !close.contains("Rosa Quintero"));
+    let walk = page.panel_prompt(1, "ink comic", &people);
+    assert!(walk.contains("Rosa Quintero: ") && walk.contains("Mira Hale: ") && !walk.contains("Dex Okafor"));
+    // The model reads names, never @ names.
+    assert!(walk.contains("Rosa Quintero and Mira Hale walk on.") && !walk.contains('@'));
+    let full = page.prompt(Output::Art, "ink comic", &people).unwrap();
+    assert!(full.contains("Rosa Quintero and Mira Hale walk on.") && !full.contains("@rosa"));
+    // Lettering still finds who speaks in an @-named shot.
+    assert!(pw_core::assistant::named_in(page.text(1), "Mira Hale"));
+}

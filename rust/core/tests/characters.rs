@@ -347,3 +347,28 @@ fn a_character_moved_into_a_folder_is_still_read() {
     assert!(!from.exists());
     assert_eq!(characters::load(library)[0].get("gender"), "f");
 }
+
+#[test]
+fn at_names_are_read_and_spoken_as_names() {
+    let mut dex = characters::new_character();
+    dex.data.insert("name".into(), serde_json::json!("Dex Okafor"));
+    let mut mira = characters::new_character();
+    mira.data.insert("name".into(), serde_json::json!("Mira Hale"));
+    mira.data.insert("handle".into(), serde_json::json!("@Captain"));
+    let people = [dex, mira];
+    assert_eq!(characters::handle(&people[0]), "dex");
+    assert_eq!(characters::handle(&people[1]), "captain");
+    // An e-mail address is not an @ name; "@dex's" is @dex.
+    assert_eq!(characters::mentions("@dex's hand, mail a@b.com, @Captain."), vec!["dex", "captain"]);
+    let (known, unknown) = characters::mentioned("@dex and @nobody", &people);
+    assert_eq!(known.len(), 1);
+    assert_eq!(unknown, vec!["nobody"]);
+    assert_eq!(characters::spoken("@dex's hand; @captain waits; @nobody", &people), "Dex Okafor's hand; Mira Hale waits; nobody");
+    // Two characters cannot share one @ name.
+    let mut saved = people.clone();
+    saved[0].data.insert("filePath".into(), serde_json::json!("snippets/characters/dex.json"));
+    let mut f = form(&["Dex Brown"]);
+    assert!(characters::check_save(&f, "other", &saved).unwrap_err().contains("@dex"));
+    f[13] = "dexb".into();
+    assert!(characters::check_save(&f, "other", &saved).is_ok());
+}

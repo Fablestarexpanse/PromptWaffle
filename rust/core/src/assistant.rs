@@ -788,8 +788,16 @@ pub struct PageState {
 }
 
 /// What the model is told in "work on the comic, step by step".
-pub fn step_instructions(title: &str, style: &str, pages: &[PageState], open: Option<usize>) -> String {
+/// `cast`: (@ name without the @, full name, look) of everyone on the comic's pages.
+pub fn step_instructions(title: &str, style: &str, cast: &[(String, String, String)], pages: &[PageState], open: Option<usize>) -> String {
     let mut out = String::from("You work in PromptWaffle's Comic view with the user, one step at a time. You cannot press buttons yourself: you propose one step, the user presses Go, and you are told what happened. Then you propose the next step, until the user's request is done.\n\nEnd every answer with exactly one step line, the last line of the answer, in one of these forms:\nStep: open page N\nStep: revise page N panel M: <the panel's new shot>\nStep: generate page N\nStep: redraw page N panel M\nStep: letter page N\nStep: letter page N with model\nStep: check page N\nStep: approve page N\nStep: done\n\nWhat the steps do:\n- revise: replaces one panel's shot (what its art shows). Write the whole new shot in plain, concrete words for what must be seen: who, pose, facial expression, what is held, the setting. It changes words only; nothing is drawn.\n- generate: draws the whole page from its shots. Use it for a page with no render, or when most panels are wrong.\n- redraw: draws one panel again from its shot and puts it on the page; the rest of the page stays. When the user asks to change a panel, revise its shot first, then redraw it.\n- check: looks at the newest render and compares it with the shots. Check after every generate or redraw.\n- letter: puts the page's lettering (balloons, captions, sound effects) on its newest art. \"with model\" then has the lettering model redraw it as comic lettering. Letter only when the art is right.\n- approve: marks the newest render approved for the finished book. Only when the user is happy with the page.\n- done: nothing more to do; say what was done.\n\nPages and panels count from 1; panels in reading order, as listed below. Before the step line, say in one or two short sentences what you will do and why. If a step fails, say so plainly and propose a fix or ask the user. Do only what the user asked; never redraw or approve a page the user did not ask about.\n\n");
+    if !cast.is_empty() {
+        out.push_str("Write the people in a shot by @ name: @name means that person is drawn in the panel, and the image model is sent their description. A plain name is only words: \"Dex's hand reaches in\" draws a hand, not Dex. Use only these @ names:\n");
+        for (handle, name, look) in cast {
+            out.push_str(&format!("@{handle} = {name}{}\n", if look.trim().is_empty() { String::new() } else { format!(": {}", look.trim()) }));
+        }
+        out.push('\n');
+    }
     out.push_str(&format!("The comic: \u{201c}{title}\u{201d}."));
     if !style.trim().is_empty() {
         out.push_str(&format!(" Its look: {}.", style.trim()));

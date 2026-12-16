@@ -1376,8 +1376,16 @@ fn ComicPanelTab(
     active_panel: Option<(usize, usize, String, String)>,
     proof_editable: bool,
     custom_styles: Signal<Vec<comic_styles::Preset>>,
+    people: Memo<Vec<pw_core::characters::Character>>,
 ) -> Element {
     let PageStore { scope, mut page, mut selected, mut proof_row, lettering_preview, .. } = store;
+    // The page's cast by @ name, for the shot box: @dex in a shot means Dex
+    // is drawn in that panel.
+    let at_names: Vec<(String, String)> = page.read().cast.iter()
+        .filter_map(|cast| people.read().iter().find(|c| c.id() == cast.id)
+            .map(|c| (pw_core::characters::handle(c), c.get("name").trim().to_string())))
+        .filter(|(handle, _)| !handle.is_empty())
+        .collect();
     let save_page = move || store.save_page();
     // Lettering: the panel of the piece chosen, else the panel clicked.
     let letter_panel = proof_row().map(|(panel, _)| panel).or(sel);
@@ -1427,6 +1435,48 @@ fn ComicPanelTab(
                                 page.write().set_text(i, e.value());
                                 save_page();
                             },
+                        }
+                        {
+                            let unknown = pw_core::characters::mentioned(&text, &people.read()).1
+                                .iter().map(|n| format!("@{n}")).collect::<Vec<_>>().join(", ");
+                            rsx! {
+                                div { class: "comic-at-names", role: "group", aria_label: "Characters by @ name",
+                                    if at_names.is_empty() {
+                                        span { class: "comic-at-hint", "Add people to the page's Cast to write them as @names: an @name in a shot means that person is drawn in the panel." }
+                                    } else {
+                                        span { class: "comic-at-hint", title: "An @name in a shot means that person is drawn in the panel; a plain name is only words. The model is sent the full name.", "Drawn here:" }
+                                        for (handle, name) in at_names.clone() {
+                                            button {
+                                                key: "{handle}", class: "comic-at-name",
+                                                title: "Put @{handle} ({name}) in the shot at the cursor",
+                                                // Keep the cursor where it is in the shot box.
+                                                onmousedown: move |e| e.prevent_default(),
+                                                onclick: move |_| {
+                                                    let put = document::eval(r#"
+                                                        const handle = await dioxus.recv();
+                                                        const box = document.getElementById("comicShotDescription");
+                                                        if (box) {
+                                                            const at = box.selectionStart ?? box.value.length;
+                                                            const before = box.value.slice(0, at);
+                                                            const word = (before && !/\s$/.test(before) ? " " : "") + "@" + handle + " ";
+                                                            box.setRangeText(word, at, box.selectionEnd ?? at, "end");
+                                                            box.dispatchEvent(new Event("input", { bubbles: true }));
+                                                            box.focus();
+                                                        }
+                                                    "#);
+                                                    let _ = put.send(handle.clone());
+                                                },
+                                                "@{handle}"
+                                            }
+                                        }
+                                    }
+                                }
+                                if !unknown.is_empty() {
+                                    p { class: "comic-at-unknown", role: "alert",
+                                        "No character has the @ name {unknown}: it is sent as a plain word. Give a character that @ name in Characters, or pick one above."
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -4218,7 +4268,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                     }
                     ComicPanelTab {
                         store, lettering_stage: lettering_stage.clone(), order: order.clone(), sel, places: places.clone(),
-                        active_panel: active_panel.clone(), proof_editable: proof.is_some_and(|p| p.editable), custom_styles,
+                        active_panel: active_panel.clone(), proof_editable: proof.is_some_and(|p| p.editable), custom_styles, people,
                     }
                     if lettering_preview() {
                         section { class: "comic-card comic-lettering-prompt", LetteringStyle { store } }

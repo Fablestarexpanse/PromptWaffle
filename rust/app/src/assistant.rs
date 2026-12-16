@@ -1010,7 +1010,17 @@ fn send(mut ui: Ui, text: String) -> bool {
                 break Turn::Reply(Reply { text, script, check: Ok(String::new()), retries: 0, layouts_dropped: 0, imported: false, page: None, card: false, target: None, note: true, step: None, step_open: false });
             }
             if stepping {
-                let step = match assistant::step_in(&text) {
+                // A shot with an @ name nobody has is sent back like a bad line.
+                let step = assistant::step_in(&text).map(|read| read.and_then(|step| match &step {
+                    assistant::Step::Revise { shot, .. } => {
+                        let unknown = pw_core::characters::mentioned(shot, &pw_core::characters::load(&ui.data.peek())).1;
+                        if unknown.is_empty() { Ok(step) } else {
+                            Err(format!("no character has the @ name {}; use only the @ names given", unknown.iter().map(|n| format!("@{n}")).collect::<Vec<_>>().join(", ")))
+                        }
+                    }
+                    _ => Ok(step),
+                }));
+                let step = match step {
                     Some(Err(problem)) if retries < 1 => {
                         retries += 1;
                         messages.push(Message { role: "assistant", content: text, image: None });
@@ -1112,7 +1122,15 @@ fn steps_note(library: &std::path::Path) -> String {
         }
     }).collect();
     let at = pages.iter().position(|page| page.id() == open.id()).map(|i| i + 1);
-    assistant::step_instructions(&title, &comic::load_comic(&data).style, &states, at)
+    let people = pw_core::characters::load(library);
+    let mut cast: Vec<(String, String, String)> = Vec::new();
+    for c in pages.iter().flat_map(|page| page.cast.iter()).filter_map(|k| people.iter().find(|c| c.id() == k.id)) {
+        let handle = pw_core::characters::handle(c);
+        if !handle.is_empty() && !cast.iter().any(|(h, ..)| *h == handle) {
+            cast.push((handle, c.get("name").trim().to_string(), comic::look(c)));
+        }
+    }
+    assistant::step_instructions(&title, &comic::load_comic(&data).style, &cast, &states, at)
 }
 
 /// Go on a step card: the Comic view runs it; a check then looks at the

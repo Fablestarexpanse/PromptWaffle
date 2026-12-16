@@ -108,6 +108,8 @@ In a script, `Reading: right to left` before Page 1 sets it for every page, so P
 
 ### Scene and cast
 
+**Who is drawn in a panel: @ names.** Write a character in a shot as `@dex` (the character's @ name, set in the Character Builder; by default the first name): that person is drawn in the panel, and the image model is sent their description. A plain name is only words: "Dex's hand reaches in" draws a hand, not Dex. Under the shot box, **Drawn here** lists the page's cast by @ name; clicking one puts it at the cursor. An @ name no character has is shown in red and sent as a plain word. Once any shot on a page uses an @ name, only @-named people are drawn in its panels' own art (Panel by panel); a page without @ names finds people by their names, as before. The model always reads the full name, never the @.
+
 Open **Page ▸ Scene** and use **Scene direction** to describe the setting, mood and composition shared by this page’s panels. Keep the individual camera angles and actions in their panel shot descriptions.
 
 A page made before this change may have its own style. It shows under **Scene** as **This page's own style (older pages)**; clear it to use the comic's look again. New pages have none. Switching pages keeps each page's scene.

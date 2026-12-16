@@ -1011,6 +1011,11 @@ impl Page {
 
     /// The prompt for panel `i` drawn on its own: the look, scene and cast,
     /// that it is one panel, its shot, and the lettering drawn in the art.
+    /// Whether this page's shots name their people with @ names.
+    pub fn uses_mentions(&self) -> bool {
+        self.texts.iter().any(|t| !crate::characters::mentions(t).is_empty())
+    }
+
     pub fn panel_prompt(&self, i: usize, style: &str, people: &[Character]) -> String {
         let mut parts = Vec::new();
         let style = self.effective_style(style);
@@ -1020,22 +1025,33 @@ impl Page {
         parts.extend(self.scene_direction());
         // Only the people its shot names: given the page's whole cast, a
         // close-up of one face came back as the cast in a row over the face,
-        // two pictures in one panel (2026-12-15). A shot naming nobody keeps
-        // them all.
+        // two pictures in one panel (2026-12-15).
         let shot = self.text(i);
-        let named: Vec<String> = self.cast.iter()
-            .filter(|cast| people.iter().any(|c| c.id() == cast.id && crate::assistant::named_in(shot, c.get("name").trim())))
-            .filter_map(|cast| self.cast_line(cast, people))
-            .collect();
-        let alone = named.len() == 1;
-        parts.extend(if named.is_empty() { self.cast_lines(people) } else { named });
+        let named: Vec<String> = if self.uses_mentions() {
+            // A page written with @ names: @dex is drawn, a plain "Dex's
+            // hand" is only words (his description drew his face, 2026-12-15).
+            crate::characters::mentioned(shot, people).0.into_iter().filter_map(|c| {
+                let cast = self.cast.iter().find(|k| k.id == c.id()).cloned()
+                    .unwrap_or_else(|| Cast { id: c.id().to_string(), note: String::new() });
+                self.cast_line(&cast, people)
+            }).collect()
+        } else {
+            // A shot naming nobody keeps them all.
+            let by_name: Vec<String> = self.cast.iter()
+                .filter(|cast| people.iter().any(|c| c.id() == cast.id && crate::assistant::named_in(shot, c.get("name").trim())))
+                .filter_map(|cast| self.cast_line(cast, people))
+                .collect();
+            if by_name.is_empty() { self.cast_lines(people) } else { by_name }
+        };
+        let alone = named.len() <= 1;
+        parts.extend(named);
         // How the cast compare names the others: not for one person alone.
         if !self.relation.trim().is_empty() && !alone {
             parts.push(self.relation.trim().to_string());
         }
         parts.push("A single comic panel filling the whole picture: no panel borders, no other panels, no page.".into());
-        let shot = self.text(i).trim();
-        let mut panel = if shot.is_empty() { Vec::new() } else { vec![shot.to_string()] };
+        let shot = crate::characters::spoken(self.text(i).trim(), people);
+        let mut panel = if shot.is_empty() { Vec::new() } else { vec![shot] };
         for row in self.lettering(i).iter().filter(|row| !row.text.trim().is_empty()) {
             if self.in_art(row.kind) {
                 panel.push(format!("{}: \"{}\"", row.kind.label(), row.text.trim()));
@@ -1088,7 +1104,8 @@ impl Page {
         }
         for (n, &i) in self.layout.reading_order().iter().enumerate() {
             let heading = format!("Panel {}, {}:", n + 1, places[i]);
-            let shot = self.text(i).trim();
+            let shot = crate::characters::spoken(self.text(i).trim(), people);
+            let shot = shot.as_str();
             let mut panel = if output != Output::LetteringEdit && !shot.is_empty() {
                 vec![format!("{heading} {shot}")]
             } else {
@@ -1169,10 +1186,10 @@ impl Page {
             let bbox = moss_box(panel, width, height)
                 .ok_or_else(|| format!("Panel {} needs a positive area inside the page.", n + 1))?;
             let mut caption = if splash { "One uninterrupted scene.".into() } else { format!("Panel {}, {}.", n + 1, places[i]) };
-            let shot = self.text(i).trim();
+            let shot = crate::characters::spoken(self.text(i).trim(), people);
             if !shot.is_empty() {
                 caption.push(' ');
-                caption.push_str(shot);
+                caption.push_str(&shot);
             }
             let rows: Vec<_> = self.lettering(i).iter().filter(|row| !row.text.trim().is_empty()).collect();
             if !self.art_text && rows.iter().any(|row| row.kind.has_tail()) {
