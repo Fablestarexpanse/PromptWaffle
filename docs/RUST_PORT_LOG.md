@@ -1,6 +1,8 @@
 # Rust port log
 
-NEXT (2026-12-15, second test pass): he said "Keep testing and looking for issues with tools".
+NEXT (2026-12-15, Assistant step by step): built and run live (round 9 in docs/AUDIT_2026-12-15_COMIC_RUN.md); open: panel art drawn as two pictures, model reload time with unload on.
+
+Earlier NEXT (2026-12-15, second test pass): he said "Keep testing and looking for issues with tools".
 - Seven fixes, listed in the audit file's Second pass section. The big one: `edit_models::graph` fed ConditioningZeroOut at CFG 3.5, so every Krea 2 Raw edit was noise.
 - Proven with `$S/krea/try.py`, which re-sends ComfyUI's last Fix graph with one change at a time.
 - Uncommitted with the first pass; waiting for his word.

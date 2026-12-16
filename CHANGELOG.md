@@ -4,6 +4,8 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ## [Unreleased]
 
+- Assistant: new task **Work on the comic, step by step**. It proposes one step at a time on a card (revise a panel's shot, generate a page, redraw one panel, letter, check, approve, open a page) and runs it only on **Go**; **Skip** and **Stop** too. After each step it is told the result and proposes the next. Steps run through the Comic view's page store, like the buttons (Undo, new renders). Step lines (`Step: redraw page 2 panel 3`) work with any model.
+- Comic: a panel's own prompt (Panel by panel) names only the cast its shot names, not the page's whole cast; a shot naming nobody keeps them all.
 - Fixes from the comic audit (docs/AUDIT_2026-12-15_COMIC_RUN.md):
   - Comic Import:
     - The cast is found by first name.

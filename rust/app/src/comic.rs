@@ -2905,6 +2905,150 @@ fn guide_lines(lines: &[(bool, f64)], width: f64, height: f64) -> Element {
     }
 }
 
+/// Wait until no run of the Generate panel is going.
+/// After a run was asked for: Ok when it was sent and ended well, else why not.
+/// Panels are sent from a task of their own, a moment after they are asked
+/// for, and one after another: it waits for the first and for the last.
+async fn generate_outcome(ui: Ui) -> Result<(), String> {
+    let going = move || ui.gen.peek().busy() || ui.gen.peek().batch.is_some();
+    for _ in 0..15 {
+        if going() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    if !going() {
+        let why = ui.gen.peek().status.clone();
+        return Err(if why.is_empty() { "The run was not sent.".into() } else { why });
+    }
+    while going() {
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    }
+    if ui.gen.peek().failed {
+        return Err(ui.gen.peek().status.clone());
+    }
+    Ok(())
+}
+
+/// Run one step of the Assistant's "step by step" on the open comic, through
+/// the page store, as the buttons do. What was done, or why not.
+async fn run_step(store: PageStore, project: Signal<String>, step: pw_core::assistant::Step) -> Result<String, String> {
+    use pw_core::assistant::Step;
+    let PageStore { ui, scope, mut page, shared, mut render_choice, mut render_view, mut rail_version, .. } = store;
+    let data = scope.peek().clone();
+    let Some(number) = step.page() else { return Ok(String::new()) };
+    let pages = comic::pages(&data);
+    let Some(target) = pages.get(number.wrapping_sub(1)).cloned() else {
+        return Err(format!("This comic has {} pages; there is no page {number}.", pages.len()));
+    };
+    if page.peek().id() != target.id() {
+        store.open(target);
+    }
+    let id = page.peek().id().to_string();
+    let order = page.peek().layout.reading_order();
+    let panel_index = |panel: usize| order.get(panel.wrapping_sub(1)).copied()
+        .ok_or_else(|| format!("Page {number} has {} panels; there is no panel {panel}.", order.len()));
+    let busy = || if ui.gen.peek().busy() || ui.gen.peek().batch.is_some() { Err("A run is going already; wait for it or stop it first.".to_string()) } else { Ok(()) };
+    let newest = |data: &std::path::Path| comic::renders(data, &id).into_iter().next();
+    let mut show = move |render: String| {
+        render_choice.set(Some(render));
+        render_view.set(Some(true));
+    };
+    match step {
+        Step::Done => Ok(String::new()),
+        Step::Open { .. } => Ok(format!("Page {number} is open.")),
+        Step::Revise { panel, shot, .. } => {
+            let i = panel_index(panel)?;
+            {
+                let mut p = page.write();
+                if p.texts.len() <= i {
+                    p.texts.resize(i + 1, String::new());
+                }
+                p.texts[i] = shot.clone();
+            }
+            store.save_page();
+            Ok(format!("Panel {panel}'s shot is now: {shot}"))
+        }
+        Step::Generate { .. } => {
+            busy()?;
+            let now = page.peek().clone();
+            if now.panel_by_panel {
+                crate::generate::generate_panels(ui, data.clone(), id.clone(), order.clone());
+                generate_outcome(ui).await?;
+                let (made, _) = page_from_panels(store).await.ok_or("The panels were drawn, but the page could not be made from them.")?;
+                show(made);
+                return Ok(format!("All {} panels were drawn and made into a new render of the page.", order.len()));
+            }
+            let people = pw_core::characters::load(&ui.data.peek());
+            let prompt = now.prompt(Output::Art, &shared.peek().style, &people)?;
+            crate::generate::generate_comic(ui, data.clone(), id.clone(), Output::Art, prompt, now.art_pass(), now.negative_prompt.clone());
+            generate_outcome(ui).await?;
+            if let Some(render) = newest(&data) {
+                show(render.id);
+            }
+            Ok("A new render of the page was made.".into())
+        }
+        Step::Redraw { panel, .. } => {
+            busy()?;
+            let i = panel_index(panel)?;
+            if !page.peek().panel_by_panel {
+                page.write().panel_by_panel = true;
+                store.save_page();
+            }
+            let before = page.peek().panel_art.iter().find(|art| art.panel == i).and_then(|art| art.chosen.clone());
+            crate::generate::generate_panels(ui, data.clone(), id.clone(), vec![i]);
+            generate_outcome(ui).await?;
+            // The kept try reaches the open page through its own effect.
+            for _ in 0..25 {
+                if page.peek().panel_art.iter().find(|art| art.panel == i).and_then(|art| art.chosen.clone()) != before {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            }
+            let (made, _) = page_from_panels(store).await.ok_or("The panel was drawn, but the page could not be made with it.")?;
+            show(made);
+            Ok(format!("Panel {panel} was drawn again and put on the page: a new render. The page is now drawn panel by panel, with its earlier art under the other panels."))
+        }
+        Step::Letter { model, .. } => {
+            busy()?;
+            if model && ui.gen.peek().lettering.is_none() {
+                return Err("No lettering model is chosen. In Lettering, choose Use Ideogram 4.6 edit (or an image-edit workflow), then try again.".into());
+            }
+            let now = page.peek().clone();
+            let (render, (prompt, plan)) = comic::renders(&data, &id).into_iter()
+                .find_map(|render| now.words_to_draw(&render).filter(|(_, plan)| plan.editable && !plan.panels.is_empty()).map(|words| (render, words)))
+                .ok_or("No art take of this page has lettering waiting to be drawn. Place the lettering in the Lettering tab first, or generate the art.")?;
+            let image = render_url(&project.peek(), &id, &render.id);
+            let made = crate::comic_lettering::apply(ui, data.clone(), id.clone(), image, &render.id, plan, prompt.clone(), render.seed).await?;
+            show(made.clone());
+            if !model {
+                return Ok("The lettering was drawn as placed: a new lettered take.".into());
+            }
+            let words = lettering_prompt_for(&page.peek(), &prompt, &shared.peek().lettering_style);
+            crate::generate::letter_comic(ui, data.clone(), id.clone(), made, words);
+            generate_outcome(ui).await?;
+            if let Some(render) = newest(&data) {
+                show(render.id);
+            }
+            Ok("The lettering was drawn as placed, then the model redrew it: a new lettered take.".into())
+        }
+        Step::Check { .. } => {
+            let render = newest(&data).ok_or(format!("Page {number} has no render to check yet."))?;
+            show(render.id);
+            Ok(String::new())
+        }
+        Step::Approve { .. } => {
+            let render = newest(&data).ok_or(format!("Page {number} has no render to approve yet."))?;
+            let mut updated = page.peek().clone();
+            updated.approve_render(&data, &render.id).and_then(|()| comic::save_page(&data, &updated)).map_err(|e| e.to_string())?;
+            page.set(updated);
+            show(render.id);
+            rail_version.with_mut(|version| *version = version.wrapping_add(1));
+            Ok(format!("Page {number}'s newest render is approved."))
+        }
+    }
+}
+
 /// Panel by panel: the render made from the panels, made now when the
 /// panels changed since it was last made (on the render shown under them).
 /// None when the page is not panel by panel, no panel has art, or making
@@ -3719,6 +3863,17 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
             }
             Err(e) => ui.toast("error", e),
         }
+    });
+
+    // A step the Assistant's user pressed Go on: run it here, with the page
+    // store, and say what came of it.
+    use_effect(move || {
+        let Some((run, step)) = ui.agent_step.cloned() else { return };
+        ui.agent_step.set(None);
+        spawn(async move {
+            let outcome = run_step(store, project, step).await;
+            ui.agent_done.set(Some((run, outcome)));
+        });
     });
 
     let layout = page.read().layout.clone();

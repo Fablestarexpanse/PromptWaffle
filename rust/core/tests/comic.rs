@@ -847,3 +847,23 @@ fn panels_are_found_in_a_small_picture_with_thin_gutters() {
     assert_eq!(fitted.len(), 3);
     assert_eq!(fitted[1], Rect { x: 6.0, y: 250.0, w: 243.0, h: 244.0 });
 }
+
+#[test]
+fn a_panel_prompt_names_only_the_cast_its_shot_names() {
+    use pw_core::{characters, comic};
+    let people = ["Rosa Quintero", "Dex Okafor", "Mira Hale"].map(|name| {
+        let mut character = characters::new_character();
+        character.data.insert("name".into(), serde_json::json!(name));
+        character
+    });
+    let mut page = Page::new("Test", tiers("test", &[1, 1]));
+    page.cast = people.iter().map(|person| comic::Cast { id: person.id().into(), note: String::new() }).collect();
+    page.relation = "Rosa is a head taller than Mira.".into();
+    page.texts = vec!["Close-up on a frozen face; Dex's hand reaches for the visor.".into(), "The crew walks on.".into()];
+    let close = page.panel_prompt(0, "ink comic", &people);
+    assert!(close.contains("Dex Okafor") && !close.contains("Rosa Quintero") && !close.contains("Mira Hale"));
+    assert!(!close.contains("head taller"), "one person alone gets no comparison");
+    // A shot that names nobody keeps the whole cast.
+    let all = page.panel_prompt(1, "ink comic", &people);
+    assert!(all.contains("Rosa Quintero") && all.contains("Dex Okafor") && all.contains("Mira Hale") && all.contains("head taller"));
+}

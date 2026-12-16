@@ -825,14 +825,13 @@ impl Page {
     /// "Name: look. This page's note". A character deleted from the library
     /// has no paragraph.
     pub fn cast_lines(&self, people: &[Character]) -> Vec<String> {
-        self.cast
-            .iter()
-            .filter_map(|cast| {
-                let c = people.iter().find(|c| c.id() == cast.id)?;
-                let said: Vec<String> = [look(c), cast.note.trim().to_string()].into_iter().filter(|p| !p.is_empty()).collect();
-                Some(format!("{}: {}", c.get("name"), said.join(". ")).trim_end_matches(": ").to_string())
-            })
-            .collect()
+        self.cast.iter().filter_map(|cast| self.cast_line(cast, people)).collect()
+    }
+
+    fn cast_line(&self, cast: &Cast, people: &[Character]) -> Option<String> {
+        let c = people.iter().find(|c| c.id() == cast.id)?;
+        let said: Vec<String> = [look(c), cast.note.trim().to_string()].into_iter().filter(|p| !p.is_empty()).collect();
+        Some(format!("{}: {}", c.get("name"), said.join(". ")).trim_end_matches(": ").to_string())
     }
 
     /// The whole page as one prompt, with blank lines between: the comic's
@@ -1019,8 +1018,19 @@ impl Page {
             parts.push(style.to_string());
         }
         parts.extend(self.scene_direction());
-        parts.extend(self.cast_lines(people));
-        if !self.relation.trim().is_empty() {
+        // Only the people its shot names: given the page's whole cast, a
+        // close-up of one face came back as the cast in a row over the face,
+        // two pictures in one panel (2026-12-15). A shot naming nobody keeps
+        // them all.
+        let shot = self.text(i);
+        let named: Vec<String> = self.cast.iter()
+            .filter(|cast| people.iter().any(|c| c.id() == cast.id && crate::assistant::named_in(shot, c.get("name").trim())))
+            .filter_map(|cast| self.cast_line(cast, people))
+            .collect();
+        let alone = named.len() == 1;
+        parts.extend(if named.is_empty() { self.cast_lines(people) } else { named });
+        // How the cast compare names the others: not for one person alone.
+        if !self.relation.trim().is_empty() && !alone {
             parts.push(self.relation.trim().to_string());
         }
         parts.push("A single comic panel filling the whole picture: no panel borders, no other panels, no page.".into());

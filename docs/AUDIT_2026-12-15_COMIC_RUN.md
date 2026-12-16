@@ -328,3 +328,16 @@ Ronan asked whether the Assistant can make a comic from start to finish, check i
     - Checked: panel 3 is reported as "mouth only slightly open … rather than wide with terror". Two other real misses were found too (Dex not visible in panel 2; panel 5 not as shot). It takes 90 s instead of 35 s.
 
 Not changed, worth a word: the Assistant gave the moon-base comic the Look of the comic picked in it (Test Lighthouse, "quiet coastal mood"), as PR #102 has it. For a new comic, the Look of another comic may not fit.
+
+## Round 9: Assistant step by step (2026-12-15)
+
+He asked: "Can we give the agent the tools it needs for this tool". Built as step lines with Go/Skip/Stop on each step (his choice: asks before each step). Spec: docs/superpowers/specs/2026-12-15-assistant-steps-design.md.
+
+Live run on the test copy, Dead Signal page 2, "make the frozen face scream":
+
+- Revise panel 3's shot, Redraw panel 3 (72 s), Check (2 passes, 115-135 s), Revise again, Redraw, Check, Letter by hand (46 s), Approve: all ran. The check caught the redrawn panel missing its shot each time.
+- Bugs found and fixed while testing: the panel run is sent from its own task, so the first wait read "not sent"; after a restart the task list reset and typed words went to Write a new comic (a chat with steps now reopens on step by step, and a step's follow-up does not depend on the task); Write a new comic stayed marked selected; after Skip it proposed the same step again (it is now told not to); the panel-art lookup used the list position instead of the panel number.
+- Stop during a redraw took the ComfyUI run back (queue empty).
+- Open, not fixed: the art model drew panel 3 as two pictures (a strip of the cast over the face) both times. Panel prompts now name only the cast the shot names; the face it drew was still Dex's (his description is sent because the shot names his hand), and the "leave background in the upper third" line for balloons may be what makes the top strip. Not tried yet.
+- Open: with "unload after every answer" on, the first answer after a run took about 7 minutes (LM Studio loading the 35B model again); later answers took 26-47 s.
+- Open: the model's reasoning still shows at the start of some answers ("The user wants…").
