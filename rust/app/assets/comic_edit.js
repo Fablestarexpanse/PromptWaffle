@@ -471,10 +471,19 @@ function startComicEdit(layer, plan) {
       const f = plan.panels.reduce((best, p) => {
         const px = p.x * xf, py = p.y * yf, pw = p.w * xf, ph = p.h * yf;
         const d = Math.hypot(Math.max(px - x, 0, x - px - pw), Math.max(py - y, 0, y - py - ph));
-        return !best || d < best.d ? { d, i: plan.panels.indexOf(p), cx: px + pw / 2, cy: py + ph / 2 } : best;
+        return !best || d < best.d ? { d, i: plan.panels.indexOf(p), cx: px + pw / 2, cy: py + ph / 2, box: [px, py, px + pw, py + ph] } : best;
       }, null);
-      if (f) state.panelNext = f.i;
-      return f && editSnapPanel(pixels(), w, h, Math.round(f.cx), Math.round(f.cy));
+      if (!f) return null;
+      state.panelNext = f.i;
+      const snapped = editSnapPanel(pixels(), w, h, Math.round(f.cx), Math.round(f.cy));
+      // Gutters drawn as dark lines, not white, snap out to the page's own
+      // edge: a box that takes in another panel's middle is the frame instead.
+      const [l, t, r, b] = snapped;
+      const others = plan.panels.some((p, i) => {
+        const x = (p.x + p.w / 2) * xf, y = (p.y + p.h / 2) * yf;
+        return i !== f.i && x > l && x < r && y > t && y < b;
+      });
+      return others ? f.box.map(Math.round) : snapped;
     };
     const samJobs = new Map();
     // SAM 3's mask for one panel, put where the panel is and added to the
@@ -1010,7 +1019,46 @@ function startComicEdit(layer, plan) {
       return { job: id, image: crop.toDataURL("image/png"), mask: m.toDataURL("image/png"), sel: layer.editMaskPng(sel), place: [x0 / w, y0 / h, bw / w, bh / h] };
     };
     // `region` (shares of the page) stands in for the selection: Live.
-    layer.editPrepare = (detail, region, extend, grow) => {
+    // tight: for a model that takes no mask, the selection's own box with a
+    // little room, at its own shape, scaled near a megapixel.
+    const tightPrepare = sel => {
+      const b = bounds(sel);
+      if (!b) throw new Error("Select the part to change first.");
+      const [x0, y0, x1, y1] = b, pad = Math.max(16, Math.round(Math.max(x1 - x0, y1 - y0) * 0.08));
+      const bx = Math.max(0, x0 - pad), by = Math.max(0, y0 - pad);
+      const dw = Math.min(w, x1 + pad) - bx, dh = Math.min(h, y1 + pad) - by;
+      const s = Math.min(2, Math.sqrt(1024 * 1024 / (dw * dh)));
+      const cw = Math.max(64, Math.round(dw * s / 16) * 16), ch = Math.max(64, Math.round(dh * s / 16) * 16);
+      const full = document.createElement("canvas"); full.width = w; full.height = h;
+      const fg = full.getContext("2d"); fg.drawImage(image, 0, 0, w, h); fg.drawImage(clean, 0, 0);
+      const crop = document.createElement("canvas"); crop.width = cw; crop.height = ch;
+      const cg = crop.getContext("2d"); cg.imageSmoothingQuality = "high";
+      cg.drawImage(full, bx, by, dw, dh, 0, 0, cw, ch);
+      const edge = Math.round(Math.min(48, Math.max(6, Math.max(x1 - x0, y1 - y0) * 0.12)));
+      const fade = editFeather(editGrow(sel, w, h, Math.max(8, edge >> 1)), w, h, edge);
+      const m = document.createElement("canvas"); m.width = cw; m.height = ch;
+      const sub = new Uint8Array(dw * dh);
+      for (let y = 0; y < dh; y++) for (let x = 0; x < dw; x++) sub[y * dw + x] = fade[(by + y) * w + bx + x];
+      const mc = document.createElement("canvas"); mc.width = dw; mc.height = dh;
+      const mcg = mc.getContext("2d"), out = mcg.createImageData(dw, dh);
+      for (let i = 0; i < dw * dh; i++) { out.data[i * 4] = out.data[i * 4 + 1] = out.data[i * 4 + 2] = sub[i]; out.data[i * 4 + 3] = 255; }
+      mcg.putImageData(out, 0, 0);
+      m.getContext("2d").drawImage(mc, 0, 0, cw, ch);
+      const id = String(Date.now()) + Math.random().toString(16).slice(2, 6);
+      jobs.set(id, { bx, by, side: dw, dw, dh, alpha: fade, near: editGrow(sel, w, h, 40), crop });
+      // Where the selection stands in the picture sent: a model with no
+      // mask is told, or it changes whoever it likes.
+      // The middle of the selected pixels, not of their box: two people
+      // standing close share one box.
+      let sx = 0, sy = 0, n = 0;
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (sel[y * w + x] >= 128) { sx += x; sy += y; n++; }
+      const mx = (sx / n - bx) / dw, my = (sy / n - by) / dh;
+      const across = mx < .45 ? "on the left of" : mx > .55 ? "on the right of" : "";
+      const down = my < .4 ? "at the top of" : my > .6 ? "at the bottom of" : "";
+      const side = across || down;
+      return { side, job: id, image: crop.toDataURL("image/png"), mask: m.toDataURL("image/png"), sel: layer.editMaskPng(sel), place: [x0 / w, y0 / h, (x1 - x0) / w, (y1 - y0) / h] };
+    };
+    layer.editPrepare = (detail, region, extend, grow, tight) => {
       if (extend) return extendPrepare(extend);
       let sel = state.sel;
       if (grow > 0 && !region) sel = editGrow(sel, w, h, Math.round(Math.max(w, h) * grow));
@@ -1019,6 +1067,7 @@ function startComicEdit(layer, plan) {
         const [rx, ry, rw, rh] = [region[0] * w, region[1] * h, region[2] * w, region[3] * h].map(Math.round);
         for (let y = Math.max(0, ry); y < Math.min(h, ry + rh); y++) sel.fill(255, y * w + Math.max(0, rx), y * w + Math.min(w, rx + rw));
       }
+      if (tight && !detail) return tightPrepare(sel);
       const b = bounds(sel);
       if (!b) throw new Error("Select the part to change first.");
       const [x0, y0, x1, y1] = b, bw = x1 - x0, bh = y1 - y0;
@@ -1058,16 +1107,21 @@ function startComicEdit(layer, plan) {
     // "changed": for a model that redraws the whole square (Ideogram), keep
     // only what it changed near the selection; otherwise cut at the selection.
     const changedNear = (job, img) => {
-      const size = job.crop.width, c = document.createElement("canvas"); c.width = c.height = size;
-      const g = c.getContext("2d"); g.drawImage(img, 0, 0, size, size);
-      const after = g.getImageData(0, 0, size, size).data, before = job.crop.getContext("2d").getImageData(0, 0, size, size).data;
-      let diff = new Uint8Array(size * size);
-      for (let i = 0; i < size * size; i++) diff[i] = Math.max(Math.abs(after[i * 4] - before[i * 4]), Math.abs(after[i * 4 + 1] - before[i * 4 + 1]), Math.abs(after[i * 4 + 2] - before[i * 4 + 2]));
-      diff = editBoxBlur(diff, size, size, 2).map(v => v > 12 ? 255 : 0);
-      diff = editGrow(editGrow(diff, size, size, 5), size, size, -2);
-      // Back to page size, inside the square only.
-      const m = maskCanvas(diff, size), full = document.createElement("canvas"); full.width = w; full.height = h;
-      full.getContext("2d").drawImage(m, job.bx, job.by, job.side, job.side);
+      // The crop is a square, or for a tight crop the selection's own box.
+      const cw = job.crop.width, ch = job.crop.height, c = document.createElement("canvas"); c.width = cw; c.height = ch;
+      const g = c.getContext("2d"); g.drawImage(img, 0, 0, cw, ch);
+      const after = g.getImageData(0, 0, cw, ch).data, before = job.crop.getContext("2d").getImageData(0, 0, cw, ch).data;
+      let diff = new Uint8Array(cw * ch);
+      for (let i = 0; i < cw * ch; i++) diff[i] = Math.max(Math.abs(after[i * 4] - before[i * 4]), Math.abs(after[i * 4 + 1] - before[i * 4 + 1]), Math.abs(after[i * 4 + 2] - before[i * 4 + 2]));
+      diff = editBoxBlur(diff, cw, ch, 2).map(v => v > 12 ? 255 : 0);
+      diff = editGrow(editGrow(diff, cw, ch, 5), cw, ch, -2);
+      // Back to page size, inside the crop only.
+      const m = document.createElement("canvas"); m.width = cw; m.height = ch;
+      const mg = m.getContext("2d"), md = mg.createImageData(cw, ch);
+      for (let i = 0; i < cw * ch; i++) { md.data[i * 4] = md.data[i * 4 + 1] = md.data[i * 4 + 2] = diff[i]; md.data[i * 4 + 3] = 255; }
+      mg.putImageData(md, 0, 0);
+      const full = document.createElement("canvas"); full.width = w; full.height = h;
+      full.getContext("2d").drawImage(m, job.bx, job.by, job.dw ?? job.side, job.dh ?? job.side);
       const d = full.getContext("2d").getImageData(0, 0, w, h).data, out = new Uint8Array(w * h);
       for (let i = 0; i < w * h; i++) out[i] = Math.min(d[i * 4], job.near[i]);
       return editFeather(out, w, h, 3);

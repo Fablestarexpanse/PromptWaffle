@@ -6,6 +6,7 @@ use std::fmt;
 
 pub const EXAMPLE: &str = "Issue: A signal in the dark
 Page 1 — Arrival
+Scene: Docking ring of a dead station, cold blue light
 Layout: 1 / 2
 Panel 1: A battered salvage ship approaches the station.
 Caption: Nothing called us here.
@@ -29,6 +30,9 @@ pub struct Script {
     /// Where each page goes when it is put into a comic that already has
     /// pages, from its `Place:` line; `End` when it has none.
     pub places: Vec<Place>,
+    /// The book details a new comic starts with: genre and age rating, from
+    /// the `Genre:` and `Rating:` lines.
+    pub book: comic::Book,
 }
 
 /// A page's `Place:` line: where it goes in a comic that already has pages.
@@ -93,6 +97,8 @@ struct PageDraft {
     chapter: String,
     place: Place,
     placed: bool,
+    /// Where the page happens, from its `Scene:` line.
+    scene: String,
 }
 
 impl PageDraft {
@@ -119,9 +125,13 @@ impl PageDraft {
                 .into_iter()
                 .find(|preset| preset.panels.len() == count)
                 .unwrap_or_else(|| {
-                    let rows: Vec<_> = (0..count.div_ceil(2))
-                        .map(|index| (count - index * 2).min(2))
-                        .collect();
+                    // Two on a page taller than wide stack: side by side
+                    // they were two slivers 490 wide and 1504 tall.
+                    let rows: Vec<_> = if count == 2 && self.size.1 > self.size.0 {
+                        vec![1, 1]
+                    } else {
+                        (0..count.div_ceil(2)).map(|index| (count - index * 2).min(2)).collect()
+                    };
                     comic::tiers_on("Script layout", &rows, self.size.0, self.size.1)
                 }),
         };
@@ -134,6 +144,7 @@ impl PageDraft {
             page.edit_lettering(panel, |rows| *rows = draft.lettering);
         }
         page.chapter = self.chapter;
+        page.scene = self.scene;
         Ok(page)
     }
 }
@@ -291,6 +302,7 @@ pub fn parse(input: &str) -> Result<Script, ScriptError> {
         style: String::new(),
         pages: Vec::new(),
         places: Vec::new(),
+        book: comic::Book::default(),
     };
     let built_ins = comic_styles::built_ins();
     let mut draft: Option<PageDraft> = None;
@@ -344,6 +356,7 @@ pub fn parse(input: &str) -> Result<Script, ScriptError> {
                 chapter: chapter.take().map(|(_, title)| title).unwrap_or_default(),
                 place: Place::End,
                 placed: false,
+                scene: String::new(),
             });
             last_letter = false;
             continue;
@@ -396,7 +409,7 @@ pub fn parse(input: &str) -> Result<Script, ScriptError> {
         // colon or not, unless that line is plainly lettering. After that,
         // a line with no label carries on the shot or lettering above it.
         let labelled = text.split_once(':').map(|(label, _)| label.trim().to_ascii_lowercase());
-        let reserved = matches!(labelled.as_deref(), Some("caption" | "narration" | "thought" | "radio" | "sfx" | "title" | "subtitle" | "credits" | "place"));
+        let reserved = matches!(labelled.as_deref(), Some("caption" | "narration" | "thought" | "radio" | "sfx" | "title" | "subtitle" | "credits" | "place" | "scene"));
         if let Some(panel) = draft.as_mut().and_then(|page| page.panels.last_mut()) {
             if panel.shot.is_empty() && panel.lettering.is_empty() && !reserved {
                 panel.shot = text.into();
@@ -442,6 +455,20 @@ pub fn parse(input: &str) -> Result<Script, ScriptError> {
                 }
                 *target = content.into();
             }
+            "genre" => {
+                if draft.is_some() || !script.book.genre.is_empty() {
+                    return Err(error(line, "Put one Genre before Page 1"));
+                }
+                script.book.genre = content.chars().take(100).collect();
+            }
+            // A rating a comic reader knows; "18+", "adult" and the like
+            // read as the nearest one.
+            "rating" => {
+                if draft.is_some() || !script.book.age_rating.is_empty() {
+                    return Err(error(line, "Put one Rating before Page 1"));
+                }
+                script.book.age_rating = rating_named(content).ok_or_else(|| error(line, format!("Use Rating: {}", comic::AGE_RATINGS.join(", "))))?.into();
+            }
             "format" => {
                 if draft.is_some() || size.is_some() {
                     return Err(error(line, "Put one Format before Page 1"));
@@ -480,6 +507,15 @@ pub fn parse(input: &str) -> Result<Script, ScriptError> {
                 page.place = Place::read(content).ok_or_else(|| error(line, "Use Place: first, Place: after Page 2, Place: replaces Page 3, or Place: end"))?;
                 page.placed = true;
             }
+            // Where the page happens: the page's Scene, sent with every
+            // panel so the place stays the same from panel to panel.
+            "scene" => {
+                let page = draft.as_mut().ok_or_else(|| error(line, "Put Scene under a Page line"))?;
+                if !page.panels.is_empty() || !page.scene.is_empty() {
+                    return Err(error(line, "Put one Scene line before the page's first Panel"));
+                }
+                page.scene = content.chars().take(400).collect();
+            }
             "layout" => {
                 let page = draft
                     .as_mut()
@@ -495,6 +531,14 @@ pub fn parse(input: &str) -> Result<Script, ScriptError> {
                     .as_mut()
                     .and_then(|page| page.panels.last_mut())
                     .ok_or_else(|| error(line, "Start a Panel before adding lettering"))?;
+                // A sound effect is a sound word drawn on the page (KRAKK).
+                // A sentence describing a sound ("an unholy chorus of dead
+                // voices") is for the artist: it joins the shot.
+                if label.eq_ignore_ascii_case("sfx") && content.split_whitespace().count() > 4 {
+                    panel.shot.push_str(&format!(" Sound: {}.", content.trim_end_matches('.')));
+                    last_letter = false;
+                    continue;
+                }
                 panel.lettering.push(lettering(label, content, &built_ins).ok_or_else(|| error(line, "Use a speaker or Caption, Thought, Title, Subtitle, Credits, Radio, or SFX, with any [tag] closed by ]."))?);
                 last_letter = true;
             }
@@ -513,6 +557,29 @@ pub fn parse(input: &str) -> Result<Script, ScriptError> {
     script.places.push(last.place.clone());
     script.pages.push(last.finish()?);
     Ok(script)
+}
+
+/// The age rating `text` names: one of `comic::AGE_RATINGS`, matched
+/// without case, or a common way of saying one ("18+", "adult", "mature").
+fn rating_named(text: &str) -> Option<&'static str> {
+    let words = text.trim().to_lowercase();
+    if let Some(known) = comic::AGE_RATINGS.iter().find(|r| r.to_lowercase() == words) {
+        return Some(known);
+    }
+    let has = |w: &str| words.contains(w);
+    Some(if has("18") || has("adult") || has("explicit") || has("nsfw") || words == "r" {
+        "Adults Only 18+"
+    } else if has("17") || has("mature") || has("16") {
+        "Mature 17+"
+    } else if has("teen") || has("13") {
+        "Teen"
+    } else if has("10") {
+        "Everyone 10+"
+    } else if has("everyone") || has("all ages") {
+        "Everyone"
+    } else {
+        return None;
+    })
 }
 
 /// What stands in for a panel that has no shot yet in `write_page`.
@@ -536,6 +603,9 @@ pub fn write_page(title: &str, style: &str, page: &Page) -> String {
         out.push_str(&format!("Chapter: {}\n", one(page.chapter.trim())));
     }
     out.push_str("Page 1\n");
+    if !page.scene.trim().is_empty() {
+        out.push_str(&format!("Scene: {}\n", one(&page.scene)));
+    }
     for (number, panel) in page.layout.reading_order().into_iter().enumerate() {
         let shot = page.text(panel).trim();
         out.push_str(&format!("Panel {}: {}\n", number + 1, if shot.is_empty() { NO_SHOT.into() } else { line(shot) }));
@@ -588,6 +658,9 @@ pub fn revise(page: &mut Page, revised: &Page) -> Result<(), String> {
             if new.len() == 1 { "" } else { "s" },
             old.len()
         ));
+    }
+    if !revised.scene.trim().is_empty() {
+        page.scene = revised.scene.trim().to_string();
     }
     for (to, from) in old.into_iter().zip(new) {
         let shot = revised.text(from).trim();

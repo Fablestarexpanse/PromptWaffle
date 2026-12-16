@@ -124,7 +124,9 @@ pub fn graph(address: &str, file: &str) -> Result<Value, String> {
     };
     g.insert("4".into(), json!({"class_type": "DifferentialDiffusion", "inputs": {"model": model}}));
     g.insert("5".into(), json!({"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": ""}}));
-    match family.negative.filter(|_| cfg > 1.0) {
+    // As art_graph: real CFG needs a real negative; a zeroed one turned
+    // Krea 2 Raw's Fix, Extend and Live into speckled noise.
+    match (cfg > 1.0).then(|| family.negative.unwrap_or("")) {
         Some(text) => g.insert("6".into(), json!({"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": text}})),
         None => g.insert("6".into(), json!({"class_type": "ConditioningZeroOut", "inputs": {"conditioning": ["5", 0]}})),
     };

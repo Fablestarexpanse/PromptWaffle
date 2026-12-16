@@ -125,7 +125,7 @@ function comicFonts(plan) {
 
 // `page` is the whole page's size; without one the panel's own far corner
 // stands in, so a placed piece is held to the panel.
-function comicLabels(ctx, rows, panel, scale, number, page = {w: panel.x + panel.w, h: panel.y + panel.h}) {
+function comicLabels(ctx, rows, panel, scale, number, page = {w: panel.x + panel.w, h: panel.y + panel.h}, faces = []) {
   const gap = 7 * scale;
   const margin = comicPanelMargin(panel, scale);
   const left = panel.x + margin, right = panel.x + panel.w - margin;
@@ -158,6 +158,36 @@ function comicLabels(ctx, rows, panel, scale, number, page = {w: panel.x + panel
   const collides = (x, y, label) => labels.some(other =>
     x < other.x + other.w + gap && x + label.w + gap > other.x
     && y < occupiedBottom(other) + gap && y + label.h + gap > other.y);
+  // Heads in this panel (found by SAM 3 when the take was lettered):
+  // automatic lettering keeps off them while there is room elsewhere.
+  const heads = faces.filter(f => f.x < panel.x + panel.w && f.x + f.w > panel.x && f.y < panel.y + panel.h && f.y + f.h > panel.y);
+  const onHead = (x, y, label, avoid) => avoid.some(f =>
+    x < f.x + f.w && x + label.w > f.x && y < f.y + f.h && y + label.h > f.y);
+  // The speaker's head: theirs, where SAM 3 told whose each head is (by
+  // full or first name); else, of the heads big enough to be a speaker (a
+  // quarter of the biggest, so a far crowd is passed over), the nearest
+  // to the speaker's side.
+  const biggest = Math.max(0, ...heads.map(f => f.w * f.h));
+  const nearest = (list, across) => list
+    .sort((a, b) => Math.abs(a.x + a.w / 2 - across) - Math.abs(b.x + b.w / 2 - across))[0];
+  const speakerHead = (row, across) => {
+    const name = speaker(row);
+    const own = name ? heads.filter(f => f.who && [f.who.toLocaleLowerCase(), f.who.toLocaleLowerCase().split(/\s+/)[0]].includes(name)) : [];
+    if (own.length) return nearest(own, across);
+    // Someone else's head is not the speaker's.
+    return nearest(heads.filter(f => f.w * f.h >= biggest * .25 && !(name && f.who)), across);
+  };
+  // A tail that points at that head's mouth and stops just short of it:
+  // under the chin from below, beside the face, or over the head from above.
+  const towardHead = (f, box) => {
+    const pad = 6 * scale, mouthX = f.x + f.w / 2;
+    const tip = box.y >= f.y + f.h * .6
+      ? { x: mouthX, y: Math.min(f.y + f.h + pad, box.y - 12 * scale) }
+      : box.y + box.h <= f.y + f.h * .4
+        ? { x: mouthX, y: comicClamp(f.y - pad, box.y + box.h + 17 * scale, box.y + box.h + 150 * scale) }
+        : { x: box.x + box.w / 2 < mouthX ? f.x - pad : f.x + f.w + pad, y: f.y + f.h * .65 };
+    return { x: comicClamp(tip.x, panel.x, panel.x + panel.w), y: comicClamp(tip.y, panel.y, panel.y + panel.h) };
+  };
   for (const [index, row] of rows.entries()) {
     const style = styles[index];
     const effect = row.kind === "sfx";
@@ -165,13 +195,20 @@ function comicLabels(ctx, rows, panel, scale, number, page = {w: panel.x + panel
     const sideX = panel.x + panel.w * (side ?? (effect ? .8 : .22));
     const preferredY = effect ? panel.y + panel.h * .70 : top;
     const prior = labels.at(-1);
-    const earliest = effect || !prior || prior.kind === "sfx" ? top :
-      prior.y + (sideX <= prior.x + prior.w / 2 ? gap : 0);
+    // Read left to right, then down: a piece left of the one before it goes
+    // under it (else the reply on the left read first); if it cannot fit
+    // there, a step below its top.
+    const behind = prior && sideX <= prior.x + prior.w / 2;
+    const earliests = effect || !prior || prior.kind === "sfx" ? [top]
+      : behind ? [prior.y + prior.h + gap, prior.y + gap] : [prior.y];
     const maxWidth = right - left;
     const widest = row.position ? free.right - free.left : maxWidth;
+    // In a narrow panel a share of its width is a column of one or two
+    // words a line that covers the figures; a balloon is at least this wide.
+    const least = Math.min(maxWidth, 190 * scale);
     const widths = style.width ? [Math.min(widest, panel.w * comicClamp(style.width, style.fit_to_box ? 2 : 10, 400) / 100)]
       : effect || side === undefined ? [maxWidth]
-      : [maxWidth * (tails.length < 2 ? .68 : .48), maxWidth * .75, maxWidth];
+      : [Math.max(least, maxWidth * (tails.length < 2 ? .68 : .48)), Math.max(least, maxWidth * .75), maxWidth];
     const tallest = row.position ? free.bottom - free.top : bottom - top;
     const height = style.height ? Math.min(tallest, panel.h*comicClamp(style.height, style.fit_to_box ? 2 : 5, 400)/100) : tallest;
     const requestedSize = style.font_size ? comicClamp(style.font_size, 8, 180) : null;
@@ -181,27 +218,46 @@ function comicLabels(ctx, rows, panel, scale, number, page = {w: panel.x + panel
         [Math.floor((effect ? 36 : 27)*scale), Math.ceil(12*scale)] :
         [Math.round(requestedSize*scale), Math.round(requestedSize*scale)];
     let result;
-    for (let size = Math.max(1, sizes[0]); size >= Math.max(1, sizes[1]) && !result; size--) {
+    for (const avoid of heads.length && !row.position ? [heads, []] : [[]]) {
+    for (const earliest of earliests) {
+    // Keeping off a head is worth a smaller font, not a tiny one.
+    const smallest = Math.max(1, sizes[1], avoid.length ? Math.round(sizes[0] * .8) : 0);
+    for (let size = Math.max(1, sizes[0]); size >= smallest && !result; size--) {
       for (const width of widths) {
         const label = fitComicLabel(ctx, row, style, width, height, scale, size, style.width, style.height);
         if (!label) continue;
         const center = row.position ? panel.x + row.position.x * panel.w
           : side !== undefined || effect ? sideX : left + label.w / 2;
         if (row.position && label.w > free.right - free.left) continue;
-        const x = row.position ? comicClamp(center - label.w / 2, free.left, free.right - label.w)
+        const placed = row.position ? comicClamp(center - label.w / 2, free.left, free.right - label.w)
           : comicClamp(center - label.w / 2, left, right - label.w);
+        // Off a head: the same height at the panel's left or right edge too.
+        const xs = avoid.length ? [placed, left, right - label.w].filter((nx, i, all) => all.indexOf(nx) === i) : [placed];
         const limit = bottom - label.h - (side === undefined ? 0 : gap);
         const y = row.position ? comicClamp(panel.y + row.position.y * panel.h - label.h / 2, free.top, free.bottom - label.h)
           : Math.min(limit, Math.max(earliest, preferredY));
         const heights = row.position ? [y] : [
-          y, ...labels.map(other => occupiedBottom(other) + gap).filter(other => other >= y).sort((a,b) => a-b),
+          y, ...labels.map(other => occupiedBottom(other) + gap)
+            .concat(avoid.map(f => f.y + f.h + gap))
+            .filter(other => other >= y).sort((a,b) => a-b),
         ];
-        const available = heights.find(at => (row.position || at >= top) && (row.position || (at >= earliest && at <= limit && !collides(x, at, label))));
+        let x = placed, available;
+        for (const at of heights) {
+          if (!row.position && !(at >= top && at >= earliest && at <= limit)) continue;
+          const fits = xs.find(nx => row.position || (!collides(nx, at, label) && !onHead(nx, at, label, avoid)));
+          if (fits !== undefined) { x = fits; available = at; break; }
+        }
         if (available === undefined) continue;
         const tip = side === undefined ? null : row.tip ? {
           x: comicClamp(panel.x + row.tip.x * panel.w, free.left, free.right),
           y: comicClamp(panel.y + row.tip.y * panel.h, free.top, free.bottom),
-        } : {
+        } : row.off_panel ? {
+          // Said from out of the picture: the tail goes to the panel's side.
+          x: x + label.w / 2 < panel.x + panel.w / 2 ? panel.x : panel.x + panel.w,
+          y: comicClamp(available + label.h * .6, panel.y, panel.y + panel.h),
+        } : speakerHead(row, row.position ? x + label.w / 2 : sideX)
+          ? towardHead(speakerHead(row, row.position ? x + label.w / 2 : sideX), { x, y: available, w: label.w, h: label.h })
+          : {
           x: row.position ? comicClamp(x + label.w * .3, free.left, free.right) : comicClamp(sideX, left, right),
           y: Math.min(row.position ? free.bottom : bottom, available + label.h + 17 * scale),
         };
@@ -213,6 +269,10 @@ function comicLabels(ctx, rows, panel, scale, number, page = {w: panel.x + panel
           tailWidth: comicClamp(style.tail_width || 12, 2, 80) * scale, row: row.index ?? index };
         break;
       }
+    }
+    if (result) break;
+    }
+    if (result) break;
     }
     if (!result) throw new Error(`Lettering ${(row.index ?? index)+1} in panel ${number} does not fit. Adjust its size or width, or shorten a line.`);
     labels.push(result);
@@ -408,12 +468,13 @@ function paintComicLettering(canvas, plan, width, height, image) {
   const scale = Math.sqrt(width * height / (1024 * 1536));
   const xf = width / plan.width;
   const yf = height / plan.height;
+  const faces = (plan.faces || []).map(f => ({...f, x:f.x * xf, y:f.y * yf, w:f.w * xf, h:f.h * yf}));
   const panels = plan.panels.map(({number, panel, bounds, rows}) => {
     const { x, y, w, h } = {x:bounds.x * xf, y:bounds.y * yf, w:bounds.w * xf, h:bounds.h * yf};
     if (!(x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= width + .01 && y + h <= height + .01)) {
       throw new Error("Panel " + number + " does not fit the saved image.");
     }
-    const labels = comicLabels(ctx, rows, {x,y,w,h}, scale, number, {w:width, h:height});
+    const labels = comicLabels(ctx, rows, {x,y,w,h}, scale, number, {w:width, h:height}, faces);
     return { x, y, w, h, panel, number, labels };
   });
   drawComicPanels(ctx, panels, scale);
@@ -880,6 +941,8 @@ async function previewComicLettering(layer, plan) {
           if (kind === "position") layer.selectedLetter = `${panel.panel}-${label.row}`;
           paintAt(...next);
           send(...next);
+          // A dragged piece is the chosen one: the right panel follows it.
+          if (kind === "position") sendEvent({kind:"select",panel:panel.panel,row:label.row});
         } else if (layer.pendingPlan !== plan) {
           previewComicLettering(layer,layer.pendingPlan);
         }

@@ -326,7 +326,10 @@ pub enum Output {
     ImageEdit,
 }
 
-const OMIT_TEXT: &str = "Draw no speech balloons, captions, or dialogue text. Keep speaking characters' mouths closed.";
+const OMIT_TEXT: &str = "Draw no speech balloons, captions, or dialogue text.";
+/// What OMIT_TEXT said before: closed mouths made every talking page read
+/// stiff. Renders made with it are still read as made without text.
+const OMIT_TEXT_BEFORE: &str = "Draw no speech balloons, captions, or dialogue text. Keep speaking characters' mouths closed.";
 const OMIT_SFX: &str = "Draw no lettered sound effects.";
 const OMIT_THOUGHTS: &str = "Draw no thought bubbles.";
 
@@ -366,6 +369,8 @@ pub struct LetteringPlan {
     /// in, so lettering of that kind is not drawn over it.
     pub text_in_art: bool,
     pub sfx_in_art: bool,
+    /// Heads in the picture, in page units: automatic lettering keeps off them.
+    pub faces: Vec<Face>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -381,6 +386,10 @@ pub struct LetteringPlanRow {
     pub index: usize,
     #[serde(flatten)]
     pub row: Lettering,
+    /// The speaker is not named in the panel's shot: they talk from out of
+    /// the picture, so the tail points out of the panel, not at someone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub off_panel: bool,
 }
 
 impl std::ops::Deref for LetteringPlanRow {
@@ -468,10 +477,10 @@ pub fn character_swap_prompt(replacements: &[CharacterReplacement], people: &[Ch
 /// fields that can be drawn. Its style, personality and tags are left out
 /// (the comic has one style; the rest is not visible).
 pub fn look(c: &Character) -> String {
-    let parts: Vec<&str> = ["gender", "age", "hair", "eyes", "ears", "tail", "clothing", "genitals"]
+    let parts: Vec<&str> = ["gender", "age", "body", "hair", "eyes", "ears", "tail", "clothing", "genitals"]
         .iter()
         .map(|k| c.get(k).trim())
-        .filter(|v| !v.is_empty())
+        .filter(|v| !crate::characters::says_nothing(v))
         .collect();
     parts.join(", ")
 }
@@ -770,6 +779,16 @@ impl Page {
         self.panel_art.clear();
     }
 
+    /// Puts the page on a page of another size: its frames, and the ones
+    /// Reset panels goes back to, stretch to fit the same way.
+    pub fn put_on_page(&mut self, width: f64, height: f64) {
+        if !self.original_panels.is_empty() {
+            let first = Layout { panels: std::mem::take(&mut self.original_panels), ..self.layout.clone() };
+            self.original_panels = first.on_page(width, height).panels;
+        }
+        self.layout = self.layout.on_page(width, height);
+    }
+
     /// The frames this page's layout first had, when as many as now and
     /// not where they are now: as kept when the layout was chosen, else as
     /// the page's oldest render was drawn with, else the preset of the same
@@ -786,6 +805,13 @@ impl Page {
         kept.or_else(drawn).or_else(preset).filter(|panels| *panels != self.layout.panels)
     }
 
+    /// How many frames the page's layout first had, when that is not how
+    /// many it has now (a panel was split, added or deleted since).
+    pub fn original_count(&self) -> Option<usize> {
+        let first = self.original_panels.len();
+        (first > 0 && first != self.layout.panels.len()).then_some(first)
+    }
+
     /// Adds the character to the page; false when it is already on it.
     pub fn cast_add(&mut self, id: &str) -> bool {
         let new = !id.is_empty() && self.cast.iter().all(|c| c.id != id);
@@ -799,14 +825,13 @@ impl Page {
     /// "Name: look. This page's note". A character deleted from the library
     /// has no paragraph.
     pub fn cast_lines(&self, people: &[Character]) -> Vec<String> {
-        self.cast
-            .iter()
-            .filter_map(|cast| {
-                let c = people.iter().find(|c| c.id() == cast.id)?;
-                let said: Vec<String> = [look(c), cast.note.trim().to_string()].into_iter().filter(|p| !p.is_empty()).collect();
-                Some(format!("{}: {}", c.get("name"), said.join(". ")).trim_end_matches(": ").to_string())
-            })
-            .collect()
+        self.cast.iter().filter_map(|cast| self.cast_line(cast, people)).collect()
+    }
+
+    fn cast_line(&self, cast: &Cast, people: &[Character]) -> Option<String> {
+        let c = people.iter().find(|c| c.id() == cast.id)?;
+        let said: Vec<String> = [look(c), cast.note.trim().to_string()].into_iter().filter(|p| !p.is_empty()).collect();
+        Some(format!("{}: {}", c.get("name"), said.join(". ")).trim_end_matches(": ").to_string())
     }
 
     /// The whole page as one prompt, with blank lines between: the comic's
@@ -891,13 +916,29 @@ impl Page {
         Some(self.lettering_source(render)?.prose_prompt(Output::LetteringEdit, "", &[]))
     }
 
+    /// The words placed on `render` that are not drawn on it yet: the
+    /// lettering prompt and plan Draw as placed uses. None for a lettered
+    /// take, for a take not on the page's layout, and when nothing waits.
+    pub fn words_to_draw(&self, render: &Render) -> Option<(String, LetteringPlan)> {
+        if matches!(render.output, Output::LetteringEdit | Output::LetteringOverlay) {
+            return None;
+        }
+        let prompt = self.lettering_for_render(render).filter(|prompt| !prompt.is_empty())?;
+        let plan = self.lettering_plan(render).filter(|plan| plan.editable && !plan.panels.is_empty())?;
+        Some((prompt, plan))
+    }
+
     pub fn lettering_plan(&self, render: &Render) -> Option<LetteringPlan> {
         let page = self.lettering_source(render)?;
         let panels = page.layout.reading_order().into_iter().enumerate().filter_map(|(n, i)| {
             let rows: Vec<_> = page.lettering(i).iter()
                 .enumerate()
                 .filter(|(_, row)| !row.text.trim().is_empty() && !page.in_art(row.kind))
-                .map(|(index, row)| LetteringPlanRow { index, row: row.clone() })
+                .map(|(index, row)| {
+                    let speaker = row.speaker.trim();
+                    let off_panel = !speaker.is_empty() && !crate::assistant::named_in(page.text(i), speaker);
+                    LetteringPlanRow { index, row: row.clone(), off_panel }
+                })
                 .collect();
             (!rows.is_empty()).then_some(LetteringPanel { number: n + 1, panel: i, bounds: page.layout.panels[i], rows })
         }).collect();
@@ -905,6 +946,7 @@ impl Page {
         Some(LetteringPlan {
             width: page.layout.width, height: page.layout.height, panels, editable,
             frames: page.layout.panels.clone(), text_in_art: page.art_text, sfx_in_art: page.art_sfx,
+            faces: render.faces.iter().flatten().map(|f| f.on_page(page.layout.width, page.layout.height)).collect(),
         })
     }
 
@@ -969,6 +1011,11 @@ impl Page {
 
     /// The prompt for panel `i` drawn on its own: the look, scene and cast,
     /// that it is one panel, its shot, and the lettering drawn in the art.
+    /// Whether this page's shots name their people with @ names.
+    pub fn uses_mentions(&self) -> bool {
+        self.texts.iter().any(|t| !crate::characters::mentions(t).is_empty())
+    }
+
     pub fn panel_prompt(&self, i: usize, style: &str, people: &[Character]) -> String {
         let mut parts = Vec::new();
         let style = self.effective_style(style);
@@ -976,13 +1023,35 @@ impl Page {
             parts.push(style.to_string());
         }
         parts.extend(self.scene_direction());
-        parts.extend(self.cast_lines(people));
-        if !self.relation.trim().is_empty() {
+        // Only the people its shot names: given the page's whole cast, a
+        // close-up of one face came back as the cast in a row over the face,
+        // two pictures in one panel (2026-12-15).
+        let shot = self.text(i);
+        let named: Vec<String> = if self.uses_mentions() {
+            // A page written with @ names: @dex is drawn, a plain "Dex's
+            // hand" is only words (his description drew his face, 2026-12-15).
+            crate::characters::mentioned(shot, people).0.into_iter().filter_map(|c| {
+                let cast = self.cast.iter().find(|k| k.id == c.id()).cloned()
+                    .unwrap_or_else(|| Cast { id: c.id().to_string(), note: String::new() });
+                self.cast_line(&cast, people)
+            }).collect()
+        } else {
+            // A shot naming nobody keeps them all.
+            let by_name: Vec<String> = self.cast.iter()
+                .filter(|cast| people.iter().any(|c| c.id() == cast.id && crate::assistant::named_in(shot, c.get("name").trim())))
+                .filter_map(|cast| self.cast_line(cast, people))
+                .collect();
+            if by_name.is_empty() { self.cast_lines(people) } else { by_name }
+        };
+        let alone = named.len() <= 1;
+        parts.extend(named);
+        // How the cast compare names the others: not for one person alone.
+        if !self.relation.trim().is_empty() && !alone {
             parts.push(self.relation.trim().to_string());
         }
         parts.push("A single comic panel filling the whole picture: no panel borders, no other panels, no page.".into());
-        let shot = self.text(i).trim();
-        let mut panel = if shot.is_empty() { Vec::new() } else { vec![shot.to_string()] };
+        let shot = crate::characters::spoken(self.text(i).trim(), people);
+        let mut panel = if shot.is_empty() { Vec::new() } else { vec![shot] };
         for row in self.lettering(i).iter().filter(|row| !row.text.trim().is_empty()) {
             if self.in_art(row.kind) {
                 panel.push(format!("{}: \"{}\"", row.kind.label(), row.text.trim()));
@@ -1035,7 +1104,8 @@ impl Page {
         }
         for (n, &i) in self.layout.reading_order().iter().enumerate() {
             let heading = format!("Panel {}, {}:", n + 1, places[i]);
-            let shot = self.text(i).trim();
+            let shot = crate::characters::spoken(self.text(i).trim(), people);
+            let shot = shot.as_str();
             let mut panel = if output != Output::LetteringEdit && !shot.is_empty() {
                 vec![format!("{heading} {shot}")]
             } else {
@@ -1054,7 +1124,9 @@ impl Page {
                     }
                 }
                 if output == Output::Full || (output == Output::Art && in_art) || (output == Output::LetteringEdit && !in_art) {
-                    let label = row.kind.label();
+                    // "Caption" alone, under a style of oval balloons, came
+                    // back from Ideogram as a balloon.
+                    let label = if row.kind == LetteringKind::Caption { "Caption box (rectangular, no tail)" } else { row.kind.label() };
                     let label = if placement.is_empty() { label.to_string() } else { format!("{label} ({placement})") };
                     let label = if row.kind.has_tail() && !row.speaker.trim().is_empty() {
                         format!("{label} for {}", row.speaker.trim())
@@ -1114,10 +1186,10 @@ impl Page {
             let bbox = moss_box(panel, width, height)
                 .ok_or_else(|| format!("Panel {} needs a positive area inside the page.", n + 1))?;
             let mut caption = if splash { "One uninterrupted scene.".into() } else { format!("Panel {}, {}.", n + 1, places[i]) };
-            let shot = self.text(i).trim();
+            let shot = crate::characters::spoken(self.text(i).trim(), people);
             if !shot.is_empty() {
                 caption.push(' ');
-                caption.push_str(shot);
+                caption.push_str(&shot);
             }
             let rows: Vec<_> = self.lettering(i).iter().filter(|row| !row.text.trim().is_empty()).collect();
             if !self.art_text && rows.iter().any(|row| row.kind.has_tail()) {
@@ -1167,7 +1239,7 @@ impl Page {
 
 fn sent_switches(caption: &str) -> (bool, bool) {
     let omitted = |directive| caption.split("\n\n").any(|part| part.trim() == directive);
-    (!omitted(OMIT_TEXT), !omitted(OMIT_SFX))
+    (!omitted(OMIT_TEXT) && !omitted(OMIT_TEXT_BEFORE), !omitted(OMIT_SFX))
 }
 
 fn moss_box(rect: Rect, width: f64, height: f64) -> Option<[i32; 4]> {
@@ -2355,6 +2427,20 @@ pub struct Render {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     art_pass: Option<ArtPass>,
     image: RenderImage,
+    /// Where heads are in the picture, as shares of its width and height,
+    /// so automatic lettering keeps off faces. None: not looked for yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub faces: Option<Vec<Face>>,
+}
+
+/// A head in a picture, and whose it is when SAM 3 could tell (the cast
+/// member's name), so a balloon's tail can go to its speaker.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Face {
+    #[serde(flatten)]
+    pub at: Rect,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub who: String,
 }
 
 impl Render {
@@ -2449,10 +2535,146 @@ pub fn save_render_with_workflow(data: &Path, page_id: &str, output: Output, pro
             Err(e) => return Err(e),
         }
     };
-    let render = Render { id, output, prompt: prompt.into(), seed, workflow, art_pass, image };
+    let render = Render { id, output, prompt: prompt.into(), seed, workflow, art_pass, image, faces: None };
     fs::write(folder.join(image.file_name()), bytes)?;
     Store::write_json(&folder.join("render.json"), &serde_json::to_value(&render)?)?;
     Ok(render)
+}
+
+impl Face {
+    /// This face in page units, from shares of the picture.
+    pub fn on_page(&self, width: f64, height: f64) -> Face {
+        let Rect { x, y, w, h } = self.at;
+        Face { at: Rect { x: x * width, y: y * height, w: w * width, h: h * height }, who: self.who.clone() }
+    }
+}
+
+/// The Look in a Style Lab test's prompt: a test is sent as "{subject}.
+/// {look}", and the subject is only what the test shows, never the comic's
+/// style. With no subject, or another one than the test was made with,
+/// the prompt as it is.
+pub fn test_look<'a>(prompt: &'a str, subject: &str) -> &'a str {
+    let subject = subject.trim();
+    if subject.is_empty() {
+        return prompt.trim();
+    }
+    prompt.trim().strip_prefix(subject).and_then(|rest| rest.strip_prefix('.')).map_or(prompt.trim(), str::trim)
+}
+
+/// Keep where the heads are in a render, as `Render::faces`.
+pub fn save_render_faces(data: &Path, page_id: &str, id: &str, faces: Vec<Face>) -> io::Result<()> {
+    let _guard = RENDER_FILES.lock().map_err(|_| io::Error::other("The render store is unavailable"))?;
+    let mut render = read_render(data, page_id, id).ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "This render is missing"))?;
+    render.faces = Some(faces);
+    Store::write_json(&dir(data, "renders").join(page_id).join(id).join("render.json"), &serde_json::to_value(&render)?)
+}
+
+/// What to ask SAM 3 to find, panel by panel: each cast member the
+/// panel's shot names, by words it can find them by ("man in orange
+/// engineer coveralls", from the Character Builder's gender and the first
+/// thing they wear, or their hair). The panel as shares of the page.
+pub fn who_to_find(page: &Page, people: &[Character]) -> Vec<(Rect, String, String)> {
+    let first = |text: &str| text.split(',').next().unwrap_or_default().replace(':', " ").trim().to_string();
+    let words: Vec<(String, String)> = page.cast.iter().filter_map(|cast| {
+        let c = people.iter().find(|c| c.id() == cast.id)?;
+        let gender = c.get("gender").to_lowercase();
+        let noun = if ["female", "woman", "girl"].iter().any(|w| gender.contains(w)) { "woman" }
+            else if ["male", "man", "boy"].iter().any(|w| gender.contains(w)) { "man" } else { "person" };
+        let worn = first(c.get("clothing"));
+        let hair = first(c.get("hair"));
+        let words = if !worn.is_empty() && !worn.to_lowercase().starts_with("no") { format!("{noun} in {worn}") }
+            else if !hair.is_empty() && !hair.to_lowercase().starts_with("no") { format!("{noun} with {hair}") }
+            else { return None };
+        Some((c.get("name").to_string(), words))
+    }).collect();
+    let (pw, ph) = (page.layout.width.max(1.0), page.layout.height.max(1.0));
+    page.layout.panels.iter().enumerate().flat_map(|(i, p)| {
+        let at = Rect { x: p.x / pw, y: p.y / ph, w: p.w / pw, h: p.h / ph };
+        words.iter().filter(move |(name, _)| crate::assistant::named_in(page.text(i), name))
+            .map(move |(name, words)| (at, name.clone(), words.clone()))
+    }).collect()
+}
+
+/// The part of a picture at `at` (shares of it), as a PNG.
+pub fn crop_share(picture: &[u8], at: Rect) -> Option<Vec<u8>> {
+    let image = image::load_from_memory(picture).ok()?;
+    let (w, h) = (image.width() as f64, image.height() as f64);
+    let (x, y) = ((at.x * w).max(0.0) as u32, (at.y * h).max(0.0) as u32);
+    let part = image.crop_imm(x, y, ((at.w * w) as u32).max(1), ((at.h * h) as u32).max(1));
+    let mut out = Vec::new();
+    part.write_to(&mut io::Cursor::new(&mut out), image::ImageFormat::Png).ok()?;
+    Some(out)
+}
+
+/// Whose each head is. Each mask is SAM 3's answer for one character in
+/// one part of the picture (`at`, shares of it); a head goes to the
+/// character whose mask covers the most of it, if at least a third, and in
+/// one part no character gets two heads (the better covered keeps them).
+pub fn whose_heads(heads: Vec<Rect>, masks: &[(String, Rect, Vec<u8>)]) -> Vec<Face> {
+    let grids: Vec<(&str, Rect, image::GrayImage)> = masks.iter().filter_map(|(name, at, png)| {
+        Some((name.as_str(), *at, image::load_from_memory(png).ok()?.resize_exact(160, 160, image::imageops::FilterType::Triangle).to_luma8()))
+    }).collect();
+    let share = |head: &Rect, at: &Rect, grid: &image::GrayImage| {
+        let (cx, cy) = (head.x + head.w / 2.0, head.y + head.h / 2.0);
+        if cx < at.x || cy < at.y || cx > at.x + at.w || cy > at.y + at.h { return 0.0; }
+        let to = |v: f64, from: f64, size: f64| (((v - from) / size).clamp(0.0, 1.0) * 160.0) as u32;
+        let (x0, x1) = (to(head.x, at.x, at.w), to(head.x + head.w, at.x, at.w).max(to(head.x, at.x, at.w) + 1).min(160));
+        let (y0, y1) = (to(head.y, at.y, at.h), to(head.y + head.h, at.y, at.h).max(to(head.y, at.y, at.h) + 1).min(160));
+        let (mut on, mut all) = (0u32, 0u32);
+        for y in y0..y1 { for x in x0..x1 { all += 1; on += u32::from(grid.get_pixel(x, y)[0] >= 128); } }
+        if all == 0 { 0.0 } else { on as f64 / all as f64 }
+    };
+    // (head, mask, share) for every good enough match, best first.
+    let mut matches: Vec<(usize, usize, f64)> = heads.iter().enumerate().flat_map(|(h, head)| {
+        grids.iter().enumerate().map(move |(m, (_, at, grid))| (h, m, share(head, at, grid)))
+    }).filter(|(_, _, s)| *s >= 1.0 / 3.0).collect();
+    matches.sort_by(|a, b| b.2.total_cmp(&a.2));
+    let mut who = vec![String::new(); heads.len()];
+    let mut used = vec![false; grids.len()];
+    for (h, m, _) in matches {
+        if who[h].is_empty() && !used[m] {
+            who[h] = grids[m].0.to_string();
+            used[m] = true;
+        }
+    }
+    heads.into_iter().zip(who).map(|(at, who)| Face { at, who }).collect()
+}
+
+/// The boxes around the white areas of a mask picture (SAM 3's answer),
+/// as shares of its size. Specks under a five-hundredth of the picture
+/// are left out.
+pub fn mask_boxes(png: &[u8]) -> Vec<Rect> {
+    let Ok(mask) = image::load_from_memory(png) else { return Vec::new() };
+    const W: u32 = 160;
+    let h = (W as f64 * mask.height() as f64 / mask.width().max(1) as f64).round().max(1.0) as u32;
+    let grid = mask.resize_exact(W, h, image::imageops::FilterType::Triangle).to_luma8();
+    let (w, h) = (W as usize, h as usize);
+    let mut seen = vec![false; w * h];
+    let mut boxes = Vec::new();
+    for start in 0..w * h {
+        if seen[start] || grid.as_raw()[start] < 128 {
+            continue;
+        }
+        let (mut x0, mut y0, mut x1, mut y1, mut count) = (w, h, 0, 0, 0usize);
+        let mut stack = vec![start];
+        seen[start] = true;
+        while let Some(i) = stack.pop() {
+            let (x, y) = (i % w, i / w);
+            (x0, y0, x1, y1, count) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y), count + 1);
+            let near = [(x > 0).then(|| i - 1), (x + 1 < w).then(|| i + 1), (y > 0).then(|| i - w), (y + 1 < h).then(|| i + w)];
+            for j in near.into_iter().flatten() {
+                if !seen[j] && grid.as_raw()[j] >= 128 {
+                    seen[j] = true;
+                    stack.push(j);
+                }
+            }
+        }
+        if count * 500 >= w * h {
+            boxes.push(Rect { x: x0 as f64 / w as f64, y: y0 as f64 / h as f64,
+                w: (x1 + 1 - x0) as f64 / w as f64, h: (y1 + 1 - y0) as f64 / h as f64 });
+        }
+    }
+    boxes
 }
 
 /// Delete one render of a page. Its metadata goes first, so a folder the
@@ -2614,7 +2836,8 @@ impl Gutters {
         if depth < 4 {
             for along_rows in [rows, !rows] {
                 let (from, to, least) = if along_rows { (y0, y1, size.1) } else { (x0, x1, size.0) };
-                let least = (f64::from(least) * 0.004).max(4.0) as u32;
+                // 2 px at least: a small picture (a 500-wide import) has gutters that thin.
+                let least = (f64::from(least) * 0.004).max(2.0) as u32;
                 // The gutters across the box, as runs of blank lines at least `least` long.
                 let mut cuts = vec![from];
                 let mut start = None;
@@ -2651,15 +2874,20 @@ impl Gutters {
 impl Layout {
     /// The frames moved onto the panels `found` in a `w` x `h` picture of
     /// the page: each frame to the found panel it overlaps most. None unless
-    /// as many were found as there are frames.
+    /// as many were found as there are frames, or the page has one frame (an
+    /// imported page): then the panels found are its frames.
     pub fn fitted_to(&self, found: &[Rect], w: f64, h: f64) -> Option<Vec<Rect>> {
-        if found.len() != self.panels.len() || w <= 0.0 || h <= 0.0 {
+        let one_frame = self.panels.len() == 1 && found.len() > 1;
+        if (found.len() != self.panels.len() && !one_frame) || w <= 0.0 || h <= 0.0 {
             return None;
         }
         let (sx, sy) = (self.width / w, self.height / h);
         let found: Vec<Rect> = found.iter()
             .map(|r| Rect { x: (r.x * sx).round(), y: (r.y * sy).round(), w: (r.w * sx).round(), h: (r.h * sy).round() })
             .collect();
+        if one_frame {
+            return Some(found);
+        }
         let overlap = |a: &Rect, b: &Rect| {
             let ix = (a.right().min(b.right()) - a.x.max(b.x)).max(0.0);
             let iy = (a.bottom().min(b.bottom()) - a.y.max(b.y)).max(0.0);

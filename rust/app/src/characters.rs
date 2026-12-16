@@ -88,12 +88,18 @@ impl Builder {
 }
 
 /// Electron's form: label, id, placeholder, in page order (FIELDS index).
-const INPUTS: [(&str, &str, &str, usize); 12] = [
+const INPUTS: [(&str, &str, &str, usize); 14] = [
     (
         "Name",
         "characterName",
         "e.g., Remi",
         0,
+    ),
+    (
+        "@ name (in shots)",
+        "characterHandle",
+        "Blank: the first name, e.g. @remi",
+        13,
     ),
     (
         "Gender",
@@ -118,6 +124,12 @@ const INPUTS: [(&str, &str, &str, usize); 12] = [
         "characterEyes",
         "e.g., blue eyes, cybernetic eyes…",
         4,
+    ),
+    (
+        "Body",
+        "characterBody",
+        "e.g., dark brown skin, tall and broad, lean…",
+        12,
     ),
     (
         "Ears",
@@ -793,7 +805,11 @@ pub fn CharacterBuilder() -> Element {
                                                 id,
                                                 // No browser list of past entries over the fields.
                                                 autocomplete: "off",
-                                                placeholder,
+                                                // Blank @ name: the one it gets, from the first name.
+                                                placeholder: match form[0].split_whitespace().next() {
+                                                    Some(first) if f == 13 => format!("@{} (blank: from the first name)", first.to_lowercase()),
+                                                    _ => placeholder.to_string(),
+                                                },
                                                 value: "{form[f]}",
                                                 oninput: move |e| ui.builder.write().form[f] = e.value(),
                                             }
@@ -1001,7 +1017,9 @@ fn LibraryItem(i: usize, selected: bool, character: Character) -> Element {
 }
 
 fn image_label(slot: u8) -> String {
-    if slot == 1 { "Display image".into() } else { format!("Reference picture {}", slot - 1) }
+    // The same names as everywhere else: the Generate panel's Use as list,
+    // the toasts, the pickers.
+    if slot == 1 { "Profile picture".into() } else { format!("Reference picture {}", slot - 1) }
 }
 
 /// Which reference slots to show: those with a picture, then one empty

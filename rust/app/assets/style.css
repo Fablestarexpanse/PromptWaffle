@@ -9558,6 +9558,12 @@ button.comic-page-entry:hover,
 }
 .comic-run-settings .comic-run-workflow {
   max-width: 100%;
+  /* The Stop Style Lab setup button goes under the workflow in a narrow
+     card instead of past its edge. */
+  flex-wrap: wrap;
+}
+.comic-run-workflow #comicStopStyleSetup {
+  flex: none;
 }
 .comic-run-settings .comic-run-label {
   width: 92px;
@@ -9935,6 +9941,91 @@ button.comic-page-entry:hover,
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
+}
+/* The page's cast by @ name under the shot box. */
+.comic-at-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  margin-top: 6px;
+}
+.comic-at-hint {
+  color: var(--text-muted);
+  font-size: 0.72rem;
+}
+.comic-at-name {
+  padding: 1px 8px;
+  border: 1px solid var(--border-medium);
+  border-radius: 999px;
+  background: var(--bg-input);
+  color: #a5b4fc;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.comic-at-name:hover {
+  background: var(--bg-hover);
+}
+.comic-at-unknown {
+  margin: 4px 0 0;
+  color: #fca5a5;
+  font-size: 0.75rem;
+}
+/* Step by step: a proposed step waits for Go; a run shows its progress. */
+.assistant-step {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border: 1px solid var(--accent-primary);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent-primary) 8%, var(--bg-sidebar));
+}
+.assistant-step.running {
+  border-color: var(--border-medium);
+  background: var(--bg-panel);
+}
+.assistant-step-top {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.7rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.assistant-step-title {
+  font-size: 0.9rem;
+}
+.assistant-step-what,
+.assistant-step-said {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.assistant-step-btns {
+  display: flex;
+  gap: 6px;
+}
+.assistant-step-go {
+  flex: 1;
+}
+.assistant-step-stop {
+  color: #fca5a5;
+}
+.assistant-step-done {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 2px;
+  font-size: 0.8rem;
+}
+.assistant-step-mark {
+  color: var(--accent-success);
+}
+.assistant-step-done.failed .assistant-step-mark {
+  color: var(--accent-danger);
 }
 .assistant-check {
   margin: 0;

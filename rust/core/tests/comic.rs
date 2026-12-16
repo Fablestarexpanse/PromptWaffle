@@ -247,7 +247,8 @@ fn the_art_and_edit_passes_use_complementary_lettering() {
         let edit = page.prompt(Output::LetteringEdit, "Ink and watercolor", &[]).unwrap();
         assert_eq!(art.contains("MIDNIGHT"), text);
         assert_eq!(art.contains("Is this the last ferry?"), text);
-        assert_eq!(art.contains("Keep speaking characters' mouths closed"), !text);
+        assert_eq!(art.contains("Draw no speech balloons, captions, or dialogue text."), !text);
+        assert!(!art.contains("mouths closed"));
         assert_eq!(art.contains("CLANG"), sfx);
         assert_eq!(edit.contains("MIDNIGHT"), !text);
         assert_eq!(edit.contains("CLANG"), !sfx);
@@ -762,4 +763,133 @@ fn panels_are_found_in_a_page_picture_by_their_gutters_and_the_frames_moved_onto
     // Not as many panels found as frames: nothing to fit.
     assert!(page.layout.fitted_to(&found[..2], 1024.0, 1536.0).is_none());
     std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_new_page_size_moves_the_frames_reset_goes_back_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut page = Page::new("Page 1", tiers("Script layout", &[2, 1]));
+    page.put_on_page(1024.0, 1024.0);
+    // Nothing moved since: Reset has nothing to do, and no frame runs off the square page.
+    assert_eq!(page.original_panels(dir.path()), None);
+    page.layout.panels[0].h -= 40.0;
+    let back = page.original_panels(dir.path()).unwrap();
+    assert!(back.iter().all(|r| r.y + r.h <= 1024.0), "{back:?}");
+}
+
+#[test]
+fn a_mask_gives_one_box_per_head_and_drops_specks() {
+    let mut mask = image::GrayImage::new(400, 600);
+    for (x0, y0, w, h) in [(40, 60, 80, 100), (250, 300, 120, 90), (390, 590, 3, 3)] {
+        for y in y0..y0 + h { for x in x0..x0 + w { mask.put_pixel(x, y, image::Luma([255])); } }
+    }
+    let mut png = Vec::new();
+    mask.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    let boxes = pw_core::comic::mask_boxes(&png);
+    assert_eq!(boxes.len(), 2, "{boxes:?}");
+    let near = |a: f64, b: f64| (a - b).abs() < 0.02;
+    assert!(boxes.iter().any(|b| near(b.x, 0.1) && near(b.y, 0.1) && near(b.w, 0.2) && near(b.h, 1.0 / 6.0)), "{boxes:?}");
+    assert!(boxes.iter().any(|b| near(b.x, 0.625) && near(b.y, 0.5) && near(b.w, 0.3) && near(b.h, 0.15)), "{boxes:?}");
+    assert!(pw_core::comic::mask_boxes(b"not a picture").is_empty());
+}
+
+#[test]
+fn each_head_goes_to_the_character_whose_mask_covers_it() {
+    let png = |x0: u32, w: u32| {
+        let mut mask = image::GrayImage::new(160, 240);
+        for y in 0..240 { for x in x0..x0 + w { mask.put_pixel(x, y, image::Luma([255])); } }
+        let mut out = Vec::new();
+        mask.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
+        out
+    };
+    let rect = |x: f64| pw_core::comic::Rect { x, y: 0.1, w: 0.2, h: 0.1 };
+    let page = pw_core::comic::Rect { x: 0.0, y: 0.0, w: 1.0, h: 1.0 };
+    let masks = [("Rosa".to_string(), page, png(0, 80)), ("Dex".to_string(), page, png(80, 80))];
+    let faces = pw_core::comic::whose_heads(vec![rect(0.1), rect(0.7), rect(0.75)], &masks);
+    assert_eq!(faces[0].who, "Rosa");
+    // Dex has one head in this part: the one his mask covers better.
+    assert_eq!([faces[1].who.as_str(), faces[2].who.as_str()].iter().filter(|w| **w == "Dex").count(), 1);
+    assert!(pw_core::comic::whose_heads(vec![rect(0.1)], &[])[0].who.is_empty());
+    // A mask of the left half of the picture does not name a head on the right.
+    let left = pw_core::comic::Rect { x: 0.0, y: 0.0, w: 0.5, h: 1.0 };
+    let faces = pw_core::comic::whose_heads(vec![rect(0.7)], &[("Rosa".to_string(), left, png(0, 160))]);
+    assert!(faces[0].who.is_empty());
+}
+
+#[test]
+fn a_style_test_s_subject_is_not_part_of_its_look() {
+    use pw_core::comic::test_look;
+    let sent = "a scarred captain in a dim airlock. Gritty ink, cold blue light";
+    assert_eq!(test_look(sent, "a scarred captain in a dim airlock"), "Gritty ink, cold blue light");
+    assert_eq!(test_look(sent, " a scarred captain in a dim airlock "), "Gritty ink, cold blue light");
+    // No subject, or a changed one: nothing is cut.
+    assert_eq!(test_look("Gritty ink", ""), "Gritty ink");
+    assert_eq!(test_look(sent, "a cat"), sent);
+}
+
+#[test]
+fn panels_are_found_in_a_small_picture_with_thin_gutters() {
+    // A 500-wide import: gutters 2 px wide, a cream page.
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("small.png");
+    let drawn = [(6u32, 6u32, 488u32, 242u32), (6, 250, 243, 244), (251, 250, 243, 244)];
+    let picture = image::RgbImage::from_fn(500, 500, |x, y| {
+        let inside = drawn.iter().any(|&(px, py, pw, ph)| x >= px && x < px + pw && y >= py && y < py + ph);
+        if inside { image::Rgb([40, 90, (x % 200) as u8]) } else { image::Rgb([235, 225, 200]) }
+    });
+    picture.save(&file).unwrap();
+    let (_, _, found) = pw_core::comic::find_panels(&file).unwrap();
+    assert_eq!(found.len(), 3);
+    // An imported page has one frame: the panels found become its frames.
+    let mut page = Page::new("Imported", tiers("Imported", &[1]));
+    page.put_on_page(500.0, 500.0);
+    let fitted = page.layout.fitted_to(&found, 500.0, 500.0).unwrap();
+    assert_eq!(fitted.len(), 3);
+    assert_eq!(fitted[1], Rect { x: 6.0, y: 250.0, w: 243.0, h: 244.0 });
+}
+
+#[test]
+fn a_panel_prompt_names_only_the_cast_its_shot_names() {
+    use pw_core::{characters, comic};
+    let people = ["Rosa Quintero", "Dex Okafor", "Mira Hale"].map(|name| {
+        let mut character = characters::new_character();
+        character.data.insert("name".into(), serde_json::json!(name));
+        character
+    });
+    let mut page = Page::new("Test", tiers("test", &[1, 1]));
+    page.cast = people.iter().map(|person| comic::Cast { id: person.id().into(), note: String::new() }).collect();
+    page.relation = "Rosa is a head taller than Mira.".into();
+    page.texts = vec!["Close-up on a frozen face; Dex's hand reaches for the visor.".into(), "The crew walks on.".into()];
+    let close = page.panel_prompt(0, "ink comic", &people);
+    assert!(close.contains("Dex Okafor") && !close.contains("Rosa Quintero") && !close.contains("Mira Hale"));
+    assert!(!close.contains("head taller"), "one person alone gets no comparison");
+    // A shot that names nobody keeps the whole cast.
+    let all = page.panel_prompt(1, "ink comic", &people);
+    assert!(all.contains("Rosa Quintero") && all.contains("Dex Okafor") && all.contains("Mira Hale") && all.contains("head taller"));
+}
+
+#[test]
+fn a_page_with_at_names_draws_only_the_people_named_with_at() {
+    use pw_core::{characters, comic};
+    let people = ["Rosa Quintero", "Dex Okafor", "Mira Hale"].map(|name| {
+        let mut character = characters::new_character();
+        character.data.insert("name".into(), serde_json::json!(name));
+        character.data.insert("hair".into(), serde_json::json!(format!("{name}'s hair")));
+        character
+    });
+    let mut page = Page::new("Test", tiers("test", &[1, 1]));
+    page.cast = people.iter().map(|person| comic::Cast { id: person.id().into(), note: String::new() }).collect();
+    page.texts = vec!["Close-up on a dead miner's frozen face; Dex's metal hand reaches in.".into(), "@rosa and @mira walk on.".into()];
+    assert!(page.uses_mentions());
+    // Dex is only named, not @-named: his look is not sent.
+    let close = page.panel_prompt(0, "ink comic", &people);
+    assert!(!close.contains("Dex Okafor's hair") && !close.contains("Rosa Quintero"));
+    let walk = page.panel_prompt(1, "ink comic", &people);
+    assert!(walk.contains("Rosa Quintero: ") && walk.contains("Mira Hale: ") && !walk.contains("Dex Okafor"));
+    // The model reads names, never @ names.
+    assert!(walk.contains("Rosa Quintero and Mira Hale walk on.") && !walk.contains('@'));
+    let full = page.prompt(Output::Art, "ink comic", &people).unwrap();
+    assert!(full.contains("Rosa Quintero and Mira Hale walk on.") && !full.contains("@rosa"));
+    // Lettering still finds who speaks in an @-named shot.
+    assert!(pw_core::assistant::named_in(page.text(1), "Mira Hale"));
 }

@@ -62,7 +62,9 @@ fn watch_steps(host: &str, url: &str, steps: &Mutex<Option<(u64, u64)>>, stop: &
             Ok(tungstenite::Message::Text(text)) => {
                 let Ok(note) = serde_json::from_str::<Value>(text.as_str()) else { continue };
                 if note["type"] == "progress" {
-                    if let (Some(value), Some(max)) = (note["data"]["value"].as_u64(), note["data"]["max"].as_u64()) {
+                    // Steps only: a prompt-writing node (Ideogram 4.6's
+                    // MagicPrompt) counts tokens against 8192, shown as "83/8192".
+                    if let (Some(value), Some(max @ 1..=1000)) = (note["data"]["value"].as_u64(), note["data"]["max"].as_u64()) {
                         *steps.lock().unwrap_or_else(|e| e.into_inner()) = Some((value, max));
                     }
                 }
@@ -357,6 +359,9 @@ fn fetch_shot(address: &str, image: &comfy::Image, prompt: &str, seed: u64) -> O
     })
 }
 
+/// How the Moss-layout warning starts, so a new workflow can take it away.
+const MOSS_WARNING: &str = "Moss layout is for a Moss model, and this workflow does not seem to load one: another model would draw the layout's text as a picture.";
+
 fn say(mut ui: Ui, status: impl Into<String>, failed: bool) {
     let mut g = ui.gen.write();
     g.status = crate::ui::plain_error(status.into());
@@ -552,6 +557,11 @@ fn adopt(mut ui: Ui, workflow: serde_json::Map<String, Value>, name: Option<Stri
         let mut g = ui.gen.write();
         g.workflow = Some(workflow);
         g.moss_warned = false;
+        // The Moss warning was about the workflow being replaced.
+        if g.status.starts_with(MOSS_WARNING) {
+            g.status.clear();
+            g.failed = false;
+        }
         g.settings.workflow_name = name;
         // A new workflow has its own nodes: the old choice may not fit.
         g.settings.target = None;
@@ -1107,7 +1117,7 @@ pub(crate) fn remove_text(ui: Ui, data: std::path::PathBuf, page: String, render
 }
 
 pub(crate) fn clean_comic_art(ui: Ui, data: std::path::PathBuf, page: String, render: String, art_pass: Option<ArtPass>) {
-    let prompt = "Restore an unlettered comic art plate. Remove every speech balloon, thought bubble, caption box, floating text, and lettered sound effect, including their outlines and tails. Reconstruct the illustration behind each removed item using the neighboring art. Remove readable lettering from signs and screens while retaining their shapes, lighting and pictograms. Keep the panel borders, gutters, exact framing, character faces and poses, palette and all other artwork in place. Do not add any writing, balloons, borders or panels.";
+    let prompt = "Restore an unlettered comic art plate. Remove every speech balloon, thought bubble, caption box, floating text, and lettered sound effect, including their outlines and tails. Reconstruct the illustration behind each removed item using the neighboring art. Remove readable lettering from signs and screens while retaining their shapes, lighting and pictograms. Keep every object and prop exactly where it is, including cups, mugs, tools and anything a character holds: words printed on an object are not a balloon, so the object stays. Steam, smoke and motion lines are art, not text. If the picture has no lettering, change nothing. Keep the panel borders, gutters, exact framing, character faces and poses, palette and all other artwork in place. Do not add any writing, balloons, borders or panels.";
     queue_prompt(ui, || prompt.into(), "Choose a comic art render to clean.", Some(ComicRun {
         data, page, output: Output::CleanArt, art_pass, input_render: Some(render), negative_prompt: None, swap: None, style_test: None, panel: None,
     }));
@@ -1260,7 +1270,12 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
     if comic.as_ref().is_some_and(|run| run.output == Output::Moss && run.input_render.is_none()) && !comfy::loads_moss(workflow) && !g.moss_warned {
         ui.gen.write().moss_warned = true;
         ui.gen.write().batch = None;
-        return say(ui, "Moss layout is for a Moss model, and this workflow does not seem to load one: another model would draw the layout's text as a picture. Switch the page to Prose, or load the Moss workflow in the Generate panel. Press Generate again to send it anyway.", true);
+        let way_out = if custom.is_some() {
+            "This comic renders with its Style Lab setup, whatever the Generate panel shows: switch the page to Prose, or press Stop Style Lab setup beside Workflow to use the Generate panel's choice."
+        } else {
+            "Switch the page to Prose, or load the Moss workflow in the Generate panel."
+        };
+        return say(ui, format!("{MOSS_WARNING} {way_out} Press Generate again to send it anyway."), true);
     }
     let seed = style_test.as_ref().map_or(g.settings.seed, |setup| setup.seed);
     let Some(mut prepared) = comfy::prepare(workflow, &target, &prompt, Some(seed)) else {
@@ -1280,6 +1295,13 @@ fn queue_prompt(mut ui: Ui, prompt: impl FnOnce() -> String, empty: &str, comic:
             }
             // The run goes on: the picture is still usable, at the workflow's size.
             ui.toast("info", format!("Page size not applied: this workflow has no image size PromptWaffle can set, so the picture comes out at the workflow's own size, not the page's {width:.0} × {height:.0}. Lettering placed by hand may not line up."));
+        }
+    }
+    // A Style Lab test is drawn at the comic's page size, so it shows how a
+    // page will look (it ran at the Generate panel's size before).
+    if let Some(run) = comic.as_ref().filter(|run| run.style_test.is_some()) {
+        if let Some(page) = pw_core::comic::pages(&run.data).into_iter().find(|p| p.id() == run.page) {
+            let _ = comfy::put_canvas_size(&mut prepared, comfy::CanvasSize { width: page.layout.width as u32, height: page.layout.height as u32 });
         }
     }
     if let Some((_, (width, height))) = comic.as_ref().and_then(|run| run.panel) {
@@ -2129,6 +2151,7 @@ fn AssignShotImage(shot: Shot) -> Element {
     // reference pictures (by its name), or be a new one while fewer than four.
     let references = target.as_ref().map(|c| c.references()).unwrap_or_default();
     let free = target.as_ref().and_then(|c| characters::REFERENCE_SLOTS.into_iter().find(|&n| c.get(&format!("imagePath{n}")).is_empty()));
+    let free_name = free.map(|n| format!("New: Reference picture {}", n - 1)).unwrap_or_default();
     let save_words = match (active_role, &target) {
         (ImageRole::Display, Some(c)) if !c.display_image_path().is_empty() => "Replace profile picture".to_string(),
         (ImageRole::Display, _) => "Save profile picture".to_string(),
@@ -2175,7 +2198,7 @@ fn AssignShotImage(shot: Shot) -> Element {
                                 option { key: "{r.slot}", value: "ref-{r.slot}", selected: active_role == ImageRole::Reference(r.slot), "In place of {r.name}" }
                             }
                             if let Some(n) = free {
-                                option { value: "ref-{n}", selected: active_role == ImageRole::Reference(n), "New reference picture" }
+                                option { value: "ref-{n}", selected: active_role == ImageRole::Reference(n), "{free_name}" }
                             }
                         }
                     }

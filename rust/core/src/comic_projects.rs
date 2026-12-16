@@ -38,7 +38,7 @@ pub fn list(library: &Path) -> Vec<(String, String)> {
 
 pub fn create(library: &Path, title: &str) -> io::Result<String> {
     let first = comic::Page::new("Page 1", comic::first_layout(library));
-    create_with_pages(library, title, "", &[first])
+    create_with_pages(library, title, "", &[first], comic::Book::default())
 }
 
 pub fn create_with_pages(
@@ -46,6 +46,7 @@ pub fn create_with_pages(
     title: &str,
     style: &str,
     pages: &[comic::Page],
+    book: comic::Book,
 ) -> io::Result<String> {
     let title = free_title(library, title, None)?;
     // A script that starts at a later page ("Page 3", written to follow a
@@ -86,7 +87,7 @@ pub fn create_with_pages(
                 page: first.name.clone(),
                 order: Vec::new(),
                 lettering_style: String::new(),
-                book: comic::Book::default(),
+                book,
             },
         )?;
         // The title is the discovery marker. Until this final step the project is hidden.

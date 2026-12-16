@@ -848,7 +848,13 @@ fn ComicMenu(
 fn ComicPageSetup(store: PageStore) -> Element {
     let PageStore { mut ui, scope, page, mut names, mut rail_version, .. } = store;
     rail_version.read();
-    let all = comic::pages(&scope.read());
+    // A page added, duplicated or deleted changes the names: count again.
+    names.read();
+    // A page open and not yet saved is still a page (the pages list shows it).
+    let mut all = comic::pages(&scope.read());
+    if all.is_empty() {
+        all.push(page.peek().clone());
+    }
     let format_of = |w: f64, h: f64| comic::FORMATS.iter().find(|f| (f.1, f.2) == (w, h)).map_or("Custom", |f| f.0);
     let (open_w, open_h) = { let l = &page.peek().layout; (l.width, l.height) };
     // The chosen tile, and the custom width and height (kept as typed).
@@ -942,7 +948,7 @@ fn ComicPageSetup(store: PageStore) -> Element {
                             store.save_page();
                             let data = scope.peek().clone();
                             match comic::change_every_page(&data, |p| {
-                                if (p.layout.width, p.layout.height) != (width, height) { p.layout = p.layout.on_page(width, height); }
+                                if (p.layout.width, p.layout.height) != (width, height) { p.put_on_page(width, height); }
                                 p.layout.rtl = rtl;
                             }) {
                                 Ok(changed) => {
@@ -1370,8 +1376,16 @@ fn ComicPanelTab(
     active_panel: Option<(usize, usize, String, String)>,
     proof_editable: bool,
     custom_styles: Signal<Vec<comic_styles::Preset>>,
+    people: Memo<Vec<pw_core::characters::Character>>,
 ) -> Element {
     let PageStore { scope, mut page, mut selected, mut proof_row, lettering_preview, .. } = store;
+    // The page's cast by @ name, for the shot box: @dex in a shot means Dex
+    // is drawn in that panel.
+    let at_names: Vec<(String, String)> = page.read().cast.iter()
+        .filter_map(|cast| people.read().iter().find(|c| c.id() == cast.id)
+            .map(|c| (pw_core::characters::handle(c), c.get("name").trim().to_string())))
+        .filter(|(handle, _)| !handle.is_empty())
+        .collect();
     let save_page = move || store.save_page();
     // Lettering: the panel of the piece chosen, else the panel clicked.
     let letter_panel = proof_row().map(|(panel, _)| panel).or(sel);
@@ -1421,6 +1435,48 @@ fn ComicPanelTab(
                                 page.write().set_text(i, e.value());
                                 save_page();
                             },
+                        }
+                        {
+                            let unknown = pw_core::characters::mentioned(&text, &people.read()).1
+                                .iter().map(|n| format!("@{n}")).collect::<Vec<_>>().join(", ");
+                            rsx! {
+                                div { class: "comic-at-names", role: "group", aria_label: "Characters by @ name",
+                                    if at_names.is_empty() {
+                                        span { class: "comic-at-hint", "Add people to the page's Cast to write them as @names: an @name in a shot means that person is drawn in the panel." }
+                                    } else {
+                                        span { class: "comic-at-hint", title: "An @name in a shot means that person is drawn in the panel; a plain name is only words. The model is sent the full name.", "Drawn here:" }
+                                        for (handle, name) in at_names.clone() {
+                                            button {
+                                                key: "{handle}", class: "comic-at-name",
+                                                title: "Put @{handle} ({name}) in the shot at the cursor",
+                                                // Keep the cursor where it is in the shot box.
+                                                onmousedown: move |e| e.prevent_default(),
+                                                onclick: move |_| {
+                                                    let put = document::eval(r#"
+                                                        const handle = await dioxus.recv();
+                                                        const box = document.getElementById("comicShotDescription");
+                                                        if (box) {
+                                                            const at = box.selectionStart ?? box.value.length;
+                                                            const before = box.value.slice(0, at);
+                                                            const word = (before && !/\s$/.test(before) ? " " : "") + "@" + handle + " ";
+                                                            box.setRangeText(word, at, box.selectionEnd ?? at, "end");
+                                                            box.dispatchEvent(new Event("input", { bubbles: true }));
+                                                            box.focus();
+                                                        }
+                                                    "#);
+                                                    let _ = put.send(handle.clone());
+                                                },
+                                                "@{handle}"
+                                            }
+                                        }
+                                    }
+                                }
+                                if !unknown.is_empty() {
+                                    p { class: "comic-at-unknown", role: "alert",
+                                        "No character has the @ name {unknown}: it is sent as a plain word. Give a character that @ name in Characters, or pick one above."
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1580,7 +1636,7 @@ fn ComicPageTab(
                         if let Some((_, width, height)) = comic::FORMATS.into_iter().find(|format| format.0 == e.value()) {
                             selected.set(None);
                             change(&|p| {
-                                p.layout = p.layout.on_page(width, height);
+                                p.put_on_page(width, height);
                                 true
                             });
                             name.set(page.peek().layout.name.clone());
@@ -2371,7 +2427,18 @@ fn ComicGenerateFooter(
                 let remove_model = lettering_workflow.clone().unwrap_or_else(|| "Ideogram 4.6 edit".into());
                 // Lettering approves too: the render being lettered (or the lettered
                 // one, when that is open) is the page's art.
-                let approve = chosen.filter(|_| show_render).map(|render| render.id.clone());
+                let shown = chosen.filter(|_| show_render).map(|render| render.id.clone());
+                // In Lettering, an art take with words still to draw is not the
+                // page: Approve takes the newest lettered take instead, and
+                // with none it waits for the words to be drawn.
+                // Only one made after the take shown: an older one was
+                // lettered on other art (before Remove text, say).
+                let lettered_take = history.iter()
+                    .take_while(|render| Some(&render.id) != shown.as_ref())
+                    .find(|render| matches!(render.output, Output::LetteringEdit | Output::LetteringOverlay))
+                    .map(|render| render.id.clone());
+                let words_waiting = !tiles && apply.is_some();
+                let approve = if words_waiting && page.read().approved_render() != shown.as_deref() { lettered_take.clone() } else { shown };
                 let approved = approve.as_deref().is_some_and(|id| page.read().approved_render() == Some(id));
                 let busy = generating || applying();
                 let no_render = "Open a render of this page first";
@@ -2430,8 +2497,10 @@ fn ComicGenerateFooter(
                     else if apply.is_some() { "Lettering waiting to be drawn" }
                     else if can_letter && lettering_preview() { "Use the tools beside the page to place lettering" }
                     else if can_letter { "Open Lettering to place text on the page" }
+                    else if chosen.is_some_and(|render| render.output == Output::LetteringEdit) { "A model lettered this take. To change its words, letter the art take again." }
+                    else if chosen.and_then(|render| page.read().lettering_plan(render)).is_some_and(|plan| !plan.editable) { "This take is not on the page's current layout. Choose an editable art take below." }
                     else { "Nothing to letter on this render" };
-                let approve_why = if !on_render { no_render } else if approve.is_none() { "Approve the page from the Page tab" } else if approved { "Reopen this page for review" } else { "Approve this exact render and make it preferred" };
+                let approve_why = if !on_render { no_render } else if words_waiting && approve.is_none() { "This take has no words yet: draw them first (Draw as placed or Letter with model), then approve the lettered take" } else if approve.is_none() { "Approve the page from the Page tab" } else if approved { "Reopen this page for review" } else if words_waiting { "Approve the newest lettered take of this page; the take shown still has words waiting" } else { "Approve this exact render and make it preferred" };
                 rsx! {
                     div { class: if tiles { "comic-step comic-art-step in-card" } else { "comic-step comic-art-step" },
                         span { class: "comic-step-number", "1" }
@@ -2503,12 +2572,15 @@ fn ComicGenerateFooter(
                                 ("swap", "users", "Replace characters", "Ideogram".to_string()),
                                 ("remove", "x-square", "Remove text", remove_model.clone()),
                             ] {
+                                // Replace and Remove work on a render: none yet, nothing to open.
                                 button { key: "{key}", r#type: "button", class: "comic-art-tile tile-{key}", id: "comicTile-{key}",
                                     aria_expanded: "{tool == Some(key)}",
+                                    disabled: key != "run" && !on_render,
+                                    title: if key != "run" && !on_render { no_render } else { "" },
                                     onclick: move |_| art_tool.set(if *art_tool.peek() == Some(key) { None } else { Some(key) }),
                                     Icon { name: icon }
                                     span { class: "comic-art-tile-name", "{name}" }
-                                    span { class: "comic-art-tile-hint", "{hint}" }
+                                    span { class: "comic-art-tile-hint", if key != "run" && !on_render { "Needs a render" } else { "{hint}" } }
                                 }
                             }
                             button { r#type: "button", class: "comic-art-tile tile-approve", id: "comicTile-approve",
@@ -2538,12 +2610,15 @@ fn ComicGenerateFooter(
                         div { class: "comic-run-toolbar", aria_label: "Workflow and seed",
                             div { class: "comic-run-workflow",
                                 span { class: "comic-run-label", "Workflow" }
+                                // With the Style Lab setup in use, the Generate
+                                // panel's choice is not what renders: the button
+                                // goes where the setup is chosen.
                                 button {
                                     id: "comicWorkflowSettings",
                                     class: "control-btn",
-                                    title: workflow.as_deref().unwrap_or("Choose a workflow"),
-                                    aria_label: "Open Generate workflow settings",
-                                    onclick: move |_| ui.gen.write().open = true,
+                                    title: if adopted_workflow.is_some() { "Every page of this comic renders with the setup chosen in Style Lab. Open Style Lab to change it.".to_string() } else { workflow.clone().unwrap_or_else(|| "Choose a workflow".into()) },
+                                    aria_label: if adopted_workflow.is_some() { "Open Style Lab" } else { "Open Generate workflow settings" },
+                                    onclick: { let to_lab = adopted_workflow.is_some(); move |_| if to_lab { let mut lab = ui.comic_style_lab; lab.set(true); } else { ui.gen.write().open = true } },
                                     Icon { name: "share-2" }
                                     span { "{workflow_text}" }
                                 }
@@ -2552,7 +2627,7 @@ fn ComicGenerateFooter(
                                     button {
                                         id: "comicStopStyleSetup",
                                         class: "control-btn",
-                                        title: "Render pages with the workflow chosen in the Generate panel again. The Style Lab setup stays in Style Lab's history.",
+                                        title: "Render every page of this comic with the workflow chosen in the Generate panel again, not only this page. Style Lab's Use settings for comic brings the setup back.",
                                         onclick: move |_| {
                                             let active = scope.peek().join("style-lab/active-workflow.json");
                                             match std::fs::rename(&active, active.with_file_name("active-workflow.stopped.json")) {
@@ -2563,7 +2638,7 @@ fn ComicGenerateFooter(
                                                 Err(error) => ui.toast("error", format!("Could not stop using the Style Lab setup: {error}")),
                                             }
                                         },
-                                        "Stop using this setup"
+                                        "Stop Style Lab setup"
                                     }
                                 }
                             }
@@ -2764,10 +2839,13 @@ fn ComicGenerateFooter(
                                     let image = render_url(&project.peek(), &page, &id);
                                     applying.set(true);
                                     spawn(async move {
-                                        let result = crate::comic_lettering::apply(ui, scope.peek().clone(), page, image, plan, prompt, seed).await;
+                                        let result = crate::comic_lettering::apply(ui, scope.peek().clone(), page, image, &id, plan, prompt, seed).await;
                                         applying.set(false);
-                                        if let Err(error) = result {
-                                            ui.toast("error", error);
+                                        // Show the lettered take: the art take left on screen
+                                        // still read "words waiting".
+                                        match result {
+                                            Ok(made) => render_choice.set(Some(made)),
+                                            Err(error) => ui.toast("error", error),
                                         }
                                     });
                                 }
@@ -2802,7 +2880,7 @@ fn ComicGenerateFooter(
                                     let image = render_url(&project.peek(), &page_id, &id);
                                     applying.set(true);
                                     spawn(async move {
-                                        let drawn = crate::comic_lettering::apply(ui, data.clone(), page_id.clone(), image, plan, prompt.clone(), seed).await;
+                                        let drawn = crate::comic_lettering::apply(ui, data.clone(), page_id.clone(), image, &id, plan, prompt.clone(), seed).await;
                                         applying.set(false);
                                         match drawn {
                                             Ok(id) => {
@@ -2877,6 +2955,150 @@ fn guide_lines(lines: &[(bool, f64)], width: f64, height: f64) -> Element {
     }
 }
 
+/// Wait until no run of the Generate panel is going.
+/// After a run was asked for: Ok when it was sent and ended well, else why not.
+/// Panels are sent from a task of their own, a moment after they are asked
+/// for, and one after another: it waits for the first and for the last.
+async fn generate_outcome(ui: Ui) -> Result<(), String> {
+    let going = move || ui.gen.peek().busy() || ui.gen.peek().batch.is_some();
+    for _ in 0..15 {
+        if going() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    if !going() {
+        let why = ui.gen.peek().status.clone();
+        return Err(if why.is_empty() { "The run was not sent.".into() } else { why });
+    }
+    while going() {
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    }
+    if ui.gen.peek().failed {
+        return Err(ui.gen.peek().status.clone());
+    }
+    Ok(())
+}
+
+/// Run one step of the Assistant's "step by step" on the open comic, through
+/// the page store, as the buttons do. What was done, or why not.
+async fn run_step(store: PageStore, project: Signal<String>, step: pw_core::assistant::Step) -> Result<String, String> {
+    use pw_core::assistant::Step;
+    let PageStore { ui, scope, mut page, shared, mut render_choice, mut render_view, mut rail_version, .. } = store;
+    let data = scope.peek().clone();
+    let Some(number) = step.page() else { return Ok(String::new()) };
+    let pages = comic::pages(&data);
+    let Some(target) = pages.get(number.wrapping_sub(1)).cloned() else {
+        return Err(format!("This comic has {} pages; there is no page {number}.", pages.len()));
+    };
+    if page.peek().id() != target.id() {
+        store.open(target);
+    }
+    let id = page.peek().id().to_string();
+    let order = page.peek().layout.reading_order();
+    let panel_index = |panel: usize| order.get(panel.wrapping_sub(1)).copied()
+        .ok_or_else(|| format!("Page {number} has {} panels; there is no panel {panel}.", order.len()));
+    let busy = || if ui.gen.peek().busy() || ui.gen.peek().batch.is_some() { Err("A run is going already; wait for it or stop it first.".to_string()) } else { Ok(()) };
+    let newest = |data: &std::path::Path| comic::renders(data, &id).into_iter().next();
+    let mut show = move |render: String| {
+        render_choice.set(Some(render));
+        render_view.set(Some(true));
+    };
+    match step {
+        Step::Done => Ok(String::new()),
+        Step::Open { .. } => Ok(format!("Page {number} is open.")),
+        Step::Revise { panel, shot, .. } => {
+            let i = panel_index(panel)?;
+            {
+                let mut p = page.write();
+                if p.texts.len() <= i {
+                    p.texts.resize(i + 1, String::new());
+                }
+                p.texts[i] = shot.clone();
+            }
+            store.save_page();
+            Ok(format!("Panel {panel}'s shot is now: {shot}"))
+        }
+        Step::Generate { .. } => {
+            busy()?;
+            let now = page.peek().clone();
+            if now.panel_by_panel {
+                crate::generate::generate_panels(ui, data.clone(), id.clone(), order.clone());
+                generate_outcome(ui).await?;
+                let (made, _) = page_from_panels(store).await.ok_or("The panels were drawn, but the page could not be made from them.")?;
+                show(made);
+                return Ok(format!("All {} panels were drawn and made into a new render of the page.", order.len()));
+            }
+            let people = pw_core::characters::load(&ui.data.peek());
+            let prompt = now.prompt(Output::Art, &shared.peek().style, &people)?;
+            crate::generate::generate_comic(ui, data.clone(), id.clone(), Output::Art, prompt, now.art_pass(), now.negative_prompt.clone());
+            generate_outcome(ui).await?;
+            if let Some(render) = newest(&data) {
+                show(render.id);
+            }
+            Ok("A new render of the page was made.".into())
+        }
+        Step::Redraw { panel, .. } => {
+            busy()?;
+            let i = panel_index(panel)?;
+            if !page.peek().panel_by_panel {
+                page.write().panel_by_panel = true;
+                store.save_page();
+            }
+            let before = page.peek().panel_art.iter().find(|art| art.panel == i).and_then(|art| art.chosen.clone());
+            crate::generate::generate_panels(ui, data.clone(), id.clone(), vec![i]);
+            generate_outcome(ui).await?;
+            // The kept try reaches the open page through its own effect.
+            for _ in 0..25 {
+                if page.peek().panel_art.iter().find(|art| art.panel == i).and_then(|art| art.chosen.clone()) != before {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            }
+            let (made, _) = page_from_panels(store).await.ok_or("The panel was drawn, but the page could not be made with it.")?;
+            show(made);
+            Ok(format!("Panel {panel} was drawn again and put on the page: a new render. The page is now drawn panel by panel, with its earlier art under the other panels."))
+        }
+        Step::Letter { model, .. } => {
+            busy()?;
+            if model && ui.gen.peek().lettering.is_none() {
+                return Err("No lettering model is chosen. In Lettering, choose Use Ideogram 4.6 edit (or an image-edit workflow), then try again.".into());
+            }
+            let now = page.peek().clone();
+            let (render, (prompt, plan)) = comic::renders(&data, &id).into_iter()
+                .find_map(|render| now.words_to_draw(&render).filter(|(_, plan)| plan.editable && !plan.panels.is_empty()).map(|words| (render, words)))
+                .ok_or("No art take of this page has lettering waiting to be drawn. Place the lettering in the Lettering tab first, or generate the art.")?;
+            let image = render_url(&project.peek(), &id, &render.id);
+            let made = crate::comic_lettering::apply(ui, data.clone(), id.clone(), image, &render.id, plan, prompt.clone(), render.seed).await?;
+            show(made.clone());
+            if !model {
+                return Ok("The lettering was drawn as placed: a new lettered take.".into());
+            }
+            let words = lettering_prompt_for(&page.peek(), &prompt, &shared.peek().lettering_style);
+            crate::generate::letter_comic(ui, data.clone(), id.clone(), made, words);
+            generate_outcome(ui).await?;
+            if let Some(render) = newest(&data) {
+                show(render.id);
+            }
+            Ok("The lettering was drawn as placed, then the model redrew it: a new lettered take.".into())
+        }
+        Step::Check { .. } => {
+            let render = newest(&data).ok_or(format!("Page {number} has no render to check yet."))?;
+            show(render.id);
+            Ok(String::new())
+        }
+        Step::Approve { .. } => {
+            let render = newest(&data).ok_or(format!("Page {number} has no render to approve yet."))?;
+            let mut updated = page.peek().clone();
+            updated.approve_render(&data, &render.id).and_then(|()| comic::save_page(&data, &updated)).map_err(|e| e.to_string())?;
+            page.set(updated);
+            show(render.id);
+            rail_version.with_mut(|version| *version = version.wrapping_add(1));
+            Ok(format!("Page {number}'s newest render is approved."))
+        }
+    }
+}
+
 /// Panel by panel: the render made from the panels, made now when the
 /// panels changed since it was last made (on the render shown under them).
 /// None when the page is not panel by panel, no panel has art, or making
@@ -2890,8 +3112,12 @@ async fn page_from_panels(store: PageStore) -> Option<(String, bool)> {
     if let Some(made) = comic::made_from_panels(&data, &now) {
         return Some((made, false));
     }
-    let base = render_choice.peek().clone().or_else(|| now.preferred_render.clone())
-        .or_else(|| comic::renders(&data, now.id()).first().map(|r| r.id.clone()));
+    // Under the panels goes art, never a lettered take: its words would be
+    // in the new picture and drawn again by Lettering.
+    let all = comic::renders(&data, now.id());
+    let art = |id: &String| all.iter().any(|r| &r.id == id && !matches!(r.output, Output::LetteringEdit | Output::LetteringOverlay));
+    let base = render_choice.peek().clone().filter(art).or_else(|| now.preferred_render.clone().filter(art))
+        .or_else(|| all.iter().find(|r| art(&r.id)).map(|r| r.id.clone()));
     let style = comic::load_comic(&data).style;
     let page_id = now.id().to_string();
     let made = tokio::task::spawn_blocking(move || comic::make_page_from_panels(&data, &now, base.as_deref(), &style))
@@ -2944,9 +3170,6 @@ fn ComicStage(
     // when the page has no render yet; the chosen panel's can be moved.
     let panel_mode = page.read().panel_by_panel && !lettering_preview() && !edit_view();
     let blank_under = panel_mode && page.read().panel_blank;
-    let image = image.filter(|_| !blank_under).or_else(|| panel_mode.then(|| format!(
-        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='{}' height='{}'%3E%3Crect width='100%25' height='100%25' fill='white'/%3E%3C/svg%3E",
-        layout.width, layout.height)));
     let mut panels_box = use_signal(|| None::<std::rc::Rc<MountedData>>);
     // (panel, mouse at the start, its dx and dy then, the frame's size on screen)
     let mut nudge = use_signal(|| None::<(usize, (f64, f64), (f64, f64), (f64, f64))>);
@@ -2955,6 +3178,17 @@ fn ComicStage(
     let change = move |f: &dyn Fn(&mut Page) -> bool| store.change(f);
     let history = renders.read();
     let chosen = chosen_id.as_ref().and_then(|id| history.iter().find(|render| &render.id == id));
+    // Panel by panel goes on art: a lettered take shown here is passed over
+    // for the newest art take, as Make page does.
+    let lettered = |render: &comic::Render| matches!(render.output, Output::LetteringEdit | Output::LetteringOverlay);
+    let image = match chosen {
+        Some(render) if panel_mode && lettered(render) => history.iter().find(|r| !lettered(r))
+            .map(|r| render_url(&project.peek(), &page.read().id().to_string(), &r.id)),
+        _ => image,
+    };
+    let image = image.filter(|_| !blank_under).or_else(|| panel_mode.then(|| format!(
+        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='{}' height='{}'%3E%3Crect width='100%25' height='100%25' fill='white'/%3E%3C/svg%3E",
+        layout.width, layout.height)));
     let zoom = full_size();
     // The same two helpers ComicWorkspace uses for its own reckoning.
     let order = layout.reading_order();
@@ -2987,6 +3221,9 @@ fn ComicStage(
                 div { class: "comic-lettering-source-note",
                     p { class: "comic-hint",
                         if image.is_none() { "Lettering needs page art. Make it on the Page tab under Art, or import a picture there; your lettering stays and goes on top." }
+                        else if history.iter().find(|r| Some(&r.id) == chosen_id.as_ref()).is_some_and(|r| matches!(r.output, Output::LetteringEdit | Output::LetteringOverlay)) {
+                            "This take is already lettered. To change its words, letter an art take again."
+                        }
                         else { "This take can’t be edited on the current layout. Choose an editable art take below." }
                     }
                     if image.is_none() {
@@ -3044,7 +3281,14 @@ fn ComicStage(
                                     store.change(&|p| { p.layout.panels = panels.clone(); true });
                                     ui.toast("info", "Panels back where the layout first had them. Undo brings yours back.");
                                 }
-                                None => ui.toast("info", "The panels are where the layout first had them."),
+                                // A split, added or deleted panel: Reset moves frames,
+                                // it does not join or bring back panels (their words).
+                                None => match page.peek().original_count() {
+                                    Some(first) => ui.toast("info", format!(
+                                        "The layout first had {first} panel{}; the page has {} now. Reset only moves panels: Undo takes back a split or a new panel.",
+                                        if first == 1 { "" } else { "s" }, page.peek().layout.panels.len())),
+                                    None => ui.toast("info", "The panels are where the layout first had them."),
+                                },
                             }
                         },
                         Icon { name: "rotate-ccw" } " Reset panels" }
@@ -3067,11 +3311,19 @@ fn ComicStage(
                                         Err(why) => return ui.toast("error", why),
                                     };
                                     let have = page.peek().layout.panels.len();
+                                    // One region over nearly all the picture is no
+                                    // panel at all: no gutters were found (art to the
+                                    // edges, or panels whose art runs together).
+                                    if found.len() <= 1 && found.iter().map(|r| r.w * r.h).sum::<f64>() >= 0.9 * f64::from(w) * f64::from(h) {
+                                        return ui.toast("info", "No gutters found in this render: its panels run together or reach the edges. Nothing moved.");
+                                    }
                                     let fitted = page.peek().layout.fitted_to(&found, f64::from(w), f64::from(h));
                                     match fitted {
                                         Some(panels) => {
+                                            let made = panels.len();
                                             store.change(&|p| { p.layout.panels = panels.clone(); true });
-                                            ui.toast("info", format!("Frames moved onto the {have} panels in this render."));
+                                            ui.toast("info", if made == have { format!("Frames moved onto the {have} panels in this render.") }
+                                                else { format!("This page's one frame is now the {made} panels found in its render.") });
                                         }
                                         None => ui.toast("info", format!(
                                             "Found {} panel{} in this render; the page has {have}. Nothing moved: where art runs across a gutter the panels join.",
@@ -3437,6 +3689,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let mut trash_open = use_signal(|| false);
     let exporting = use_signal(|| false);
     let mut rail_version = use_signal(|| 0u32);
+    let mut faces_tried = use_signal(std::collections::HashSet::<String>::new);
     let workflow_version = use_signal(|| 0u32);
     // Read so a rename (its box closing) draws the new title.
     renaming.read();
@@ -3662,6 +3915,17 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
         }
     });
 
+    // A step the Assistant's user pressed Go on: run it here, with the page
+    // store, and say what came of it.
+    use_effect(move || {
+        let Some((run, step)) = ui.agent_step.cloned() else { return };
+        ui.agent_step.set(None);
+        spawn(async move {
+            let outcome = run_step(store, project, step).await;
+            ui.agent_done.set(Some((run, outcome)));
+        });
+    });
+
     let layout = page.read().layout.clone();
     let order = layout.reading_order();
     let number = |i: usize| order.iter().position(|&o| o == i).map_or(0, |n| n + 1);
@@ -3780,6 +4044,20 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
     let chosen = selected_render.or(lettering_art).or_else(preferred_or_latest);
     let show_render = render_view().unwrap_or(chosen.is_some()) && (!lettering_preview() || chosen.is_some());
     let render_seed = chosen.filter(|_| show_render).map(|render| render.seed);
+    // Lettering open on a take whose heads were never looked for: look once
+    // (SAM 3, a few seconds), so the automatic balloons keep off faces.
+    let look_for_faces = chosen.filter(|render| lettering_preview() && render.faces.is_none() && editable_art(render))
+        .map(|render| (page_id.read().clone(), render.id.clone()));
+    use_effect(use_reactive!(|look_for_faces| {
+        let Some((page, render)) = look_for_faces else { return };
+        if !faces_tried.write().insert(render.clone()) { return; }
+        let (address, data, library) = (ui.gen.peek().settings.address.clone(), scope.peek().clone(), ui.data.peek().clone());
+        spawn(async move {
+            if crate::comic_lettering::find_faces(address, data, library, page, render).await.is_ok() {
+                *rail_version.write() += 1;
+            }
+        });
+    }));
     let image = chosen.map(|r| render_url(&project.peek(), &page_id.read(), &r.id));
     // What the Assistant's "Show it the page" sends: the render on screen.
     let shown_now = chosen.filter(|_| show_render).map(|r| (page_id.read().clone(), r.id.clone()));
@@ -3990,7 +4268,7 @@ fn ComicWorkspace(project_id: String, switch: EventHandler<String>) -> Element {
                     }
                     ComicPanelTab {
                         store, lettering_stage: lettering_stage.clone(), order: order.clone(), sel, places: places.clone(),
-                        active_panel: active_panel.clone(), proof_editable: proof.is_some_and(|p| p.editable), custom_styles,
+                        active_panel: active_panel.clone(), proof_editable: proof.is_some_and(|p| p.editable), custom_styles, people,
                     }
                     if lettering_preview() {
                         section { class: "comic-card comic-lettering-prompt", LetteringStyle { store } }
@@ -4022,6 +4300,10 @@ fn StyleLab(data: std::path::PathBuf, project: String, style: String, apply: Eve
     let mut ui = use_context::<Ui>();
     let draft_file = data.join("prompt.txt");
     let mut prompt = use_signal(|| std::fs::read_to_string(&draft_file).unwrap_or(style));
+    // What the test shows (a person, a place), kept apart from the look so
+    // Use prompt as comic style takes the look only.
+    let subject_file = draft_file.with_file_name("test-subject.txt");
+    let mut subject = use_signal({ let file = subject_file.clone(); move || std::fs::read_to_string(&file).unwrap_or_default() });
     use pw_core::comfy::StyleSetup;
     let mut selected = use_signal(|| None::<String>);
     let draft_setup = data.join("workflow-draft.json");
@@ -4032,8 +4314,10 @@ fn StyleLab(data: std::path::PathBuf, project: String, style: String, apply: Eve
         seed_mode: gen.settings.seed_mode,
     });
     let busy = gen.busy();
-    let status = gen.status.clone();
     let test_page = comic::pages(&data).into_iter().next();
+    // Only what the last style test said: a run from the Generate panel or
+    // a page is not this comic's Style Lab ("Done in 24 s" on a new comic).
+    let status = if test_page.as_ref().is_some_and(|page| gen.comic_page.as_deref() == Some(page.id())) { gen.status.clone() } else { String::new() };
     // A test of this comic's Style Lab is being made (not some other run).
     let testing = busy && test_page.as_ref().is_some_and(|page| gen.comic_page.as_deref() == Some(page.id()));
     let history = test_page.as_ref().map(|page| comic::renders(&data, page.id())).unwrap_or_default();
@@ -4073,7 +4357,8 @@ fn StyleLab(data: std::path::PathBuf, project: String, style: String, apply: Eve
     // A test with its own saved setup is saved as it was made, so the cover
     // matches; with no such test, the setup and prompt on the right now.
     let cover_file = choice.and_then(|render| comic::render_image(&data, &test_page_id, &render.id)).map(|(file, _)| file);
-    let save_from = snapshot.clone().zip(choice.map(|render| render.prompt.clone()));
+    // Only the Look: the test subject is not part of a style.
+    let save_from = snapshot.clone().zip(choice.map(|render| comic::test_look(&render.prompt, &subject.read()).to_string()));
     let use_draft_file = draft_file.clone();
     // What the Workflow list did last: checking ComfyUI, or a missing model.
     let mut picked = use_signal(String::new);
@@ -4170,7 +4455,11 @@ fn StyleLab(data: std::path::PathBuf, project: String, style: String, apply: Eve
         };
         selected.set(None);
         let sends = ui.gen.peek().sends;
-        crate::generate::generate_style_test(ui, data.clone(), page.id().to_string(), prompt.peek().clone(), workflow.clone());
+        let test_prompt = match subject.peek().trim() {
+            "" => prompt.peek().clone(),
+            shown => format!("{shown}. {}", prompt.peek().trim()),
+        };
+        crate::generate::generate_style_test(ui, data.clone(), page.id().to_string(), test_prompt, workflow.clone());
         // As ComfyUI's "control after generate": a test that went out used
         // the seed shown; the next one gets the seed its rule gives.
         let next = workflow.seed_mode.next(workflow.seed, crate::generate::random_seed());
@@ -4181,10 +4470,22 @@ fn StyleLab(data: std::path::PathBuf, project: String, style: String, apply: Eve
     rsx! {
         section { class: "comic-style-lab", aria_label: "Style Lab",
             div { class: "comic-style-controls",
-                label { r#for: "comicStyleTestPrompt", "Test prompt" }
+                label { r#for: "comicStyleTestSubject", "Test subject" }
+                input {
+                    id: "comicStyleTestSubject", class: "comic-input",
+                    placeholder: "Who or what the test shows. Not part of the comic's look.",
+                    value: "{subject}",
+                    oninput: move |event| subject.set(event.value()),
+                    onchange: move |event| {
+                        if let Err(e) = std::fs::write(&subject_file, event.value()) {
+                            ui.toast("error", format!("Could not save the test subject: {}", plain(&e)));
+                        }
+                    },
+                }
+                label { r#for: "comicStyleTestPrompt", "Look" }
                 textarea {
                     id: "comicStyleTestPrompt", class: "comic-text", rows: "5",
-                    placeholder: "Describe a subject, lighting, colour and drawing style to try.",
+                    placeholder: "Drawing style, line, colour and light: what every page shares. No balloons or text: the app letters the page.",
                     value: "{prompt}",
                     oninput: move |event| prompt.set(event.value()),
                     onchange: move |event| {
@@ -4228,8 +4529,8 @@ fn StyleLab(data: std::path::PathBuf, project: String, style: String, apply: Eve
                     button { id: "comicStyleTestGenerate", class: "control-btn primary",
                         disabled: busy || prompt.read().trim().is_empty() || setup.read().is_none(), onclick: generate, "Generate test" }
                     button { class: "control-btn", disabled: prompt.read().trim().is_empty(),
-                        title: "Use this prompt as the comic's Look, without changing its workflow",
-                        onclick: move |_| apply.call(prompt.peek().trim().to_string()), "Use prompt as comic style" }
+                        title: "Use the Look as the comic's style, without the test subject or changing its workflow",
+                        onclick: move |_| apply.call(prompt.peek().trim().to_string()), "Use Look as comic style" }
                     // The workflow and every setting, LoRAs included, without
                     // the test prompt: the comic's Look stays as it is.
                     button { id: "styleUseSettings", class: "control-btn",
@@ -4394,7 +4695,7 @@ fn StyleLab(data: std::path::PathBuf, project: String, style: String, apply: Eve
                                 button { id: "styleRestoreSetup", class: "control-btn", disabled: busy,
                                     onclick: {
                                         let snapshot = snapshot.clone();
-                                        let text = render.prompt.clone();
+                                        let text = comic::test_look(&render.prompt, &subject.read()).to_string();
                                         let prompt_file = active_file.with_file_name("prompt.txt");
                                         move |_| {
                                             save_draft.call(snapshot.clone());
@@ -4411,7 +4712,7 @@ fn StyleLab(data: std::path::PathBuf, project: String, style: String, apply: Eve
                                     disabled: busy || pw_core::comfy::canvas_size(&snapshot.nodes).is_none(),
                                     onclick: {
                                         let snapshot = snapshot.clone();
-                                        let text = render.prompt.clone();
+                                        let text = comic::test_look(&render.prompt, &subject.read()).to_string();
                                         move |_| match snapshot.save(&active_file) {
                                             Ok(()) => {
                                                 apply.call(text.clone());

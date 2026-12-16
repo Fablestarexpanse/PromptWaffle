@@ -7,8 +7,9 @@ use std::io::{self, Result};
 use std::path::Path;
 
 /// The editor's fields, in getCharacterFromForm's order; ears and tail
-/// (animal people, fantasy races) came later, so they are last.
-pub const FIELDS: [&str; 12] = [
+/// (animal people, fantasy races) came later, so they are last, then body
+/// (skin, build, height), which the image models need to draw the person.
+pub const FIELDS: [&str; 14] = [
     "name",
     "gender",
     "age",
@@ -21,10 +22,20 @@ pub const FIELDS: [&str; 12] = [
     "tags",
     "ears",
     "tail",
+    "body",
+    // The @ name shots use for the character ("@dex"); blank: the first name.
+    "handle",
 ];
 
 /// The editor's values, in FIELDS order.
-pub type Form = [String; 12];
+pub type Form = [String; 14];
+
+/// A field answered with "none", "human" or the like says there is nothing
+/// to draw: in a prompt the word itself would be drawn ("none" became a
+/// sign, "human" a second person).
+pub fn says_nothing(value: &str) -> bool {
+    matches!(value.trim().to_lowercase().trim_end_matches('.'), "" | "none" | "no" | "n/a" | "na" | "-" | "nothing" | "human" | "normal" | "regular" | "no tail" | "no ears" | "human ears")
+}
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Character {
@@ -81,7 +92,7 @@ impl Character {
     /// A reference slot's name, or "Reference N" when it has none.
     pub fn reference_name(&self, slot: u8) -> String {
         match self.get(&format!("imageName{slot}")).trim() {
-            "" => format!("Reference {}", slot - 1),
+            "" => format!("Reference picture {}", slot - 1),
             name => name.to_string(),
         }
     }
@@ -191,12 +202,13 @@ fn tag_list(tags: &str) -> Vec<&str> {
         .collect()
 }
 
-/// generateCharacterPrompt: every field but the name (ears and tail after
-/// the eyes), then the tags.
+/// generateCharacterPrompt: what can be drawn, in order: gender, age,
+/// body, hair, eyes, ears, tail, clothing, style, genitals, then the tags.
+/// The name and the personality are left out (a model draws words, not a
+/// temper), and so is a field that says there is nothing ("none").
 pub fn prompt(form: &Form) -> String {
-    let mut parts: Vec<&str> = form[1..5].iter().chain(&form[10..12]).chain(&form[5..9])
-        .map(String::as_str)
-        .filter(|v| !v.is_empty())
+    let mut parts: Vec<&str> = [1, 2, 12, 3, 4, 10, 11, 5, 6, 8].iter().map(|&i| form[i].trim())
+        .filter(|v| !says_nothing(v))
         .collect();
     parts.extend(tag_list(&form[9]));
     parts.join(", ")
@@ -254,7 +266,84 @@ pub fn check_save(form: &Form, id: &str, saved: &[Character]) -> std::result::Re
             "Character \"{name}\" already exists! Use \"Update Character\" to modify it, or choose a different name."
         ));
     }
+    // Two characters with one @ name: a shot could not say which is drawn.
+    let mine = handle_of(&form[13], name);
+    if let Some(other) = saved.iter().find(|c| c.id() != id && !c.get("filePath").is_empty() && handle(c) == mine) {
+        return Err(format!("@{mine} is already the @ name of {}. Give this character its own in @ name.", other.get("name").trim()));
+    }
     Ok(())
+}
+
+/// The @ name shots use for a character, without the @: its own, else its
+/// first name; lower case, letters, digits, _ and - only.
+pub fn handle(c: &Character) -> String {
+    handle_of(c.get("handle"), c.get("name"))
+}
+
+fn handle_of(own: &str, name: &str) -> String {
+    let own = own.trim().trim_start_matches('@');
+    let base = if own.is_empty() { name.split_whitespace().next().unwrap_or_default() } else { own };
+    base.chars().filter(|ch| ch.is_alphanumeric() || *ch == '_' || *ch == '-').collect::<String>().to_lowercase()
+}
+
+/// The @ names written in a text, without the @, lower case, in order. An
+/// @ inside a word (an e-mail address) is not one.
+pub fn mentions(text: &str) -> Vec<String> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut found = Vec::new();
+    for (at, &c) in chars.iter().enumerate() {
+        if c != '@' || at > 0 && chars[at - 1].is_alphanumeric() {
+            continue;
+        }
+        let name: String = chars[at + 1..].iter().take_while(|ch| ch.is_alphanumeric() || **ch == '_' || **ch == '-').collect();
+        let name = name.trim_end_matches('-').to_lowercase();
+        if !name.is_empty() && !found.contains(&name) {
+            found.push(name);
+        }
+    }
+    found
+}
+
+/// The characters a text names by @ name, and the @ names nobody has.
+pub fn mentioned<'a>(text: &str, people: &'a [Character]) -> (Vec<&'a Character>, Vec<String>) {
+    let (mut known, mut unknown) = (Vec::new(), Vec::new());
+    for name in mentions(text) {
+        match people.iter().find(|c| handle(c) == name) {
+            Some(c) => known.push(c),
+            None => unknown.push(name),
+        }
+    }
+    (known, unknown)
+}
+
+/// The text as a model reads it: each known @ name becomes the character's
+/// name ("@dex" -> "Dex Okafor"); an unknown one loses its @.
+pub fn spoken(text: &str, people: &[Character]) -> String {
+    if !text.contains('@') {
+        return text.to_string();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::new();
+    let mut at = 0;
+    while at < chars.len() {
+        let c = chars[at];
+        if c == '@' && (at == 0 || !chars[at - 1].is_alphanumeric()) {
+            let word: String = chars[at + 1..].iter().take_while(|ch| ch.is_alphanumeric() || **ch == '_' || **ch == '-').collect();
+            let word = word.trim_end_matches('-').to_string();
+            if !word.is_empty() {
+                let lower = word.to_lowercase();
+                match people.iter().find(|p| handle(p) == lower) {
+                    Some(p) if !p.get("name").trim().is_empty() => out.push_str(p.get("name").trim()),
+                    _ => out.push_str(&word),
+                }
+                at += 1 + word.chars().count();
+                continue;
+            }
+        }
+        out.push(c);
+        at += 1;
+    }
+    out
 }
 
 /// `name.replace(/[^a-zA-Z0-9\s-]/g, '').trim() || 'character'`.
@@ -406,6 +495,11 @@ pub fn save(
     let at = now_ms();
     let c = &mut character.data;
     for (k, v) in FIELDS.iter().zip(form) {
+        // No @ name of its own: none written, the first name stands.
+        if *k == "handle" && v.trim().is_empty() {
+            c.remove(*k);
+            continue;
+        }
         c.insert((*k).into(), json!(v));
     }
     c.insert("modified".into(), json!(at));
@@ -510,6 +604,8 @@ pub fn duplicate(data: &Path, original: &Character, taken: &[&str]) -> Result<Ch
     let mut c = original.data.clone();
     c.insert("id".into(), json!(id));
     c.insert("name".into(), json!(name));
+    // A copy's @ name would be the original's: it takes its first name's.
+    c.remove("handle");
     c.insert("filePath".into(), json!(file));
     c.insert("created".into(), json!(at));
     c.insert("modified".into(), json!(at));
@@ -574,6 +670,8 @@ pub fn markdown(form: &Form, date: &str) -> String {
         "Tags",
         "Ears",
         "Tail",
+        "Body",
+        "@ name",
     ];
     for (label, value) in labels.iter().zip(&form[1..]) {
         if !value.is_empty() {

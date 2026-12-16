@@ -40,7 +40,7 @@ The app opens with a short tour that points at each part of the window.
   - **Lettering**: place balloons, captions and sound effects on the art, style them (font, outline, opacity, blend), then draw them as placed or have an image-edit model letter them.
   - **Final proof**: order, note and approve pages, then export the book as EPUB, CBZ, PDF or a folder of pictures.
 
-  Scripts can be imported, written by the **Assistant** with a local model (Ollama, LM Studio, llama.cpp; off until you turn it on), or by an outside LLM with the skill in [`skills/promptwaffle-comic-script`](skills/promptwaffle-comic-script/SKILL.md). The Assistant also rewrites the prompt or a single card on the Prompts board.
+  Scripts can be imported, written by the **Assistant** with a local model (Ollama, LM Studio, llama.cpp; off until you turn it on), or by an outside LLM with the skill in [`skills/promptwaffle-comic-script`](skills/promptwaffle-comic-script/SKILL.md). In a comic it can also work step by step: it proposes one step at a time (revise a shot, generate, redraw a panel, letter, check, approve) and runs each only when you press Go. The Assistant also rewrites the prompt or a single card on the Prompts board.
 - **ComfyUI**: a node that always holds the open board's prompt, a Generate panel that runs your own workflow, and ComfyUI's editor inside the PromptWaffle window.
 - **Settings**: one dialog for the ComfyUI address, the Assistant, the page format of a new comic, the data folder and backups. Lights on the Generate and Assistant buttons show whether ComfyUI and the model server answer.
 - **Your data stays local**: plain JSON files, no account, no telemetry, backup to a ZIP.

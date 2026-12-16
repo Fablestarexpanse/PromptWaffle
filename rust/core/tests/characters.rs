@@ -55,7 +55,8 @@ fn prompt_skips_the_name_and_splits_tags() {
     let f = form(&[
         "Zed", "male", "", "red hair", "", "", "", "calm", "", " a, ,b ",
     ]);
-    assert_eq!(characters::prompt(&f), "male, red hair, calm, a, b");
+    // The personality ("calm") is not something to draw.
+    assert_eq!(characters::prompt(&f), "male, red hair, a, b");
     assert_eq!(characters::prompt(&form(&["Only a name"])), "");
 }
 
@@ -119,7 +120,7 @@ fn save_writes_the_snippet() {
         ]
     );
     assert_eq!(v["name"], " Zoë! Q-1 ");
-    assert_eq!(v["text"], "female, none, hero, x");
+    assert_eq!(v["text"], "female, hero, x");
     assert_eq!(
         v["tags"],
         serde_json::json!(["character", "Zoë! Q-1", "hero", "x"])
@@ -148,6 +149,7 @@ fn save_writes_the_snippet() {
             "genitals",
             "ears",
             "tail",
+            "body",
             "filePath"
         ]
     );
@@ -295,7 +297,7 @@ fn up_to_four_named_reference_pictures() {
     characters::save(library, &mut c, &form(&["Ann"]), &[None, pic(1), None, pic(3), None]).unwrap();
     c.data.insert("imageName4".into(), serde_json::json!("Winter coat"));
     let refs = c.references();
-    assert_eq!(refs.iter().map(|r| (r.slot, r.name.as_str())).collect::<Vec<_>>(), [(2, "Reference 1"), (4, "Winter coat")]);
+    assert_eq!(refs.iter().map(|r| (r.slot, r.name.as_str())).collect::<Vec<_>>(), [(2, "Reference picture 1"), (4, "Winter coat")]);
     assert_eq!(c.reference_sheet_file(library), c.reference_file(library, 2));
     // A fifth picture goes to the last free slot; the first reference is
     // what a use that names none takes.
@@ -314,6 +316,11 @@ fn ears_and_tail_follow_the_eyes_in_the_prompt() {
     f[11] = "long striped tail".into();
     f[5] = "hoodie".into();
     assert_eq!(characters::prompt(&f), "female, green eyes, cat ears, long striped tail, hoodie");
+    // "none" and "human" say there is nothing to draw.
+    f[10] = "human".into();
+    f[11] = "None".into();
+    f[12] = "dark brown skin, tall".into();
+    assert_eq!(characters::prompt(&f), "female, dark brown skin, tall, green eyes, hoodie");
 }
 
 #[test]
@@ -339,4 +346,29 @@ fn a_character_moved_into_a_folder_is_still_read() {
     characters::save(library, &mut again, &form(&["Ann", "f"]), &[]).unwrap();
     assert!(!from.exists());
     assert_eq!(characters::load(library)[0].get("gender"), "f");
+}
+
+#[test]
+fn at_names_are_read_and_spoken_as_names() {
+    let mut dex = characters::new_character();
+    dex.data.insert("name".into(), serde_json::json!("Dex Okafor"));
+    let mut mira = characters::new_character();
+    mira.data.insert("name".into(), serde_json::json!("Mira Hale"));
+    mira.data.insert("handle".into(), serde_json::json!("@Captain"));
+    let people = [dex, mira];
+    assert_eq!(characters::handle(&people[0]), "dex");
+    assert_eq!(characters::handle(&people[1]), "captain");
+    // An e-mail address is not an @ name; "@dex's" is @dex.
+    assert_eq!(characters::mentions("@dex's hand, mail a@b.com, @Captain."), vec!["dex", "captain"]);
+    let (known, unknown) = characters::mentioned("@dex and @nobody", &people);
+    assert_eq!(known.len(), 1);
+    assert_eq!(unknown, vec!["nobody"]);
+    assert_eq!(characters::spoken("@dex's hand; @captain waits; @nobody", &people), "Dex Okafor's hand; Mira Hale waits; nobody");
+    // Two characters cannot share one @ name.
+    let mut saved = people.clone();
+    saved[0].data.insert("filePath".into(), serde_json::json!("snippets/characters/dex.json"));
+    let mut f = form(&["Dex Brown"]);
+    assert!(characters::check_save(&f, "other", &saved).unwrap_err().contains("@dex"));
+    f[13] = "dexb".into();
+    assert!(characters::check_save(&f, "other", &saved).is_ok());
 }

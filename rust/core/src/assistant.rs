@@ -378,7 +378,7 @@ pub fn library_note(cast: &[(String, String)], look: &str) -> String {
     }
     let look = look.trim();
     if !look.is_empty() {
-        note.push_str(&format!("\n\nThis comic's look, set in its Style Lab. Write shots that suit it, and use it as the Style line, word for word, unless they ask for another:\n{look}\n"));
+        note.push_str(&format!("\n\nThe look of the comic the user is working in, set in its Style Lab. When they ask for pages of that comic, write shots that suit it and use it as the Style line, word for word. When they ask for a new story of another genre, setting or mood, do not use it: write a Style line that fits their story, and take no places, subjects or colours from this look:\n{look}\n"));
     }
     note
 }
@@ -418,8 +418,23 @@ pub fn revision_note(page_script: &str, panels: usize) -> String {
 }
 
 /// `name` stands in `text` as a word of its own, whatever its case: "Lan"
-/// is named in "Lan [left]: Hi" and "LAN!", not in "Landing".
+/// is named in "Lan [left]: Hi" and "LAN!", not in "Landing". A script
+/// calls people by one part of their name, so "Rosa Quintero" is named by
+/// "Rosa" or "Quintero" too; never by "The" of "The Choir" or a title.
 pub fn named_in(text: &str, name: &str) -> bool {
+    const NOT_A_NAME: &[&str] = &["the", "and", "of", "von", "van", "der", "de", "la", "le", "dr", "mr", "mrs", "ms", "miss", "sir", "lady", "lord", "captain", "doctor", "agent", "officer"];
+    if word_in(text, name) {
+        return true;
+    }
+    let parts: Vec<&str> = name.split_whitespace().collect();
+    parts.len() > 1
+        && parts.iter().any(|part| {
+            let part = part.trim_matches(|c: char| !c.is_alphanumeric());
+            part.chars().count() >= 3 && !NOT_A_NAME.contains(&part.to_lowercase().as_str()) && word_in(text, part)
+        })
+}
+
+fn word_in(text: &str, name: &str) -> bool {
     let (text, name) = (text.to_lowercase(), name.trim().to_lowercase());
     if name.is_empty() {
         return false;
@@ -624,6 +639,32 @@ pub fn render_check_instructions(page_script: &str, lettered: bool) -> String {
     format!("You check a comic page against its script. The picture is the page; the script is below. {lettering}\n\nWrite one line for each panel of the picture, top to bottom, in this form:\nPanel N: shows <what is in the picture>; words: <every word written in it, or none>; <matches, or problem: what differs from the script>\n\nThen one last line: either the panels that are missing or extra compared with the script, or \"Panel count matches.\" Report only what you can see. Do not rewrite the script.\n\nThe script:\n```\n{}\n```", page_script.trim())
 }
 
+/// The page numbers the user's words name: "page 2", "Page two", "p. 3"
+/// is not read. Revise changes only the open page, and asked about page 2
+/// with page 4 open it rewrote page 4's panel 3 (2026-12-15).
+pub fn named_pages(text: &str) -> Vec<usize> {
+    const WORDS: [&str; 12] = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+    let lower = text.to_lowercase();
+    let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    words.windows(2).filter(|pair| pair[0] == "page")
+        .filter_map(|pair| pair[1].parse().ok().or_else(|| WORDS.iter().position(|w| *w == pair[1]).map(|i| i + 1)))
+        .collect()
+}
+
+/// The first look of "check the page's render": the picture alone, before
+/// the script. Shown the script with the picture, a vision model repeated
+/// the shot back ("jaw dropped wide open; matches") over a face whose
+/// mouth was closed; asked with the picture alone, it saw it was closed.
+pub fn blind_look_instructions() -> &'static str {
+    "Describe this comic page panel by panel: top to bottom, and left to right within a row. For each panel write one line starting \"Panel N:\" with who is in it (how many people, what they wear), each one's pose and facial expression (mouth open or closed, where the eyes look), what they hold, the setting and light, and every word written in it, exactly as written, or \"no words\". Describe only what you can see; do not guess a story or what anyone is thinking."
+}
+
+/// Added to the check's instructions in place of the picture: what the
+/// first look saw, which the check judges from.
+pub fn described_note(description: &str) -> String {
+    format!("\n\nThe picture is not sent with this message. Below is what it shows, panel by panel, written by someone who looked at it before reading the script. Judge only from this description: where it does not show what a shot asks for (who, how many, pose, expression, what is held, the words), that is a problem, even if the script says otherwise.\n\nWhat the picture shows:\n```\n{}\n```", description.trim())
+}
+
 /// Told with the picture of the page as drawn, when the user shows the
 /// model the page: it compares and rewrites the shots the render missed.
 pub fn look_note() -> &'static str {
@@ -635,8 +676,192 @@ pub fn refusal(problem: &str) -> String {
     format!("PromptWaffle refused that script: {problem}. Fix it by the rules and answer with the whole corrected script in one fenced text block.")
 }
 
+/// One step of "work on the comic, step by step": what the model asks the
+/// app to do next. Pages and panels count from 1, panels in reading order.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum Step {
+    Open { page: usize },
+    /// Give a panel a new shot (what the art shows).
+    Revise { page: usize, panel: usize, shot: String },
+    Generate { page: usize },
+    /// Draw one panel again, from its shot, and put it on the page.
+    Redraw { page: usize, panel: usize },
+    Letter { page: usize, model: bool },
+    Check { page: usize },
+    Approve { page: usize },
+    Done,
+}
+
+impl Step {
+    /// The card's title: "Redraw page 2 · panel 3".
+    pub fn title(&self) -> String {
+        match self {
+            Step::Open { page } => format!("Open page {page}"),
+            Step::Revise { page, panel, .. } => format!("Revise page {page} · panel {panel}"),
+            Step::Generate { page } => format!("Generate page {page}"),
+            Step::Redraw { page, panel } => format!("Redraw page {page} · panel {panel}"),
+            Step::Letter { page, model: false } => format!("Letter page {page} · by hand"),
+            Step::Letter { page, model: true } => format!("Letter page {page} · with the model"),
+            Step::Check { page } => format!("Check page {page}"),
+            Step::Approve { page } => format!("Approve page {page}"),
+            Step::Done => "Done".into(),
+        }
+    }
+
+    /// What the step does, under its title.
+    pub fn what(&self) -> String {
+        match self {
+            Step::Open { .. } => "Opens the page in the Comic view.".into(),
+            Step::Revise { shot, .. } => format!("New shot: \u{201c}{shot}\u{201d} The other panels stay as they are. Undo puts it back."),
+            Step::Generate { .. } => "Draws the page with the comic's Style Lab settings. The result is a new render; the ones before stay.".into(),
+            Step::Redraw { .. } => "Draws only this panel again, from its shot, and puts it over the page's art. The result is a new render; the one before stays.".into(),
+            Step::Letter { model: false, .. } => "Draws the page's lettering as placed on its newest art. A new lettered take.".into(),
+            Step::Letter { model: true, .. } => "Draws the lettering as placed, then the lettering model redraws it as comic lettering. A new lettered take.".into(),
+            Step::Check { .. } => "Looks at the page first, then reads its script, and says what does not match.".into(),
+            Step::Approve { .. } => "Marks the page's newest render approved, for Final proof.".into(),
+            Step::Done => String::new(),
+        }
+    }
+
+    pub fn page(&self) -> Option<usize> {
+        match self {
+            Step::Open { page } | Step::Revise { page, .. } | Step::Generate { page } | Step::Redraw { page, .. }
+            | Step::Letter { page, .. } | Step::Check { page } | Step::Approve { page } => Some(*page),
+            Step::Done => None,
+        }
+    }
+}
+
+/// The step an answer ends with: its last line starting "Step:" (bold or
+/// not). None when it has none; Err when it has one that cannot be read.
+pub fn step_in(text: &str) -> Option<Result<Step, String>> {
+    let answer = without_thinking(text);
+    let line = answer.lines().rev().map(|l| l.trim().trim_matches(|c| c == '*' || c == '`' || c == '>').trim())
+        .find(|l| l.len() > 5 && l[..5].eq_ignore_ascii_case("step:"))?;
+    Some(read_step(line[5..].trim()))
+}
+
+fn read_step(rest: &str) -> Result<Step, String> {
+    let (head, words) = match rest.split_once(':') {
+        Some((head, words)) => (head, words.trim().trim_matches(|c| c == '"' || c == '\u{201c}' || c == '\u{201d}').trim()),
+        None => (rest, ""),
+    };
+    let lower = head.to_lowercase();
+    let tokens: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let number_after = |word: &str| tokens.windows(2).find(|pair| pair[0] == word).and_then(|pair| pair[1].parse::<usize>().ok()).filter(|n| *n > 0);
+    let verb = tokens.first().copied().unwrap_or_default();
+    if verb == "done" {
+        return Ok(Step::Done);
+    }
+    let page = number_after("page").ok_or_else(|| format!("\u{201c}{rest}\u{201d} names no page: write \u{201c}page\u{201d} and its number"))?;
+    let panel = || number_after("panel").ok_or_else(|| format!("\u{201c}{rest}\u{201d} names no panel: write \u{201c}panel\u{201d} and its number"));
+    Ok(match verb {
+        "open" => Step::Open { page },
+        "revise" => {
+            let panel = panel()?;
+            if words.is_empty() {
+                return Err(format!("\u{201c}{rest}\u{201d} gives no new shot: put it after a colon"));
+            }
+            Step::Revise { page, panel, shot: words.to_string() }
+        }
+        "generate" => Step::Generate { page },
+        "redraw" => Step::Redraw { page, panel: panel()? },
+        "letter" => Step::Letter { page, model: tokens.contains(&"model") },
+        "check" => Step::Check { page },
+        "approve" => Step::Approve { page },
+        other => return Err(format!("\u{201c}{other}\u{201d} is not a step: use open, revise, generate, redraw, letter, check, approve or done")),
+    })
+}
+
+/// One page as the step-by-step model is told about it.
+pub struct PageState {
+    pub name: String,
+    /// Each panel's shot, in reading order.
+    pub shots: Vec<String>,
+    pub renders: usize,
+    /// The newest render has lettering on it.
+    pub lettered: bool,
+    /// Lettering pieces placed on the page (balloons, captions, sound effects).
+    pub words: usize,
+    pub approved: bool,
+    pub panel_by_panel: bool,
+}
+
+/// What the model is told in "work on the comic, step by step".
+/// `cast`: (@ name without the @, full name, look) of everyone on the comic's pages.
+pub fn step_instructions(title: &str, style: &str, cast: &[(String, String, String)], pages: &[PageState], open: Option<usize>) -> String {
+    let mut out = String::from("You work in PromptWaffle's Comic view with the user, one step at a time. You cannot press buttons yourself: you propose one step, the user presses Go, and you are told what happened. Then you propose the next step, until the user's request is done.\n\nEnd every answer with exactly one step line, the last line of the answer, in one of these forms:\nStep: open page N\nStep: revise page N panel M: <the panel's new shot>\nStep: generate page N\nStep: redraw page N panel M\nStep: letter page N\nStep: letter page N with model\nStep: check page N\nStep: approve page N\nStep: done\n\nWhat the steps do:\n- revise: replaces one panel's shot (what its art shows). Write the whole new shot in plain, concrete words for what must be seen: who, pose, facial expression, what is held, the setting. It changes words only; nothing is drawn.\n- generate: draws the whole page from its shots. Use it for a page with no render, or when most panels are wrong.\n- redraw: draws one panel again from its shot and puts it on the page; the rest of the page stays. When the user asks to change a panel, revise its shot first, then redraw it.\n- check: looks at the newest render and compares it with the shots. Check after every generate or redraw.\n- letter: puts the page's lettering (balloons, captions, sound effects) on its newest art. \"with model\" then has the lettering model redraw it as comic lettering. Letter only when the art is right.\n- approve: marks the newest render approved for the finished book. Only when the user is happy with the page.\n- done: nothing more to do; say what was done.\n\nPages and panels count from 1; panels in reading order, as listed below. Before the step line, say in one or two short sentences what you will do and why. If a step fails, say so plainly and propose a fix or ask the user. Do only what the user asked; never redraw or approve a page the user did not ask about.\n\n");
+    if !cast.is_empty() {
+        out.push_str("Write the people in a shot by @ name: @name means that person is drawn in the panel, and the image model is sent their description. A plain name is only words: \"Dex's hand reaches in\" draws a hand, not Dex. Use only these @ names:\n");
+        for (handle, name, look) in cast {
+            out.push_str(&format!("@{handle} = {name}{}\n", if look.trim().is_empty() { String::new() } else { format!(": {}", look.trim()) }));
+        }
+        out.push('\n');
+    }
+    out.push_str(&format!("The comic: \u{201c}{title}\u{201d}."));
+    if !style.trim().is_empty() {
+        out.push_str(&format!(" Its look: {}.", style.trim()));
+    }
+    out.push('\n');
+    for (at, page) in pages.iter().enumerate() {
+        let n = at + 1;
+        let state = match (page.renders, page.approved) {
+            (0, _) => "no render yet".to_string(),
+            (count, approved) => format!("{count} render{}, the newest {}{}", if count == 1 { "" } else { "s" },
+                if page.lettered { "lettered" } else { "not lettered" }, if approved { ", approved" } else { "" }),
+        };
+        out.push_str(&format!("\nPage {n} ({}){}: {state}; {} lettering piece{}{}.\n", page.name,
+            if open == Some(n) { ", open now" } else { "" }, page.words, if page.words == 1 { "" } else { "s" },
+            if page.panel_by_panel { "; drawn panel by panel" } else { "" }));
+        for (p, shot) in page.shots.iter().enumerate() {
+            out.push_str(&format!("  Panel {}: {}\n", p + 1, if shot.trim().is_empty() { "(no shot)" } else { shot.trim() }));
+        }
+    }
+    out
+}
+
+/// What the model is told after a step: what happened.
+pub fn step_result(step: &Step, outcome: &Result<String, String>) -> String {
+    match outcome {
+        Ok(done) => format!("Step done: {}. {done}\nPropose the next step.", step.title()),
+        Err(why) => format!("Step failed: {}. {why}\nSay so to the user and propose what to do.", step.title()),
+    }
+}
+
+/// What the model is told when its step line could not be read.
+pub fn step_refusal(problem: &str) -> String {
+    format!("PromptWaffle could not read your step line: {problem}. Answer again and end with one step line in one of the forms given.")
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn step_lines_are_read() {
+        let step = |t: &str| super::step_in(t).unwrap();
+        assert_eq!(step("I'll redraw it.\nStep: redraw page 2 panel 3"), Ok(super::Step::Redraw { page: 2, panel: 3 }));
+        assert_eq!(step("**Step:** generate page 1"), Ok(super::Step::Generate { page: 1 }));
+        assert_eq!(step("Step: revise page 2, panel 3: \"Close-up, mouth wide open: a scream\""),
+            Ok(super::Step::Revise { page: 2, panel: 3, shot: "Close-up, mouth wide open: a scream".into() }));
+        assert_eq!(step("Step: letter page 4 with model"), Ok(super::Step::Letter { page: 4, model: true }));
+        assert_eq!(step("Step: letter page 4"), Ok(super::Step::Letter { page: 4, model: false }));
+        assert_eq!(step("All done.\nStep: done"), Ok(super::Step::Done));
+        // The last step line counts; thinking is not read.
+        assert_eq!(step("<think>Step: approve page 9</think>Step: check page 1\nmore\nStep: check page 2"), Ok(super::Step::Check { page: 2 }));
+        assert!(super::step_in("Nothing to do.").is_none());
+        assert!(step("Step: redraw page 2").is_err());
+        assert!(step("Step: revise page 2 panel 1").is_err());
+        assert!(step("Step: paint page 2").is_err());
+        assert!(step("Step: generate the page").is_err());
+    }
+
+    #[test]
+    fn the_pages_a_request_names_are_read() {
+        assert_eq!(super::named_pages("On page 2 panel 3, redo the face"), vec![2]);
+        assert_eq!(super::named_pages("Page two: shorter words"), vec![2]);
+        assert_eq!(super::named_pages("make panel 3 darker"), Vec::<usize>::new());
+        assert_eq!(super::named_pages("the front page is fine"), Vec::<usize>::new());
+    }
+
     use super::*;
 
     #[test]
@@ -717,7 +942,7 @@ mod tests {
         assert_eq!(library_note(&[], "  "), "");
         let note = library_note(&[("Lan".into(), "male, 30s, short black hair".into()), ("Vexa".into(), String::new())], "Black ink, muted colours");
         assert!(note.contains("- Lan: male, 30s, short black hair\n- Vexa\n"));
-        assert!(note.contains("Style line, word for word, unless they ask for another:\nBlack ink, muted colours"));
+        assert!(note.contains("take no places, subjects or colours from this look:\nBlack ink, muted colours"));
     }
 
     #[test]
@@ -727,6 +952,12 @@ mod tests {
         assert!(named_in("Wide shot of Mara Vey's desk", "Mara Vey"));
         assert!(!named_in("Landing on the plan", "Lan"));
         assert!(!named_in("anything", " "));
+        // A script calls people by one part of their name.
+        assert!(named_in("Rosa [left]: Don't touch it.", "Rosa Quintero"));
+        assert!(named_in("Quintero steps through", "Rosa Quintero"));
+        assert!(named_in("The Choir rises", "The Choir"));
+        assert!(!named_in("The door opens", "The Choir"));
+        assert!(!named_in("Captain's log", "Captain Rosa"));
     }
 
     #[test]

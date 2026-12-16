@@ -488,10 +488,26 @@ pub async fn apply(
     data: std::path::PathBuf,
     page: String,
     image: String,
-    plan: LetteringPlan,
+    render_id: &str,
+    mut plan: LetteringPlan,
     prompt: String,
     seed: u64,
 ) -> Result<String, String> {
+    // Heads not looked for yet (the Lettering tab was not open on this
+    // take): look now, so the balloons keep off faces. Without SAM 3 the
+    // lettering goes where it always did.
+    let stored = |data: &std::path::Path| pw_core::comic::renders(data, &page).into_iter().find(|r| r.id == render_id).and_then(|r| r.faces);
+    let faces = match stored(&data) {
+        Some(faces) => Some(faces),
+        None => {
+            let address = ui.gen.peek().settings.address.clone();
+            let library = ui.data.peek().clone();
+            find_faces(address, data.clone(), library, page.clone(), render_id.to_string()).await.ok().and_then(|_| stored(&data))
+        }
+    };
+    if let Some(faces) = faces {
+        plan.faces = faces.iter().map(|f| f.on_page(plan.width, plan.height)).collect();
+    }
     let mut drawing = document::eval(DRAW_LETTERING);
     drawing
         .send(json!({"image": image, "plan": plan}))
@@ -609,4 +625,67 @@ pub fn LetteringQuick(mut page: Signal<Page>, chosen: Option<(usize, usize)>, sa
             button { id: "letterQuickMore", class: "control-btn", title: "Colours, outline, tail and the rest, in Appearance on the right", onclick: move |_| more.call(()), "More…" }
         }
     }
+}
+
+const FIND_HEADS: &str = include_str!("../assets/sam3_select.json");
+
+/// Find the heads in a render with SAM 3 and keep their boxes with it, so
+/// automatic lettering keeps off faces, and find each of the page's cast
+/// (by what they wear), so a tail goes to its speaker's head. "head:20"
+/// asks for up to twenty; plain words find only the best one.
+pub async fn find_faces(address: String, data: PathBuf, library: PathBuf, page_id: String, render_id: String) -> Result<(), String> {
+    let graph: serde_json::Map<String, Value> = serde_json::from_str(FIND_HEADS).map_err(|e| e.to_string())?;
+    let (graph, missing, reached) = crate::generate::resolve_models(address.clone(), graph).await;
+    if !reached || !missing.is_empty() {
+        return Err("SAM 3 is not there to find faces.".into());
+    }
+    tokio::task::spawn_blocking(move || {
+        use pw_core::comfy::{self, Run};
+        let page = pw_core::comic::pages(&data).into_iter().find(|p| p.id() == page_id).ok_or("The page is missing.")?;
+        let wanted = pw_core::comic::who_to_find(&page, &pw_core::characters::load(&library));
+        let (file, mime) = pw_core::comic::render_image(&data, &page_id, &render_id).ok_or("The render is missing.")?;
+        let bytes = std::fs::read(file).map_err(|e| e.to_string())?;
+        let find = |picture: &str, words: &str| -> Result<Vec<u8>, String> {
+            let mut graph = Value::Object(graph.clone());
+            graph["2"]["inputs"]["image"] = json!(picture);
+            graph["3"]["inputs"]["text"] = json!(words);
+            graph["4"]["inputs"]["threshold"] = json!(0.3);
+            graph["6"]["inputs"]["filename_prefix"] = json!("promptwaffle/heads");
+            let (status, answer) = crate::generate::post_json(&address, "/prompt", &json!({"prompt": graph}))?;
+            let id = answer["prompt_id"].as_str().filter(|_| status == 200).ok_or_else(|| comfy::refusal(&answer))?.to_string();
+            let started = std::time::Instant::now();
+            let mask = loop {
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                match comfy::run_state(&crate::generate::get_json(&address, &format!("/history/{id}"))?, &id) {
+                    Run::Done(images) => break images.into_iter().next().ok_or("SAM 3 saved no mask.")?,
+                    Run::Failed(why) => return Err(why),
+                    Run::Pending if started.elapsed().as_secs() > 120 => return Err("SAM 3 took too long.".into()),
+                    Run::Pending => {}
+                }
+            };
+            let mut r = crate::generate::picture_agent().get(&comfy::view_url(&address, &mask)).call().map_err(|e| e.to_string())?;
+            r.body_mut().with_config().limit(64 * 1024 * 1024).read_to_vec().map_err(|e| e.to_string())
+        };
+        let whole = crate::generate::upload_bytes(&address, bytes.clone(), mime, "lettering-heads.png")?;
+        let heads = pw_core::comic::mask_boxes(&find(&whole, "head:20")?);
+        // Who is who, panel by panel (the whole page finds the wrong one):
+        // a help, not a need; one SAM 3 cannot find leaves a head unnamed.
+        let mut masks = Vec::new();
+        let mut sent: Vec<(pw_core::comic::Rect, String)> = Vec::new();
+        for (at, name, words) in if heads.is_empty() { Vec::new() } else { wanted } {
+            let picture = match sent.iter().find(|(done, _)| *done == at) {
+                Some((_, name)) => name.clone(),
+                None => {
+                    let Some(part) = pw_core::comic::crop_share(&bytes, at) else { continue };
+                    let Ok(name) = crate::generate::upload_bytes(&address, part, "image/png", "lettering-panel.png") else { continue };
+                    sent.push((at, name.clone()));
+                    name
+                }
+            };
+            if let Ok(mask) = find(&picture, &words) {
+                masks.push((name, at, mask));
+            }
+        }
+        pw_core::comic::save_render_faces(&data, &page_id, &render_id, pw_core::comic::whose_heads(heads, &masks)).map_err(|e| e.to_string())
+    }).await.unwrap_or_else(|e| Err(e.to_string()))
 }

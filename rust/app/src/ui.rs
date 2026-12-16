@@ -275,6 +275,11 @@ pub struct Ui {
     /// A revision the Assistant wrote, for the Comic view to put on its open
     /// page: that page's id, the revised page, and the chat turn it is from.
     pub page_revision: Signal<Option<(String, pw_core::comic::Page, usize)>>,
+    /// A step the Assistant's user pressed Go on, for the Comic view to run
+    /// with its page store: (run number, step).
+    pub agent_step: Signal<Option<(u64, pw_core::assistant::Step)>>,
+    /// What came of it: (run number, what was done or why it failed).
+    pub agent_done: Signal<Option<(u64, Result<String, String>)>>,
     /// The Workflow view is showing (ComfyUI's editor in place of the board).
     pub workflow_view: Signal<bool>,
     /// The Comic view is showing (a page's panel layout in place of the
@@ -339,6 +344,8 @@ impl Ui {
             assistant: Signal::new(crate::assistant::Assistant::load(&data)),
             open_comic: Signal::new(None),
             page_revision: Signal::new(None),
+            agent_step: Signal::new(None),
+            agent_done: Signal::new(None),
             workflow_view: Signal::new(false),
             comic_view: Signal::new(test_open("comic") || test_open("comic-open")),
             comic_style_lab: Signal::new(false),
