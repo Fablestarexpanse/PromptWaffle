@@ -4,6 +4,20 @@ All notable changes to PromptWaffle will be documented in this file.
 
 ## [Unreleased]
 
+### Removed
+
+- The **Comic view** and all of its tabs (Start, Style Lab, Page, Edit, Lettering, Final proof), comic scripts and their import, book export (EPUB, CBZ, PDF), comic projects and the comic trash. The comic maker is now its own app, [Prompt2Panel Studio](https://github.com/Fablestarexpanse/Prompt2Panel-Studio). PromptWaffle is the prompt board again.
+- Generate panel: the bundled Ideogram 4.6 and Moss workflows, saved styles, **Use for Lettering** and every comic run. It keeps the workflow from the Workflow view or ComfyUI's last run, a text-to-image workflow for any model ComfyUI has (by family), the workflow settings and LoRAs, seeds, board sizes and the paid-node check.
+- Assistant: writing and revising comic scripts, checking a page's picture, **Show it the page**, the **Comic** picker, the cast list and the per-comic chats. It keeps its servers, settings, tasks on the board's prompt, and the Assistant button on each card.
+- Character Builder: comic project folders and **Save and add to page**. A character saved in a project folder before stays where it is.
+- Settings: the page format of a new comic. The Comic tour and the Comic keyboard shortcuts.
+- The Comic Neue and Bangers fonts, `workflows/comic`, `skills/promptwaffle-comic-script`, and the PromptWaffle Krea 2 Guide and Depth nodes from the ComfyUI node (the install bat deletes the old file from an earlier install).
+- Backups no longer include `comics\`. A `comics\` folder from 2.1 is left in the data folder untouched.
+
+### Built after 2.1.0
+
+The comic entries below were built after 2.1.0 and went with the Comic view; the rest are still in PromptWaffle.
+
 - Comic Page: Fit to render finds the panels a whole-page render drew (by its gutters) and moves the page's frames onto them, when it finds as many as the page has.
 - Comic Page: Reset panels puts a page's frames back where its layout first had them (kept when the layout is chosen; for older pages, from the page's oldest render, else the preset of that name).
 - Comic Page: a chosen panel's sides can be dragged anywhere along their length, and its handle squares take the mouse a little way around them, on Frames and on the art.

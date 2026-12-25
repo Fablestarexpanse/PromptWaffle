@@ -8,6 +8,8 @@
 
 PromptWaffle is a Windows desktop app for building AI image prompts out of reusable pieces. Keep short pieces of prompt text as **snippets**, put them on a **board** as cards, and the cards make the **prompt** you copy or send to ComfyUI.
 
+The comic maker that was part of PromptWaffle 2.1 is now its own app, [Prompt2Panel Studio](https://github.com/Fablestarexpanse/Prompt2Panel-Studio).
+
 ![PromptWaffle main window](screenshots/v2-main-window.png)
 
 ## Install
@@ -32,26 +34,14 @@ The app opens with a short tour that points at each part of the window.
 - **Character Builder**: build a character from fields and reference pictures; its card on the board carries the picture.
 - **Wildcard Studio**: roll a prompt from a profile and lists of alternatives.
 - **Images**: reference images on the board, and a watched folder that shows the newest picture.
-- **Comic pages**: a comic is a project of pages, made in six tabs:
-  - **Start**: your comics (new, import, rename, delete), page size for every page, book details and export.
-  - **Style Lab**: try a ComfyUI workflow, its settings and LoRAs, and keep the look for the whole comic.
-  - **Page**: lay out panels, add library characters, describe each shot, and generate the art with the page's prose prompt or Moss layout (the prompt can be rewritten before it is sent).
-  - **Edit**: redraw, remove, extend or sharpen part of a render, or several areas at once, with whichever model your ComfyUI has (Krea 2, MOSS, Qwen, Flux, Anima, H3, FIBO 2) or one of your own edit workflows; keep answers as layers.
-  - **Lettering**: place balloons, captions and sound effects on the art, style them (font, outline, opacity, blend), then draw them as placed or have an image-edit model letter them.
-  - **Final proof**: order, note and approve pages, then export the book as EPUB, CBZ, PDF or a folder of pictures.
-
-  Scripts can be imported, written by the **Assistant** with a local model (Ollama, LM Studio, llama.cpp; off until you turn it on), or by an outside LLM with the skill in [`skills/promptwaffle-comic-script`](skills/promptwaffle-comic-script/SKILL.md). The Assistant also rewrites the prompt or a single card on the Prompts board.
-- **ComfyUI**: a node that always holds the open board's prompt, a Generate panel that runs your own workflow, and ComfyUI's editor inside the PromptWaffle window.
-- **Settings**: one dialog for the ComfyUI address, the Assistant, the page format of a new comic, the data folder and backups. Lights on the Generate and Assistant buttons show whether ComfyUI and the model server answer.
+- **Assistant**: rewrites the board's prompt or a single card with a local model (Ollama, LM Studio, llama.cpp; off until you turn it on), using tasks you keep as text files.
+- **ComfyUI**: a node that always holds the open board's prompt, a Generate panel that runs your own workflow (or makes one for a model ComfyUI has), and ComfyUI's editor inside the PromptWaffle window.
+- **Settings**: one dialog for the ComfyUI address, the Assistant, the data folder and backups. Lights on the Generate and Assistant buttons show whether ComfyUI and the model server answer.
 - **Your data stays local**: plain JSON files, no account, no telemetry, backup to a ZIP.
 
 | Wildcard Studio | Character Builder |
 |---|---|
 | ![Wildcard Studio](screenshots/v2-wildcard-studio.png) | ![Character Builder](screenshots/v2-character-builder.png) |
-
-The Comic view, with a generated page:
-
-![Comic view](screenshots/v2-comic.png)
 
 ## ComfyUI
 
@@ -59,7 +49,7 @@ The Comic view, with a generated page:
 2. Add **PromptWaffle > PromptWaffle Prompt** to your workflow and connect its `prompt` output to your prompt text input.
 3. Or skip the node: in PromptWaffle click **Generate**, then **Use the open workflow**. It takes the workflow open in the Workflow tab; you do not have to run it first.
 
-The same install brings the nodes the Comic Edit tab's **Guide** uses (PromptWaffle Krea 2 Guide, PromptWaffle Depth); PromptWaffle needs no other node pack.
+PromptWaffle needs no other node pack.
 
 Details are in the [ComfyUI guide](docs/wiki/ComfyUI.md).
 
@@ -71,8 +61,6 @@ Details are in the [ComfyUI guide](docs/wiki/ComfyUI.md).
 - [Character Builder](docs/wiki/Character-Builder.md)
 - [Wildcard Studio](docs/wiki/Wildcard-Studio.md)
 - [Images](docs/wiki/Images.md)
-- [Comic Pages](docs/wiki/Comic-Pages.md)
-- [Comic Edit](docs/wiki/Comic-Edit.md)
 - [Assistant](docs/wiki/Assistant.md)
 - [ComfyUI](docs/wiki/ComfyUI.md)
 - [Keyboard Shortcuts](docs/wiki/Keyboard-Shortcuts.md)
@@ -82,10 +70,10 @@ Details are in the [ComfyUI guide](docs/wiki/ComfyUI.md).
 
 ```bash
 cargo run --release --manifest-path rust/Cargo.toml -p promptwaffle   # run
-npm test                                                              # cargo test + lettering JS tests
+npm test                                                              # cargo test
 ```
 
-You need Rust (stable, MSVC toolchain with the Visual Studio C++ build tools) and the WebView2 runtime that Windows 11 already has. `update.bat` also needs Git. Node is needed only for `npm test`.
+You need Rust (stable, MSVC toolchain with the Visual Studio C++ build tools) and the WebView2 runtime that Windows 11 already has. `update.bat` also needs Git. `npm test` is the same as `cargo test` and needs Node.
 
 Windows only for now; macOS and Linux builds have not been tried. What is new in 2.1.0 is in [docs/RELEASE_NOTES_2.1.0.md](docs/RELEASE_NOTES_2.1.0.md); every change is in [CHANGELOG.md](CHANGELOG.md).
 
