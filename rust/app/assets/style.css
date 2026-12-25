@@ -2560,15 +2560,6 @@ select {
   border-color: #3ba55c;
 }
 
-@keyframes spin {
-  from {
-    transform: rotate(0deg);
-  }
-
-  to {
-    transform: rotate(360deg);
-  }
-}
 
 /* Update Modal Styles */
 .close-btn {
@@ -7274,7 +7265,7 @@ mark.search-hit {
 }
 
 /* Layout audit 2026-12-12: Prompts side, Assistant, dialogs (P1-P18, K13) */
-/* P5: Generate and Assistant show when their panel is open, like the comic tabs. */
+/* P5: Generate and Assistant show when their panel is open. */
 .board-header .control-btn[aria-pressed="true"] {
   background: var(--bg-input);
   border-color: var(--accent-primary);
@@ -7322,8 +7313,8 @@ mark.search-hit {
 }
 /* P7: Generate and the Assistant share one width beside the board, so the
    board's edge stays put when you switch between them. */
-.board-layout:not(.comic-view) > .generate-panel,
-.board-layout:not(.comic-view) > .generate-panel.assistant-panel {
+.board-layout > .generate-panel,
+.board-layout > .generate-panel.assistant-panel {
   box-sizing: border-box;
   flex: 0 0 clamp(300px, 25vw, 360px);
 }
@@ -7451,13 +7442,6 @@ mark.search-hit {
   text-transform: none;
   letter-spacing: 0;
 }
-=======
-/* Layout audit 2026-12-12: Comic view */
-/* K2: Layout's panel tools as icons on a narrow canvas (the words stay in the tooltips). */
-@container workspace (max-width: 620px) {
-  .comic-layout-tools .comic-row .control-btn > span { display: none; }
-  .comic-layout-tools .comic-row .control-btn { padding-inline: 9px; }
-}
 
 /* Reference pictures sit in the toolbar row as small thumbnails, so a
    board that has some keeps the toolbar one row high (they were 120 px
@@ -7569,9 +7553,7 @@ mark.search-hit {
 .lora-chosen-text strong { font-size: 0.82rem; overflow-wrap: anywhere; }
 .lora-chosen-text small { color: var(--text-muted); font-size: 0.7rem; }
 
-@keyframes pw-edit-working { 50% { background: #a78bfa33; box-shadow: 0 0 14px #a78bfa88; } }
 
-@keyframes comic-compare-glow { 50% { border-color: #a78bfa; background: #a78bfa1f; } }
 
 .confirm-danger { display: flex; gap: 10px; align-items: flex-start; margin: 4px 0 12px; padding: 10px 12px; border: 1px solid #ef444499; border-radius: 8px; background: #ef44441a; color: #fecaca; }
 .confirm-danger svg { flex: none; width: 20px; height: 20px; color: #f87171; margin-top: 2px; }
