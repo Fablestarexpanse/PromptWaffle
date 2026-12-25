@@ -10431,6 +10431,23 @@ button.comic-page-entry:hover,
 .comic-view > .assistant-panel .assistant-reply-actions { flex-wrap: wrap; }
 
 .style-workflow { display: grid; min-width: 0; }
+.style-lora-search {
+  width: 100%;
+  height: 36px;
+  box-sizing: border-box;
+  margin-bottom: 8px;
+  padding: 0 10px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.85rem;
+}
+.style-lora-search:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
 .style-workflow > summary { cursor: pointer; font-weight: 600; }
 .style-workflow > button { margin: 8px 0; }
 .style-workflow-fields {

@@ -1,8 +1,8 @@
-//! The model families Edit can redraw a selection with. Each family loads
-//! the same way in ComfyUI (a diffusion model, a text encoder of its own
-//! type, a VAE) and differs in settings, so one graph serves them all.
-//! Settings are from the ComfyUI helper's model guidance (2026-12-12);
-//! `tested` says which were run in Edit.
+//! The model families the Generate panel can make a plain text-to-image
+//! workflow for. Each family loads the same way in ComfyUI (a diffusion
+//! model, a text encoder of its own type, a VAE) and differs in settings,
+//! so one graph serves them all. Settings are from the ComfyUI helper's
+//! model guidance (2026-12-12).
 
 use serde_json::{json, Map, Value};
 
@@ -25,39 +25,33 @@ pub struct Family {
     negative: Option<&'static str>,
     /// Put in front of the prompt.
     prefix: &'static str,
-    /// Whether the Krea 2 Guide (control LoRA) fits.
-    pub guide: bool,
 }
 
 /// Checked in this order: a MOSS file whose name also says Krea is MOSS.
 pub const FAMILIES: &[Family] = &[
     Family { name: "MOSS", patterns: &["moss"], clip: &["qwen35formossimage"], clip_type: "moss_image",
         vae: &["flux2-vae_small", "flux2-vae"], steps: 30, cfg: 3.0, sampler: "dpmpp_2m_sde", scheduler: "beta",
-        shift: None, negative: Some(""), prefix: "", guide: false },
+        shift: None, negative: Some(""), prefix: "" },
     Family { name: "Krea 2", patterns: &["krea2", "krea 2"], clip: &["qwen3vl_4b_fp8", "qwen3vl_4b"], clip_type: "krea2",
         vae: &["qwen_image_vae"], steps: 8, cfg: 1.0, sampler: "euler", scheduler: "simple",
-        shift: None, negative: None, prefix: "", guide: true },
+        shift: None, negative: None, prefix: "" },
     Family { name: "Qwen Image 2.1", patterns: &["qwen_image_2.1", "qwen-image-2.1"], clip: &["qwen3vl_8b_int8", "qwen3vl_8b_bf16", "qwen3vl_8b"], clip_type: "qwen_image",
         vae: &["qwen_image_2.1_vae"], steps: 20, cfg: 1.0, sampler: "euler", scheduler: "simple",
-        shift: None, negative: None, prefix: "", guide: false },
+        shift: None, negative: None, prefix: "" },
     Family { name: "Flux 3 Klein", patterns: &["flux3", "flux_3"], clip: &["qwen3vl_4b_bf16", "qwen3vl_4b_int8", "qwen3vl_4b"], clip_type: "flux3",
         vae: &["flux2-vae.safetensors", "flux2-vae"], steps: 16, cfg: 1.0, sampler: "euler", scheduler: "simple",
-        shift: None, negative: None, prefix: "", guide: false },
+        shift: None, negative: None, prefix: "" },
     Family { name: "Anima", patterns: &["anima"], clip: &["qwen_3_06b_base"], clip_type: "stable_diffusion",
         vae: &["qwen_image_vae"], steps: 30, cfg: 4.0, sampler: "er_sde", scheduler: "simple",
         shift: Some(3.0), negative: Some("worst quality, low quality, score_1, score_2, score_3, blurry, jpeg artifacts"),
-        prefix: "masterpiece, best quality, score_7, safe, ", guide: false },
+        prefix: "masterpiece, best quality, score_7, safe, " },
     Family { name: "H3 Image", patterns: &["minimax_h3_image_pruned"], clip: &["qwen3vl_32b_minimax_h3_int8", "qwen3vl_32b_minimax_h3"], clip_type: "minimax",
         vae: &["minimax_h3_image_vae"], steps: 6, cfg: 1.0, sampler: "euler", scheduler: "simple",
-        shift: None, negative: None, prefix: "", guide: false },
+        shift: None, negative: None, prefix: "" },
     Family { name: "FIBO 2", patterns: &["fibo2_dev"], clip: &["qwen3vl_4b_bf16", "qwen3vl_4b"], clip_type: "fibo2",
         vae: &["flux2-vae.safetensors", "flux2-vae"], steps: 20, cfg: 5.0, sampler: "euler", scheduler: "simple",
-        shift: None, negative: Some(""), prefix: "", guide: false },
+        shift: None, negative: Some(""), prefix: "" },
 ];
-
-/// The base Krea 2 Turbo file, as ComfyUI's own template names it, and so
-/// the default. Missing, Edit takes the first Krea 2 ComfyUI has.
-pub const DEFAULT_FILE: &str = "krea2_turbo_fp8_scaled.safetensors";
 
 fn file_name(path: &str) -> String {
     path.rsplit(['/', '\\']).next().unwrap_or(path).to_lowercase()
@@ -99,45 +93,6 @@ pub fn installed(address: &str) -> Result<Vec<(&'static str, String)>, String> {
     let rank = |name: &str| if name == "Krea 2" { 0 } else { 1 + FAMILIES.iter().position(|f| f.name == name).unwrap_or(usize::MAX - 1) };
     out.sort_by(|a, b| rank(a.0).cmp(&rank(b.0)).then(file_name(&a.1).cmp(&file_name(&b.1))));
     Ok(out)
-}
-
-/// The inpaint graph for `file`, with the same node ids as the bundled
-/// Krea 2 one (5 prompt, 7 picture, 8 mask, 9 encode, 11 sampler), so
-/// Detail's upscale and the Guide fit into it the same way.
-pub fn graph(address: &str, file: &str) -> Result<Value, String> {
-    let family = family_of(file).ok_or_else(|| {
-        let name = file.rsplit(['/', '\\']).next().unwrap_or(file);
-        format!("{name} is not a model Edit can redraw with. Pick another in the Model list.")
-    })?;
-    let (clip, vae) = parts(address, family)?;
-    let (steps, cfg, sampler) = sampling(family, file);
-    let mut g = Map::new();
-    g.insert("1".into(), json!({"class_type": "UNETLoader", "inputs": {"unet_name": file, "weight_dtype": "default"}}));
-    g.insert("2".into(), json!({"class_type": "CLIPLoader", "inputs": {"clip_name": clip, "type": family.clip_type, "device": "default"}}));
-    g.insert("3".into(), json!({"class_type": "VAELoader", "inputs": {"vae_name": vae}}));
-    let model = match family.shift {
-        Some(shift) => {
-            g.insert("14".into(), json!({"class_type": "ModelSamplingAuraFlow", "inputs": {"model": ["1", 0], "shift": shift}}));
-            json!(["14", 0])
-        }
-        None => json!(["1", 0]),
-    };
-    g.insert("4".into(), json!({"class_type": "DifferentialDiffusion", "inputs": {"model": model}}));
-    g.insert("5".into(), json!({"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": ""}}));
-    match family.negative.filter(|_| cfg > 1.0) {
-        Some(text) => g.insert("6".into(), json!({"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": text}})),
-        None => g.insert("6".into(), json!({"class_type": "ConditioningZeroOut", "inputs": {"conditioning": ["5", 0]}})),
-    };
-    g.insert("7".into(), json!({"class_type": "LoadImage", "inputs": {"image": ""}}));
-    g.insert("8".into(), json!({"class_type": "LoadImageMask", "inputs": {"image": "", "channel": "red"}}));
-    g.insert("9".into(), json!({"class_type": "VAEEncode", "inputs": {"pixels": ["7", 0], "vae": ["3", 0]}}));
-    g.insert("10".into(), json!({"class_type": "SetLatentNoiseMask", "inputs": {"samples": ["9", 0], "mask": ["8", 0]}}));
-    g.insert("11".into(), json!({"class_type": "KSampler", "inputs": {"model": ["4", 0], "seed": 0, "steps": steps, "cfg": cfg,
-        "sampler_name": sampler, "scheduler": family.scheduler,
-        "positive": ["5", 0], "negative": ["6", 0], "latent_image": ["10", 0], "denoise": 1.0}}));
-    g.insert("12".into(), json!({"class_type": "VAEDecode", "inputs": {"samples": ["11", 0], "vae": ["3", 0]}}));
-    g.insert("13".into(), json!({"class_type": "SaveImage", "inputs": {"images": ["12", 0], "filename_prefix": "promptwaffle/edit"}}));
-    Ok(Value::Object(g))
 }
 
 /// The text encoder and VAE ComfyUI has for `family`, most wanted first.
@@ -215,16 +170,8 @@ pub fn art_graph(address: &str, file: &str) -> Result<Map<String, Value>, String
         "sampler_name": sampler, "scheduler": family.scheduler,
         "positive": ["6", 0], "negative": ["7", 0], "latent_image": ["4", 0], "denoise": 1.0}}));
     g.insert("9".into(), json!({"class_type": "VAEDecode", "inputs": {"samples": ["8", 0], "vae": ["3", 0]}}));
-    g.insert("18".into(), json!({"class_type": "SaveImage", "inputs": {"images": ["9", 0], "filename_prefix": "promptwaffle_comic"}}));
+    g.insert("18".into(), json!({"class_type": "SaveImage", "inputs": {"images": ["9", 0], "filename_prefix": "promptwaffle"}}));
     Ok(g)
-}
-
-/// Put the family's prefix in front of what is said to the model.
-pub fn words(file: &str, text: &str) -> String {
-    match family_of(file) {
-        Some(f) if !f.prefix.is_empty() => format!("{}{text}", f.prefix),
-        _ => text.to_string(),
-    }
 }
 
 #[cfg(test)]
@@ -236,7 +183,7 @@ mod tests {
         assert_eq!(family_of("moss\\moss_image_sft_int8_convrot.safetensors").unwrap().name, "MOSS");
         assert_eq!(family_of("moss_krea2_merge.safetensors").unwrap().name, "MOSS");
         assert_eq!(family_of("Krea2\\krea2_raw_int8_convrot.safetensors").unwrap().name, "Krea 2");
-        assert_eq!(family_of(DEFAULT_FILE).unwrap().name, "Krea 2");
+        assert_eq!(family_of("krea2_turbo_fp8_scaled.safetensors").unwrap().name, "Krea 2");
         assert_eq!(family_of("Qwen\\qwen_image_2.1_int8_convrot.safetensors").unwrap().name, "Qwen Image 2.1");
         assert_eq!(family_of("anima-base.safetensors").unwrap().name, "Anima");
         assert_eq!(family_of("H3\\minimax_h3_image_pruned_int8_convrot.safetensors").unwrap().name, "H3 Image");
@@ -250,7 +197,7 @@ mod tests {
     fn krea_2_raw_runs_with_real_cfg() {
         let krea = family_of("Krea2\\krea2_raw_int8_convrot.safetensors").unwrap();
         assert_eq!(sampling(krea, "Krea2\\krea2_raw_int8_convrot.safetensors"), (28, 3.5, "euler"));
-        assert_eq!(sampling(krea, DEFAULT_FILE), (8, 1.0, "euler"));
+        assert_eq!(sampling(krea, "krea2_turbo_fp8_scaled.safetensors"), (8, 1.0, "euler"));
     }
 }
 

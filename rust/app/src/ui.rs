@@ -80,9 +80,6 @@ impl Modal {
 pub enum Pending {
     DeleteSnippet(String),
     DeleteFolder(String),
-    DeleteComicPage(EventHandler<()>),
-    /// Go ahead with something that deletes nothing: the button is not red.
-    Run(EventHandler<()>),
     /// Clear every card of this board.
     ClearBoard(String),
     /// Delete the character with this id.
@@ -245,10 +242,6 @@ pub struct Ui {
     /// Wildcard Studio (#promptKitModal).
     pub studio: Signal<crate::wildcards::Studio>,
     pub builder: Signal<crate::characters::Builder>,
-    /// The open Comic view's answer to Escape: it closes its menu or steps
-    /// back out of a view mode and says whether it did. Given `true` while a
-    /// text box has the focus, when only the menu closes.
-    pub comic_escape: Signal<Option<Callback<bool, bool>>>,
     /// The sidebar board image hover preview.
     pub image_preview: Signal<Option<crate::images::Preview>>,
     /// The reference image open in the full-size viewer.
@@ -270,23 +263,10 @@ pub struct Ui {
     pub gen: Signal<crate::generate::Gen>,
     /// The Assistant panel: the model connection and the conversation.
     pub assistant: Signal<crate::assistant::Assistant>,
-    /// A comic the Comic view is asked to switch to (one just imported).
-    pub open_comic: Signal<Option<String>>,
-    /// A revision the Assistant wrote, for the Comic view to put on its open
-    /// page: that page's id, the revised page, and the chat turn it is from.
-    pub page_revision: Signal<Option<(String, pw_core::comic::Page, usize)>>,
     /// The Workflow view is showing (ComfyUI's editor in place of the board).
     pub workflow_view: Signal<bool>,
-    /// The Comic view is showing (a page's panel layout in place of the
-    /// board). Never set together with `workflow_view`.
-    pub comic_view: Signal<bool>,
-    pub comic_style_lab: Signal<bool>,
-    /// The Comic view's Start tab is open; kept when another comic opens.
-    pub comic_start: Signal<bool>,
     /// The first-run tour's open step.
     pub tour: Signal<Option<usize>>,
-    /// The open tour is the Comic view's, not the first-run one.
-    pub tour_comic: Signal<bool>,
     next_toast: Signal<u64>,
 }
 
@@ -323,26 +303,19 @@ impl Ui {
             tooltip: Signal::new(None),
             drag: Signal::new(None),
             tour: Signal::new(None),
-            tour_comic: Signal::new(false),
             drag_over: Signal::new(None),
             hovered_board: Signal::new(None),
             selection: Signal::new(None),
             warning: Signal::new(None),
             studio: Signal::new(Default::default()),
             builder: Signal::new(Default::default()),
-            comic_escape: Signal::new(None),
             image_preview: Signal::new(None),
             viewer: Signal::new(None),
             live: Signal::new(None),
             stopped_live: Signal::new(false),
             gen: Signal::new(crate::generate::Gen::load(&data)),
             assistant: Signal::new(crate::assistant::Assistant::load(&data)),
-            open_comic: Signal::new(None),
-            page_revision: Signal::new(None),
             workflow_view: Signal::new(false),
-            comic_view: Signal::new(test_open("comic") || test_open("comic-open")),
-            comic_style_lab: Signal::new(false),
-            comic_start: Signal::new(false),
             history: Signal::new(Vec::new()),
             future: Signal::new(Vec::new()),
             baseline: Signal::new(None),
@@ -671,8 +644,7 @@ pub fn same_path(a: &str, b: &str) -> bool {
 /// first ": " says what failed, the OS text after it is replaced.
 /// Whether `PW_TEST_OPEN` names `what`. The variable starts the app on a
 /// view that otherwise takes clicks to reach, so it can be looked at without
-/// any: "settings" (the Settings dialog), "comic" (the Comic view),
-/// "comic-open" (the Comic view with its Page tab's sections open). As
+/// any: "settings" (the Settings dialog). As
 /// PW_TEST_SHOTS.
 pub fn test_open(what: &str) -> bool {
     std::env::var("PW_TEST_OPEN").is_ok_and(|named| named == what)

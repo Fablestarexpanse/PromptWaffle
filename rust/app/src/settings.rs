@@ -1,7 +1,6 @@
 //! The Settings dialog (app menu): the choices that are otherwise spread
-//! over the Generate and Assistant panels and the app menu, in one place,
-//! with the one that lives only here (the page format a new comic starts
-//! on). The panels keep their own controls;
+//! over the Generate and Assistant panels and the app menu, in one place.
+//! The panels keep their own controls;
 //! both write the same settings through the same functions.
 
 use crate::generate::light;
@@ -9,8 +8,6 @@ use crate::icons::Icon;
 use crate::ui::{Modal, Ui};
 use dioxus::prelude::*;
 use pw_core::assistant::{tokens, ModelInfo};
-use pw_core::comic::FORMATS;
-use pw_core::state::{load_app_settings, save_app_settings};
 
 /// "Running" / "Not answering" beside a light.
 fn state(online: Option<bool>, off: bool) -> Element {
@@ -114,20 +111,11 @@ fn server_block(ui: Ui, a: &crate::assistant::Assistant, name: String, address: 
 pub fn SettingsModal() -> Element {
     let mut ui = use_context::<Ui>();
     let data = ui.data.read().clone();
-    let mut app = use_signal(|| load_app_settings(&ui.data.peek()));
-    let mut keep = move |change: &dyn Fn(&mut pw_core::state::AppSettings)| {
-        change(&mut app.write());
-        let saved = save_app_settings(&ui.data.peek(), &app.peek());
-        if let Err(e) = saved {
-            ui.toast("error", format!("The setting could not be saved: {e}"));
-        }
-    };
     let g = ui.gen.read().clone();
     let a = ui.assistant.read().clone();
     let on = a.settings.enabled;
     let (said, failed) = a.status();
     let folder = data.display().to_string();
-    let format = app.read().page_format.clone();
     let mut close = move || ui.modal.set(Modal::None);
     // Each server is asked for its models when the dialog opens.
     use_hook(move || crate::assistant::look_at_servers(ui));
@@ -265,22 +253,6 @@ pub fn SettingsModal() -> Element {
                         }
                     }
                     section {
-                        h4 { "Comic" }
-                        label { class: "settings-row",
-                            span { "A new comic starts on" }
-                            select {
-                                id: "settingsPageFormat",
-                                onchange: move |e| keep(&|s| s.page_format = e.value()),
-                                for (i, (name, width, height)) in FORMATS.into_iter().enumerate() {
-                                    option { value: "{name}", selected: name == format || (i == 0 && FORMATS.iter().all(|f| f.0 != format)),
-                                        "{name} · {width} × {height}"
-                                    }
-                                }
-                            }
-                        }
-                        p { class: "settings-note", "A page added to a comic takes the format of the page before it. Any page can be changed in its Page tab." }
-                    }
-                    section {
                         h4 { "Library" }
                         div { class: "settings-row",
                             span { "Data folder" }
@@ -323,8 +295,7 @@ pub fn SettingsModal() -> Element {
                     section {
                         h4 { "Help" }
                         div { class: "settings-buttons",
-                            button { id: "settingsTour", class: "generate-btn", onclick: move |_| { close(); ui.comic_view.set(false); ui.workflow_view.set(false); crate::tutorial::start(ui); }, "Take the tour" }
-                            button { id: "settingsComicTour", class: "generate-btn", onclick: move |_| { close(); ui.workflow_view.set(false); ui.comic_view.set(true); crate::tutorial::start_comic(ui); }, "Comic tour" }
+                            button { id: "settingsTour", class: "generate-btn", onclick: move |_| { close(); ui.workflow_view.set(false); crate::tutorial::start(ui); }, "Take the tour" }
                             button { id: "settingsShortcuts", class: "generate-btn", onclick: move |_| ui.modal.set(Modal::Shortcuts), "Keyboard shortcuts" }
                         }
                     }

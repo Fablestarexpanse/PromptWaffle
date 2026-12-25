@@ -9,14 +9,8 @@ mod backup;
 mod board;
 mod board_markup;
 mod characters;
-mod style_library;
-mod style_workflow;
-mod comic;
-mod comic_edit;
 mod edit_models;
-mod comic_lettering;
-mod comic_production;
-mod comic_proof;
+mod style_workflow;
 mod dialogs;
 mod generate;
 mod icons;
@@ -56,29 +50,12 @@ const INTER_WOFF2: &[u8] = include_bytes!("../assets/InterVariable.woff2");
 /// file server for assets).
 fn inter_css() -> String {
     let b64 = |bytes: &[u8]| base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes);
-    let mut css = format!(
+    format!(
         "@font-face {{ font-family: 'Inter'; font-style: normal; font-weight: 100 900; font-display: block; src: url(data:font/woff2;base64,{}) format('woff2'); }}",
         b64(INTER_WOFF2)
-    );
-    for (family, style, weight, bytes) in COMIC_FONTS {
-        css.push_str(&format!(
-            "@font-face {{ font-family: '{family}'; font-style: {style}; font-weight: {weight}; font-display: block; src: url(data:font/ttf;base64,{}) format('truetype'); }}",
-            b64(bytes)
-        ));
-    }
-    css
+    )
 }
 
-/// Lettering faces for comics (SIL OFL 1.1, assets/ComicNeue.LICENSE.txt and
-/// assets/Bangers.LICENSE.txt), compiled in so a page letters the same on
-/// every machine. Each is loaded by the page only when a piece uses it.
-const COMIC_FONTS: &[(&str, &str, &str, &[u8])] = &[
-    ("Comic Neue", "normal", "400", include_bytes!("../assets/ComicNeue-Regular.ttf")),
-    ("Comic Neue", "normal", "700", include_bytes!("../assets/ComicNeue-Bold.ttf")),
-    ("Comic Neue", "italic", "400", include_bytes!("../assets/ComicNeue-Italic.ttf")),
-    ("Comic Neue", "italic", "700", include_bytes!("../assets/ComicNeue-BoldItalic.ttf")),
-    ("Bangers", "normal", "400", include_bytes!("../assets/Bangers-Regular.ttf")),
-];
 const LOGO_SVG: &[u8] = include_bytes!("../assets/logo.svg");
 
 /// The logo build.rs put in the exe (resource 1), for the title bar and the
@@ -366,9 +343,8 @@ fn Main(generation: u32) -> Element {
     let more_open = *ui.sort_menu_open.read();
     let ascending = *ui.sort_ascending.read();
     let workflow = *ui.workflow_view.read();
-    let comic = *ui.comic_view.read();
     let mut library_open = use_signal(|| false);
-    let rail = (workflow || comic) && !library_open();
+    let rail = workflow && !library_open();
     // #sidebarExpandBtn: widens the sidebar (`sidebar-expanded`).
     let mut wide = use_signal(|| false);
     let mut menu_btn: Signal<Option<std::rc::Rc<MountedData>>> = use_signal(|| None);
@@ -384,7 +360,7 @@ fn Main(generation: u32) -> Element {
             aside { class: match (rail, wide()) { (true, _) => "sidebar rail", (false, true) => "sidebar sidebar-expanded", (false, false) => "sidebar" },
                 // The editors use the width of the window. One button brings
                 // the shared library back when it is needed.
-                if workflow || comic {
+                if workflow {
                     button {
                         id: "libraryRailBtn",
                         class: "sidebar-rail-btn",

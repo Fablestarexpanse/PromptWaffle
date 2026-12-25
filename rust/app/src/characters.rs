@@ -12,10 +12,6 @@ use std::collections::HashMap;
 pub struct Builder {
     pub open: bool,
     pub characters: Vec<Character>,
-    add_to_comic: Option<Callback<String, bool>>,
-    /// None shows the whole library; an empty id shows shared characters.
-    library_folder: Option<String>,
-    project_folder: String,
     /// The character being edited (currentCharacter).
     current: Character,
     form: Form,
@@ -33,7 +29,6 @@ pub struct Builder {
 impl Builder {
     /// A fresh editor: nothing picked or removed.
     fn reset_editor(&mut self, current: Character) {
-        self.project_folder = current.project_id().to_owned();
         self.form = current.form();
         self.current = current;
         self.pending = Default::default();
@@ -41,9 +36,7 @@ impl Builder {
     }
 
     fn new_in_folder(&mut self) {
-        let mut character = ch::new_character();
-        character.set_project_id(self.library_folder.as_deref().unwrap_or_default());
-        self.reset_editor(character);
+        self.reset_editor(ch::new_character());
     }
 
     /// Read the open character's reference pictures, for its slots.
@@ -181,7 +174,6 @@ pub fn open(mut ui: Ui) {
             b.new_in_folder();
         }
         b.refresh_urls(&data);
-        b.add_to_comic = None;
         b.open = true;
     }
     document::eval(
@@ -195,30 +187,10 @@ pub fn open(mut ui: Ui) {
     );
 }
 
-pub(crate) fn open_for_comic(mut ui: Ui, project: String, add: Callback<String, bool>) {
-    open(ui);
-    let mut b = ui.builder.write();
-    b.library_folder = Some(project);
-    if !dirty(&b) {
-        b.new_in_folder();
-    }
-    b.add_to_comic = Some(add);
-}
-
-pub(crate) fn close_comic_editor(mut ui: Ui) {
-    if let Ok(mut builder) = ui.builder.try_write() {
-        if builder.add_to_comic.take().is_some() {
-            builder.open = false;
-            builder.closed_once = true;
-        }
-    }
-}
-
 pub(crate) fn close(mut ui: Ui) {
     let mut b = ui.builder.write();
     b.open = false;
     b.closed_once = true;
-    b.add_to_comic = None;
 }
 
 fn select(mut ui: Ui, i: usize) {
@@ -251,7 +223,7 @@ fn dirty(b: &Builder) -> bool {
     let renamed = b.characters.iter().find(|c| c.id() == b.current.id()).is_some_and(|saved| {
         ch::REFERENCE_SLOTS.into_iter().any(|n| saved.get(&format!("imageName{n}")) != b.current.get(&format!("imageName{n}")))
     });
-    b.form != b.current.form() || b.project_folder != b.current.project_id()
+    b.form != b.current.form()
         || b.pending.iter().any(Option::is_some) || b.cleared.iter().any(|c| *c) || renamed
 }
 
@@ -262,14 +234,13 @@ pub(crate) fn clear(mut ui: Ui) {
 
 /// saveCharacter: write the file, put it in the library and the sidebar.
 fn save(mut ui: Ui) -> bool {
-    let (mut current, form, pending, project, refused) = {
+    let (mut current, form, pending, refused) = {
         let b = ui.builder.peek();
         let refused = ch::check_save(&b.form, b.current.id(), &b.characters).err();
         (
             b.current.clone(),
             b.form.clone(),
             b.pending.clone(),
-            b.project_folder.clone(),
             refused,
         )
     };
@@ -278,8 +249,6 @@ fn save(mut ui: Ui) -> bool {
         return false;
     }
     let data = ui.data.peek().clone();
-    let moved = current.project_id() != project;
-    current.set_project_id(&project);
     if let Err(e) = ch::save(&data, &mut current, &form, &pending) {
         ui.toast("error", format!("Could not save the character: {e}. Check that the data folder is writable, then try Save again."));
         return false;
@@ -291,9 +260,6 @@ fn save(mut ui: Ui) -> bool {
             None => b.characters.push(current.clone()),
         }
         b.current = current;
-        if moved && b.library_folder.is_some() {
-            b.library_folder = Some(project);
-        }
         // The picked images are on disk now.
         for n in 0..ch::SLOTS {
             if b.pending[n].take().is_some() {
@@ -688,13 +654,7 @@ pub fn CharacterBuilder() -> Element {
     let can_clear = dirty(&b) || !none_selected;
     let blank = ch::prompt(&b.form).trim().is_empty();
     let unchanged = !none_selected && !dirty(&b);
-    let add_to_comic = b.add_to_comic;
-    let folders = pw_core::comic_projects::list(&ui.data.read());
-    let library_folder = b.library_folder.as_deref().unwrap_or("all").to_owned();
-    let project_folder = b.project_folder.clone();
-    let project_available = folders.iter().any(|(id, _)| *id == project_folder);
     let characters: Vec<_> = b.characters.iter().enumerate()
-        .filter(|(_, character)| b.library_folder.as_deref().is_none_or(|id| character.project_id() == id))
         .map(|(i, character)| (i, character.clone()))
         .collect();
     let form = b.form.clone();
@@ -740,34 +700,11 @@ pub fn CharacterBuilder() -> Element {
                                     "New character"
                                 }
                             }
-                            div { class: "form-group character-library-folder",
-                                label { r#for: "characterLibraryFolder", "Library folder" }
-                                select {
-                                    id: "characterLibraryFolder",
-                                    value: "{library_folder}",
-                                    onchange: move |e| {
-                                        let folder = e.value();
-                                        let mut builder = ui.builder.write();
-                                        let fresh = builder.current.get("filePath").is_empty() && !dirty(&builder);
-                                        builder.library_folder = (folder != "all").then_some(folder);
-                                        if fresh {
-                                            builder.new_in_folder();
-                                        }
-                                    },
-                                    option { value: "all", selected: library_folder == "all", "All characters" }
-                                    option { value: "", selected: library_folder.is_empty(), "Shared characters" }
-                                    optgroup { label: "Comic projects",
-                                        for (id, title) in &folders {
-                                            option { key: "{id}", value: "{id}", selected: *id == library_folder, "{title}" }
-                                        }
-                                    }
-                                }
-                            }
                             div { id: "characterLibrary", class: "character-library",
                                 if characters.is_empty() {
                                     div { class: "character-item",
                                         div { class: "character-info",
-                                            div { class: "character-name", "No characters in this folder" }
+                                            div { class: "character-name", "No characters yet" }
                                             div { class: "character-description",
                                                 "Create a character here or browse another folder."
                                             }
@@ -796,21 +733,6 @@ pub fn CharacterBuilder() -> Element {
                                                 placeholder,
                                                 value: "{form[f]}",
                                                 oninput: move |e| ui.builder.write().form[f] = e.value(),
-                                            }
-                                        }
-                                    }
-                                    div { class: "form-group",
-                                        label { r#for: "characterProjectFolder", "Project folder" }
-                                        select {
-                                            id: "characterProjectFolder",
-                                            value: "{project_folder}",
-                                            onchange: move |e| ui.builder.write().project_folder = e.value(),
-                                            option { value: "", selected: project_folder.is_empty(), "Shared characters" }
-                                            if !project_folder.is_empty() && !project_available {
-                                                option { value: "{project_folder}", selected: true, "Unavailable project" }
-                                            }
-                                            for (id, title) in &folders {
-                                                option { key: "{id}", value: "{id}", selected: *id == project_folder, "{title}" }
                                             }
                                         }
                                     }
@@ -869,7 +791,7 @@ pub fn CharacterBuilder() -> Element {
                                         onclick: move |_| close(ui),
                                         "Cancel"
                                     }
-                                    if add_to_comic.is_none() {
+                                    
                                         button {
                                             id: "addToBoardBtn",
                                             class: "character-builder-btn character-builder-btn-secondary",
@@ -884,32 +806,15 @@ pub fn CharacterBuilder() -> Element {
                                             },
                                             if none_selected { "Save and add to board" } else { "Add to board" }
                                         }
-                                    }
                                     button {
                                         id: "saveCharacterBtn",
                                         class: "character-builder-btn character-builder-btn-primary",
-                                        title: if add_to_comic.is_some() { "Add this character to the comic page" } else if none_selected { "Save as a new character in the library" } else if unchanged { "No changes to save" } else { "Save changes to this character" },
+                                        title: if none_selected { "Save as a new character in the library" } else if unchanged { "No changes to save" } else { "Save changes to this character" },
                                         // A saved character with no edits has nothing to save.
-                                        disabled: refused.is_some() || (unchanged && add_to_comic.is_none()),
+                                        disabled: refused.is_some() || unchanged,
                                         aria_describedby: if refused.is_some() && !blank { "characterSaveHint" } else { "" },
-                                        onclick: move |_| {
-                                            if !unchanged && !save(ui) {
-                                                return;
-                                            }
-                                            if let Some(add) = add_to_comic {
-                                                if !*ui.comic_view.peek() {
-                                                    ui.toast("info", "Open the comic page to add the saved character.");
-                                                    return;
-                                                }
-                                                let character = ui.builder.peek().current.id().to_owned();
-                                                if add.call(character) {
-                                                    close(ui);
-                                                }
-                                            }
-                                        },
-                                        if add_to_comic.is_some() {
-                                            if unchanged { "Add to page" } else { "Save and add to page" }
-                                        } else if none_selected { "Save character" } else { "Save changes" }
+                                        onclick: move |_| { save(ui); },
+                                        if none_selected { "Save character" } else { "Save changes" }
                                     }
                                 }
                             }

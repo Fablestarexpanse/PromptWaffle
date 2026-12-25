@@ -58,7 +58,7 @@ pub fn MainContent() -> Element {
         main {
             // In the Workflow view the tools that act on the board's cards
             // (.board-only) are hidden; the board picker stays.
-            class: if *ui.workflow_view.read() { "main-content in-workflow" } else if *ui.comic_view.read() { "main-content in-comic" } else { "main-content" },
+            class: if *ui.workflow_view.read() { "main-content in-workflow" } else { "main-content" },
             " "
             div {
                 class: "board-header",
@@ -126,8 +126,6 @@ pub fn MainContent() -> Element {
                                     }
                                 }
                             }
-                            // Wildcards are for prompts; the Comic view has no use for them.
-                            if !*ui.comic_view.read() {
                             " "
                             div {
                                 class: "control-group",
@@ -143,7 +141,6 @@ pub fn MainContent() -> Element {
                                         span { class: "label-short", "Wildcards" }
                                     }
                                 }
-                            }
                             }
                         }
                     }
@@ -244,12 +241,10 @@ pub fn MainContent() -> Element {
             div {
                 class: "board-container",
                 div {
-                    class: if *ui.workflow_view.read() { "board-layout workflow-view" } else if *ui.comic_view.read() { "board-layout comic-view" } else { "board-layout" },
+                    class: if *ui.workflow_view.read() { "board-layout workflow-view" } else { "board-layout" },
                     board::PromptBoard {}
                     " "
                     crate::generate::WorkflowFrame {}
-                    " "
-                    crate::comic::ComicView {}
                     " "
                     crate::generate::GeneratePanel {}
                     " "
