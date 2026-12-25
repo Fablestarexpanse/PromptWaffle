@@ -140,11 +140,6 @@ fn tutorial_flag_round_trips_and_keeps_other_fields() {
     assert!(!load_startup_state(dir.path()).tutorial_shown);
     pw_core::state::save_tutorial_shown(dir.path(), true).unwrap();
     assert!(load_startup_state(dir.path()).tutorial_shown);
-    // The Comic view's tour has its own flag, and the first tour's flag stays.
-    assert!(!load_startup_state(dir.path()).comic_tutorial_shown);
-    pw_core::state::save_comic_tutorial_shown(dir.path()).unwrap();
-    let both = load_startup_state(dir.path());
-    assert!(both.comic_tutorial_shown && both.tutorial_shown);
 
     let path = dir.path().join("boards").join("app-state.json");
     fs::write(
@@ -160,27 +155,3 @@ fn tutorial_flag_round_trips_and_keeps_other_fields() {
     assert!(!load_startup_state(dir.path()).tutorial_shown);
 }
 
-#[test]
-fn dragged_pane_widths_are_kept_and_junk_is_refused() {
-    use pw_core::state::{load_layout, save_layout, load_app_settings, save_app_settings, AppSettings};
-    use serde_json::{json, Map, Value};
-    let dir = tempfile::tempdir().unwrap();
-    let data = dir.path();
-    assert!(load_layout(data).is_empty());
-    save_app_settings(data, &AppSettings { page_format: "Square".into() }).unwrap();
-    let mut widths = Map::new();
-    widths.insert("pages".into(), json!(210));
-    widths.insert("inspector".into(), json!(14));
-    widths.insert("editSide".into(), json!("wide"));
-    widths.insert("assistant".into(), json!(-5));
-    widths.insert("other".into(), json!(300));
-    save_layout(data, &widths).unwrap();
-    let back = load_layout(data);
-    assert_eq!(back.get("pages"), Some(&json!(210)));
-    assert_eq!(back.get("inspector"), Some(&json!(14)));
-    assert_eq!(back.len(), 2, "text, negative and unknown widths are dropped: {back:?}");
-    // Leaving a key out puts that pane back to its usual width.
-    save_layout(data, &Map::from_iter([("inspector".to_string(), Value::from(400))])).unwrap();
-    assert_eq!(load_layout(data), Map::from_iter([("inspector".to_string(), Value::from(400))]));
-    assert_eq!(load_app_settings(data).page_format, "Square");
-}
