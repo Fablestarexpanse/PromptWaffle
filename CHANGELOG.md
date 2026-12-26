@@ -14,6 +14,10 @@ All notable changes to PromptWaffle will be documented in this file.
 - The Comic Neue and Bangers fonts, `workflows/comic`, `skills/promptwaffle-comic-script`, and the PromptWaffle Krea 2 Guide and Depth nodes from the ComfyUI node (the install bat deletes the old file from an earlier install).
 - Backups no longer include `comics\`. A `comics\` folder from 2.1 is left in the data folder untouched.
 
+### Fixed
+
+- The **Prompts / Workflow** switch in the toolbar no longer sits low with its bottom edge cut off.
+
 ### Built after 2.1.0
 
 The comic entries below were built after 2.1.0 and went with the Comic view; the rest are still in PromptWaffle.

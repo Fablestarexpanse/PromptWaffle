@@ -7278,6 +7278,7 @@ mark.search-hit {
 }
 .view-switch-btn {
   height: 100%;
+  margin: 0;
 }
 /* P4: 1280 wide keeps one row. Under 1200 (the toolbar's own width)
    the Assistant is its icon and light, and the board picker is
