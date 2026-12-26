@@ -2,39 +2,10 @@
 //! queued, and what a run's history entry means.
 
 use pw_core::comfy::{
-    base, default_target, feed, in_queue, is_workflow, loads_moss, prepare, refusal, run_state, targets, view_url,
+    base, default_target, feed, in_queue, is_workflow, prepare, refusal, run_state, targets, view_url,
     workflow_from_history, Image, Run, SeedMode, Settings,
 };
 
-#[test]
-fn lettering_workflow_requires_an_explicit_image_choice_when_there_are_multiple() {
-    use pw_core::comfy::{load_lettering_workflow, put_input_image, save_lettering_workflow, LetteringWorkflow};
-    let data = tempfile::tempdir().unwrap();
-    let mut workflow = serde_json::json!({
-        "2": {"class_type":"TextEncodeFibo2", "inputs":{"prompt":"Old prompt","image_1":["8",0]}},
-        "8": {"class_type":"LoadImage", "inputs":{"image":"old.png"}, "_meta":{"title":"Page"}},
-        "11": {"class_type":"LoadImage", "inputs":{"image":"reference.png"}},
-        "12": {"class_type":"PreviewImage", "inputs":{"images":["8",0]}},
-    }).as_object().unwrap().clone();
-    let mut edit = LetteringWorkflow::new(workflow.clone(), Some("FIBO2 edit".into()));
-    assert!(edit.image_target().is_none());
-    assert_eq!(edit.prompt_target().unwrap().node, "2");
-    edit.image_node = Some("8".into());
-    assert_eq!(edit.image_target().unwrap().label, "Page (node 8)");
-    save_lettering_workflow(data.path(), &edit).unwrap();
-    assert_eq!(load_lettering_workflow(data.path()), Some(edit));
-
-    assert!(put_input_image(&mut workflow, "8", "promptwaffle/comics/new.png"));
-    assert!(!put_input_image(&mut workflow, "12", "other.png"));
-    assert_eq!(workflow["8"]["inputs"]["image"], "promptwaffle/comics/new.png");
-    assert_eq!(workflow["11"]["inputs"]["image"], "reference.png");
-
-    workflow["2"]["inputs"]["prompt"] = serde_json::json!(["13",0]);
-    workflow.insert("12".into(), serde_json::json!({"class_type":"PrimitiveStringMultiline", "inputs":{"value":"System instructions"}, "_meta":{"title":"String (System Prompt VGL)"}}));
-    workflow.insert("13".into(), serde_json::json!({"class_type":"PrimitiveStringMultiline", "inputs":{"value":"User instructions"}, "_meta":{"title":"String (User Prompt)"}}));
-    let edit = LetteringWorkflow::new(workflow, None);
-    assert_eq!(edit.prompt_target().unwrap().node, "13");
-}
 use serde_json::{json, Map, Value};
 
 fn workflow() -> Map<String, Value> {
@@ -89,30 +60,7 @@ fn prepare_writes_the_prompt_and_a_new_seed() {
 }
 
 #[test]
-fn negative_prompt_requires_its_own_writable_branch() {
-    use pw_core::comfy::{negative_target, put_prompt};
-
-    let mut w = workflow();
-    let positive = default_target(&w).unwrap();
-    let negative = negative_target(&w, &positive).unwrap();
-    assert_eq!(negative.node, "7");
-    let mut sent = prepare(&w, &positive, "New art", Some(42)).unwrap();
-    put_prompt(&mut sent, &negative, "lettering").unwrap();
-    assert_eq!(sent["7"]["inputs"]["text"], "lettering");
-    assert_eq!(sent["6"]["inputs"]["value"], "New art");
-    assert_eq!(w["7"]["inputs"]["text"], "blurry");
-    put_prompt(&mut sent, &negative, "").unwrap();
-    assert_eq!(sent["7"]["inputs"]["text"], "");
-
-    w["7"]["inputs"]["text"] = json!(["6", 0]);
-    assert!(negative_target(&w, &positive).is_none());
-    w["3"]["inputs"].as_object_mut().unwrap().remove("negative");
-    assert!(negative_target(&w, &positive).is_none());
-}
-
-#[test]
 fn flux_and_sd3_encoders_get_the_prompt_in_every_text_box() {
-    use pw_core::comfy::{negative_target, put_prompt};
     // Flux: no sampler `positive`; the guider takes the conditioning.
     let flux = json!({
         "6": {"class_type": "CLIPTextEncodeFlux", "inputs": {"clip_l": "old", "t5xxl": "old", "guidance": 3.5, "clip": ["11", 0]}},
@@ -132,17 +80,10 @@ fn flux_and_sd3_encoders_get_the_prompt_in_every_text_box() {
     }).as_object().unwrap().clone();
     let t = default_target(&sd3).unwrap();
     assert_eq!(t.node, "6");
-    let mut out = prepare(&sd3, &t, "a castle", None).unwrap();
+    let out = prepare(&sd3, &t, "a castle", None).unwrap();
     for input in ["clip_l", "clip_g", "t5xxl"] {
         assert_eq!(out["6"]["inputs"][input], "a castle");
         assert_eq!(out["7"]["inputs"][input], "bad");
-    }
-    // The negative encoder is one node, though it has three text boxes.
-    let negative = negative_target(&sd3, &t).unwrap();
-    assert_eq!(negative.node, "7");
-    put_prompt(&mut out, &negative, "blurry").unwrap();
-    for input in ["clip_l", "clip_g", "t5xxl"] {
-        assert_eq!(out["7"]["inputs"][input], "blurry");
     }
 }
 
@@ -410,28 +351,6 @@ fn the_prompt_node_is_fed_sections_and_is_the_default_target() {
 }
 
 #[test]
-fn the_bundled_art_workflows_take_the_prompt_the_seed_and_the_page_size() {
-    for graph in [include_str!("../../app/assets/ideogram46_art.json"), include_str!("../../app/assets/moss_art.json")] {
-        let workflow: Map<String, Value> = serde_json::from_str(graph).unwrap();
-        assert!(pw_core::comfy::is_workflow(&workflow));
-        let target = pw_core::comfy::default_target(&workflow).unwrap();
-        assert_eq!((target.node.as_str(), target.input.as_str()), ("5", "value"));
-        assert_eq!(pw_core::comfy::canvas_size(&workflow), Some(pw_core::comfy::CanvasSize { width: 1024, height: 1536 }));
-        let mut sized = workflow.clone();
-        pw_core::comfy::put_canvas_size(&mut sized, pw_core::comfy::CanvasSize { width: 1536, height: 1024 }).unwrap();
-        assert_eq!(sized["30"]["inputs"]["value"], 1536);
-        let sent = pw_core::comfy::prepare(&workflow, &target, "a cat", Some(7)).unwrap();
-        assert_eq!(sent["5"]["inputs"]["value"], "a cat");
-        let seeds: Vec<&Value> = sent.values().flat_map(|n| ["seed", "noise_seed"].map(|k| &n["inputs"][k])).filter(|v| v.is_number()).collect();
-        assert_eq!(seeds, [&serde_json::json!(7)]);
-    }
-    // Moss has a negative prompt of its own for the page to override.
-    let moss: Map<String, Value> = serde_json::from_str(include_str!("../../app/assets/moss_art.json")).unwrap();
-    let target = pw_core::comfy::default_target(&moss).unwrap();
-    assert_eq!(pw_core::comfy::negative_target(&moss, &target).unwrap().node, "7");
-}
-
-#[test]
 fn a_run_is_found_in_the_queue_running_or_waiting() {
     let queue = json!({
         "queue_running": [[3, "run-a", {}, {}, []]],
@@ -442,23 +361,6 @@ fn a_run_is_found_in_the_queue_running_or_waiting() {
     assert!(!in_queue(&queue, "run-c"));
     // After a restart the queue is empty.
     assert!(!in_queue(&json!({"queue_running": [], "queue_pending": []}), "run-a"));
-}
-
-#[test]
-fn a_moss_workflow_is_known_by_its_model_files() {
-    let moss = json!({
-        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": "moss\\moss_image_sft_int8_convrot.safetensors"}},
-        "2": {"class_type": "CLIPTextEncode", "inputs": {"text": "a cat", "clip": ["3", 0]}},
-    });
-    assert!(loads_moss(moss.as_object().unwrap()));
-    let encoder = json!({"1": {"class_type": "CLIPLoader", "inputs": {"clip_name": "qwen35ForMossImage_v10_int8.safetensors"}}});
-    assert!(loads_moss(encoder.as_object().unwrap()));
-    // Another model, even with the word in its prompt, is not one.
-    let other = json!({
-        "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "animaXL_v3.safetensors"}},
-        "2": {"class_type": "CLIPTextEncode", "inputs": {"text": "moss on a stone", "clip": ["1", 1]}},
-    });
-    assert!(!loads_moss(other.as_object().unwrap()));
 }
 
 #[test]

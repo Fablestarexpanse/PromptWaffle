@@ -114,7 +114,7 @@ impl SeedMode {
         }
     }
 
-    /// The word shown for it, the same in the Generate panel and the Comic view.
+    /// The word shown for it in the Generate panel.
     pub fn label(self) -> &'static str {
         match self {
             SeedMode::Random => "Random",
@@ -214,29 +214,21 @@ pub fn save_workflow(data: &Path, workflow: &Map<String, Value>) -> std::io::Res
     )
 }
 
-/// A comic's editable test setup or the setup captured for one result.
+/// A workflow with its prompt input and seed, as the Generate panel's
+/// workflow settings edit it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct StyleSetup {
     pub nodes: Map<String, Value>,
     pub target: Option<(String, String)>,
     pub name: Option<String>,
     pub seed: u64,
-    /// What the test seed does after each Style Lab test. A setup saved
-    /// before this existed keeps its seed (Hold).
+    /// What the seed does after each run. A setup written before this
+    /// existed keeps its seed (Hold).
     #[serde(default = "fixed_seed")]
     pub seed_mode: SeedMode,
 }
 
 impl StyleSetup {
-    pub fn load(file: &Path) -> Option<Self> {
-        let setup: Self = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
-        is_workflow(&setup.nodes).then_some(setup)
-    }
-
-    pub fn save(&self, file: &Path) -> std::io::Result<()> {
-        Store::write_json(file, &serde_json::to_value(self)?)
-    }
-
     pub fn prompt_target(&self) -> Option<Target> {
         self.target.as_ref().and_then(|(node, input)| {
             targets(&self.nodes).into_iter().find(|t| &t.node == node && &t.input == input)
@@ -440,21 +432,6 @@ pub fn canvas_size(workflow: &Map<String, Value>) -> Option<CanvasSize> {
     size.valid().then_some(size)
 }
 
-/// Whether the workflow loads a Moss model, going by its file names: any
-/// model, text encoder or LoRA file with "moss" in its name. Only a Moss
-/// model reads a page layout as JSON; any other draws the JSON's words.
-pub fn loads_moss(workflow: &Map<String, Value>) -> bool {
-    workflow
-        .values()
-        .filter_map(|node| node["inputs"].as_object())
-        .flat_map(|inputs| inputs.values())
-        .filter_map(Value::as_str)
-        .any(|value| {
-            let value = value.to_lowercase();
-            value.contains("moss") && [".safetensors", ".gguf", ".ckpt", ".sft"].iter().any(|end| value.ends_with(end))
-        })
-}
-
 pub fn put_canvas_size(workflow: &mut Map<String, Value>, size: CanvasSize) -> Option<()> {
     if !size.valid() {
         return None;
@@ -463,273 +440,6 @@ pub fn put_canvas_size(workflow: &mut Map<String, Value>, size: CanvasSize) -> O
     workflow[&width.0]["inputs"][&width.1] = json!(size.width);
     workflow[&height.0]["inputs"][&height.1] = json!(size.height);
     Some(())
-}
-
-/// A separate graph for editing an already generated comic page.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct LetteringWorkflow {
-    pub nodes: Map<String, Value>,
-    pub name: Option<String>,
-    pub target: Option<(String, String)>,
-    pub image_node: Option<String>,
-}
-
-impl LetteringWorkflow {
-    pub fn new(nodes: Map<String, Value>, name: Option<String>) -> Self {
-        Self { nodes, name, target: None, image_node: None }
-    }
-
-    pub fn prompt_target(&self) -> Option<Target> {
-        let all = targets(&self.nodes);
-        if let Some((node, input)) = &self.target {
-            return all.into_iter().find(|target| target.node == *node && target.input == *input);
-        }
-        all.iter().find(|target| title(&self.nodes[&target.node]).to_ascii_lowercase().contains("user prompt"))
-            .cloned()
-            .or_else(|| all.into_iter().find(|target| self.nodes[&target.node]["class_type"] == "TextEncodeFibo2"))
-            .or_else(|| default_target(&self.nodes))
-    }
-
-    pub fn image_target(&self) -> Option<Target> {
-        let all = image_targets(&self.nodes);
-        if let Some(node) = &self.image_node {
-            return all.into_iter().find(|target| target.node == *node);
-        }
-        if all.len() == 1 { all.into_iter().next() } else { None }
-    }
-}
-
-pub fn load_lettering_workflow(data: &Path) -> Option<LetteringWorkflow> {
-    let workflow: LetteringWorkflow = serde_json::from_str(
-        &std::fs::read_to_string(dir(data).join("lettering-workflow.json")).ok()?
-    ).ok()?;
-    is_workflow(&workflow.nodes).then_some(workflow)
-}
-
-pub fn save_lettering_workflow(data: &Path, workflow: &LetteringWorkflow) -> std::io::Result<()> {
-    Store::write_json(&dir(data).join("lettering-workflow.json"), &serde_json::to_value(workflow)?)
-}
-
-/// One of the user's own ComfyUI workflows that Comic Edit can run, taken
-/// from ComfyUI's last run. PromptWaffle finds its parts by node: the
-/// picture (a Load Image, told from a reference one by what it feeds), the
-/// mask (a Load Image Mask, or the
-/// picture's own transparency when its MASK output is used), the prompt
-/// (as Generate finds it) and the result (its saved image). Kept in
-/// `comfyui/edit-workflows.json`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct EditWorkflow {
-    pub id: String,
-    pub name: String,
-    pub nodes: Map<String, Value>,
-}
-
-/// Where an edit workflow takes the selection from.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum EditMask<'a> {
-    /// A Load Image Mask node: the mask goes in as its own picture.
-    Node(&'a str),
-    /// The picture's transparency, ComfyUI's usual way to inpaint.
-    Alpha,
-}
-
-impl EditWorkflow {
-    /// The Load Image nodes, in node order.
-    fn image_slots(&self) -> Vec<&String> {
-        ordered(&self.nodes).into_iter().filter(|id| image_slot(&self.nodes[*id])).collect()
-    }
-
-    /// The inputs node `id`'s outputs go to: (input name, output slot).
-    fn feeds(&self, id: &str) -> Vec<(&str, u64)> {
-        self.nodes.values().filter_map(|n| n["inputs"].as_object()).flatten()
-            .filter_map(|(name, v)| {
-                let link = v.as_array().filter(|a| a.len() == 2 && a[0] == id)?;
-                Some((name.as_str(), link[1].as_u64().unwrap_or(0)))
-            })
-            .collect()
-    }
-
-    /// Whether a Load Image feeds an input meant for a second picture
-    /// (`image2`, `image_2`, a reference).
-    fn feeds_reference(&self, id: &str) -> bool {
-        self.feeds(id).iter().any(|(name, _)| {
-            let name = name.to_lowercase();
-            name.ends_with("image2") || name.ends_with("image_2") || name.contains("reference")
-        })
-    }
-
-    /// The Load Image node the picture goes to: the one whose mask output
-    /// is used, else one that is encoded (`pixels`) or is image 1, else the
-    /// first that is not fed in as a reference, else the first.
-    pub fn picture(&self) -> Option<&str> {
-        let score = |id: &str| -> i32 {
-            let feeds = self.feeds(id);
-            if self.feeds_reference(id) { -1 }
-            else if feeds.iter().any(|(_, slot)| *slot == 1) { 2 }
-            else if feeds.iter().any(|(name, _)| { let n = name.to_lowercase(); n == "pixels" || n.ends_with("image1") || n.ends_with("image_1") }) { 1 }
-            else { 0 }
-        };
-        let slots = self.image_slots();
-        // The first of the best: max_by_key keeps the last, so go backwards.
-        slots.iter().rev().max_by_key(|id| score(id)).map(|id| id.as_str())
-    }
-
-    /// Another Load Image, where a reference picture can go: one fed in as
-    /// a reference if there is one, else the first after the picture.
-    pub fn reference(&self) -> Option<&str> {
-        let picture = self.picture()?;
-        let others: Vec<&String> = self.image_slots().into_iter().filter(|id| *id != picture).collect();
-        others.iter().find(|id| self.feeds_reference(id)).or(others.first()).map(|id| id.as_str())
-    }
-
-    /// Give every seed of a filled workflow the value `seed`: number inputs
-    /// named `seed` or `noise_seed`, and the node a linked one comes from
-    /// (a seed or number node), so each answer is a new one.
-    pub fn reseed(nodes: &mut Map<String, Value>, seed: u64) {
-        let mut sources = Vec::new();
-        for node in nodes.values_mut() {
-            let Some(inputs) = node["inputs"].as_object_mut() else { continue };
-            for key in ["seed", "noise_seed"] {
-                match inputs.get(key) {
-                    Some(v) if v.is_number() => { inputs.insert(key.into(), json!(seed)); }
-                    Some(Value::Array(link)) if link.len() == 2 => sources.extend(link[0].as_str().map(String::from)),
-                    _ => {}
-                }
-            }
-        }
-        for id in sources {
-            let Some(inputs) = nodes.get_mut(&id).and_then(|n| n["inputs"].as_object_mut()) else { continue };
-            for (name, v) in inputs.iter_mut() {
-                if v.is_number() && ["seed", "noise_seed", "value", "int"].contains(&name.as_str()) {
-                    *v = json!(seed);
-                }
-            }
-        }
-    }
-
-    /// None: the workflow changes the whole picture from an instruction,
-    /// and only what changed near the selection is kept.
-    pub fn mask(&self) -> Option<EditMask<'_>> {
-        if let Some(id) = ordered(&self.nodes).into_iter().find(|id| {
-            self.nodes[*id]["class_type"] == "LoadImageMask" && self.nodes[*id]["inputs"]["image"].is_string()
-        }) {
-            return Some(EditMask::Node(id));
-        }
-        let picture = self.picture()?;
-        let uses_alpha = self.nodes.values().any(|node| {
-            node["inputs"].as_object().is_some_and(|inputs| inputs.values().any(|v| {
-                v.as_array().is_some_and(|a| a.len() == 2 && a[0] == picture && a[1] == 1)
-            }))
-        });
-        uses_alpha.then_some(EditMask::Alpha)
-    }
-
-    pub fn prompt_target(&self) -> Option<Target> {
-        default_target(&self.nodes)
-    }
-
-    /// Why Edit cannot use it, or None.
-    pub fn problem(&self) -> Option<&'static str> {
-        if !is_workflow(&self.nodes) {
-            Some("That is not a ComfyUI workflow.")
-        } else if self.picture().is_none() {
-            Some("It has no Load Image node for the picture.")
-        } else if !self.nodes.values().any(|n| n["class_type"] == "SaveImage") {
-            Some("It has no Save Image node, so its answer cannot be fetched.")
-        } else {
-            None
-        }
-    }
-
-    /// The workflow to queue: the picture, mask, reference and prompt in
-    /// their nodes, every seed set to `seed`, and every number input named
-    /// `denoise` set to `strength` (0-1) when it masks; None without a
-    /// place for the prompt.
-    pub fn filled(&self, picture: &str, mask: Option<&str>, reference: Option<&str>, prompt: &str, seed: u64, strength: f64) -> Option<Map<String, Value>> {
-        let mut nodes = self.nodes.clone();
-        put_input_image(&mut nodes, self.picture()?, picture);
-        if let (Some(EditMask::Node(id)), Some(mask)) = (self.mask(), mask) {
-            nodes[id]["inputs"]["image"] = json!(mask);
-            nodes[id]["inputs"]["channel"] = json!("red");
-        }
-        if let (Some(id), Some(reference)) = (self.reference(), reference) {
-            put_input_image(&mut nodes, id, reference);
-        }
-        if self.mask().is_some() {
-            for node in nodes.values_mut() {
-                if node["inputs"]["denoise"].is_number() {
-                    node["inputs"]["denoise"] = json!(strength.clamp(0.05, 1.0));
-                }
-            }
-        }
-        let target = self.prompt_target()?;
-        prepare(&nodes, &target, prompt, Some(seed))
-    }
-}
-
-/// A name for a new edit workflow: its diffusion model's file, if it has one.
-pub fn edit_workflow_name(nodes: &Map<String, Value>) -> String {
-    nodes.values()
-        .find_map(|n| n["inputs"]["unet_name"].as_str().or(n["inputs"]["ckpt_name"].as_str()))
-        .map(|f| f.rsplit(['/', '\\']).next().unwrap_or(f).trim_end_matches(".safetensors").to_string())
-        .map_or_else(|| "My workflow".to_string(), |m| format!("{m} workflow"))
-}
-
-/// The picture with the mask as its transparency, for a workflow that
-/// reads the selection from Load Image's MASK output (which is 1 where the
-/// picture is see-through): white in the mask becomes clear.
-pub fn picture_with_mask(picture: &[u8], mask: &[u8]) -> Result<Vec<u8>, String> {
-    let mut rgba = image::load_from_memory(picture).map_err(|e| e.to_string())?.to_rgba8();
-    let mask = image::load_from_memory(mask).map_err(|e| e.to_string())?.to_luma8();
-    let mask = image::imageops::resize(&mask, rgba.width(), rgba.height(), image::imageops::FilterType::Triangle);
-    for (p, m) in rgba.pixels_mut().zip(mask.pixels()) {
-        p.0[3] = 255 - m.0[0];
-    }
-    let mut out = std::io::Cursor::new(Vec::new());
-    rgba.write_to(&mut out, image::ImageFormat::Png).map_err(|e| e.to_string())?;
-    Ok(out.into_inner())
-}
-
-/// The id Edit gives the comic's own Style Lab workflow in its Model list.
-pub const COMIC_STYLE_ID: &str = "comic-style";
-
-/// A comic's Style Lab workflow (which makes a whole picture) as an Edit
-/// workflow that redraws only the selection, with the same model, LoRAs
-/// and sampler settings: the picture is encoded and masked in place of the
-/// empty latent the sampler started from, and its `denoise` is the
-/// strength. Fails when it has no sampler with a latent input, or no VAE.
-pub fn style_as_edit(setup: &StyleSetup) -> Result<EditWorkflow, String> {
-    let mut nodes = setup.nodes.clone();
-    let linked = |v: &Value| v.as_array().filter(|a| a.len() == 2).and_then(|a| a[0].as_str()).map(String::from);
-    let sampler = ordered(&nodes).into_iter()
-        .find(|id| linked(&nodes[*id]["inputs"]["latent_image"]).is_some())
-        .map(String::from)
-        .ok_or("The Style Lab workflow has no sampler that starts from a latent image, so it cannot redraw a part.")?;
-    let vae = nodes.values().find(|n| n["class_type"] == "VAEDecode").map(|n| n["inputs"]["vae"].clone())
-        .filter(|v| linked(v).is_some())
-        .ok_or("The Style Lab workflow has no VAE Decode, so it cannot redraw a part.")?;
-    // Ids past any the workflow has.
-    let next = nodes.keys().filter_map(|k| k.parse::<u64>().ok()).max().unwrap_or(0) + 1;
-    let [picture, mask, encode, latent] = [next, next + 1, next + 2, next + 3].map(|n| n.to_string());
-    nodes.insert(picture.clone(), json!({"class_type": "LoadImage", "inputs": {"image": ""}}));
-    nodes.insert(mask.clone(), json!({"class_type": "LoadImageMask", "inputs": {"image": "", "channel": "red"}}));
-    nodes.insert(encode.clone(), json!({"class_type": "VAEEncode", "inputs": {"pixels": [picture, 0], "vae": vae}}));
-    nodes.insert(latent.clone(), json!({"class_type": "SetLatentNoiseMask", "inputs": {"samples": [encode, 0], "mask": [mask, 0]}}));
-    nodes[&sampler]["inputs"]["latent_image"] = json!([latent, 0]);
-    Ok(EditWorkflow { id: COMIC_STYLE_ID.into(), name: "Comic style (Style Lab)".into(), nodes })
-}
-
-pub fn load_edit_workflows(data: &Path) -> Vec<EditWorkflow> {
-    std::fs::read_to_string(dir(data).join("edit-workflows.json")).ok()
-        .and_then(|text| serde_json::from_str::<Vec<EditWorkflow>>(&text).ok())
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|w| is_workflow(&w.nodes))
-        .collect()
-}
-
-pub fn save_edit_workflows(data: &Path, list: &[EditWorkflow]) -> std::io::Result<()> {
-    Store::write_json(&dir(data).join("edit-workflows.json"), &serde_json::to_value(list)?)
 }
 
 pub fn image_targets(workflow: &Map<String, Value>) -> Vec<Target> {
@@ -904,25 +614,6 @@ pub fn default_target(workflow: &Map<String, Value>) -> Option<Target> {
     }
     let negative = negative_nodes(workflow);
     all.into_iter().find(|t| !negative.contains(t.node.as_str()))
-}
-
-/// A single writable prompt feeding a negative conditioning input. Ignore
-/// loader branches and any text shared with positive conditioning. One
-/// encoder node with several text boxes counts once.
-pub fn negative_target(workflow: &Map<String, Value>, positive: &Target) -> Option<Target> {
-    let conditioning = workflow.values().filter_map(|node| node["inputs"].as_object())
-        .filter(|inputs| inputs.contains_key("positive"));
-    let positive_nodes = branch(workflow, conditioning.clone()
-        .filter_map(|inputs| inputs["positive"].get(0).and_then(Value::as_str)).collect());
-    let negative_nodes = branch(workflow, conditioning
-        .filter_map(|inputs| inputs.get("negative")?.get(0)?.as_str()).collect());
-    let mut candidates = targets(workflow).into_iter().filter(|target| {
-        target.node != positive.node
-            && negative_nodes.contains(target.node.as_str())
-            && !positive_nodes.contains(target.node.as_str())
-    });
-    let target = candidates.next()?;
-    candidates.all(|other| other.node == target.node).then_some(target)
 }
 
 /// A link to another node's output: `[node id, output index]`.

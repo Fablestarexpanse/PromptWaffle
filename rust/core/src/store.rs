@@ -271,8 +271,8 @@ impl Store {
 
     /// Copies `path` into the folder `into` as `<name> (damaged <time>).txt`,
     /// so a file the app could not read is still there after the app writes
-    /// a new one. Not `.json`, so nothing reads the copy as data (the comic's
-    /// "cannot be read" list, the backup check); the time (UTC) in the name,
+    /// a new one. Not `.json`, so nothing reads the copy as data (the backup
+    /// check); the time (UTC) in the name,
     /// so a later damage never replaces an earlier copy.
     pub fn set_aside(path: &Path, into: &Path) -> Result<PathBuf> {
         let to = Self::damaged_path(path, into)?;

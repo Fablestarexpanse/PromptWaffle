@@ -10,13 +10,6 @@ use std::path::{Path, PathBuf};
 /// Where Ollama listens, the usual local server.
 pub const DEFAULT_ADDRESS: &str = "http://127.0.0.1:11434";
 
-/// How many times a script the importer refuses is sent back to be fixed.
-pub const SCRIPT_RETRIES: usize = 2;
-
-/// The comic-script skill as an outside agent reads it; the same text is the
-/// in-app task's instructions, so the format is described in one place.
-const COMIC_SCRIPT_SKILL: &str = include_str!("../../../skills/promptwaffle-comic-script/SKILL.md");
-
 /// The Assistant panel's saved choices (assistant/settings.json). No API key
 /// is kept here: this slice talks to local servers that need none.
 #[derive(Debug, Clone, PartialEq)]
@@ -64,7 +57,7 @@ pub struct ModelInfo {
     pub id: String,
     /// Trained to call tools.
     pub tools: Option<bool>,
-    /// Takes pictures (needed for checking a render against its script).
+    /// Takes pictures (needed to read a picture).
     pub vision: Option<bool>,
     /// The longest conversation it can hold, in tokens.
     pub context: Option<u64>,
@@ -244,15 +237,12 @@ pub struct Task {
     pub instructions: String,
 }
 
-/// The file that, when present, replaces the built-in comic script rules.
-pub const SCRIPT_RULES: &str = "comic-script";
-
 /// The tasks written to a new library, as (file name, text).
 const STARTER_TASKS: [(&str, &str); 4] = [
     ("improve-prompt.md", "# Improve the prompt\nYou improve prompts for image generation models. Rewrite the user's prompt so it is clearer and more vivid: name the subject first, then the setting, the light, the camera and the style. Keep every idea that is in it and add nothing that changes what the picture is of. Keep the form it is written in: comma-separated tags stay tags, sentences stay sentences. Answer with the new prompt only, on one line, with no quotation marks and no explanation.\n"),
     ("shorten-prompt.md", "# Shorten the prompt\nYou edit prompts for image generation models. Cut the user's prompt to about half its length. Keep the subject, the setting and the style; drop repeats, filler and anything a model would do anyway. Answer with the new prompt only, on one line, with no quotation marks and no explanation.\n"),
     ("tags-to-prose.md", "# Tags to sentences\nYou convert prompts for image generation models. The user's prompt is a list of tags. Write it as two or three plain sentences that describe the same picture, for a model that reads prose. Keep every detail and add none. Answer with the new prompt only, with no quotation marks and no explanation.\n"),
-    ("README.txt", "Each .md file in this folder is a task in PromptWaffle's Assistant panel.\n\nThe first line is the task's name, after a # sign. Everything under it is what the model is told. The prompt on your board is sent along with it, and so is anything you type in the panel. The answer can be added to the board as a card.\n\nEdit these files, copy one to make your own, or delete the ones you do not use. Changes show the next time the panel is opened. If you delete them all, the starter tasks are not written again while this folder exists.\n\nA file named comic-script.md, if you add one, replaces the built-in rules for writing a comic script. The built-in rules are the file skills/promptwaffle-comic-script/SKILL.md in PromptWaffle's source; start from a copy of that, because the importer only reads the format it describes.\n"),
+    ("README.txt", "Each .md file in this folder is a task in PromptWaffle's Assistant panel.\n\nThe first line is the task's name, after a # sign. Everything under it is what the model is told. The prompt on your board is sent along with it, and so is anything you type in the panel. The answer can be added to the board as a card.\n\nEdit these files, copy one to make your own, or delete the ones you do not use. Changes show the next time the panel is opened. If you delete them all, the starter tasks are not written again while this folder exists.\n"),
 ];
 
 pub fn tasks_dir(data: &Path) -> PathBuf {
@@ -294,7 +284,7 @@ pub fn tasks(data: &Path) -> Vec<Task> {
         .filter_map(|file| {
             let path = file.path();
             let id = path.file_stem()?.to_str()?.to_string();
-            if path.extension()?.to_str()?.to_ascii_lowercase() != "md" || id == SCRIPT_RULES {
+            if path.extension()?.to_str()?.to_ascii_lowercase() != "md" {
                 return None;
             }
             task(&id, &std::fs::read_to_string(&path).ok()?)
@@ -313,19 +303,6 @@ pub fn task_instructions(task: &Task, prompt: &str) -> String {
     format!("{}\n\nThe user's prompt:\n```\n{prompt}\n```", task.instructions)
 }
 
-/// A task's answer as text for a card: a fence or quotation marks around
-/// the whole of it are dropped.
-/// What the model wrote round its fenced blocks: what it found and why,
-/// shown above the script. Empty when the answer is only the script.
-pub fn notes_beside_script(answer: &str) -> String {
-    let parts: Vec<&str> = answer.split("```").collect();
-    if parts.len() < 3 {
-        return String::new();
-    }
-    // Shown as plain text, so the markdown bold marks go.
-    parts.iter().step_by(2).map(|part| part.trim()).filter(|part| !part.is_empty()).collect::<Vec<_>>().join("\n\n").replace("**", "")
-}
-
 pub fn answer_text(answer: &str) -> String {
     let text = answer.trim();
     let text = match text.strip_prefix("```").and_then(|rest| rest.strip_suffix("```")) {
@@ -341,100 +318,6 @@ pub fn answer_text(answer: &str) -> String {
         return inner.as_str().trim().to_string();
     }
     text.to_string()
-}
-
-/// The comic script rules: the user's `comic-script.md` when there is one,
-/// else the built-in.
-pub fn script_rules(data: &Path) -> String {
-    std::fs::read_to_string(tasks_dir(data).join(format!("{SCRIPT_RULES}.md")))
-        .ok()
-        .map(|text| text.trim().to_string())
-        .filter(|text| !text.is_empty())
-        .unwrap_or_else(comic_script_instructions)
-}
-
-/// The system prompt of the "write a comic script" task.
-pub fn comic_script_instructions() -> String {
-    // Drop the skill's front matter (name, description): it is for the
-    // agent runner that picks skills, not for the model.
-    let body = COMIC_SCRIPT_SKILL
-        .strip_prefix("---")
-        .and_then(|rest| rest.split_once("\n---"))
-        .map_or(COMIC_SCRIPT_SKILL, |(_, body)| body)
-        .trim();
-    format!("You are the script writer inside PromptWaffle. The user gives an idea for a comic or asks for changes to the script you wrote. Answer every time with the whole script in one fenced text block, followed by at most one short sentence.\n\n{body}")
-}
-
-/// What the script task is told about the user's library, added after the
-/// instructions: the chosen characters as (name, look) and the look of a
-/// comic they already have. Empty when there is neither.
-pub fn library_note(cast: &[(String, String)], look: &str) -> String {
-    let mut note = String::new();
-    if !cast.is_empty() {
-        note.push_str("\n\nThe user's characters. When one of them is in the story, write the name exactly as given here, in shots and as the speaker. Do not describe how they look in the shots: the app adds each one's appearance. Invent other characters only if the story needs them.\n");
-        for (name, look) in cast {
-            note.push_str(&if look.is_empty() { format!("- {name}\n") } else { format!("- {name}: {look}\n") });
-        }
-    }
-    let look = look.trim();
-    if !look.is_empty() {
-        note.push_str(&format!("\n\nThis comic's look, set in its Style Lab. Write shots that suit it, and use it as the Style line, word for word, unless they ask for another:\n{look}\n"));
-    }
-    note
-}
-
-/// What the user wrote for characters in a page's Cast (outfit, look for
-/// that scene), as (page name, [(character name, note)]): the Assistant
-/// takes it as the character's description on that page. Empty with none.
-pub fn page_cast_note(pages: &[(String, Vec<(String, String)>)]) -> String {
-    let mut lines = String::new();
-    for (page, cast) in pages {
-        for (name, note) in cast.iter().filter(|(name, note)| !name.trim().is_empty() && !note.trim().is_empty()) {
-            lines.push_str(&format!("- {page}, {}: {}\n", name.trim(), note.trim()));
-        }
-    }
-    if lines.is_empty() {
-        return lines;
-    }
-    format!("\n\nWhat the user set for characters on the comic's pages (each page's Cast). On that page this is the character's description: how they look and what they wear there. Use it in place of their usual look when you write that page, and keep to it.\n{lines}")
-}
-
-/// What the script task is told about the comic open in the app, so a
-/// request to add or replace its pages comes back with Place lines naming
-/// them. `pages` are its page names in reading order.
-pub fn open_comic_note(title: &str, pages: &[String]) -> String {
-    if pages.is_empty() {
-        return String::new();
-    }
-    let list: String = pages.iter().map(|name| format!("- {name}\n")).collect();
-    let next = pages.len() + 1;
-    format!("\n\nThe comic open in the app is “{title}”. Its pages, in order:\n{list}If the user asks to add, insert or replace pages in this comic (a cover, a new page 3, a redo of a page), write only those pages, never the pages listed here or ones you wrote earlier in this chat, numbered as they will stand in the comic (the page after its last is Page {next}), with Issue: {title}, and give each a Place line as the rules say (Place: replaces Page 3, Place: first, Place: after Page 2, or Place: end), naming the pages as listed here. If they ask for a new comic, leave out Place lines.\n")
-}
-
-/// What the model is told when the task is to revise one page: the page as
-/// it is now, as a script, and the shape the answer must keep.
-pub fn revision_note(page_script: &str, panels: usize) -> String {
-    format!("\n\nThis time the user is not asking for a new comic. They are changing one page of a comic they already have. The page as it is now:\n```text\n{}\n```\nAnswer with that page as a one-page script: the Issue line, the Style line if there is one, Page 1, and exactly {panels} panel{}, no Layout line. Change only what the user asks for and copy every other line as it is.", page_script.trim(), if panels == 1 { "" } else { "s" })
-}
-
-/// `name` stands in `text` as a word of its own, whatever its case: "Lan"
-/// is named in "Lan [left]: Hi" and "LAN!", not in "Landing".
-pub fn named_in(text: &str, name: &str) -> bool {
-    let (text, name) = (text.to_lowercase(), name.trim().to_lowercase());
-    if name.is_empty() {
-        return false;
-    }
-    let mut from = 0;
-    while let Some(at) = text[from..].find(&name) {
-        let (start, end) = (from + at, from + at + name.len());
-        let before = text[..start].chars().next_back().is_some_and(char::is_alphanumeric);
-        let after = text[end..].chars().next().is_some_and(char::is_alphanumeric);
-        if !before && !after {
-            return true;
-        }
-        from = start + text[start..].chars().next().map_or(1, char::len_utf8);
-    }
-    false
 }
 
 /// One message of the conversation as the endpoint takes it.
@@ -542,47 +425,6 @@ pub fn without_thinking(text: &str) -> String {
     out.trim().to_string()
 }
 
-/// The script inside an answer: the fenced block that holds an `Issue:`
-/// line, else the first fenced block, else the answer itself.
-pub fn script_in(answer: &str) -> String {
-    let blocks: Vec<&str> = answer
-        .split("```")
-        .skip(1)
-        .step_by(2)
-        // The rest of the opening fence's line is its language tag.
-        .map(|block| block.split_once('\n').map_or("", |(_, body)| body))
-        .collect();
-    let has_issue = |block: &str| block.lines().any(|l| l.trim_start().to_ascii_lowercase().starts_with("issue:"));
-    blocks
-        .iter()
-        .find(|block| has_issue(block))
-        .or(blocks.first())
-        .map_or(answer, |block| block)
-        .trim()
-        .to_string()
-}
-
-/// The script with every `Layout:` line dropped that the importer refuses
-/// (slots that do not match the page's panels, a shape it cannot read, one
-/// in the wrong place), and how many were dropped. The line is optional (the
-/// app picks a layout for the panel count), and a small model miscounts it
-/// more than anything else; refusing the whole script for it helps no one.
-pub fn without_bad_layouts(script: &str) -> (String, usize) {
-    let mut lines: Vec<&str> = script.lines().collect();
-    let mut dropped = 0;
-    // Each pass removes one line, so this ends.
-    while let Err(problem) = crate::comic_script::parse(&lines.join("\n")) {
-        let at = problem.line.wrapping_sub(1);
-        let is_layout = lines.get(at).is_some_and(|l| l.trim().trim_start_matches('#').trim_start().to_ascii_lowercase().starts_with("layout"));
-        if !is_layout {
-            break;
-        }
-        lines.remove(at);
-        dropped += 1;
-    }
-    (if dropped == 0 { script.to_string() } else { lines.join("\n") }, dropped)
-}
-
 /// The server's own address, without the "/v1" of the OpenAI paths: where
 /// LM Studio's and Ollama's own endpoints live.
 pub fn server_root(address: &str) -> String {
@@ -609,32 +451,6 @@ pub fn loaded_instances(listed: &Value, model: &str) -> Vec<String> {
         .collect()
 }
 
-/// The system prompt of "check the page's render": the page's script, and
-/// what to look for in the picture sent with it. The model must describe
-/// each panel before it judges: asked only for problems, a real vision
-/// model answered "No problems found" on a page with two (2026-12-10).
-/// `lettered` is false for an art render, whose lettering is added later.
-/// The answer is a list for the user to read; nothing is changed.
-pub fn render_check_instructions(page_script: &str, lettered: bool) -> String {
-    let lettering = if lettered {
-        "The page is lettered: every caption, balloon and sound effect of the script should be in its panel, spelled as written and given to the right character."
-    } else {
-        "This is the art before lettering: the script's captions, balloons and sound effects are added later, so their absence is not a problem. Words drawn into the picture are a problem unless a shot asks for them (a sign, a logo, a screen)."
-    };
-    format!("You check a comic page against its script. The picture is the page; the script is below. {lettering}\n\nWrite one line for each panel of the picture, top to bottom, in this form:\nPanel N: shows <what is in the picture>; words: <every word written in it, or none>; <matches, or problem: what differs from the script>\n\nThen one last line: either the panels that are missing or extra compared with the script, or \"Panel count matches.\" Report only what you can see. Do not rewrite the script.\n\nThe script:\n```\n{}\n```", page_script.trim())
-}
-
-/// Told with the picture of the page as drawn, when the user shows the
-/// model the page: it compares and rewrites the shots the render missed.
-pub fn look_note() -> &'static str {
-    "\n\nThe picture sent with the user's message is this page as it is drawn now. Look at it panel by panel against the page's script. Where the picture misses or contradicts what a shot asks for (who is there, how many, pose, expression, clothing, colours, what is held, the setting), say so first in a few short lines, then rewrite those shots so the next render gets them right: plain, concrete words for what must be seen, and leave the shots it got right as they are. Do what the user asks; if they only ask what is wrong, list it and still give the page with the fixes."
-}
-
-/// What the model is told when the importer refuses its script.
-pub fn refusal(problem: &str) -> String {
-    format!("PromptWaffle refused that script: {problem}. Fix it by the rules and answer with the whole corrected script in one fenced text block.")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -659,20 +475,6 @@ mod tests {
     }
 
     #[test]
-    fn instructions_carry_the_format_without_front_matter() {
-        let text = comic_script_instructions();
-        assert!(text.contains("Issue: <title>"));
-        assert!(!text.contains("name: promptwaffle-comic-script"));
-    }
-
-    #[test]
-    fn the_skills_own_example_is_what_the_importer_reads() {
-        // The instructions and the parser must not drift apart.
-        let script = script_in(&comic_script_instructions());
-        assert!(crate::comic_script::parse(&script).is_ok(), "{script}");
-    }
-
-    #[test]
     fn reply_reads_the_text_and_drops_thinking() {
         let answer = json!({"choices": [{"message": {"content": "<think>pages…</think>\nHere:\n```text\nIssue: A\n```"}}]});
         assert_eq!(reply(&answer).unwrap(), "Here:\n```text\nIssue: A\n```");
@@ -681,90 +483,10 @@ mod tests {
     }
 
     #[test]
-    fn the_words_round_a_script_are_its_notes() {
-        assert_eq!(notes_beside_script("Off: the hair.\n```text\nIssue: A\n```\nFixed the hair."), "Off: the hair.\n\nFixed the hair.");
-        assert_eq!(notes_beside_script("```text\nIssue: A\n```"), "");
-        assert_eq!(notes_beside_script("No script here."), "");
-    }
-
-    #[test]
     fn thinking_sent_without_its_opening_tag_is_dropped() {
         // The chat template opened it; only the end came in the answer.
         assert_eq!(without_thinking("Let me look at panel 1...\n</think>\nPanel 1 is fine."), "Panel 1 is fine.");
         assert_eq!(without_thinking("A <think>x</think> B"), "A  B");
-    }
-
-    #[test]
-    fn script_is_taken_from_its_fence() {
-        assert_eq!(script_in("Sure.\n```text\nIssue: A\nPage 1\n```\nEnjoy."), "Issue: A\nPage 1");
-        assert_eq!(script_in("```json\n{}\n```\n```\nIssue: B\n```"), "Issue: B");
-        assert_eq!(script_in("Issue: C\nPage 1"), "Issue: C\nPage 1");
-    }
-
-    #[test]
-    fn page_cast_note_keeps_only_notes() {
-        assert_eq!(page_cast_note(&[("Page 1".into(), vec![("Daisy".into(), " ".into())])]), "");
-        let note = page_cast_note(&[
-            ("Page 1".into(), vec![("Daisy".into(), "".into())]),
-            ("Page 3".into(), vec![("Daisy".into(), "winter coat, red scarf".into()), ("Cat".into(), "".into())]),
-        ]);
-        assert!(note.contains("- Page 3, Daisy: winter coat, red scarf\n"), "{note}");
-        assert!(!note.contains("Page 1") && !note.contains("Cat"), "{note}");
-    }
-
-    #[test]
-    fn library_note_names_the_cast_and_the_look() {
-        assert_eq!(library_note(&[], "  "), "");
-        let note = library_note(&[("Lan".into(), "male, 30s, short black hair".into()), ("Vexa".into(), String::new())], "Black ink, muted colours");
-        assert!(note.contains("- Lan: male, 30s, short black hair\n- Vexa\n"));
-        assert!(note.contains("Style line, word for word, unless they ask for another:\nBlack ink, muted colours"));
-    }
-
-    #[test]
-    fn a_name_is_found_only_as_a_word() {
-        assert!(named_in("Lan [left]: Are you hearing this?", "Lan"));
-        assert!(named_in("Close on LAN!", "lan"));
-        assert!(named_in("Wide shot of Mara Vey's desk", "Mara Vey"));
-        assert!(!named_in("Landing on the plan", "Lan"));
-        assert!(!named_in("anything", " "));
-    }
-
-    #[test]
-    fn a_page_written_as_a_script_reads_back_the_same() {
-        let script = crate::comic_script::parse(crate::comic_script::EXAMPLE).unwrap();
-        for page in &script.pages {
-            let written = crate::comic_script::write_page(&script.title, &script.style, page);
-            let back = crate::comic_script::parse(&written).unwrap_or_else(|e| panic!("{e}\n{written}"));
-            let mut copy = page.clone();
-            crate::comic_script::revise(&mut copy, &back.pages[0]).unwrap();
-            assert_eq!(&copy, page, "{written}");
-        }
-    }
-
-    #[test]
-    fn a_revision_changes_words_and_keeps_the_placement() {
-        use crate::comic::LetteringPoint;
-        let mut page = crate::comic_script::parse("Issue: A\nPage 1\nPanel 1: Lan at the console.\nLan [left]: Hello?\nSFX: KZZT").unwrap().pages.remove(0);
-        let place = LetteringPoint { x: 0.25, y: 0.5 };
-        page.edit_lettering(0, |rows| rows[0].position = Some(place));
-        let revised = crate::comic_script::parse("Issue: A\nPage 1\nPanel 1: Lan leans over the console, lit from below.\nLan: Is anyone there?\nCaption: No one was.").unwrap().pages.remove(0);
-        let layout = page.layout.clone();
-        crate::comic_script::revise(&mut page, &revised).unwrap();
-        assert_eq!(page.layout, layout);
-        assert_eq!(page.text(0), "Lan leans over the console, lit from below.");
-        let rows = page.lettering(0);
-        assert_eq!((rows[0].text.as_str(), rows[0].position, rows[0].tail), ("Is anyone there?", Some(place), crate::comic::TailSide::Left));
-        // The second row changed kind: it comes in as written, unplaced.
-        assert_eq!((rows[1].kind, rows[1].text.as_str(), rows[1].position), (crate::comic::LetteringKind::Caption, "No one was.", None));
-    }
-
-    #[test]
-    fn a_revision_with_another_panel_count_is_refused() {
-        let mut page = crate::comic_script::parse("Issue: A\nPage 1\nPanel 1: One.").unwrap().pages.remove(0);
-        let before = page.clone();
-        let revised = crate::comic_script::parse("Issue: A\nPage 1\nPanel 1: One.\nPanel 2: Two.").unwrap().pages.remove(0);
-        assert!(crate::comic_script::revise(&mut page, &revised).unwrap_err().contains("2 panels and the page has 1"));
-        assert_eq!(page, before);
     }
 
     #[test]
@@ -791,22 +513,6 @@ mod tests {
     }
 
     #[test]
-    fn a_miscounted_layout_line_is_dropped_not_refused() {
-        let script = "Issue: A\nPage 1\nLayout: 1 / 2\nPanel 1: One.\nPanel 2: Two.\nPage 2\nLayout: 2\nPanel 1: One.\nPanel 2: Two.";
-        assert!(crate::comic_script::parse(script).is_err());
-        let (fixed, dropped) = without_bad_layouts(script);
-        assert_eq!(dropped, 1);
-        assert_eq!(fixed, "Issue: A\nPage 1\nPanel 1: One.\nPanel 2: Two.\nPage 2\nLayout: 2\nPanel 1: One.\nPanel 2: Two.");
-        assert!(crate::comic_script::parse(&fixed).is_ok());
-        // A good script, and one refused for another reason, are left as they are.
-        assert_eq!(without_bad_layouts("Issue: A\nPage 1\nPanel 1: One."), ("Issue: A\nPage 1\nPanel 1: One.".to_string(), 0));
-        assert_eq!(without_bad_layouts("Page 1\nPanel 1: One.").1, 0);
-        // A layout the importer cannot read at all goes the same way.
-        let (fixed, dropped) = without_bad_layouts("Issue: A\nPage 1\nLayout: one wide, then two\nPanel 1: One.");
-        assert_eq!((dropped, crate::comic_script::parse(&fixed).is_ok()), (1, true));
-    }
-
-    #[test]
     fn tasks_are_seeded_once_and_read_from_their_files() {
         let dir = std::env::temp_dir().join(format!("pw-assistant-tasks-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -821,10 +527,6 @@ mod tests {
         seed_tasks(&dir).unwrap();
         let titles: Vec<String> = tasks(&dir).into_iter().map(|t| t.title).collect();
         assert_eq!(titles, ["A haiku", "Improve the prompt", "Tags to sentences"]);
-        // The script rules are the built-in until the user writes their own.
-        assert_eq!(script_rules(&dir), comic_script_instructions());
-        std::fs::write(tasks_dir(&dir).join("comic-script.md"), "My rules.\n").unwrap();
-        assert_eq!(script_rules(&dir), "My rules.");
         assert_eq!(tasks(&dir).len(), 3);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -886,9 +588,6 @@ mod tests {
         assert!(ollama_has_loaded(&running, "qwen"));
         assert!(!ollama_has_loaded(&running, "smollm2"));
         assert!(!ollama_has_loaded(&json!({"models": []}), "qwen"));
-        assert!(render_check_instructions(" Page 1 ", true).contains("```\nPage 1\n```"));
-        assert!(render_check_instructions("", true).contains("The page is lettered"));
-        assert!(render_check_instructions("", false).contains("absence is not a problem"));
     }
 
     #[test]

@@ -1,5 +1,4 @@
-"""PromptWaffle's nodes for ComfyUI: the prompt node here, the Krea 2
-guide and depth nodes in krea2_guide.py.
+"""PromptWaffle's node for ComfyUI.
 
 PromptWaffle posts the board's prompt, as coloured sections, to
 /promptwaffle/prompt whenever the board changes. That is passed on over
@@ -52,15 +51,5 @@ class PromptWafflePrompt:
 
 NODE_CLASS_MAPPINGS = {"PromptWafflePrompt": PromptWafflePrompt}
 NODE_DISPLAY_NAME_MAPPINGS = {"PromptWafflePrompt": "PromptWaffle Prompt"}
-
-# The guide and depth nodes use parts of ComfyUI that an older ComfyUI may
-# not have; if they cannot load, the prompt node still does.
-try:
-    from . import krea2_guide
-except Exception as error:
-    print(f"[PromptWaffle] The Krea 2 guide and depth nodes could not load, so they are left out: {error}")
-else:
-    NODE_CLASS_MAPPINGS.update(krea2_guide.NODE_CLASS_MAPPINGS)
-    NODE_DISPLAY_NAME_MAPPINGS.update(krea2_guide.NODE_DISPLAY_NAME_MAPPINGS)
 WEB_DIRECTORY = "./web"
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS", "WEB_DIRECTORY"]

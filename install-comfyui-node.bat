@@ -19,6 +19,8 @@ if errorlevel 1 (
   if "%~2"=="" pause
   exit /b 1
 )
+rem The Krea 2 Guide and Depth nodes went with the Comic view.
+if exist "%COMFY%\custom_nodes\promptwaffle\krea2_guide.py" del "%COMFY%\custom_nodes\promptwaffle\krea2_guide.py"
 >comfyui-node\installed-to.txt echo %COMFY%
 echo Installed to "%COMFY%\custom_nodes\promptwaffle".
 echo Restart ComfyUI, then add the node: PromptWaffle ^> PromptWaffle Prompt.

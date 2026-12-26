@@ -72,9 +72,8 @@ window.__pwKeys = e => {
     e.preventDefault();
     dioxus.send(e.key);
   } else if (e.key === 'Escape') {
-    // Aiming a tail, words being typed on the page and the Comic view's two
-    // <dialog>s take their own Escape.
-    if (e.target.closest?.('.aiming-tail, .comic-letter-editor') || document.querySelector('dialog[open]')) return;
+    // An open <dialog> takes its own Escape.
+    if (document.querySelector('dialog[open]')) return;
     // Where it was pressed decides what it may close: see close_top.
     const at = document.activeElement;
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(at?.tagName || '') || at?.isContentEditable;
@@ -94,43 +93,6 @@ window.__pwKeys = e => {
   } else if (!document.querySelector('.modal, .promptkit-modal, .character-builder-modal, .color-picker-modal, .image-viewer-modal, #tutorialOverlay')) {
     // Workflow shortcuts, only on the main window (a dialog keeps its keys).
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
-    // The Comic view's own keys: each presses the button that does it, so a
-    // disabled button means the key does nothing. The Generate and Assistant
-    // panels keep their own Enter.
-    if (document.querySelector('.comic-workspace') && !document.querySelector('dialog[open]') && !document.activeElement?.closest?.('.generate-panel')) {
-      const writing = typing || document.activeElement?.isContentEditable;
-      const plain = !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && !writing;
-      const turn = (by) => {
-        const pages = [...document.querySelectorAll('button.comic-page-entry')];
-        return pages[pages.findIndex(p => p.classList.contains('selected')) + by];
-      };
-      let hit;
-      if (e.ctrlKey && e.key === 'Enter') hit = document.getElementById(e.shiftKey ? 'comicApproveRender' : 'comicGenerateBtn');
-      else if (e.ctrlKey && e.shiftKey && (e.key === 'N' || e.key === 'n')) hit = document.getElementById('comicNewPageBtn');
-      else if (e.ctrlKey && !e.shiftKey && (e.key === 'd' || e.key === 'D') && !writing) hit = document.getElementById('comicDuplicatePageBtn');
-      else if (e.altKey && !writing && (e.key === 'PageUp' || e.key === 'PageDown')) hit = document.getElementById(e.key === 'PageUp' ? 'comicPageEarlier' : 'comicPageLater');
-      else if (plain && (e.key === 'PageUp' || e.key === 'PageDown')) hit = turn(e.key === 'PageUp' ? -1 : 1);
-      else if (plain && /^[lLrR]$/.test(e.key)) {
-        // L and R: the Page tab, as its frames or as its art.
-        e.preventDefault();
-        const page = document.getElementById('comicPageViewBtn');
-        if (page?.getAttribute('aria-pressed') === 'false') page.click();
-        const which = /[lL]/.test(e.key) ? 'comicFramesBtn' : 'comicArtBtn';
-        setTimeout(() => { const b = document.getElementById(which); if (b && !b.disabled) b.click(); }, 60);
-        return;
-      }
-      else if (plain && (e.key === 'p' || e.key === 'P')) hit = document.getElementById('comicFinalProofBtn');
-      else if (plain && e.key === 'Delete') {
-        // On the art, the chosen panel's own art; on the frames, the panel.
-        const art = document.getElementById('comicArtBtn')?.getAttribute('aria-pressed') === 'true';
-        hit = (art && document.getElementById('comicPanelDeleteTry')) || document.getElementById('comicRemovePanelBtn');
-      }
-      if (hit && hit.getClientRects().length) {
-        e.preventDefault();
-        if (!hit.disabled) hit.click();
-        return;
-      }
-    }
     let k = null;
     if (e.ctrlKey && e.shiftKey && (e.key === 'C' || e.key === 'c')) k = 'Copy';
     else if (e.ctrlKey && !e.shiftKey && (e.key === 'z' || e.key === 'Z') && !typing) k = 'Undo';
@@ -207,10 +169,6 @@ pub fn Tutorial(shown: bool) -> Element {
                     "Escape" => skip(step),
                     "Close" | "ClosePanel" | "CloseTyping" => close_top(ui, key.as_str()),
                     "Copy" => crate::board::click("copyCompiledBtn"),
-                    // In the Comic view the keys undo the open page, not the board.
-                    // In its Edit tab they undo the selection, painting and masks there.
-                    "Undo" if *ui.comic_view.peek() => { document::eval("const e = document.getElementById('comicEditLayer'); e?.editCommand ? e.editCommand('undo') : document.getElementById('comicUndoBtn')?.click()"); }
-                    "Redo" if *ui.comic_view.peek() => { document::eval("const e = document.getElementById('comicEditLayer'); e?.editCommand ? e.editCommand('redo') : document.getElementById('comicRedoBtn')?.click()"); }
                     "Undo" => crate::board::undo(ui),
                     "Redo" => crate::board::redo(ui),
                     "NewSnippet" => {
@@ -229,34 +187,17 @@ pub fn Tutorial(shown: bool) -> Element {
     // is the ring's shadow) and the card beside it. Re-placed on resize.
     use_effect(move || {
         if let Some(i) = step() {
-            let comic = (ui.tour_comic)();
-            let targets: &[&str] = if comic { &COMIC_TARGETS } else { &TARGETS };
-            let target = targets.get(i).copied().unwrap_or("");
-            let tab = if comic {
-                match i {
-                    2 => "comicStyleLabBtn",
-                    3..=6 | 8 => "comicPageViewBtn",
-                    7 => "comicLetteringPreviewBtn",
-                    _ => "",
-                }
-            } else {
-                ""
-            };
+            let target = TARGETS.get(i).copied().unwrap_or("");
             document::eval(&format!(
-                "const tab = document.getElementById({tab:?}); if (tab?.getAttribute('aria-pressed') === 'false') tab.click(); window.__pwTourAt?.({target:?});"
+                "window.__pwTourAt?.({target:?});"
             ));
         }
     });
     let Some(i) = step() else {
         return rsx! {};
     };
-    let count = steps(ui);
-    let (title, description, image) = if (ui.tour_comic)() {
-        let (title, description) = COMIC_STEPS[i];
-        (title.to_string(), description.to_string(), String::new())
-    } else {
-        STEPS[i].clone()
-    };
+    let count = STEPS.len();
+    let (title, description, image) = STEPS[i].clone();
     let last = i + 1 == count;
     rsx! {
         div { id: "tutorialOverlay", class: "tutorial-overlay", style: "display: flex;",
@@ -320,7 +261,7 @@ fn back(mut step: Signal<Option<usize>>) {
 
 fn next(ui: Ui, mut step: Signal<Option<usize>>) {
     match step() {
-        Some(i) if i + 1 < steps(ui) => step.set(Some(i + 1)),
+        Some(i) if i + 1 < STEPS.len() => step.set(Some(i + 1)),
         Some(_) => finish(ui, step),
         None => {}
     }
@@ -335,11 +276,7 @@ fn skip(mut step: Signal<Option<usize>>) {
 fn finish(mut ui: Ui, mut step: Signal<Option<usize>>) {
     if step().is_some() {
         step.set(None);
-        if *ui.tour_comic.peek() {
-            ui.toast("success", "That is the Comic view. Start ▸ Take the tour shows it again.");
-        } else {
-            ui.toast("success", "Tutorial completed! Welcome to PromptWaffle!");
-        }
+        ui.toast("success", "Tutorial completed! Welcome to PromptWaffle!");
     }
 }
 
@@ -349,14 +286,11 @@ fn finish(mut ui: Ui, mut step: Signal<Option<usize>>) {
 ///
 /// Below those, where Escape was pressed decides (`from`): inside the
 /// Generate or Assistant panel ("ClosePanel") it hides that panel first;
-/// in a text box elsewhere ("CloseTyping") it hides no panel and leaves no
-/// Comic view mode, since there it usually means "stop typing"; anywhere
-/// else ("Close") it steps back out of the Comic view's mode, then hides
-/// the panel.
+/// in a text box elsewhere ("CloseTyping") it hides no panel, since there
+/// it usually means "stop typing"; anywhere else ("Close") it hides the
+/// panel.
 fn close_top(mut ui: Ui, from: &str) {
     let typing = from == "CloseTyping";
-    let comic = *ui.comic_view.peek();
-    let comic_back = *ui.comic_escape.peek();
     if ui.menu.peek().is_some() || *ui.sort_menu_open.peek() {
         ui.menu.set(None);
         ui.sort_menu_open.set(false);
@@ -373,7 +307,6 @@ fn close_top(mut ui: Ui, from: &str) {
     } else if ui.studio.peek().open {
         ui.studio.write().open = false;
     } else if from == "ClosePanel" && close_panel(ui) {
-    } else if comic && comic_back.is_some_and(|back| back.call(typing)) {
     } else if !typing && close_panel(ui) {
     } else if !ui.search.peek().is_empty() {
         // Nothing open: Escape empties the library search, as its x does.
@@ -394,35 +327,11 @@ fn close_panel(mut ui: Ui) -> bool {
     true
 }
 
-/// How many steps the open tour has.
-fn steps(ui: Ui) -> usize {
-    if *ui.tour_comic.peek() { COMIC_STEPS.len() } else { STEPS.len() }
-}
-
-/// Open the Comic view's tour at step 1 and save that it has been shown: the
-/// first time the view is shown, from Comic > Take the tour, and on Restart
-/// tour while the Comic view is open. Its steps start in the Page tab, so it opens it.
-pub fn start_comic(mut ui: Ui) {
-    let (mut step, mut comic) = (ui.tour, ui.tour_comic);
-    document::eval("document.getElementById('comicPageViewBtn')?.click();");
-    comic.set(true);
-    step.set(Some(0));
-    let data = ui.data.peek().clone();
-    if let Err(e) = pw_core::state::save_comic_tutorial_shown(&data) {
-        ui.toast("warning", format!("Could not save that the Comic tour was shown, so it may open again: {e}"));
-    }
-}
-
 /// Open the tour at step 1 and save that it has been shown: at first run,
 /// from the app menu's Restart Tour, and on Ctrl+Shift+T (which in 1.x only
-/// cleared the flag and asked for a restart). In the Comic view it is that
-/// view's tour, since the first-run tour's targets are not on screen there.
+/// cleared the flag and asked for a restart).
 pub fn start(mut ui: Ui) {
-    if *ui.comic_view.peek() {
-        return start_comic(ui);
-    }
-    let (mut step, mut comic) = (ui.tour, ui.tour_comic);
-    comic.set(false);
+    let mut step = ui.tour;
     step.set(Some(0));
     let data = ui.data.peek().clone();
     if let Err(e) = pw_core::state::save_tutorial_shown(&data, true) {
@@ -449,32 +358,6 @@ const TARGETS: [&str; 13] = [
     "#appMenuBtn",
 ];
 
-/// The Comic view's tour: (title, description) and what each step points at.
-const COMIC_STEPS: [(&str, &str); 10] = [
-    ("Start here", "Start lists your comics: make a new one, import a script, open one, or delete the open one with the bin beside Open. This comic renames it and adds finished pictures as pages. It also sets the page size of every page, the book details, export, the trash and this tour. The list over the pages switches comics."),
-    ("Pages", "These buttons add, duplicate, move and delete a page; the list under them opens one. Page Up and Page Down turn the page."),
-    ("Find the look", "Style Lab keeps test images and their workflow settings together. Choose a test and apply its setup when you are ready to render pages."),
-    ("Lay out the panels", "Page is where a page is made. Frames shows its panels, numbered in reading order: click one to select it and drag its edges to resize it; Add panel and the Split buttons are above. Art shows the picture made from it."),
-    ("Say what is on the page", "On the right: the page's format and layout, look, cast and chapter, then the chosen panel's shot and its words. Prompt sent, folded at the foot, shows what went to ComfyUI."),
-    ("The art", "Generate page sends the page to your ComfyUI and keeps the picture as a render. Under Prompt and run, Prose describes the page in words and Moss layout sends the panel boxes too. Start ▸ Generate all pages does every page that has no render yet."),
-    ("Every run is kept", "Each render of the page stays in this strip. Click one to look at it, and Compare puts two side by side."),
-    ("The lettering", "The Lettering tab puts the balloons, captions and SFX on the art for you to move and style; Draw as placed makes them part of the picture. Letter with model has an image model redraw them as comic lettering."),
-    ("Approve", "Approve page marks the open render as the one that goes in the book. The count over the pages list says how many pages are approved."),
-    ("Read it as a book", "Final proof shows every page in order. Drag pages to reorder them, fill in the book details, and export an EPUB, CBZ, PDF or image folder."),
-];
-const COMIC_TARGETS: [&str; 10] = [
-    "#comicStartBtn",
-    ".comic-pages-head",
-    "#comicStyleLabBtn",
-    "#comicCanvas",
-    ".comic-inspector",
-    "#comicGenerateBtn",
-    ".comic-renders",
-    "#comicLetteringPreviewBtn",
-    "#comicApproveRender",
-    "#comicFinalProofBtn",
-];
-
 /// Places the tour beside its target: the ring over the target, the card
 /// to its right if there is room, else left, below or above, kept inside
 /// the window. No target (or not on screen): the card stays centred.
@@ -485,7 +368,7 @@ window.__pwTourAt = (sel) => {
     const card = document.querySelector('#tutorialOverlay .tutorial-container');
     if (!spot || !card) return;
     const t = sel && document.querySelector(sel);
-    // A target further down a scrolling column (the Comic inspector) is brought into view first.
+    // A target further down a scrolling column is brought into view first.
     if (t) t.scrollIntoView({ block: 'nearest' });
     const r = t && t.getBoundingClientRect();
     if (!r || !r.width) { spot.hidden = true; card.style.cssText = ''; return; }
@@ -515,7 +398,7 @@ if (!window.__pwTourResize) {
 "#;
 
 /// (keys, what they do) for the Keyboard Shortcuts dialog.
-pub const SHORTCUTS: [(&str, &[(&str, &str)]); 5] = [
+pub const SHORTCUTS: [(&str, &[(&str, &str)]); 4] = [
     (
         "Anywhere",
         &[
@@ -525,7 +408,7 @@ pub const SHORTCUTS: [(&str, &[(&str, &str)]); 5] = [
             ("Ctrl+Z", "Undo the last change to the board"),
             ("Ctrl+Y", "Redo what Ctrl+Z undid"),
             ("F6 or Shift+F6", "Move between the library, toolbar, board and prompt"),
-            ("Escape", "Close the menu, dialog or panel on top; in Comic, leave Compare, Place lettering or Final proof"),
+            ("Escape", "Close the menu, dialog or panel on top"),
         ],
     ),
     (
@@ -546,21 +429,6 @@ pub const SHORTCUTS: [(&str, &[(&str, &str)]); 5] = [
             ("Enter", "Edit the focused card's snippet"),
             ("Shift+F10", "Open the focused card's menu"),
             ("Select text in a card", "Split the card in two"),
-        ],
-    ),
-    (
-        "Comic",
-        &[
-            ("Page Up or Page Down", "Go to the page before or after"),
-            ("Alt+Page Up or Alt+Page Down", "Move the page earlier or later"),
-            ("Ctrl+Shift+N", "New page"),
-            ("Ctrl+D", "Duplicate the page"),
-            ("M, O, G, A, W, B, D, E …", "In Edit, pick a tool; each tool's tip names its key"),
-            ("L, R or P", "Show the layout, the render or the final proof"),
-            ("Delete", "Remove the selected panel (Frames), or its own art (Art, panel by panel)"),
-            ("Ctrl+Enter", "Generate the page"),
-            ("Ctrl+Shift+Enter", "Approve the page"),
-            ("Ctrl+Z or Ctrl+Y", "Undo or redo a change to the page"),
         ],
     ),
     (

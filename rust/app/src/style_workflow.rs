@@ -32,10 +32,9 @@ fn choices_at(address: &str, classes: BTreeSet<String>) -> Result<Choices, Strin
 }
 
 #[component]
-pub(crate) fn WorkflowEditor(value: StyleSetup, busy: bool, on_change: EventHandler<StyleSetup>,
-    /// The prompt input, seed and size are set elsewhere (the Generate panel
-    /// has its own), so they are not shown here.
-    #[props(default)] basics_elsewhere: bool) -> Element {
+/// The workflow's own settings and LoRAs. The prompt input, seed and size
+/// are set in the Generate panel itself, so they are not shown here.
+pub(crate) fn WorkflowEditor(value: StyleSetup, busy: bool, on_change: EventHandler<StyleSetup>) -> Element {
     let ui = use_context::<Ui>();
     let mut source = use_signal(String::new);
     let mut catalog = use_signal(Choices::new);
@@ -53,9 +52,6 @@ pub(crate) fn WorkflowEditor(value: StyleSetup, busy: bool, on_change: EventHand
         change(&mut updated);
         on_change.call(updated);
     };
-    let targets = comfy::targets(&value.nodes);
-    let target = value.prompt_target();
-    let size = comfy::canvas_size(&value.nodes);
     let branches = value.lora_sources();
     let chosen_branch = branches.iter().find(|id| **id == source()).or_else(|| branches.first()).cloned();
     let refresh = move |_| {
@@ -81,55 +77,12 @@ pub(crate) fn WorkflowEditor(value: StyleSetup, busy: bool, on_change: EventHand
     rsx! {
         // Folded in the Generate panel, so its pictures are not pushed far
         // below the settings.
-        details { class: "style-workflow", open: !basics_elsewhere,
+        details { class: "style-workflow",
             summary { "Workflow settings" }
-            p { class: "comic-hint", {value.name.as_deref().unwrap_or("Copied workflow")} }
-            if !basics_elsewhere { fieldset { disabled: busy, class: "style-workflow-fields",
-                label { class: "generate-field", span { "Prompt input" }
-                    select {
-                        id: "stylePromptTarget",
-                        onchange: move |e| {
-                            if let Some((node, input)) = e.value().split_once('|') {
-                                edit(&|setup| setup.target = Some((node.into(), input.into())));
-                            }
-                        },
-                        for item in targets {
-                            option { value: "{item.node}|{item.input}", selected: target.as_ref() == Some(&item), "{item.label}" }
-                        }
-                    }
-                }
-                label { class: "generate-field", span { "Test seed" }
-                    input { id: "styleSeed", r#type: "number", min: "0", max: "4294967295", value: "{value.seed}",
-                        onchange: move |e| if let Ok(seed) = e.value().parse::<u32>() { edit(&|s| s.seed = u64::from(seed)); }
-                    }
-                }
-                label { class: "generate-field", span { "After each test" }
-                    select { id: "styleSeedMode",
-                        onchange: move |e| if let Some(mode) = comfy::SeedMode::from_name(&e.value()) { edit(&|s| s.seed_mode = mode); },
-                        for mode in comfy::SeedMode::ALL {
-                            option { value: mode.name(), selected: value.seed_mode == mode, "{mode.label()}" }
-                        }
-                    }
-                }
-                if let Some(size) = size {
-                    for (width, label, current) in [(true, "Test width", size.width), (false, "Test height", size.height)] {
-                        label { class: "generate-field", span { "{label}" }
-                            input { id: if width { "styleWidth" } else { "styleHeight" }, r#type: "number", min: "16", max: "16384", value: "{current}",
-                                onchange: move |e| if let Ok(pixels) = e.value().parse::<u32>() {
-                                    if (16..=16384).contains(&pixels) {
-                                        let size = if width { comfy::CanvasSize { width: pixels, ..size } } else { comfy::CanvasSize { height: pixels, ..size } };
-                                        edit(&|s| { comfy::put_canvas_size(&mut s.nodes, size); });
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            }
+            p { class: "generate-note", {value.name.as_deref().unwrap_or("Copied workflow")} }
             button { class: "control-btn", disabled: loading(), onclick: refresh, "Load options from ComfyUI" }
             if !status.read().is_empty() {
-                p { class: "comic-hint", role: "status", "{status}" }
+                p { class: "generate-note", role: "status", "{status}" }
             }
             for (id, node) in &value.nodes {
                 {
@@ -251,7 +204,7 @@ pub(crate) fn WorkflowEditor(value: StyleSetup, busy: bool, on_change: EventHand
                     }
                 }
             } else {
-                p { class: "comic-hint", "This workflow has no supported MODEL loader for adding LoRAs here. Add the loader in Workflow, then copy the graph into Style Lab." }
+                p { class: "generate-note", "This workflow has no supported MODEL loader for adding LoRAs here. Add the loader in Workflow, then load the workflow again." }
             }
         }
     }
@@ -379,15 +332,15 @@ fn LoraPicker(
     rsx! {
         div { class: "lora-picker",
             match &*list.read() {
-                None => rsx! { p { class: "comic-hint", role: "status", "Reading the LoRAs ComfyUI has…" } },
-                Some(Err(error)) => rsx! { p { class: "comic-hint", role: "status", "Could not read the LoRAs: {error}" } },
-                Some(Ok(all)) if all.is_empty() => rsx! { p { class: "comic-hint", "ComfyUI has no LoRAs in its loras folder." } },
+                None => rsx! { p { class: "generate-note", role: "status", "Reading the LoRAs ComfyUI has…" } },
+                Some(Err(error)) => rsx! { p { class: "generate-note", role: "status", "Could not read the LoRAs: {error}" } },
+                Some(Ok(all)) if all.is_empty() => rsx! { p { class: "generate-note", "ComfyUI has no LoRAs in its loras folder." } },
                 Some(Ok(_)) => rsx! {
-                    input { id: "styleLoraSearch", class: "comic-input wide", r#type: "search", placeholder: "Find a LoRA",
+                    input { id: "styleLoraSearch", class: "style-lora-search", r#type: "search", placeholder: "Find a LoRA",
                         aria_label: "Find a LoRA", value: "{search}", oninput: move |e| search.set(e.value()) }
                     div { class: "lora-picker-list",
                         if groups.is_empty() {
-                            p { class: "comic-hint", "No LoRA matches." }
+                            p { class: "generate-note", "No LoRA matches." }
                         }
                         for (group, items) in groups {
                             h4 { class: "lora-picker-group",

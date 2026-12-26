@@ -67,53 +67,6 @@ fn export_holds_the_four_folders_and_a_manifest() {
 }
 
 #[test]
-fn export_leaves_comic_renders_out_and_keeps_pages() {
-    let d = data();
-    for scope in ["comics", "comics/projects/0123456789abcdef/comics"] {
-        let comics = d.path().join(scope);
-        std::fs::create_dir_all(comics.join("pages")).unwrap();
-        std::fs::create_dir_all(comics.join("renders/aaaa/0000000001")).unwrap();
-        std::fs::write(comics.join("pages/Page 1.json"), "{}").unwrap();
-        std::fs::write(comics.join("renders/aaaa/0000000001/image.png"), "png").unwrap();
-    }
-    let out = d.path().join("out.zip");
-    backup::export(d.path(), &out, 0, "x").unwrap();
-    let n = names(&out);
-    assert!(n.contains(&"comics/pages/Page 1.json".to_string()));
-    assert!(n.contains(&"comics/projects/0123456789abcdef/comics/pages/Page 1.json".to_string()));
-    assert!(!n.iter().any(|x| x.contains("renders")));
-    assert!(!d.path().join("out.zip.part").exists());
-}
-
-#[test]
-fn export_keeps_imported_pictures_and_leaves_generated_ones() {
-    use pw_core::comic;
-    let d = data();
-    let mut png = std::io::Cursor::new(Vec::new());
-    image::RgbImage::from_pixel(4, 6, image::Rgb([9, 9, 9])).write_to(&mut png, image::ImageFormat::Png).unwrap();
-    let png = png.into_inner();
-    let mut page = comic::load_page(d.path());
-    page.name = "Page 1".into();
-    comic::save_page(d.path(), &page).unwrap();
-    let made = comic::save_render(d.path(), page.id(), comic::Output::Art, "p", 1, None, &png).unwrap();
-    let brought = comic::save_render(d.path(), page.id(), comic::Output::Imported, "", 0, None, &png).unwrap();
-    let out = d.path().join("out.zip");
-    backup::export(d.path(), &out, 0, "x").unwrap();
-    let n = names(&out);
-    let folder = format!("comics/renders/{}/{}", page.id(), brought.id);
-    assert!(n.contains(&format!("{folder}/render.json")), "{n:?}");
-    assert!(n.iter().any(|x| x.starts_with(&format!("{folder}/image."))));
-    assert!(!n.iter().any(|x| x.contains(&format!("/{}/{}/", page.id(), made.id))));
-    // Restored into an empty library, the page has its imported picture again.
-    let fresh = tempfile::tempdir().unwrap();
-    backup::import(fresh.path(), &out, 1).unwrap();
-    let back = comic::renders(fresh.path(), page.id());
-    assert_eq!(back.len(), 1);
-    assert_eq!(back[0].output, comic::Output::Imported);
-    assert!(comic::render_image(fresh.path(), page.id(), &back[0].id).is_some());
-}
-
-#[test]
 fn verify_counts_like_electron() {
     let d = data();
     let out = d.path().join("out.zip");

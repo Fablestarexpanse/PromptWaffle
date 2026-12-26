@@ -140,11 +140,6 @@ fn tutorial_flag_round_trips_and_keeps_other_fields() {
     assert!(!load_startup_state(dir.path()).tutorial_shown);
     pw_core::state::save_tutorial_shown(dir.path(), true).unwrap();
     assert!(load_startup_state(dir.path()).tutorial_shown);
-    // The Comic view's tour has its own flag, and the first tour's flag stays.
-    assert!(!load_startup_state(dir.path()).comic_tutorial_shown);
-    pw_core::state::save_comic_tutorial_shown(dir.path()).unwrap();
-    let both = load_startup_state(dir.path());
-    assert!(both.comic_tutorial_shown && both.tutorial_shown);
 
     let path = dir.path().join("boards").join("app-state.json");
     fs::write(
@@ -160,53 +155,3 @@ fn tutorial_flag_round_trips_and_keeps_other_fields() {
     assert!(!load_startup_state(dir.path()).tutorial_shown);
 }
 
-#[test]
-fn settings_dialog_choices_are_kept_and_change_a_new_comics_first_page() {
-    use pw_core::state::{load_app_settings, save_app_settings, AppSettings};
-    let dir = tempfile::tempdir().unwrap();
-    let data = dir.path();
-    // Nothing saved: the page is the usual one.
-    assert_eq!(load_app_settings(data), AppSettings { page_format: String::new() });
-    let usual = pw_core::comic::first_layout(data);
-    assert_eq!((usual.width, usual.height), (pw_core::comic::FORMATS[0].1, pw_core::comic::FORMATS[0].2));
-    std::fs::create_dir_all(data.join("boards")).unwrap();
-    std::fs::write(data.join("boards/app-state.json"), r#"{"settings":{"sortConfig":{"field":"name","direction":"desc"}},"tutorial":{"tutorialShown":true}}"#).unwrap();
-    let chosen = AppSettings { page_format: "Square".into() };
-    save_app_settings(data, &chosen).unwrap();
-    assert_eq!(load_app_settings(data), chosen);
-    // The rest of the file is as it was.
-    let after = pw_core::state::load_startup_state(data);
-    assert!(after.tutorial_shown);
-    assert!(!after.sort_ascending);
-    let square = pw_core::comic::first_layout(data);
-    assert_eq!((square.width, square.height), (1024.0, 1024.0));
-    assert_eq!(pw_core::comic::load_page(data).layout.width, 1024.0);
-    // A name that is no format falls back to the usual page.
-    save_app_settings(data, &AppSettings { page_format: "Poster".into() }).unwrap();
-    assert_eq!(pw_core::comic::first_layout(data).width, usual.width);
-}
-
-#[test]
-fn dragged_pane_widths_are_kept_and_junk_is_refused() {
-    use pw_core::state::{load_layout, save_layout, load_app_settings, save_app_settings, AppSettings};
-    use serde_json::{json, Map, Value};
-    let dir = tempfile::tempdir().unwrap();
-    let data = dir.path();
-    assert!(load_layout(data).is_empty());
-    save_app_settings(data, &AppSettings { page_format: "Square".into() }).unwrap();
-    let mut widths = Map::new();
-    widths.insert("pages".into(), json!(210));
-    widths.insert("inspector".into(), json!(14));
-    widths.insert("editSide".into(), json!("wide"));
-    widths.insert("assistant".into(), json!(-5));
-    widths.insert("other".into(), json!(300));
-    save_layout(data, &widths).unwrap();
-    let back = load_layout(data);
-    assert_eq!(back.get("pages"), Some(&json!(210)));
-    assert_eq!(back.get("inspector"), Some(&json!(14)));
-    assert_eq!(back.len(), 2, "text, negative and unknown widths are dropped: {back:?}");
-    // Leaving a key out puts that pane back to its usual width.
-    save_layout(data, &Map::from_iter([("inspector".to_string(), Value::from(400))])).unwrap();
-    assert_eq!(load_layout(data), Map::from_iter([("inspector".to_string(), Value::from(400))]));
-    assert_eq!(load_app_settings(data).page_format, "Square");
-}

@@ -2,9 +2,9 @@
   "name": "promptwaffle",
   "version": "2.1.0",
   "private": true,
-  "description": "Build AI image prompts and comic pages from reusable pieces (Rust desktop app)",
+  "description": "Build AI image prompts from reusable pieces (Rust desktop app)",
   "scripts": {
-    "test": "cargo test --manifest-path rust/Cargo.toml && node --test rust/app/tests/comic-lettering.cjs"
+    "test": "cargo test --manifest-path rust/Cargo.toml"
   },
   "repository": {
     "type": "git",

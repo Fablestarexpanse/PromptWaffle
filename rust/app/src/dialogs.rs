@@ -551,7 +551,7 @@ fn ConfirmModal(title: String, message: String, confirm: String, action: Pending
     // files. Reload is the only way out (and while it runs, no way out).
     let must = matches!(action, Pending::Reload | Pending::Wait);
     let wait = action == Pending::Wait;
-    let danger = matches!(action, Pending::DeleteSnippet(_) | Pending::DeleteFolder(_) | Pending::DeleteComicPage(_) | Pending::ClearBoard(_) | Pending::DeleteCharacter(_) | Pending::RemoveCharacterImage(_) | Pending::ClearCharacter);
+    let danger = matches!(action, Pending::DeleteSnippet(_) | Pending::DeleteFolder(_) | Pending::ClearBoard(_) | Pending::DeleteCharacter(_) | Pending::RemoveCharacterImage(_) | Pending::ClearCharacter);
     let danger = danger || matches!(action, Pending::DeleteBoard { .. });
     let confirm = move |_| {
         ui.modal.set(Modal::None);
@@ -575,8 +575,6 @@ fn ConfirmModal(title: String, message: String, confirm: String, action: Pending
                     }
                 }
             }
-            Pending::DeleteComicPage(delete) => delete.call(()),
-            Pending::Run(run) => run.call(()),
             Pending::ClearBoard(id) => crate::board::clear_board(ui, id),
             Pending::DeleteCharacter(id) => crate::characters::delete(ui, id),
             Pending::RemoveCharacterImage(n) => crate::characters::remove_image(ui, *n),
